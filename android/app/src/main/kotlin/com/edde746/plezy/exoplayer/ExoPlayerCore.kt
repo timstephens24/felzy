@@ -1302,7 +1302,9 @@ class ExoPlayerCore(private val activity: Activity) :
     emitSeekable(false, force = true)
 
     // If native DV7 failed, retry with conversion before falling to MPV
-    if (error.errorCode in 4001..4005 && retryWithDvConversion("decoder error ${error.errorCode}")) return
+    val nativeFelFailure = NativeFelBridge.failed && findDv7VideoFormat()?.customData is NativeFelStream
+    if ((nativeFelFailure || error.errorCode in 4001..4005) &&
+      retryWithDvConversion("decoder error ${error.errorCode}")) return
 
     // A server-side HTTP status is not a codec problem: MPV would replay the
     // same request and fail identically, so skip the fallback (and its
