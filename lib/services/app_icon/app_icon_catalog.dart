@@ -26,7 +26,7 @@ class AppIconOption {
 /// phone icons. Phone launchers draw the shipping logo on a flat plate, which
 /// the picker paints itself.
 const defaultAppIconTvosPreview = 'assets/app_icons/previews/default-tvos.webp';
-const defaultAppIconAndroidTvPreview = 'assets/app_icons/previews/default-androidtv.webp';
+const defaultAppIconAndroidTvPreview = 'assets/branding/felzy-tv-banner.png';
 
 /// What the platforms call the icon the app ships with.
 const defaultAppIconId = 'default';

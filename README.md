@@ -1,5 +1,5 @@
 <h1>
-  <img src="assets/plezy.png" alt="Plezy Logo" height="24" style="vertical-align: middle;" />
+  <img src="assets/branding/felzy-app-icon.png" alt="Felzy Logo" height="24" style="vertical-align: middle;" />
   Felzy
 </h1>
 
@@ -20,10 +20,10 @@ A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL
 This fork builds **Felzy for Android / Fire TV Cube 3**, as a debug-signed
 `armeabi-v7a` APK with package ID `com.timstephens24.felzy`.
 
-**[Download Felzy development releases](https://github.com/timstephens24/plezy/releases)**
+**[Download Felzy development releases](https://github.com/timstephens24/felzy/releases)**
 
 Felzy is being rebranded in stages. Development prereleases start at **0.0.1**
-and increment with each published build. Icons and service migration are still in
+and increment with each published build. Service migration is still in
 progress; **1.0.0** is reserved for the completed migration. Older Plezy FEL releases
 use a different application ID.
 
@@ -111,7 +111,7 @@ This fork does not publish the upstream store apps or desktop packages.
 - Scores from connected trackers on detail pages — Trakt, Simkl, MyAnimeList, and AniList, plus Rotten Tomatoes, Metacritic, Letterboxd, IMDb, and TMDB through MDBList
 - Plezy Remote — control desktop and TV from mobile
 - Watch Next row and tvOS Top Shelf[^shelf]
-- [`plezy://` links](#plezy-links) to open a profile, play a title, or tune a channel from Home Assistant, launchers, or an NFC tag; any movie, show, or episode menu shows its link[^links]
+- [`felzy://` links](#felzy-links) to open a profile, play a title, or tune a channel from Home Assistant, launchers, or an NFC tag; any movie, show, or episode menu shows its link[^links]
 
 ### <img src="assets/readme_icons/customization.svg" height="20" alt="" align="center" /> Platform & Customization
 - Desktop, mobile, and TV — full D-pad, keyboard, and gamepad support
@@ -142,24 +142,24 @@ This fork does not publish the upstream store apps or desktop packages.
 [^shelf]: Android TV / Fire TV and tvOS.
 [^links]: Android, iOS, macOS, and tvOS.
 
-## plezy:// links
+## felzy:// links
 
-Links start Plezy from outside the app. Any link may add `profile=<profile>`: a profile id, a Plex Home user UUID, or a display name (ignoring case; it must match one profile). Plezy switches to that profile first, and a protected profile still asks for its PIN. A link replaces whatever is playing.
+Links start Felzy from outside the app. Any link may add `profile=<profile>`: a profile id, a Plex Home user UUID, or a display name (ignoring case; it must match one profile). Felzy switches to that profile first, and a protected profile still asks for its PIN. A link replaces whatever is playing.
 
 | Link | Does |
 |---|---|
-| `plezy://open` | Opens Plezy |
-| `plezy://play?server=<server>&id=<item>` | Plays one item on one server, any backend |
-| `plezy://play?type=movie\|show&tmdb=<n>` | Plays a title from whichever server has it. Use `tmdb`, `tvdb`, `imdb=tt<n>`, or `plex=<hash>` (the Plex GUID without `plex://movie/`) |
-| `plezy://live?channel=<channel>` | Tunes a Live TV channel by key, number, or call sign. Optional `server=<server>` and `start=beginning\|live` |
+| `felzy://open` | Opens Felzy |
+| `felzy://play?server=<server>&id=<item>` | Plays one item on one server, any backend |
+| `felzy://play?type=movie\|show&tmdb=<n>` | Plays a title from whichever server has it. Use `tmdb`, `tvdb`, `imdb=tt<n>`, or `plex=<hash>` (the Plex GUID without `plex://movie/`) |
+| `felzy://live?channel=<channel>` | Tunes a Live TV channel by key, number, or call sign. Optional `server=<server>` and `start=beginning\|live` |
 
 For a show, `mode=next` (the default) plays the next episode to watch, and `mode=shuffle` plays the show shuffled. The menu of any movie, show, or episode has **Show link**, and each profile's menu in **Switch Profile** has **Show profile link**. Both show the link as text and a QR code.
 
 ```sh
-# Android / Android TV, over adb (Home Assistant: remote.turn_on with activity: plezy://...)
-adb shell am start -a android.intent.action.VIEW -d "plezy://play?type=show\&tvdb=81189\&profile=Kids"
+# Android / Android TV, over adb (Home Assistant: remote.turn_on with activity: felzy://...)
+adb shell am start -a android.intent.action.VIEW -d "felzy://play?type=show\&tvdb=81189\&profile=Kids"
 # macOS
-open "plezy://play?type=movie&tmdb=603"
+open "felzy://play?type=movie&tmdb=603"
 ```
 
 On iOS, use the Open URLs action in Shortcuts.
@@ -173,8 +173,8 @@ On iOS, use the Open URLs action in Shortcuts.
 ### Setup
 
 ```bash
-git clone --branch fire-cube-native-fel https://github.com/timstephens24/plezy.git
-cd plezy
+git clone --branch fire-cube-native-fel https://github.com/timstephens24/felzy.git
+cd felzy
 flutter pub get
 scripts/codegen.sh
 export PLEZY_FEL_TEST=1

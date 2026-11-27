@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   android:
-    if: github.repository == 'timstephens24/plezy'
+    if: github.repository == 'timstephens24/felzy'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -112,7 +112,7 @@ jobs:
 
   publish-release:
     needs: android
-    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel'
+    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/fire-cube-native-fel'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,7 +135,7 @@ jobs:
           cat > release-notes.md <<EOF
           Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
 
-          Development prerelease: the name, application ID and URL scheme have changed. Icons and upstream service dependencies are still being migrated. Version 1.0.0 is reserved for the completed migration.
+          Development prerelease: the name, application ID, URL scheme and Android artwork have changed. Upstream service dependencies are still being migrated. Version 1.0.0 is reserved for the completed migration.
 
           Download **app-felzy.apk** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
 

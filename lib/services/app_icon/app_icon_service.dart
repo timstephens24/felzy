@@ -44,7 +44,8 @@ class AppIconService extends ChangeNotifier with DisposableChangeNotifierMixin {
   /// and only in builds that offer the Supporter perks. The native side still
   /// answers whether this device's launcher can switch.
   static bool get _defaultPlatformHasAlternateIcons =>
-      supporterBuildMode != SupporterMode.off && (Platform.isIOS || Platform.isAndroid);
+      // Felzy Android ships one identity; upstream alternate artwork is not offered.
+      supporterBuildMode != SupporterMode.off && Platform.isIOS;
 
   final SupporterService _supporter;
   final bool _platformHasAlternateIcons;
