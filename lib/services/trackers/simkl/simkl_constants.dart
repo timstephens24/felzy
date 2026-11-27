@@ -6,28 +6,23 @@ extension SimklCatalogTypeApi on SimklCatalogType {
   String get detailPath => this == SimklCatalogType.movies ? 'movies' : name;
 }
 
-/// Bundled Simkl API credentials and endpoints.
-///
-/// Two registrations run side by side until Simkl retires AUTH V1 (around
-/// April 2027). Every new sign-in mints an AUTH V2 token; sessions created
-/// before that keep their V1 token. Each `client_id` only works with its own
-/// tokens, so the id is always derived from the session's token through
-/// [clientIdFor] rather than chosen independently.
+/// Felzy's public Simkl AUTH V2 registration and endpoints.
+/// Previously saved upstream sessions must be reconnected under Felzy's identity.
 class SimklConstants {
   SimklConstants._();
 
-  /// AUTH V1 app. Only used for sessions minted before the V2 cutover; nothing
-  /// signs in with it any more. Its tokens never expire and cannot be revoked.
-  static const String legacyClientId = 'ac97718a469c33eab948b63f92226106157e58fdcdd70c1b5857f1779b1d3a6a';
+  /// Compatibility alias for legacy session handling. Never use the upstream
+  /// app registration: old tokens will be rejected and need reauthorization.
+  static const String legacyClientId = v2ClientId;
 
   /// AUTH V2 app, registered as "TV, devices & command line": device flow
   /// only, no client secret. Public by design — on its own it reaches nothing
   /// but public catalog data.
-  static const String v2ClientId = 'ec68bc6a9d04b3c50af8cc495f9c9bf478c2371b979aed7e3385bdb771b9b18d';
+  static const String v2ClientId = 'f746cc55232de6456a8d739cb067f79b5e33a7e3d418304c6e57efc4b864f0d1';
 
   static const String apiBase = 'https://api.simkl.com';
   static const String dataBase = 'https://data.simkl.in';
-  static const String appName = 'plezy';
+  static const String appName = 'felzy';
 
   // AUTH V2 endpoints.
   static const String deviceAuthorizationUrl = '$apiBase/oauth2/device';
@@ -53,8 +48,7 @@ class SimklConstants {
   /// characters with none.
   static bool isV2AccessToken(String token) => token.startsWith(_v2AccessTokenPrefix);
 
-  /// The `client_id` that matches [accessToken]. Anything without a token
-  /// (a new sign-in) uses the V2 app.
+  /// Always use Felzy's registration, including when rejecting a legacy session.
   static String clientIdFor(String? accessToken) =>
       accessToken == null || isV2AccessToken(accessToken) ? v2ClientId : legacyClientId;
 
