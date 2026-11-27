@@ -282,7 +282,7 @@ Future<_StartupDependencies> _initializeApplication() async {
   if (_enableSentry) {
     // Crash reporting is observability: it must never veto the launch it
     // exists to report on. `Sentry.init` runs its integrations eagerly, so an
-    // integration throwing used to fail the gate before any Plezy code ran.
+    // integration throwing used to fail the gate before any Felzy code ran.
     //
     // Deliberately no `appRunner`. On every non-web platform `Sentry.init`
     // reduces it to `await appRunner()` after the integrations — error capture
@@ -1088,7 +1088,7 @@ Future<void> _logEnvironmentDiagnostics() async {
     await Future.sync(() => Sentry.configureScope((scope) => scope.setTag('renderer', rendererName ?? 'unknown')));
   }
   appLogger.i(
-    'Plezy v${appVersion.label}$commitSuffix$renderer'
+    'Felzy v${appVersion.label}$commitSuffix$renderer'
     ' [effects: ${DevicePerformance.describeSync()}]',
   );
   appLogger.i('Display: ${DevicePerformance.describeDisplay()}');
@@ -1193,7 +1193,7 @@ FutureOr<SentryEvent?> _beforeSend(SentryEvent event, Hint _) {
   return event;
 }
 
-/// Registers notices for code Plezy ships outside its pub packages.
+/// Registers notices for code Felzy ships outside its pub packages.
 ///
 /// Runs in [main], before `SentryFlutter.init`, and must stay ahead of every
 /// [LicenseRegistry.licenses] reader. Sentry's event enricher walks the

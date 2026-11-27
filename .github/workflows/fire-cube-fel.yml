@@ -1,4 +1,4 @@
-name: Fire Cube native FEL test
+name: Felzy Fire Cube native FEL test
 on:
   push:
     branches: [fire-cube-native-fel]
@@ -30,6 +30,8 @@ jobs:
           flutter-version: '3.47.1'
           cache: true
       - run: flutter pub get --enforce-lockfile --no-example
+      - name: Deep links and app identity tests
+        run: flutter test test/services/deep_links test/models/external_player_models_test.dart test/services/external_player_service_test.dart test/widgets/deep_link_dialog_test.dart test/services/jellyfin_auth_header_test.dart test/models/plex_config_test.dart
       - name: Restore persistent FEL test signing key
         shell: bash
         env:
@@ -52,8 +54,8 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-debug.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/aapt" dump badging "$APK" > badging.txt
-          grep -F "package: name='com.timstephens24.plezy.feltest'" badging.txt
-          grep -F "application-label:'Plezy FEL'" badging.txt
+          grep -F "package: name='com.timstephens24.felzy'" badging.txt
+          grep -F "application-label:'Felzy'" badging.txt
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee signing.txt
           grep -F 'CN=Android Debug' signing.txt
           EXPECTED_SIGNER=$(cat android/app/feltest-signing.sha256)
@@ -69,15 +71,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-debug.apk dist/app-plezy-fel.apk
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/app-felzy.apk
           cd dist
-          sha256sum app-plezy-fel.apk > app-plezy-fel.apk.sha256
+          sha256sum app-felzy.apk > app-felzy.apk.sha256
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: plezy-fire-cube-fel-armeabi-v7a
+          name: felzy-fire-cube-armeabi-v7a
           path: |
-            dist/app-plezy-fel.apk
-            dist/app-plezy-fel.apk.sha256
+            dist/app-felzy.apk
+            dist/app-felzy.apk.sha256
           if-no-files-found: error
       - name: Upload test diagnostics on failure
         if: failure()
@@ -91,16 +93,17 @@ jobs:
 
   publish-release:
     needs: android
-    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel'
+    # Keep intermediate rebranding builds as test artifacts until icons and services are migrated.
+    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel' && vars.FELZY_PUBLISH_RELEASES == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
-          name: plezy-fire-cube-fel-armeabi-v7a
+          name: felzy-fire-cube-armeabi-v7a
           path: dist
-      - name: Publish Plezy FEL release
+      - name: Publish Felzy release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,7 +111,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          (cd dist && sha256sum --check app-plezy-fel.apk.sha256)
+          (cd dist && sha256sum --check app-felzy.apk.sha256)
           # Reuse the version on retries; otherwise increment the latest patch version.
           RELEASE_TAG=$(gh api "repos/$GH_REPO/releases" --jq ".[] | select(.target_commitish == \"$RELEASE_SHA\") | .tag_name" | head -1)
           if [ -z "$RELEASE_TAG" ]; then
@@ -122,9 +125,9 @@ jobs:
           fi
           RELEASE_VERSION=${RELEASE_TAG#v}
           cat > release-notes.md <<EOF
-          Experimental Plezy FEL build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
+          Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
 
-          Download **app-plezy-fel.apk** below. The application is **Plezy FEL**, package **com.timstephens24.plezy.feltest**, signed with this fork's persistent certificate.
+          Download **app-felzy.apk** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
 
           [Installation and playback settings](https://github.com/$GH_REPO/blob/$RELEASE_SHA/docs/fire-cube-native-fel.md)
 
@@ -139,9 +142,9 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
-            gh release upload "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Plezy FEL $RELEASE_VERSION" --notes-file release-notes.md --latest
+            gh release upload "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --latest
           else
-            gh release create "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" \
-              --target "$RELEASE_SHA" --title "Plezy FEL $RELEASE_VERSION" --notes-file release-notes.md --latest
+            gh release create "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" \
+              --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --latest
           fi

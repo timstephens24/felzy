@@ -1,6 +1,6 @@
-# Install Plezy FEL on Fire TV Cube 3
+# Install Felzy on Fire TV Cube 3
 
-Plezy FEL adds native Dolby Vision Profile 7 Full Enhancement Layer playback to
+Felzy adds native Dolby Vision Profile 7 Full Enhancement Layer playback to
 Plezy's built-in Android ExoPlayer backend. Playback stays inside the app.
 
 ## Requirements
@@ -11,7 +11,7 @@ Plezy's built-in Android ExoPlayer backend. Playback stays inside the app.
 - Original-quality / Direct Play P7 FEL content from the media server.
 
 Install the Fire TV AV module separately and reboot as its instructions require.
-Plezy FEL does not install the module or request a player root grant. See the
+Felzy does not install the module or request a player root grant. See the
 [module's FEL interface documentation](https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md)
 for compatible-player requirements.
 
@@ -21,22 +21,24 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 
 ## Install
 
-1. Download **[app-plezy-fel.apk from the latest release](https://github.com/timstephens24/plezy/releases/latest/download/app-plezy-fel.apk)**
-   to your computer.
+1. Open the latest successful **[Felzy test build](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml)**,
+   download the `felzy-fire-cube-armeabi-v7a` artifact, and extract `app-felzy.apk`.
+   Public Felzy releases will follow the icon and service migration.
 2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
    [Connect to Fire TV through ADB](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device)
    instructions if needed, and approve the connection prompt on the TV.
 3. From the folder containing the APK, install it:
 
    ```sh
-   adb install -r app-plezy-fel.apk
+   adb install -r app-felzy.apk
    ```
 
-4. Open **Plezy FEL** on the Cube and connect your Plex server.
+4. Open **Felzy** on the Cube and connect your Plex server.
 5. Apply the settings below before starting playback.
 
-The package is **`com.timstephens24.plezy.feltest`**, labelled **Plezy FEL**. It
-installs separately from regular Plezy.
+The package is **`com.timstephens24.felzy`**, labelled **Felzy**. It
+installs separately from regular Plezy and Plezy FEL. This new package requires
+its own sign-in and settings; later Felzy builds can update it in place.
 
 ## Playback settings
 
@@ -71,18 +73,19 @@ available when native FEL cannot be used.
 
 ## Update an existing installation
 
-Download the new **app-plezy-fel.apk** from Releases and install it with the same
+Download the new **app-felzy.apk** from a successful test build and install it with the same
 command:
 
 ```sh
-adb install -r app-plezy-fel.apk
+adb install -r app-felzy.apk
 ```
 
-Release APKs for `com.timstephens24.plezy.feltest` use the same persistent signing
+Test APKs for `com.timstephens24.felzy` use the same persistent signing
 certificate, so updates retain the app's settings and sign-ins. There is no need
 to uninstall between builds of this package.
 
 The public certificate fingerprint is pinned in
 [`android/app/feltest-signing.sha256`](../android/app/feltest-signing.sha256).
 CI verifies the package, label, native FEL library, ARMv7 ABI, and signing
-certificate before publishing each APK to this fork's Releases.
+certificate before uploading each APK. Release publishing is paused during the
+staged rebrand; the existing icon and upstream service configuration are unchanged.

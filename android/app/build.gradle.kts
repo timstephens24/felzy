@@ -303,10 +303,9 @@ android {
   }
 
   defaultConfig {
-    applicationId = "com.edde746.plezy"
-    manifestPlaceholders["appLabel"] = if (System.getenv("PLEZY_FEL_TEST") == "1") "Plezy FEL" else "Plezy"
+    applicationId = "com.timstephens24.felzy"
+    manifestPlaceholders["appLabel"] = "Felzy"
     if (System.getenv("PLEZY_FEL_TEST") == "1") {
-      applicationId = "com.timstephens24.plezy.feltest"
       ndk {
         abiFilters.clear()
         abiFilters += "armeabi-v7a"
