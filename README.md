@@ -20,7 +20,9 @@ A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL
 This fork builds **Plezy FEL for Android / Fire TV Cube 3**, as a debug-signed
 `armeabi-v7a` APK with package ID `com.timstephens24.plezy.feltest`.
 
-**[Download the latest Plezy FEL test build](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml?query=branch%3Afire-cube-native-fel)**
+**[Download the current Plezy FEL test APK](https://github.com/timstephens24/plezy/actions/runs/46060966497/artifacts/15228903421)**
+
+[All Plezy FEL builds](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml?query=branch%3Afire-cube-native-fel)
 
 Open the latest successful run and download the `plezy-fire-cube-fel-armeabi-v7a`
 artifact. Unzip it and install `app-debug.apk` with `adb install -r app-debug.apk`.
@@ -58,6 +60,7 @@ This fork does not publish the upstream store apps or desktop packages.
 ### <img src="assets/readme_icons/playback.svg" height="20" alt="" align="center" /> Playback
 - Wide codec support (HEVC, AV1, VP9, and more)
 - HDR and Dolby Vision[^hdr]
+- Native P7 FEL in MKV and single-track or vdep-linked dual-track MP4 on compatible rooted Fire TV Cube 3 with signde's module — [setup and testing](docs/fire-cube-native-fel.md)
 - Direct play, or transcode presets from 240p/320 kbps to 1080p/20 Mbps
 - Multi-version switching with per-version file details
 - Full ASS/SSA subtitles with customizable styling
@@ -232,4 +235,4 @@ Plezy is licensed under [GPL-3.0](LICENSE). The license covers the code, not the
 - Team CoreELEC and [djnice](https://github.com/djnice/vlc-fel-android) for the original libdvfelplay work.
 - Built with [Flutter](https://flutter.dev)
 - Supports [Plex Media Server](https://www.plex.tv), [Jellyfin](https://jellyfin.org), and [Emby](https://emby.media)
-- Playback powered by [mpv](https://mpv.io) via our [mpv-build](https://github.com/edde746/mpv-build) pipeline (started as a fork of [MPVKit](https://github.com/mpvkit/MPVKit); on Android through its mpv-android library, whose Kotlin/JNI glue descends from [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)), Android [ExoPlayer](https://developer.android.com/media/media3/exoplayer), and [libass-android](https://github.com/peerless2012/libass-android)
+- Playback powered by [mpv](https://mpv.io) via the upstream [mpv-build](https://github.com/edde746/mpv-build) pipeline (started as a fork of [MPVKit](https://github.com/mpvkit/MPVKit); on Android through its mpv-android library, whose Kotlin/JNI glue descends from [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)), Android [ExoPlayer](https://developer.android.com/media/media3/exoplayer), and [libass-android](https://github.com/peerless2012/libass-android)
