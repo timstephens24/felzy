@@ -22,7 +22,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 ## Install
 
 1. Download **[app-plezy-fel.apk from the latest release](https://github.com/timstephens24/plezy/releases/latest/download/app-plezy-fel.apk)**
-   to your computer. No artifact ZIP extraction is needed.
+   to your computer.
 2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
    [Connect to Fire TV through ADB](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device)
    instructions if needed, and approve the connection prompt on the TV.
@@ -36,9 +36,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 5. Apply the settings below before starting playback.
 
 The package is **`com.timstephens24.plezy.feltest`**, labelled **Plezy FEL**. It
-installs separately from regular Plezy. The older `com.edde746.plezy.feltest`
-test package is also a separate app and can be removed after setting up this one.
-Settings from that older package are not transferred automatically.
+installs separately from regular Plezy.
 
 ## Playback settings
 

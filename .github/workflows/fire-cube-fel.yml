@@ -105,12 +105,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: fel-build-${{ github.run_number }}
           RELEASE_SHA: ${{ github.sha }}
-          RELEASE_NUMBER: ${{ github.run_number }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           (cd dist && sha256sum --check app-plezy-fel.apk.sha256)
+          # Reuse the version on retries; otherwise increment the latest patch version.
+          RELEASE_TAG=$(gh api "repos/$GH_REPO/releases" --jq ".[] | select(.target_commitish == \"$RELEASE_SHA\") | .tag_name" | head -1)
+          if [ -z "$RELEASE_TAG" ]; then
+            PREVIOUS=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+            if [[ "$PREVIOUS" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              RELEASE_TAG="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+            else
+              echo "Latest release must have a semantic version: $PREVIOUS" >&2
+              exit 1
+            fi
+          fi
+          RELEASE_VERSION=${RELEASE_TAG#v}
           cat > release-notes.md <<EOF
           Experimental Plezy FEL build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
 
@@ -130,8 +140,8 @@ jobs:
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
             gh release upload "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Plezy FEL build $RELEASE_NUMBER" --notes-file release-notes.md --latest
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Plezy FEL $RELEASE_VERSION" --notes-file release-notes.md --latest
           else
             gh release create "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" \
-              --target "$RELEASE_SHA" --title "Plezy FEL build $RELEASE_NUMBER" --notes-file release-notes.md --latest
+              --target "$RELEASE_SHA" --title "Plezy FEL $RELEASE_VERSION" --notes-file release-notes.md --latest
           fi
