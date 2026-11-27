@@ -1,13 +1,11 @@
 <h1>
   <img src="assets/plezy.png" alt="Plezy Logo" height="24" style="vertical-align: middle;" />
-  Plezy
+  Plezy FEL
 </h1>
 
-A modern client for Plex, Jellyfin, and Emby on desktop, mobile, and TV. Built with Flutter for native performance and a clean interface.
+A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL playback inside ExoPlayer on a rooted Fire TV Cube 3 running compatible Fire OS and signde's Fire TV AV module. Built on edde746's Flutter client.
 
 <p>
-  <a href="https://plezy.app">Website</a> ·
-  <a href="https://plezy.app/#screenshots">Screenshots</a> ·
   <a href="#download">Download</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="LICENSE">License</a>
@@ -19,93 +17,22 @@ A modern client for Plex, Jellyfin, and Emby on desktop, mobile, and TV. Built w
 
 ## Download
 
-<a href='https://apps.apple.com/app/apple-store/id6754315964?pt=128238902&ct=GitHub&mt=8'><img height='60' alt='Download on the App Store' src='./assets/app-store-badge.png'/></a>
-<a href='https://play.google.com/store/apps/details?id=com.edde746.plezy&referrer=utm_source%3Dgithub%26utm_campaign%3Dreadme_badge'><img height='60' alt='Get it on Google Play' src='./assets/play-store-badge.png'/></a>
-<a href='https://www.amazon.com/gp/product/B0GK65CVS1'><img height='60' alt='Available at the Amazon App Store' src='./assets/amazon-badge.png'/></a>
-<a href='https://get.microsoft.com/installer/download/9n5r1s1t68h7?referrer=appbadge&cid=github'><img height='60' alt='Get it from Microsoft' src='./assets/microsoft-badge.png'/></a>
+This fork builds **Plezy FEL for Android / Fire TV Cube 3**, as a debug-signed
+`armeabi-v7a` APK with package ID `com.timstephens24.plezy.feltest`.
 
-| Platform | Download |
-| --- | --- |
-| macOS | [DMG (x64, arm64)](https://github.com/edde746/plezy/releases/latest/download/plezy-macos.dmg) |
-| Linux x64 | [.deb](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.deb) · [.rpm](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.rpm) · [.pkg.tar.zst](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.pkg.tar.zst) · [.flatpak](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.flatpak) · [.AppImage](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.AppImage) · [portable tar.gz](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-x64.tar.gz) |
-| Linux arm64 | [.deb](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.deb) · [.rpm](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.rpm) · [.pkg.tar.zst](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.pkg.tar.zst) · [.flatpak](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.flatpak) · [.AppImage](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.AppImage) · [portable tar.gz](https://github.com/edde746/plezy/releases/latest/download/plezy-linux-arm64.tar.gz) |
+**[Download the latest Plezy FEL test build](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml?query=branch%3Afire-cube-native-fel)**
 
-<details>
-<summary>Install with a package manager</summary>
+Open the latest successful run and download the `plezy-fire-cube-fel-armeabi-v7a`
+artifact. Unzip it and install `app-debug.apk` with `adb install -r app-debug.apk`.
+Future builds of this package use the same signing certificate and can update in place.
+The older `com.edde746.plezy.feltest` test package is a separate app and can be removed
+once you have moved to this package.
 
-### macOS — Homebrew
+Native FEL requires compatible rooted Fire OS, signde's Fire TV AV module, a Dolby
+Vision display, and direct-play P7 FEL content. Select **ExoPlayer** and
+**Dolby Vision Conversion: Auto**. See [setup and test instructions](docs/fire-cube-native-fel.md).
 
-```bash
-brew install --cask plezy
-```
-
-Installed from the old `edde746/plezy` tap? After `brew update` moves Plezy to the official cask, run `brew untap edde746/plezy`.
-
-### Windows — WinGet
-
-```bash
-winget install edde746.Plezy
-```
-
-### Linux — Flatpak
-
-Install Flatpak with your distribution's package manager, download the bundle for your architecture above, then run:
-
-```bash
-flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.freedesktop.Platform//25.08
-flatpak install --user ./plezy-linux-x64.flatpak
-flatpak run com.edde746.plezy
-```
-
-On arm64, install `plezy-linux-arm64.flatpak`.
-
-<details>
-<summary>Sandbox, playback, and folder access</summary>
-
-- Not on Flathub — the remote supplies the Freedesktop runtime only.
-- Video playback needs a Wayland session; a pure X11 session shows the interface but cannot create the video plane.
-- No host or home filesystem access; app data lives in `~/.var/app/com.edde746.plezy/`. Add host folders through the desktop file chooser portal, and keep download folders writable.
-- Network, display, audio, and device access are enabled. `--device=all` (Flatpak 1.14 compatibility) exposes more than GPUs and controllers; session-bus access stays filtered.
-
-</details>
-
-### Linux — AppImage
-
-Download the AppImage for your architecture above, then run:
-
-```bash
-chmod +x plezy-linux-x64.AppImage
-./plezy-linux-x64.AppImage
-```
-
-[Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) and AppImageUpdate update it from the latest release. Without FUSE, add `--appimage-extract-and-run`.
-
-### Arch Linux — Pacman
-
-[Distribution package](https://archlinux.org/packages/extra/x86_64/plezy/).
-
-```bash
-sudo pacman -S plezy
-```
-
-### Fedora / Red Hat — DNF
-
-[Installation instructions](https://github.com/aldobarr/plezy-rpm) · Community repository by [@aldobarr](https://github.com/aldobarr).
-
-### Nix
-
-[Community package](https://search.nixos.org/packages?channel=unstable&query=plezy) maintained by [@mio-19](https://github.com/mio-19) and [@MiniHarinn](https://github.com/MiniHarinn).
-
-### aerynOS — Moss
-
-[Distribution package](https://github.com/aerynOS/recipes/tree/main/p/plezy).
-
-```bash
-sudo moss pad plezy
-```
-
-</details>
+This fork does not publish the upstream store apps or desktop packages.
 
 ## Features
 
@@ -243,11 +170,13 @@ On iOS, use the Open URLs action in Shortcuts.
 ### Setup
 
 ```bash
-git clone https://github.com/edde746/plezy.git
+git clone --branch fire-cube-native-fel https://github.com/timstephens24/plezy.git
 cd plezy
 flutter pub get
 scripts/codegen.sh
-flutter run
+export PLEZY_FEL_TEST=1
+export PLEZY_FEL_KEYSTORE_PATH=/path/to/private/feltest-signing.p12
+flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked
 ```
 
 <details>
@@ -264,37 +193,6 @@ After modifying translations:
 ```bash
 dart run slang
 ```
-
-</details>
-
-<details>
-<summary>Packaging a Flatpak bundle</summary>
-
-Packages an **already fully resolved Linux release bundle** — pinned libmpv and bundled libraries included, not a Flathub source-build manifest. Run it on Linux, on the same architecture as the bundle, after following the bundle preparation steps in [the Linux release workflow](.github/workflows/build.yml): `flutter build linux` alone does not produce all the required bundled libraries.
-
-Install the packaging tools (Debian/Ubuntu shown) plus the native-architecture SDK and runtime:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y flatpak flatpak-builder imagemagick
-flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
-
-BUNDLE_DIR=build/linux/x64/release/bundle
-python3 linux/packaging/build-flatpak.py --bundle "$BUNDLE_DIR" --arch x64 --output "$PWD"
-```
-
-That writes `plezy-linux-x64.flatpak`, installable with the Flatpak commands above; on arm64, use the prepared arm64 bundle directory and `--arch arm64`. Package from the checkout matching the bundle, since the version comes from `pubspec.yaml`.
-
-Cross-architecture packaging needs native Flatpak tools, a registered binfmt interpreter, and the target SDK/runtime installed with `flatpak install --user --arch=x86_64` (or `aarch64`) — never run Flatpak's namespace tools under emulation. Pass `--arch x64` or `--arch arm64` to the checker and the matching Flatpak architecture to `flatpak run --arch=...`.
-
-Check the installed package against the runtime (not just the SDK), then launch it on a Wayland desktop and exercise streaming, audio, downloads/offline playback, and file chooser portals:
-
-```bash
-python3 linux/packaging/check-flatpak.py
-```
-
-The check fails on a non-executable entry point or an unresolved bundled ELF dependency. A container without a GPU can use `flatpak run --env=GALLIUM_DRIVER=softpipe com.edde746.plezy` for software-rendered verification; this is not a hardware-decoding or HDR test.
 
 </details>
 
@@ -329,6 +227,9 @@ Plezy is licensed under [GPL-3.0](LICENSE). The license covers the code, not the
 
 ## Acknowledgments
 
+- [edde746](https://github.com/edde746/plezy) and the Plezy contributors for the original app, playback backends, and ongoing upstream work.
+- [signde](https://github.com/signde) for the [Fire TV AV module](https://github.com/signde/firetv-passthrough) and [Cube 3 libdvfelplay integration](https://github.com/signde/vlc-fel-android/tree/gazelle-fel/libdvfelplay) that make native FEL playback possible on compatible rooted Fire OS.
+- Team CoreELEC and [djnice](https://github.com/djnice/vlc-fel-android) for the original libdvfelplay work.
 - Built with [Flutter](https://flutter.dev)
 - Supports [Plex Media Server](https://www.plex.tv), [Jellyfin](https://jellyfin.org), and [Emby](https://emby.media)
 - Playback powered by [mpv](https://mpv.io) via our [mpv-build](https://github.com/edde746/mpv-build) pipeline (started as a fork of [MPVKit](https://github.com/mpvkit/MPVKit); on Android through its mpv-android library, whose Kotlin/JNI glue descends from [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)), Android [ExoPlayer](https://developer.android.com/media/media3/exoplayer), and [libass-android](https://github.com/peerless2012/libass-android)

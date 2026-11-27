@@ -771,7 +771,10 @@ class ExoPlayerCore(private val activity: Activity) :
             }
             (doviEnabled || NativeFelBridge.enabled(activity)) &&
               (extractor is Mp4Extractor || extractor is FragmentedMp4Extractor) -> {
-              DoviExtractorWrapper(extractor, currentDvMode,
+              val mp4Extractor = if (com.edde746.plezy.BuildConfig.NATIVE_FEL && extractor is Mp4Extractor) {
+                Mp4FelExtractor(extractor) { message -> emitLog("info", "dv-mp4", message) }
+              } else extractor
+              DoviExtractorWrapper(mp4Extractor, currentDvMode,
                 preserveNativeFel = !dv7RetryAttempted && debugDvModeOverride == null && NativeFelBridge.enabled(activity)
               ) { level, prefix, message ->
                 emitLog(level, prefix, message)

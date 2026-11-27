@@ -29,6 +29,15 @@ jobs:
           flutter-version: '3.47.1'
           cache: true
       - run: flutter pub get --enforce-lockfile --no-example
+      - name: Restore persistent FEL test signing key
+        shell: bash
+        env:
+          FEL_TEST_KEYSTORE_BASE64: ${{ secrets.FEL_TEST_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$FEL_TEST_KEYSTORE_BASE64" || { echo 'FEL_TEST_KEYSTORE_BASE64 is not configured' >&2; exit 1; }
+          umask 077
+          printf '%s' "$FEL_TEST_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/feltest-signing.p12"
+          echo "PLEZY_FEL_KEYSTORE_PATH=$RUNNER_TEMP/feltest-signing.p12" >> "$GITHUB_ENV"
       - name: Build debug-signed ARMv7 test APK
         run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked
       - name: Android playback unit tests
@@ -42,10 +51,12 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-debug.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/aapt" dump badging "$APK" > badging.txt
-          grep -F "package: name='com.edde746.plezy.feltest'" badging.txt
+          grep -F "package: name='com.timstephens24.plezy.feltest'" badging.txt
           grep -F "application-label:'Plezy FEL'" badging.txt
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee signing.txt
           grep -F 'CN=Android Debug' signing.txt
+          EXPECTED_SIGNER=$(cat android/app/feltest-signing.sha256)
+          grep -F "certificate SHA-256 digest: $EXPECTED_SIGNER" signing.txt
           python3 - <<'PY'
           import zipfile
           with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:

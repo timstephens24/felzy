@@ -306,7 +306,7 @@ android {
     applicationId = "com.edde746.plezy"
     manifestPlaceholders["appLabel"] = if (System.getenv("PLEZY_FEL_TEST") == "1") "Plezy FEL" else "Plezy"
     if (System.getenv("PLEZY_FEL_TEST") == "1") {
-      applicationId = "com.edde746.plezy.feltest"
+      applicationId = "com.timstephens24.plezy.feltest"
       ndk {
         abiFilters.clear()
         abiFilters += "armeabi-v7a"
@@ -348,6 +348,16 @@ android {
   }
 
   signingConfigs {
+    if (System.getenv("PLEZY_FEL_TEST") == "1") {
+      getByName("debug") {
+        storeFile = System.getenv("PLEZY_FEL_KEYSTORE_PATH")?.let { file(it) }
+          ?: rootProject.file("feltest-signing.p12")
+        storeType = "PKCS12"
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
+    }
     create("release") {
       val keystorePropertiesFile = rootProject.file("key.properties")
       if (keystorePropertiesFile.exists()) {
