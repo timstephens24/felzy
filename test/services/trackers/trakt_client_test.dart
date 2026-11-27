@@ -49,6 +49,7 @@ void main() {
           requests.add(request);
           if (request.url.path == '/oauth/token') {
             expect(json.decode(request.body), containsPair('refresh_token', 'refresh-old'));
+            expect(json.decode(request.body), isNot(contains('client_secret')));
             return http.Response(_tokenBody(), 200);
           }
           if (request.url.path == '/users/settings') {
