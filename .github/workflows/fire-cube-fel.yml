@@ -39,7 +39,9 @@ jobs:
         run: |
           APK=build/app/outputs/flutter-apk/app-debug.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.edde746.plezy.feltest'"
+          "$TOOLS/aapt" dump badging "$APK" > badging.txt
+          grep -F "package: name='com.edde746.plezy.feltest'" badging.txt
+          grep -F "application-label:'Plezy FEL'" badging.txt
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee signing.txt
           grep -F 'CN=Android Debug' signing.txt
           python3 - <<'PY'
