@@ -304,6 +304,10 @@ android {
 
   defaultConfig {
     applicationId = "com.edde746.plezy"
+    if (System.getenv("PLEZY_FEL_TEST") == "1") {
+      applicationId = "com.edde746.plezy.feltest"
+    }
+    buildConfigField("boolean", "NATIVE_FEL", (System.getenv("PLEZY_FEL_TEST") == "1").toString())
     minSdk = 25 // Fire OS 6.x (API 25); the mpv-android AAR shares the same floor
     targetSdk = flutter.targetSdkVersion
     versionCode = flutter.versionCode
@@ -327,6 +331,8 @@ android {
       }
     }
   }
+
+  buildFeatures { buildConfig = true }
 
   externalNativeBuild {
     cmake {

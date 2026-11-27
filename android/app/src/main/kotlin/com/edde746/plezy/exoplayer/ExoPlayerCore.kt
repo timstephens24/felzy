@@ -756,7 +756,9 @@ class ExoPlayerCore(private val activity: Activity) :
             extractor is MatroskaExtractor -> {
               val assExtractor = ZlibMatroskaExtractor(subtitleParserFactory, handler)
               val inner = if (doviEnabled) {
-                DoviExtractorWrapper(assExtractor, currentDvMode) { level, prefix, message ->
+                DoviExtractorWrapper(assExtractor, currentDvMode,
+                  preserveNativeFel = !dv7RetryAttempted && debugDvModeOverride == null && NativeFelBridge.enabled(activity)
+                ) { level, prefix, message ->
                   emitLog(level, prefix, message)
                 }.also {
                   activeDoviMkvWrapper = it
@@ -1712,7 +1714,7 @@ class ExoPlayerCore(private val activity: Activity) :
       emitLog("debug", "dv-fallback", "Skipping DV conversion retry for $reason: native/disabled mode is forced")
       return false
     }
-    if (dvMode != DvConversionMode.DISABLED) {
+    if (dvMode != DvConversionMode.DISABLED && !NativeFelBridge.failed && !NativeFelBridge.enabled(activity)) {
       emitLog("debug", "dv-fallback", "Skipping DV conversion retry for $reason: conversion already active ($dvMode)")
       return false
     }

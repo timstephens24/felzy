@@ -1,0 +1,26 @@
+package com.edde746.plezy.exoplayer
+
+import android.content.Context
+import android.os.Build
+import com.edde746.plezy.BuildConfig
+import java.io.File
+import java.nio.ByteBuffer
+
+/** Opt-in Cube 3 path. Never installs firmware, shells out to su, or starts another player. */
+internal object NativeFelBridge {
+  private val loaded = runCatching { System.loadLibrary("fel_bridge"); true }.getOrDefault(false)
+  @Volatile var failed = false
+    private set
+
+  fun enabled(context: Context): Boolean = BuildConfig.NATIVE_FEL && loaded && !failed &&
+    Build.BOARD.equals("gazelle", ignoreCase = true) && Build.VERSION.SDK_INT >= 26 &&
+    !File(context.filesDir, "disable_native_fel").exists() &&
+    DoviBridge.displaySupportsDolbyVision(context) && runCatching { available() }.getOrDefault(false)
+
+  fun fail() { failed = true }
+  external fun available(): Boolean
+  external fun open(width: Int, height: Int): Long
+  external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int, pts: Long): Int
+  external fun flush(handle: Long)
+  external fun close(handle: Long)
+}

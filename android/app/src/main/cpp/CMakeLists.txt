@@ -19,6 +19,15 @@ else()
     target_link_libraries(dovi_bridge log)
 endif()
 
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    add_library(fel_bridge SHARED fel_bridge.cpp
+        dvfelplay/src/dvfelplay.cpp dvfelplay/src/felgpu.c)
+    target_compile_features(fel_bridge PRIVATE cxx_std_17)
+    target_include_directories(fel_bridge PRIVATE include dvfelplay/include dvfelplay/src)
+    target_link_libraries(fel_bridge PRIVATE dovi_static mediandk android EGL GLESv3 log dl m)
+    target_link_options(fel_bridge PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+endif()
+
 foreach(ffmpeg_library avcodec avutil swresample)
     add_library(${ffmpeg_library} SHARED IMPORTED)
     set_target_properties(${ffmpeg_library} PROPERTIES

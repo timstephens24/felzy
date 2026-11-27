@@ -28,7 +28,8 @@ import androidx.media3.extractor.TrackOutput
 class DoviConvertingTrackOutput(
   delegate: TrackOutput,
   private val dvMode: DvConversionMode = DvConversionMode.HEVC_STRIP,
-  private val emitLog: ((String, String, String) -> Unit)? = null
+  private val emitLog: ((String, String, String) -> Unit)? = null,
+  private val preserveNativeFel: Boolean = false
 ) : BufferedTransformingTrackOutput(delegate, INITIAL_BUFFER_SIZE) {
 
   companion object {
@@ -76,6 +77,11 @@ class DoviConvertingTrackOutput(
   private var outputIsProcessed = false
 
   override fun format(format: Format) {
+    if (preserveNativeFel && isDvProfile7Codec(format.codecs)) {
+      logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder")
+      delegate.format(format)
+      return
+    }
     if (!conversionActive) {
       val codecs = format.codecs
       if (isDvProfile7Codec(codecs)) {
