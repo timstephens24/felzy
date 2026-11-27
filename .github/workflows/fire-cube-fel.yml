@@ -2,6 +2,7 @@ name: Fire Cube native FEL test
 on:
   push:
     branches: [fire-cube-native-fel]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -64,10 +65,19 @@ jobs:
               assert libs and {name.split('/')[1] for name in libs} == {'armeabi-v7a'}, libs
               assert 'lib/armeabi-v7a/libfel_bridge.so' in libs
           PY
+      - name: Prepare named APK and checksum
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/app-plezy-fel.apk
+          cd dist
+          sha256sum app-plezy-fel.apk > app-plezy-fel.apk.sha256
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: plezy-fire-cube-fel-armeabi-v7a
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: |
+            dist/app-plezy-fel.apk
+            dist/app-plezy-fel.apk.sha256
           if-no-files-found: error
       - name: Upload test diagnostics on failure
         if: failure()
@@ -78,3 +88,50 @@ jobs:
             build/app/test-results/testDebugUnitTest/
             build/app/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
+
+  publish-release:
+    needs: android
+    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: plezy-fire-cube-fel-armeabi-v7a
+          path: dist
+      - name: Publish Plezy FEL release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: fel-build-${{ github.run_number }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_NUMBER: ${{ github.run_number }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          (cd dist && sha256sum --check app-plezy-fel.apk.sha256)
+          cat > release-notes.md <<EOF
+          Experimental Plezy FEL build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
+
+          Download **app-plezy-fel.apk** below. The application is **Plezy FEL**, package **com.timstephens24.plezy.feltest**, signed with this fork's persistent certificate.
+
+          [Installation and playback settings](https://github.com/$GH_REPO/blob/$RELEASE_SHA/docs/fire-cube-native-fel.md)
+
+          FEL playback has been tested with Plex using MKV and ST DL / DT DL P7 MP4 content. Emby and Jellyfin have not been tested with this fork's FEL playback.
+
+          Playback settings: **ExoPlayer**, **tunneled playback off**, **match content frame rate on**, **match content resolution on**, and **Dolby Vision Conversion: Auto**. Use original quality / Direct Play.
+
+          Built from commit $RELEASE_SHA. [Build and verification]($RELEASE_RUN_URL).
+
+          Credits: edde746 and the Plezy contributors; signde for Fire TV AV and the Cube 3 FEL integration; Team CoreELEC and djnice for the original libdvfelplay work. This is an independent fork.
+          EOF
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
+            test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
+            gh release upload "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Plezy FEL build $RELEASE_NUMBER" --notes-file release-notes.md --latest
+          else
+            gh release create "$RELEASE_TAG" dist/app-plezy-fel.apk dist/app-plezy-fel.apk.sha256 --repo "$GH_REPO" \
+              --target "$RELEASE_SHA" --title "Plezy FEL build $RELEASE_NUMBER" --notes-file release-notes.md --latest
+          fi

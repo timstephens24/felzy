@@ -20,19 +20,14 @@ A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL
 This fork builds **Plezy FEL for Android / Fire TV Cube 3**, as a debug-signed
 `armeabi-v7a` APK with package ID `com.timstephens24.plezy.feltest`.
 
-**[Download the current Plezy FEL test APK](https://github.com/timstephens24/plezy/actions/runs/46060966497/artifacts/15228903421)**
-
-[All Plezy FEL builds](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml?query=branch%3Afire-cube-native-fel)
-
-Open the latest successful run and download the `plezy-fire-cube-fel-armeabi-v7a`
-artifact. Unzip it and install `app-debug.apk` with `adb install -r app-debug.apk`.
-Future builds of this package use the same signing certificate and can update in place.
-The older `com.edde746.plezy.feltest` test package is a separate app and can be removed
-once you have moved to this package.
+**[Download Plezy FEL APK](https://github.com/timstephens24/plezy/releases/latest/download/app-plezy-fel.apk)**
 
 Native FEL requires compatible rooted Fire OS, signde's Fire TV AV module, a Dolby
-Vision display, and direct-play P7 FEL content. Select **ExoPlayer** and
-**Dolby Vision Conversion: Auto**. See [setup and test instructions](docs/fire-cube-native-fel.md).
+Vision display, and direct-play P7 FEL content. See the
+[installation and playback settings](docs/fire-cube-native-fel.md).
+
+**Testing status:** FEL playback has been verified with **Plex**. This fork's FEL
+playback has **not yet been tested with Emby or Jellyfin**.
 
 This fork does not publish the upstream store apps or desktop packages.
 
@@ -60,7 +55,7 @@ This fork does not publish the upstream store apps or desktop packages.
 ### <img src="assets/readme_icons/playback.svg" height="20" alt="" align="center" /> Playback
 - Wide codec support (HEVC, AV1, VP9, and more)
 - HDR and Dolby Vision[^hdr]
-- Native P7 FEL in MKV and single-track or vdep-linked dual-track MP4 on compatible rooted Fire TV Cube 3 with signde's module — [setup and testing](docs/fire-cube-native-fel.md)
+- Native P7 FEL in MKV and single-track or vdep-linked dual-track MP4 on compatible rooted Fire TV Cube 3 with signde's module — [installation and settings](docs/fire-cube-native-fel.md)
 - Direct play, or transcode presets from 240p/320 kbps to 1080p/20 Mbps
 - Multi-version switching with per-version file details
 - Full ASS/SSA subtitles with customizable styling

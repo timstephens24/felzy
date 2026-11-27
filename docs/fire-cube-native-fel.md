@@ -1,92 +1,90 @@
-# Cube 3 native FEL test build
+# Install Plezy FEL on Fire TV Cube 3
 
-The `fire-cube-fel.yml` workflow builds only Android ARMv7, debug-signed, as
-`com.timstephens24.plezy.feltest`. It installs alongside regular Plezy. Native FEL is
-compiled and enabled only with `PLEZY_FEL_TEST=1`; regular builds retain their
-existing behavior and API 25 minimum. The test build requires API 26.
+Plezy FEL adds native Dolby Vision Profile 7 Full Enhancement Layer playback to
+Plezy's built-in Android ExoPlayer backend. Playback stays inside the app.
 
-## Prerequisites
+## Requirements
 
-Use a rooted Fire TV Cube 3 (Gazelle), a Dolby Vision display, and the matching
-[Fire TV AV module](https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md).
-Install/configure that module separately and reboot as its documentation requires.
-Plezy does not install a kernel module, request root, or require a package allowlist.
-The module supplies the tested `debug.dvfp.*` buffer/seek settings described in
-[signde's port notes](https://github.com/signde/vlc-fel-android/blob/gazelle-fel/docs/gazelle-port.md).
+- A **rooted Fire TV Cube 3 (Gazelle)** running compatible Fire OS.
+- The matching [signde Fire TV AV module](https://github.com/signde/firetv-passthrough), installed and active.
+- A Dolby Vision-capable display and HDMI connection.
+- Original-quality / Direct Play P7 FEL content from the media server.
 
-## Test
+Install the Fire TV AV module separately and reboot as its instructions require.
+Plezy FEL does not install the module or request a player root grant. See the
+[module's FEL interface documentation](https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md)
+for compatible-player requirements.
 
-1. Download and unzip the Actions artifact. Connect ADB and install:
-   `adb install -r app-debug.apk`.
-2. Launch the separate test app, sign in, choose Plezy's built-in ExoPlayer backend,
-   and use original quality/direct play. Start with a known single-track Profile 7
-   FEL MKV or single-track dual-layer MP4. Confirm the server reports Direct Play,
-   with no video transcoding.
-   For the red diagnostic use `FEL TEST ST DL P7 CMV2.9 4000nits V3.mp4` or
-   `FEL TEST ST DL P7 CMV4.0 4000nits V3.mp4`. The classic MP4 `DT DL` version is
-   also supported when its EL track explicitly references its BL track with
-   `tref/vdep`. Plezy combines matching timestamps before native FEL processing.
-   Select **ExoPlayer** and **Dolby Vision Conversion: Auto**. Forced conversion
-   modes and the older Native/disabled override bypass this opt-in FEL path.
-3. Capture logs while playing:
-   `adb logcat -v threadtime PlezyNativeFel:I dvfelplay:I ExoPlayerCore:I '*:S'`.
-   Expect preservation of P7 at extraction, `Native P7 FEL` in playback diagnostics,
-   a successful native session, and the hardware EL decoder. The codec transport
-   advertises P8 capability, as VLC does, but the samples retain original P7 RPUs.
-4. Use a known FEL diagnostic clip with visible enhancement-only content. A TV
-   Dolby Vision badge alone does not prove FEL reconstruction. Check the module's
-   pairing diagnostics as well as the picture. On stop, Plezy logs EL input/output,
-   decoded and overflow counts. Those counts show EL decoding, not proof that every
-   displayed frame was composed.
-5. Test pause/resume, repeated forward/backward seeks, a chapter jump, stop/reopen,
-   and a second title. Test both 24 fps and a 60 fps FEL clip. Check A/V sync and
-   that a later player can acquire the helper after Plezy stops.
-6. Compare the compatibility path by stopping playback and running:
-   `adb shell run-as com.timstephens24.plezy.feltest touch files/disable_native_fel`.
-   Force-stop/relaunch the test app and replay the clip. It should use Plezy's
-   existing automatic P7 conversion/HEVC path. Remove the file with
-   `adb shell run-as com.timstephens24.plezy.feltest rm files/disable_native_fel`
-   and restart to re-enable. Native startup/filter failure also disables native
-   FEL for the rest of that process and retries compatibility playback once.
-7. Test a P7 MEL title, P8, HDR10, and SDR title. Non-FEL first access units retry
-   compatibility playback; P8/HDR10/SDR do not acquire a native FEL session.
+**Currently tested with Plex only.** FEL playback has been verified on a rooted
+Cube 3 with P7 MKV, ST DL P7 CMV2.9 and CMV4.0 MP4, and DT DL P7 CMV4.0 MP4
+diagnostic content. FEL playback through **Emby and Jellyfin has not yet been tested**.
 
-## Scope and implementation
+## Install
 
-The MKV and MP4 extractors mark single-track P7 native candidates. Media3 converts
-MP4 NAL length prefixes to Annex B before the native codec adapter sees them.
-The diagnostic MP4s' empty hvcC arrays are supported: HEVC parameter sets arrive
-in-band and no synthetic dvcC record is submitted as HEVC csd-0.
-For classic dual-track MP4, Plezy reads the explicit `tref/vdep` relationship from
-moov, hides the separate enhancement video track, pairs matching BL/EL timestamps
-in BL decode order, and wraps raw EL NALs as type 63 while retaining original RPUs.
-Ambiguous relationships and encrypted tracks remain on the compatibility path.
-Pairing memory is bounded and mismatched timestamps are rejected. Dual-track
-fragmented MP4 is not supported by this merger.
-EL survives extractor buffering;
-the codec adapter probes Annex-B FEL, starts libdvfelplay before queueing the first
-BL picture, filters out EL for the BL decoder, and commits the exact codec PTS
-after accepted submission. Both layers flush together and helper ownership ends
-on codec release. Encrypted streams are excluded. Native-ready test builds disable
-tunneling so normal ExoPlayer scheduling owns video presentation.
+1. Download **[app-plezy-fel.apk from the latest release](https://github.com/timstephens24/plezy/releases/latest/download/app-plezy-fel.apk)**
+   to your computer. No artifact ZIP extraction is needed.
+2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
+   [Connect to Fire TV through ADB](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device)
+   instructions if needed, and approve the connection prompt on the TV.
+3. From the folder containing the APK, install it:
 
-If native startup fails, the normal in-app compatibility reload uses Plezy's
-existing libdovi P7-to-P8.1 or HEVC strip selection. No external player is launched.
-Runtime picture correctness and seek continuity require testing on the Cube;
-compilation and unit tests cannot establish hardware FEL reconstruction.
+   ```sh
+   adb install -r app-plezy-fel.apk
+   ```
 
-## Package and signing
+4. Open **Plezy FEL** on the Cube and connect your Plex server.
+5. Apply the settings below before starting playback.
 
-The current package is `com.timstephens24.plezy.feltest`, labelled **Plezy FEL**.
-It installs separately from both regular Plezy and the old `com.edde746.plezy.feltest`
-test package. After installing this package once, future CI APKs update with
-`adb install -r app-debug.apk` without clearing settings.
+The package is **`com.timstephens24.plezy.feltest`**, labelled **Plezy FEL**. It
+installs separately from regular Plezy. The older `com.edde746.plezy.feltest`
+test package is also a separate app and can be removed after setting up this one.
+Settings from that older package are not transferred automatically.
 
-CI restores a dedicated persistent PKCS12 key from this fork's
-`FEL_TEST_KEYSTORE_BASE64` Actions secret. Private key material is not committed.
-The certificate fingerprint is pinned in `android/app/feltest-signing.sha256` and
-verified against every APK. The local backup is under
-`%LOCALAPPDATA%/PlezyFEL/signing/`; do not replace the key when rebuilding.
-For a local build set `PLEZY_FEL_TEST=1` and `PLEZY_FEL_KEYSTORE_PATH` to that PKCS12
-file (alias `androiddebugkey`, store/key password `android`). A developer's own
-different key cannot update the APK signed by this fork's key.
+## Playback settings
+
+In **Video Playback**, use:
+
+| Setting | Value |
+| --- | --- |
+| Player backend | **ExoPlayer** |
+| Tunneled playback / tunnel mode | **Off** |
+| Match content frame rate | **On** |
+| Match content resolution | **On** |
+| Dolby Vision Conversion | **Auto** |
+| Streaming quality | **Original / Direct Play** |
+
+**Auto activates this fork's native FEL path when it is available.** The older
+Native/disabled override bypasses this integration. Forced P7-to-P8.1 and
+P7-to-HEVC modes discard the enhancement layer.
+
+Confirm the server reports **Direct Play**. Video transcoding can remove the
+enhancement layer needed for FEL playback.
+
+## Supported content
+
+- Single-track P7 FEL MKV.
+- Single-track, dual-layer P7 FEL MP4, including the CMV2.9 and CMV4.0 diagnostics.
+- Classic dual-track P7 MP4 with an explicit `tref/vdep` link between the EL and
+  BL tracks, including the DT DL P7 CMV4.0 diagnostic.
+
+Dual-track fragmented MP4, ambiguous track relationships, and encrypted tracks
+are not supported by the native dual-track merger. Compatibility playback remains
+available when native FEL cannot be used.
+
+## Update an existing installation
+
+Download the new **app-plezy-fel.apk** from Releases and install it with the same
+command:
+
+```sh
+adb install -r app-plezy-fel.apk
+```
+
+Release APKs for `com.timstephens24.plezy.feltest` use the same persistent signing
+certificate, so updates retain the app's settings and sign-ins. There is no need
+to uninstall between builds of this package.
+
+The public certificate fingerprint is pinned in
+[`android/app/feltest-signing.sha256`](../android/app/feltest-signing.sha256).
+CI verifies the package, label, native FEL library, ARMv7 ABI, and signing
+certificate before publishing each APK to this fork's Releases.
