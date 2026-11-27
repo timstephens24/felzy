@@ -40,13 +40,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
+          BASE_VERSION=$(cat FELZY_VERSION)
+          [[ "$BASE_VERSION" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid development version' >&2; exit 1; }
+          SERIES=${BASE_VERSION%.*}
           RELEASES=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
-          TAG=$(jq -r --arg sha "$RELEASE_SHA" '.[][] | select(.target_commitish == $sha) | .tag_name | select(test("^v0[.]0[.][0-9]+$"))' <<< "$RELEASES" | head -1)
+          TAG=$(jq -r --arg sha "$RELEASE_SHA" '.[][] | select(.target_commitish == $sha) | .tag_name | select(test("^v0[.][0-9]+[.][0-9]+$"))' <<< "$RELEASES" | head -1)
           if [ -z "$TAG" ]; then
-            PREVIOUS=$(jq -r '.[][] | .tag_name | select(test("^v0[.]0[.][0-9]+$"))' <<< "$RELEASES" | sort -V | tail -1)
-            PATCH=1
-            if [ -n "$PREVIOUS" ]; then PATCH=$(( ${PREVIOUS##*.} + 1 )); fi
-            TAG="v0.0.$PATCH"
+            PREVIOUS=$(jq -r --arg prefix "v$SERIES." '.[][] | .tag_name | select(test("^v0[.][0-9]+[.][0-9]+$")) | select(startswith($prefix))' <<< "$RELEASES" | sort -V | tail -1)
+            PATCH=${BASE_VERSION##*.}
+            if [ -n "$PREVIOUS" ] && (( ${PREVIOUS##*.} >= PATCH )); then PATCH=$(( ${PREVIOUS##*.} + 1 )); fi
+            TAG="v$SERIES.$PATCH"
           fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Deep links and app identity tests
@@ -69,11 +72,14 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm
       - name: Verify test package, native FEL library, ABI and signing
         shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
         run: |
           APK=build/app/outputs/flutter-apk/app-debug.apk
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/aapt" dump badging "$APK" > badging.txt
           grep -F "package: name='com.timstephens24.felzy'" badging.txt
+          grep -F "versionName='$EXPECTED_VERSION'" badging.txt
           grep -F "application-label:'Felzy'" badging.txt
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee signing.txt
           grep -F 'CN=Android Debug' signing.txt

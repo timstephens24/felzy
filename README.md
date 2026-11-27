@@ -22,8 +22,8 @@ This fork builds **Felzy for Android / Fire TV Cube 3**, as a debug-signed
 
 **[Download Felzy development releases](https://github.com/timstephens24/felzy/releases)**
 
-Felzy is being rebranded in stages. Development prereleases start at **0.0.1**
-and increment with each published build. Service migration is still in
+Felzy is being rebranded in stages. Development prereleases use **0.x.y**
+versions, currently **0.1.0**, with automatic patch increments. Service migration is still in
 progress; **1.0.0** is reserved for the completed migration. Older Plezy FEL releases
 use a different application ID.
 

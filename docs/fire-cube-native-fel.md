@@ -22,7 +22,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 ## Install
 
 1. Open **[Releases](https://github.com/timstephens24/felzy/releases)** and download
-   `app-felzy.apk` from the newest **Felzy 0.0.x** prerelease. These development
+   `app-felzy.apk` from the newest **Felzy 0.x.y** prerelease. These development
    builds precede the completed **1.0.0** migration; service migration is still
    in progress.
 2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
@@ -89,4 +89,5 @@ The public certificate fingerprint is pinned in
 [`android/app/feltest-signing.sha256`](../android/app/feltest-signing.sha256).
 CI verifies the package, label, native FEL library, ARMv7 ABI, and signing
 certificate before uploading each APK. Successful builds publish incrementing
-**0.0.x prereleases** during the staged rebrand.
+**0.x.y prereleases** during the staged rebrand. `FELZY_VERSION` sets the minimum
+version for the current series; subsequent published builds increment its patch version.
