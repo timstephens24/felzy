@@ -30,7 +30,22 @@ jobs:
         run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked
       - name: Android playback unit tests
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm
+      - name: Verify test package, native FEL library, ABI and signing
+        shell: bash
+        run: |
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.edde746.plezy.feltest'"
+          "$TOOLS/apksigner" verify --print-certs "$APK" | tee signing.txt
+          grep -F 'CN=Android Debug' signing.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:
+              libs = [name for name in apk.namelist() if name.startswith('lib/')]
+              assert libs and {name.split('/')[1] for name in libs} == {'armeabi-v7a'}, libs
+              assert 'lib/armeabi-v7a/libfel_bridge.so' in libs
+          PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: plezy-fire-cube-fel-armeabi-v7a

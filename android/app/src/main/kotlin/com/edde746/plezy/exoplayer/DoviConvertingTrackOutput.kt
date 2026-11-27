@@ -77,9 +77,16 @@ class DoviConvertingTrackOutput(
   private var outputIsProcessed = false
 
   override fun format(format: Format) {
-    if (preserveNativeFel && isDvProfile7Codec(format.codecs)) {
+    if (preserveNativeFel && format.drmInitData == null && isDvProfile7Codec(format.codecs)) {
       logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder")
-      delegate.format(format)
+      // Match the Cube VLC integration: configure the DV decoder with its P8
+      // capability, but keep original P7 RPUs and EL samples for native composition.
+      val level = format.codecs?.split('.')?.getOrNull(2)?.toIntOrNull() ?: 6
+      delegate.format(format.buildUpon()
+        .setCodecs("dvhe.08.%02d".format(level))
+        .setCustomData(NativeFelStream(format))
+        .setInitializationData(stripInitializationData(format.initializationData) + buildDv81ConfigRecord(level))
+        .build())
       return
     }
     if (!conversionActive) {

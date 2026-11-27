@@ -306,6 +306,7 @@ android {
     applicationId = "com.edde746.plezy"
     if (System.getenv("PLEZY_FEL_TEST") == "1") {
       applicationId = "com.edde746.plezy.feltest"
+      ndk { abiFilters += "armeabi-v7a" }
     }
     buildConfigField("boolean", "NATIVE_FEL", (System.getenv("PLEZY_FEL_TEST") == "1").toString())
     minSdk = if (System.getenv("PLEZY_FEL_TEST") == "1") 26 else 25

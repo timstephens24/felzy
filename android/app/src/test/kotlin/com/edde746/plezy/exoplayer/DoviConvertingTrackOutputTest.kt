@@ -97,6 +97,9 @@ class DoviConvertingTrackOutputTest {
       0, 0, 0, 1, 0x7e, 1, 0x26, 1, 5)
     feed(output, sample, 0)
     assertArrayEquals(sample, delegate.samples.single())
+    assertEquals("dvhe.08.06", delegate.formats.single().codecs)
+    assertTrue(delegate.formats.single().customData is NativeFelStream)
+    assertEquals("dvhe.07.06", (delegate.formats.single().customData as NativeFelStream).originalFormat.codecs)
     assertTrue(!output.conversionActive)
   }
 
@@ -142,9 +145,10 @@ class DoviConvertingTrackOutputTest {
 
   private class RecordingTrackOutput : TrackOutput {
     val samples = mutableListOf<ByteArray>()
+    val formats = mutableListOf<Format>()
     private val pending = ByteArrayOutputStream()
 
-    override fun format(format: Format) = Unit
+    override fun format(format: Format) { formats.add(format) }
 
     override fun sampleData(
       input: DataReader,

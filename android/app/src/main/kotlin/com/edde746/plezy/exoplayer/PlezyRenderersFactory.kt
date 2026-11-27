@@ -107,10 +107,9 @@ class PlezyRenderersFactory(context: Context) : DefaultRenderersFactory(context)
       MediaCodecVideoRenderer.Builder(context)
         .setCodecAdapterFactory { configuration ->
           val delegate = codecAdapterFactory.createAdapter(configuration)
-          val codecs = configuration.format.codecs.orEmpty().lowercase()
-          if (NativeFelBridge.enabled(context) && configuration.crypto == null &&
-            (codecs.startsWith("dvhe.07.") || codecs.startsWith("dvh1.07."))) {
-            if (configuration.codecInfo.codecMimeType != MimeTypes.VIDEO_DOLBY_VISION) {
+          if (configuration.format.customData is NativeFelStream) {
+            if (!NativeFelBridge.enabled(context) || configuration.crypto != null ||
+              configuration.codecInfo.codecMimeType != MimeTypes.VIDEO_DOLBY_VISION) {
               delegate.release()
               NativeFelBridge.fail()
               throw java.io.IOException("Native FEL requires a Dolby Vision base-layer decoder")

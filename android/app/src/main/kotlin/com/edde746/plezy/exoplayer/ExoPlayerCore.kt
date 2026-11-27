@@ -755,7 +755,7 @@ class ExoPlayerCore(private val activity: Activity) :
           when {
             extractor is MatroskaExtractor -> {
               val assExtractor = ZlibMatroskaExtractor(subtitleParserFactory, handler)
-              val inner = if (doviEnabled) {
+              val inner = if (doviEnabled || NativeFelBridge.enabled(activity)) {
                 DoviExtractorWrapper(assExtractor, currentDvMode,
                   preserveNativeFel = !dv7RetryAttempted && debugDvModeOverride == null && NativeFelBridge.enabled(activity)
                 ) { level, prefix, message ->
@@ -1606,6 +1606,7 @@ class ExoPlayerCore(private val activity: Activity) :
   private fun activeDoviTrackOutput(): DoviConvertingTrackOutput? = activeDoviMkvWrapper?.doviTrackOutput ?: activeDoviMp4Wrapper?.doviTrackOutput
 
   private fun dolbyVisionProfile(format: Format?): Int? {
+    if (format?.customData is NativeFelStream) return 7
     val codecs = format?.codecs?.lowercase() ?: return null
     return DV_CODEC_PROFILE_REGEX.find(codecs)?.groupValues?.getOrNull(1)?.toIntOrNull()
   }
@@ -1620,6 +1621,8 @@ class ExoPlayerCore(private val activity: Activity) :
     val mimeType = format?.sampleMimeType
 
     val (path, reason) = when {
+      format?.customData is NativeFelStream ->
+        "Native P7 FEL" to "Original P7 RPU and EL are retained for Cube 3 hardware composition"
       sourceProfile == 7 && dvMode == DvConversionMode.DV81 ->
         "P7 -> P8.1" to "Profile 7 conversion is active; RPU metadata is converted to Profile 8.1"
       sourceProfile == 7 && dvMode == DvConversionMode.HEVC_STRIP ->
@@ -2694,6 +2697,7 @@ class ExoPlayerCore(private val activity: Activity) :
     val player = exoPlayer ?: return null
     val audioDelayActive = (renderersFactory?.audioDelayUs?.get() ?: 0L) != 0L
     return tunnelingUserEnabled &&
+      !NativeFelBridge.enabled(activity) &&
       !DeviceQuirks.hasUnreliableTunneledPlayback(contentFrameRate) &&
       (player.playbackParameters.speed == 1f) &&
       !tunnelingDisabledForCodec &&
