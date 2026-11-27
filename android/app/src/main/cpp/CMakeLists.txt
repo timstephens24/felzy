@@ -19,7 +19,8 @@ else()
     target_link_libraries(dovi_bridge log)
 endif()
 
-if(ANDROID_ABI STREQUAL "armeabi-v7a")
+option(PLEZY_NATIVE_FEL "Build experimental Cube 3 FEL integration" OFF)
+if(PLEZY_NATIVE_FEL AND ANDROID_ABI STREQUAL "armeabi-v7a")
     add_library(fel_bridge SHARED fel_bridge.cpp
         dvfelplay/src/dvfelplay.cpp dvfelplay/src/felgpu.c)
     target_compile_features(fel_bridge PRIVATE cxx_std_17)

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <cstring>
+#include <android/log.h>
 #include "dvfelplay/include/dvfelplay.h"
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -16,7 +17,7 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_open(JNIEnv*, jobject, jint w, 
 // The SC2/Gazelle library preserves the original P7 RPU and queues native UVM EL images.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_edde746_plezy_exoplayer_NativeFelBridge_filter(JNIEnv* env, jobject, jlong handle,
-    jobject buffer, jint offset, jint size, jlong pts) {
+    jobject buffer, jint offset, jint size) {
   auto* base = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
   const auto capacity = env->GetDirectBufferCapacity(buffer);
   auto* h = reinterpret_cast<dvfp*>(handle);
@@ -28,8 +29,27 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_filter(JNIEnv* env, jobject, jl
     return -1;
   }
   memmove(base + offset, out, length);
-  dvfp_commit(h, pts);
   return static_cast<jint>(length);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_edde746_plezy_exoplayer_NativeFelBridge_probeFel(JNIEnv* env, jobject,
+    jobject buffer, jint offset, jint size) {
+  const auto* base = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
+  auto capacity = env->GetDirectBufferCapacity(buffer);
+  if (!base || offset < 0 || size < 0 || offset + int64_t(size) > capacity) return false;
+  dvfp_rpu_info info{};
+  return dvfp_probe(base + offset, size, &info) == 0 && info.profile == 7 &&
+      info.el_type == DVFP_EL_FEL && info.has_el;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_edde746_plezy_exoplayer_NativeFelBridge_commit(JNIEnv*, jobject, jlong h, jlong pts) {
+  dvfp_commit(reinterpret_cast<dvfp*>(h), pts);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_edde746_plezy_exoplayer_NativeFelBridge_drop(JNIEnv*, jobject, jlong h) {
+  dvfp_drop(reinterpret_cast<dvfp*>(h));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -38,5 +58,10 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_flush(JNIEnv*, jobject, jlong h
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_edde746_plezy_exoplayer_NativeFelBridge_close(JNIEnv*, jobject, jlong h) {
+  dvfp_stats stats{};
+  dvfp_get_stats(reinterpret_cast<dvfp*>(h), &stats);
+  __android_log_print(ANDROID_LOG_INFO, "PlezyNativeFel", "Closing FEL: EL inputs=%llu outputs=%llu decoded=%llu overflow=%llu",
+      (unsigned long long)stats.el_inputs, (unsigned long long)stats.el_outputs,
+      (unsigned long long)stats.el_decoded, (unsigned long long)stats.el_overflow);
   dvfp_close(reinterpret_cast<dvfp*>(h));
 }

@@ -105,7 +105,19 @@ class PlezyRenderersFactory(context: Context) : DefaultRenderersFactory(context)
     if (index < 0) return
     out[index] = DvSanitizingVideoRenderer(
       MediaCodecVideoRenderer.Builder(context)
-        .setCodecAdapterFactory(codecAdapterFactory)
+        .setCodecAdapterFactory { configuration ->
+          val delegate = codecAdapterFactory.createAdapter(configuration)
+          val codecs = configuration.format.codecs.orEmpty().lowercase()
+          if (NativeFelBridge.enabled(context) && configuration.crypto == null &&
+            (codecs.startsWith("dvhe.07.") || codecs.startsWith("dvh1.07."))) {
+            if (configuration.codecInfo.codecMimeType != MimeTypes.VIDEO_DOLBY_VISION) {
+              delegate.release()
+              NativeFelBridge.fail()
+              throw java.io.IOException("Native FEL requires a Dolby Vision base-layer decoder")
+            }
+            NativeFelCodecAdapter(delegate, configuration.format)
+          } else delegate
+        }
         .setMediaCodecSelector(mediaCodecSelector)
         .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
         .setEnableDecoderFallback(enableDecoderFallback)
@@ -113,8 +125,7 @@ class PlezyRenderersFactory(context: Context) : DefaultRenderersFactory(context)
         .setEventListener(eventListener)
         .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
       forceSetOutputSurfaceWorkaround,
-      videoDiagnosticsLogger,
-      { NativeFelBridge.enabled(context) }
+      videoDiagnosticsLogger
     )
   }
 
@@ -513,33 +524,10 @@ internal class SubtitleDelayRenderer(
 internal class DvSanitizingVideoRenderer(
   builder: Builder,
   private val forceSetOutputSurfaceWorkaround: Boolean,
-  private val log: ((String, String, String) -> Unit)?,
-  private val nativeFelAllowed: () -> Boolean = { false }
+  private val log: ((String, String, String) -> Unit)?
 ) : MediaCodecVideoRenderer(builder) {
 
   private val sanitizer = DvBitstreamSanitizer()
-  private var felHandle = 0L
-  private var felFormat: Format? = null
-
-  private fun closeFel() {
-    if (felHandle != 0L) NativeFelBridge.close(felHandle)
-    felHandle = 0L
-    felFormat = null
-  }
-
-  override fun onCodecReleased(name: String) {
-    closeFel()
-    super.onCodecReleased(name)
-  }
-
-  override fun onDisabled() {
-    try { super.onDisabled() } finally { closeFel() }
-  }
-
-  override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
-    if (felHandle != 0L && sampleStreamIsResetToKeyFrame) NativeFelBridge.flush(felHandle)
-    super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
-  }
 
   private var stripHdr10PlusSei = false
   private var stripDvRpu = false
@@ -579,10 +567,6 @@ internal class DvSanitizingVideoRenderer(
   ) {
     super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
     val codecs = configuration.format.codecs?.lowercase() ?: ""
-    felFormat = configuration.format.takeIf {
-      nativeFelAllowed() && (codecs.startsWith("dvhe.07.") || codecs.startsWith("dvh1.07.")) &&
-        configuration.codecInfo.codecMimeType == MimeTypes.VIDEO_DOLBY_VISION
-    }
     val dvHevcFormat = configuration.format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION &&
       (codecs.startsWith("dvhe.") || codecs.startsWith("dvh1."))
     val codecMimeType = configuration.codecInfo.codecMimeType
@@ -603,26 +587,6 @@ internal class DvSanitizingVideoRenderer(
   }
 
   override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
-    val candidate = felFormat
-    if (candidate != null && !buffer.isEncrypted) {
-      val data = buffer.data
-      if (data != null && data.hasRemaining()) {
-        if (felHandle == 0L) {
-          felHandle = NativeFelBridge.open(candidate.width, candidate.height)
-          log?.invoke("info", "dv-fel", "Native FEL session open: ${felHandle != 0L}")
-        }
-        val length = if (felHandle != 0L) NativeFelBridge.filter(
-          felHandle, data, data.position(), data.remaining(), buffer.timeUs
-        ) else -1
-        if (length < 0) {
-          NativeFelBridge.fail()
-          closeFel()
-          throw createRendererException(IllegalStateException("Native FEL failed; retry compatibility path"),
-            candidate, androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED)
-        }
-        data.limit(data.position() + length)
-      }
-    }
     if (stripHdr10PlusSei || stripDvRpu) {
       val data = buffer.data
       if (data != null && data.hasRemaining() && !buffer.isEncrypted) {

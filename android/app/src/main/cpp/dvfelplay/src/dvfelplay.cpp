@@ -2632,6 +2632,18 @@ static bool ModuleVersionAtLeast(const std::string& value, const std::string& mi
 
 int dvfp_available(void)
 {
+  // The Fire TV AV module exposes the version through INFO without claiming
+  // ownership; it need not register a Linux module named "dvfel" in sysfs.
+  if (UsesHardwareComposer())
+  {
+    const int fd = open(DevicePath().c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0) return 0;
+    dvfel_sc2_info info{};
+    const bool ok = ioctl(fd, DVFEL_IOC_SC2_INFO, &info) == 0;
+    close(fd);
+    info.version[sizeof(info.version) - 1] = '\0';
+    return ok && ModuleVersionAtLeast(info.version, MIN_MODULE_SC2);
+  }
   const std::string v = ReadLine("/sys/module/dvfel/version");
   // versions are dates with an optional numeric revision
   if (UsesHardwareComposer()) // the Dolby Vision core composes: no GPU buffers (ION)

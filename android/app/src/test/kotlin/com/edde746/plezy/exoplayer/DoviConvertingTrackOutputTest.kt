@@ -87,6 +87,30 @@ class DoviConvertingTrackOutputTest {
     assertTrue(messages.none { it.startsWith("Bad supplemental sample") })
   }
 
+  @Test
+  fun nativeFelPreservesOriginalRpuAndEnhancementLayerBeforeCompatibilityConversion() {
+    val delegate = RecordingTrackOutput()
+    val output = DoviConvertingTrackOutput(delegate, DvConversionMode.DV81, preserveNativeFel = true)
+    activateProfile7(output)
+    val sample = byteArrayOf(0, 0, 0, 1, 0x26, 1, 9,
+      0, 0, 0, 1, 0x7c, 1, 7, 8, 9,
+      0, 0, 0, 1, 0x7e, 1, 0x26, 1, 5)
+    feed(output, sample, 0)
+    assertArrayEquals(sample, delegate.samples.single())
+    assertTrue(!output.conversionActive)
+  }
+
+  @Test
+  fun compatibilityModeStillStripsRpuAndEnhancementLayer() {
+    val delegate = RecordingTrackOutput()
+    val output = DoviConvertingTrackOutput(delegate, DvConversionMode.HEVC_STRIP)
+    activateProfile7(output)
+    val base = byteArrayOf(0, 0, 0, 1, 0x26, 1, 9)
+    feed(output, base + byteArrayOf(0, 0, 0, 1, 0x7c, 1, 7,
+      0, 0, 0, 1, 0x7e, 1, 0x26, 1, 5), 0)
+    assertArrayEquals(base, delegate.samples.single())
+  }
+
   private fun activateProfile7(output: TrackOutput) {
     output.format(
       Format.Builder()

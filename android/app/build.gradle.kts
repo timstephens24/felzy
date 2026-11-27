@@ -308,7 +308,7 @@ android {
       applicationId = "com.edde746.plezy.feltest"
     }
     buildConfigField("boolean", "NATIVE_FEL", (System.getenv("PLEZY_FEL_TEST") == "1").toString())
-    minSdk = 25 // Fire OS 6.x (API 25); the mpv-android AAR shares the same floor
+    minSdk = if (System.getenv("PLEZY_FEL_TEST") == "1") 26 else 25
     targetSdk = flutter.targetSdkVersion
     versionCode = flutter.versionCode
     versionName = flutter.versionName
@@ -318,6 +318,7 @@ android {
       cmake {
         arguments += listOf(
           "-DDOVI_ENABLE_LIBDOVI=ON",
+          "-DPLEZY_NATIVE_FEL=${if (System.getenv("PLEZY_FEL_TEST") == "1") "ON" else "OFF"}",
           "-DDOVI_LIBDOVI_PREBUILT_ROOT=${doviDir.absolutePath}",
           "-DMPV_FFMPEG_ROOT=${mpvFfmpegDevelopmentDir.absolutePath}"
         )

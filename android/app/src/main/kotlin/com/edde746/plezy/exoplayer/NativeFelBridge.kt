@@ -20,7 +20,10 @@ internal object NativeFelBridge {
   fun fail() { failed = true }
   external fun available(): Boolean
   external fun open(width: Int, height: Int): Long
-  external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int, pts: Long): Int
+  external fun probeFel(data: ByteBuffer, offset: Int, size: Int): Boolean
+  external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int): Int
+  external fun commit(handle: Long, pts: Long)
+  external fun drop(handle: Long)
   external fun flush(handle: Long)
   external fun close(handle: Long)
 }
