@@ -35,6 +35,7 @@ abstract final class CertificateTrust {
   static const Set<String> fixedEndpointDomains = {
     'plex.tv',
     'plezy.app',
+    'api.stephens.cc',
     'trakt.tv',
     'myanimelist.net',
     'anilist.co',

@@ -34,6 +34,8 @@
              (lib/services/plezy_server.dart:4);
              bugs.plezy.app: Sentry DSN (lib/main.dart:111). -->
         <domain includeSubdomains="true">plezy.app</domain>
+        <!-- Felzy OAuth proxy, log uploads and Discord posters. -->
+        <domain includeSubdomains="true">api.stephens.cc</domain>
         <!-- api.trakt.tv incl. /oauth/device/*, /oauth/token
              (lib/services/trakt/trakt_constants.dart:16,21-24). -->
         <domain includeSubdomains="true">trakt.tv</domain>
