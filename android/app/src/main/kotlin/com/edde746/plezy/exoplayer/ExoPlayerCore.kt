@@ -745,7 +745,7 @@ class ExoPlayerCore(private val activity: Activity) :
       val subtitleParserFactory = PgsSubtitleParserFactory(AssSubtitleParserFactory(handler))
 
       // Wrap extractors: replace MatroskaExtractor with the ASS+zlib+LATM
-      // variant, wrap MP4 extractors with the DV converter when enabled.
+      // variant, wrap MP4 extractors with DV conversion or native FEL preservation.
       // Reads this.dvMode each time (not captured) so DV7→8.1 retry can
       // change mode and reload without reinitializing the player.
       val wrappedExtractorsFactory = androidx.media3.extractor.ExtractorsFactory {
@@ -769,8 +769,11 @@ class ExoPlayerCore(private val activity: Activity) :
               // Wrap with approximate seeking for MKV files without Cues
               CuelessSeekExtractorWrapper(inner)
             }
-            doviEnabled && (extractor is Mp4Extractor || extractor is FragmentedMp4Extractor) -> {
-              DoviExtractorWrapper(extractor, currentDvMode) { level, prefix, message ->
+            (doviEnabled || NativeFelBridge.enabled(activity)) &&
+              (extractor is Mp4Extractor || extractor is FragmentedMp4Extractor) -> {
+              DoviExtractorWrapper(extractor, currentDvMode,
+                preserveNativeFel = !dv7RetryAttempted && debugDvModeOverride == null && NativeFelBridge.enabled(activity)
+              ) { level, prefix, message ->
                 emitLog(level, prefix, message)
               }.also {
                 activeDoviMp4Wrapper = it

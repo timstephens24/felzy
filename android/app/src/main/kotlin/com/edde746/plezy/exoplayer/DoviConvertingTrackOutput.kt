@@ -78,14 +78,19 @@ class DoviConvertingTrackOutput(
 
   override fun format(format: Format) {
     if (preserveNativeFel && format.drmInitData == null && isDvProfile7Codec(format.codecs)) {
-      logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder")
+      logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder " +
+        "(id=${format.id}, container=${format.containerMimeType}, mime=${format.sampleMimeType}, codecs=${format.codecs})")
       // Match the Cube VLC integration: configure the DV decoder with its P8
       // capability, but keep original P7 RPUs and EL samples for native composition.
       val level = format.codecs?.split('.')?.getOrNull(2)?.toIntOrNull() ?: 6
       delegate.format(format.buildUpon()
+        .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
         .setCodecs("dvhe.08.%02d".format(level))
         .setCustomData(NativeFelStream(format))
-        .setInitializationData(stripInitializationData(format.initializationData) + buildDv81ConfigRecord(level))
+        // CSD buffers must contain HEVC parameter sets, not a dvcC record.
+        // hev1 MP4 may have no out-of-band parameter sets at all: they arrive
+        // in the first access unit. The codec string supplies the DV profile.
+        .setInitializationData(stripInitializationData(format.initializationData))
         .build())
       return
     }

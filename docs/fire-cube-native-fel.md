@@ -20,7 +20,13 @@ The module supplies the tested `debug.dvfp.*` buffer/seek settings described in
    `adb install -r app-debug.apk`.
 2. Launch the separate test app, sign in, choose Plezy's built-in ExoPlayer backend,
    and use original quality/direct play. Start with a known single-track Profile 7
-   FEL MKV. Confirm the server reports Direct Play, with no video transcoding.
+   FEL MKV or single-track dual-layer MP4. Confirm the server reports Direct Play,
+   with no video transcoding.
+   For the red diagnostic use `FEL TEST ST DL P7 CMV2.9 4000nits V3.mp4` or
+   `FEL TEST ST DL P7 CMV4.0 4000nits V3.mp4`. The `DT DL` version stores BL and
+   EL in separate tracks and is not joined by this build.
+   Select **ExoPlayer** and **Dolby Vision Conversion: Auto**. Forced conversion
+   modes and the older Native/disabled override bypass this opt-in FEL path.
 3. Capture logs while playing:
    `adb logcat -v threadtime PlezyNativeFel:I dvfelplay:I ExoPlayerCore:I '*:S'`.
    Expect preservation of P7 at extraction, `Native P7 FEL` in playback diagnostics,
@@ -46,7 +52,12 @@ The module supplies the tested `debug.dvfp.*` buffer/seek settings described in
 
 ## Scope and implementation
 
-Only the MKV extractor marks native candidates. EL survives extractor buffering;
+The MKV and MP4 extractors mark single-track P7 native candidates. Media3 converts
+MP4 NAL length prefixes to Annex B before the native codec adapter sees them.
+The diagnostic MP4s' empty hvcC arrays are supported: HEVC parameter sets arrive
+in-band and no synthetic dvcC record is submitted as HEVC csd-0.
+Separate BL/EL video-track MP4s are outside this build's native scope.
+EL survives extractor buffering;
 the codec adapter probes Annex-B FEL, starts libdvfelplay before queueing the first
 BL picture, filters out EL for the BL decoder, and commits the exact codec PTS
 after accepted submission. Both layers flush together and helper ownership ends
