@@ -304,6 +304,7 @@ android {
 
   defaultConfig {
     applicationId = "com.edde746.plezy"
+    manifestPlaceholders["appLabel"] = if (System.getenv("PLEZY_FEL_TEST") == "1") "Plezy FEL" else "Plezy"
     if (System.getenv("PLEZY_FEL_TEST") == "1") {
       applicationId = "com.edde746.plezy.feltest"
       ndk {
