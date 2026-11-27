@@ -53,7 +53,7 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_probeFel(JNIEnv* env, jobject,
   if (!base || offset < 0 || size < 0 || offset + int64_t(size) > capacity) return false;
   dvfp_rpu_info info{};
   return dvfp_probe(base + offset, size, &info) == 0 && info.profile == 7 &&
-      info.el_type == DVFP_EL_FEL;
+      info.el_type == DVFP_EL_FEL && info.has_el;
 }
 
 extern "C" JNIEXPORT void JNICALL

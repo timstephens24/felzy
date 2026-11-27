@@ -24,7 +24,9 @@ internal class NativeFelCodecAdapter(
     try {
       val data = checkNotNull(delegate.getInputBuffer(index))
       if (handle == 0L) {
-        check(NativeFelBridge.probeFel(data, offset, size)) { "First P7 access unit is not Annex-B FEL" }
+        check(NativeFelBridge.probeFel(data, offset, size)) {
+          "Native FEL requires a single-track Annex-B access unit containing wrapped EL NALs"
+        }
         handle = NativeFelBridge.open(format.width, format.height)
         check(handle != 0L) { "FEL helper session unavailable" }
         Log.i("PlezyNativeFel", "Native P7 FEL session started: ${format.width}x${format.height}")
