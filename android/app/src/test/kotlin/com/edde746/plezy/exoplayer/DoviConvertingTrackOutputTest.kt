@@ -114,6 +114,14 @@ class DoviConvertingTrackOutputTest {
     assertArrayEquals(base, delegate.samples.single())
   }
 
+  @Test
+  fun nativeInitializationKeepsOnlyAnnexBEnhancementParameterSets() {
+    val base = byteArrayOf(0, 0, 0, 1, 0x40, 1, 5)
+    val enhancement = byteArrayOf(0, 0, 1, 0x7e, 1, 0x40, 1, 6)
+    val rpu = byteArrayOf(0, 0, 0, 1, 0x7c, 1, 9)
+    assertArrayEquals(enhancement, nativeFelInitialization(listOf(base + enhancement + rpu, byteArrayOf(1, 2, 3))))
+  }
+
   private fun activateProfile7(output: TrackOutput) {
     output.format(
       Format.Builder()

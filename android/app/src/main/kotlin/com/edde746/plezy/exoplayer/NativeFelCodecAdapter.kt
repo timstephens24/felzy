@@ -11,6 +11,10 @@ internal class NativeFelCodecAdapter(
   private val format: Format
 ) : MediaCodecAdapter by delegate {
   private var handle = 0L
+  private val initialization = nativeFelInitialization(
+    (format.customData as NativeFelStream).originalFormat.initializationData)
+  private val emptyInitialization = ByteArray(0)
+  private var needsInitialization = true
 
   override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
     if (size == 0 || flags and (MediaCodec.BUFFER_FLAG_CODEC_CONFIG or MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -25,10 +29,12 @@ internal class NativeFelCodecAdapter(
         check(handle != 0L) { "FEL helper session unavailable" }
         Log.i("PlezyNativeFel", "Native P7 FEL session started: ${format.width}x${format.height}")
       }
-      val length = NativeFelBridge.filter(handle, data, offset, size)
+      val length = NativeFelBridge.filter(handle, data, offset, size,
+        if (needsInitialization) initialization else emptyInitialization)
       check(length >= 0) { "FEL filtering failed" }
       delegate.queueInputBuffer(index, offset, length, presentationTimeUs, flags)
       NativeFelBridge.commit(handle, presentationTimeUs)
+      needsInitialization = false
     } catch (error: Exception) {
       if (handle != 0L) NativeFelBridge.drop(handle)
       NativeFelBridge.fail()
@@ -39,6 +45,7 @@ internal class NativeFelCodecAdapter(
 
   override fun flush() {
     if (handle != 0L) NativeFelBridge.flush(handle)
+    needsInitialization = true
     delegate.flush()
   }
 

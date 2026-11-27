@@ -9,6 +9,33 @@ import java.nio.ByteBuffer
 /** Decoder transport is P8-capable; actual AU RPUs remain original P7 for the Cube hardware core. */
 internal data class NativeFelStream(val originalFormat: androidx.media3.common.Format)
 
+/** Keep EL parameter sets from Matroska's Annex-B CodecPrivate data for the second decoder. */
+internal fun nativeFelInitialization(data: List<ByteArray>): ByteArray {
+  val output = java.io.ByteArrayOutputStream()
+  for (bytes in data) {
+    fun startCodeAt(i: Int): Int = when {
+      i + 3 < bytes.size && bytes[i] == 0.toByte() && bytes[i + 1] == 0.toByte() &&
+        bytes[i + 2] == 0.toByte() && bytes[i + 3] == 1.toByte() -> 4
+      i + 2 < bytes.size && bytes[i] == 0.toByte() && bytes[i + 1] == 0.toByte() &&
+        bytes[i + 2] == 1.toByte() -> 3
+      else -> 0
+    }
+    // dvcC/dvvC records are metadata, not Annex-B NALs.
+    if (startCodeAt(0) == 0) continue
+    var start = 0
+    while (start < bytes.size) {
+      val header = start + startCodeAt(start)
+      var end = header
+      while (end < bytes.size && startCodeAt(end) == 0) end++
+      if (header + 1 < end && (bytes[header].toInt() and 0x7e) shr 1 == 63) {
+        output.write(bytes, start, end - start)
+      }
+      start = end
+    }
+  }
+  return output.toByteArray()
+}
+
 /** Opt-in Cube 3 path. Never installs firmware, shells out to su, or starts another player. */
 internal object NativeFelBridge {
   private val loaded = runCatching { System.loadLibrary("fel_bridge"); true }.getOrDefault(false)
@@ -25,7 +52,7 @@ internal object NativeFelBridge {
   external fun available(): Boolean
   external fun open(width: Int, height: Int): Long
   external fun probeFel(data: ByteBuffer, offset: Int, size: Int): Boolean
-  external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int): Int
+  external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int, initialization: ByteArray): Int
   external fun commit(handle: Long, pts: Long)
   external fun drop(handle: Long)
   external fun flush(handle: Long)

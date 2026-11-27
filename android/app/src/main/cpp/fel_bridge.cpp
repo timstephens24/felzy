@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <cstring>
+#include <vector>
 #include <android/log.h>
 #include "dvfelplay/include/dvfelplay.h"
 
@@ -17,14 +18,26 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_open(JNIEnv*, jobject, jint w, 
 // The SC2/Gazelle library preserves the original P7 RPU and queues native UVM EL images.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_edde746_plezy_exoplayer_NativeFelBridge_filter(JNIEnv* env, jobject, jlong handle,
-    jobject buffer, jint offset, jint size) {
+    jobject buffer, jint offset, jint size, jbyteArray initialization) {
   auto* base = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
   const auto capacity = env->GetDirectBufferCapacity(buffer);
   auto* h = reinterpret_cast<dvfp*>(handle);
   if (!base || !h || offset < 0 || size < 0 || offset + int64_t(size) > capacity) return -1;
   const uint8_t* out = nullptr;
   size_t length = 0;
-  if (dvfp_filter(h, base + offset, size, &out, &length) < 0 || length > size_t(capacity - offset)) {
+  std::vector<uint8_t> input;
+  const auto prefixSize = env->GetArrayLength(initialization);
+  const uint8_t* in = base + offset;
+  size_t inputSize = size;
+  if (prefixSize > 0) {
+    input.resize(size_t(prefixSize) + size);
+    env->GetByteArrayRegion(initialization, 0, prefixSize, reinterpret_cast<jbyte*>(input.data()));
+    if (env->ExceptionCheck()) return -1;
+    memcpy(input.data() + prefixSize, in, size);
+    in = input.data();
+    inputSize = input.size();
+  }
+  if (dvfp_filter(h, in, inputSize, &out, &length) < 0 || length > size_t(capacity - offset)) {
     dvfp_drop(h);
     return -1;
   }
@@ -40,7 +53,7 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_probeFel(JNIEnv* env, jobject,
   if (!base || offset < 0 || size < 0 || offset + int64_t(size) > capacity) return false;
   dvfp_rpu_info info{};
   return dvfp_probe(base + offset, size, &info) == 0 && info.profile == 7 &&
-      info.el_type == DVFP_EL_FEL && info.has_el;
+      info.el_type == DVFP_EL_FEL;
 }
 
 extern "C" JNIEXPORT void JNICALL
