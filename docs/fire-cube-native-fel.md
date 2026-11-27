@@ -21,9 +21,10 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 
 ## Install
 
-1. Open the latest successful **[Felzy test build](https://github.com/timstephens24/plezy/actions/workflows/fire-cube-fel.yml)**,
-   download the `felzy-fire-cube-armeabi-v7a` artifact, and extract `app-felzy.apk`.
-   Public Felzy releases will follow the icon and service migration.
+1. Open **[Releases](https://github.com/timstephens24/plezy/releases)** and download
+   `app-felzy.apk` from the newest **Felzy 0.0.x** prerelease. These development
+   builds precede the completed **1.0.0** migration; icons and services are still
+   being migrated.
 2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
    [Connect to Fire TV through ADB](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device)
    instructions if needed, and approve the connection prompt on the TV.
@@ -73,7 +74,7 @@ available when native FEL cannot be used.
 
 ## Update an existing installation
 
-Download the new **app-felzy.apk** from a successful test build and install it with the same
+Download the new **app-felzy.apk** from a Felzy prerelease and install it with the same
 command:
 
 ```sh
@@ -87,5 +88,5 @@ to uninstall between builds of this package.
 The public certificate fingerprint is pinned in
 [`android/app/feltest-signing.sha256`](../android/app/feltest-signing.sha256).
 CI verifies the package, label, native FEL library, ARMv7 ABI, and signing
-certificate before uploading each APK. Release publishing is paused during the
-staged rebrand; the existing icon and upstream service configuration are unchanged.
+certificate before uploading each APK. Successful builds publish incrementing
+**0.0.x prereleases** during the staged rebrand.

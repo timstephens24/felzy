@@ -14,6 +14,8 @@ jobs:
     if: github.repository == 'timstephens24/plezy'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       PLEZY_FEL_TEST: '1'
     steps:
@@ -30,6 +32,23 @@ jobs:
           flutter-version: '3.47.1'
           cache: true
       - run: flutter pub get --enforce-lockfile --no-example
+      - name: Choose Felzy development version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          RELEASES=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
+          TAG=$(jq -r --arg sha "$RELEASE_SHA" '.[][] | select(.target_commitish == $sha) | .tag_name | select(test("^v0[.]0[.][0-9]+$"))' <<< "$RELEASES" | head -1)
+          if [ -z "$TAG" ]; then
+            PREVIOUS=$(jq -r '.[][] | .tag_name | select(test("^v0[.]0[.][0-9]+$"))' <<< "$RELEASES" | sort -V | tail -1)
+            PATCH=1
+            if [ -n "$PREVIOUS" ]; then PATCH=$(( ${PREVIOUS##*.} + 1 )); fi
+            TAG="v0.0.$PATCH"
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Deep links and app identity tests
         run: flutter test test/services/deep_links test/models/external_player_models_test.dart test/services/external_player_service_test.dart test/widgets/deep_link_dialog_test.dart test/services/jellyfin_auth_header_test.dart test/models/plex_config_test.dart
       - name: Restore persistent FEL test signing key
@@ -42,7 +61,7 @@ jobs:
           printf '%s' "$FEL_TEST_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/feltest-signing.p12"
           echo "PLEZY_FEL_KEYSTORE_PATH=$RUNNER_TEMP/feltest-signing.p12" >> "$GITHUB_ENV"
       - name: Build debug-signed ARMv7 test APK
-        run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked
+        run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked --build-name=${{ steps.version.outputs.version }} --build-number=${{ github.run_number }}
       - name: Android playback unit tests
         working-directory: android
         env:
@@ -93,8 +112,7 @@ jobs:
 
   publish-release:
     needs: android
-    # Keep intermediate rebranding builds as test artifacts until icons and services are migrated.
-    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel' && vars.FELZY_PUBLISH_RELEASES == 'true'
+    if: github.repository == 'timstephens24/plezy' && github.ref == 'refs/heads/fire-cube-native-fel'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,23 +127,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
+          RELEASE_VERSION: ${{ needs.android.outputs.version }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           (cd dist && sha256sum --check app-felzy.apk.sha256)
-          # Reuse the version on retries; otherwise increment the latest patch version.
-          RELEASE_TAG=$(gh api "repos/$GH_REPO/releases" --jq ".[] | select(.target_commitish == \"$RELEASE_SHA\") | .tag_name" | head -1)
-          if [ -z "$RELEASE_TAG" ]; then
-            PREVIOUS=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
-            if [[ "$PREVIOUS" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              RELEASE_TAG="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
-            else
-              echo "Latest release must have a semantic version: $PREVIOUS" >&2
-              exit 1
-            fi
-          fi
-          RELEASE_VERSION=${RELEASE_TAG#v}
+          RELEASE_TAG="v$RELEASE_VERSION"
           cat > release-notes.md <<EOF
           Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
+
+          Development prerelease: the name, application ID and URL scheme have changed. Icons and upstream service dependencies are still being migrated. Version 1.0.0 is reserved for the completed migration.
 
           Download **app-felzy.apk** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
 
@@ -143,8 +153,8 @@ jobs:
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
             gh release upload "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --latest
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease --latest=false
           else
             gh release create "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" \
-              --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --latest
+              --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease --latest=false
           fi
