@@ -14,6 +14,19 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_open(JNIEnv*, jobject, jint w, 
   return reinterpret_cast<jlong>(dvfp_open(w, h, DVFP_MODE_FEL));
 }
 
+// Every HDR10+ SEI accepted by DvBitstreamSanitizer contains this T.35 country/provider
+// identifier. A match still goes through the existing parser; a miss avoids copying and
+// scanning an entire FEL picture in Kotlin before the native filter scans it again.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_edde746_plezy_exoplayer_NativeFelBridge_mayContainHdr10Plus(JNIEnv* env, jobject,
+    jobject buffer, jint offset, jint size) {
+  const auto* base = static_cast<const uint8_t*>(env->GetDirectBufferAddress(buffer));
+  const auto capacity = env->GetDirectBufferCapacity(buffer);
+  if (!base || offset < 0 || size < 0 || int64_t(offset) + size > capacity) return JNI_TRUE;
+  static constexpr uint8_t provider[] = {0xb5, 0x00, 0x3c};
+  return memmem(base + offset, size, provider, sizeof(provider)) != nullptr;
+}
+
 // Input and output share the codec's direct buffer. Copy back only after filtering.
 // The SC2/Gazelle library preserves the original P7 RPU and queues native UVM EL images.
 extern "C" JNIEXPORT jint JNICALL
