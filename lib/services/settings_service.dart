@@ -893,6 +893,7 @@ class SettingsService extends BaseSharedPreferencesService {
   );
   static const ambientLighting = BoolPref('ambient_lighting');
   static const audioPassthrough = _AudioPassthroughPref();
+  static const fireTvSystemAudio = BoolPref('fire_tv_av_system_audio');
   static const audioNormalization = BoolPref('audio_normalization');
 
   /// Replaced the `audio_downmix` stereo toggle: on → [AudioChannelLimit.stereo].
@@ -1548,6 +1549,7 @@ class SettingsService extends BaseSharedPreferencesService {
     visualEffects,
     ambientLighting,
     audioPassthrough,
+    fireTvSystemAudio,
     audioNormalization,
     audioChannelLimit,
     audioDownmixNormalize,

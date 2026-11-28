@@ -75,6 +75,9 @@ class PlezyRenderersFactory(context: Context) : DefaultRenderersFactory(context)
   var onAudioCapabilitiesChanged: (() -> Unit)? = null
 
   var audioDiagnosticsLogger: ((String, String, String) -> Unit)? = null
+  var preferFireTvSystemAudio: Boolean = false
+
+  fun disableSystemAudioAfterFailure(): Boolean = iecCarrierSink?.disableSystemAudioAfterFailure() == true
 
   var videoDiagnosticsLogger: ((String, String, String) -> Unit)? = null
 
@@ -220,6 +223,7 @@ class PlezyRenderersFactory(context: Context) : DefaultRenderersFactory(context)
       carrierSink = buildCarrierSink(context, bufferSizeProvider),
       carrierRouteAvailable = { format -> carrierRouteAvailableFor(context, format) },
       directOutputBlocked = { format -> shouldBlockDirectAudioOutput?.invoke(format) == true },
+      preferSystemAudio = preferFireTvSystemAudio,
       log = audioDiagnosticsLogger
     ).also { iecCarrierSink = it }
   }

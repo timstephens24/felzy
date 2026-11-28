@@ -305,6 +305,7 @@ class ExoPlayerPlugin :
     val tunnelingEnabled = call.argument<Boolean>("tunnelingEnabled") ?: false
     dvConversionMode = call.argument<String>("dvConversionMode") ?: "auto"
     val audioPassthroughEnabled = call.argument<Boolean>("audioPassthroughEnabled") ?: false
+    val fireTvSystemAudioEnabled = call.argument<Boolean>("fireTvSystemAudioEnabled") ?: false
     val assVideoLatencyFrames = call.argument<Int>("assVideoLatencyFrames") ?: 0
     val subtitleRenderScale = call.argument<Double>("subtitleRenderScale")?.toFloat() ?: 1.0f
     // ExoPlayer-only: mpv's read-ahead is owned by the mpv.conf editor, so there is no
@@ -352,6 +353,7 @@ class ExoPlayerPlugin :
         val success = core.initialize(
           tunnelingEnabled = tunnelingEnabled,
           audioPassthroughEnabled = audioPassthroughEnabled,
+          fireTvSystemAudioEnabled = fireTvSystemAudioEnabled,
           bufferTier = bufferTier
         )
         if (!success) {

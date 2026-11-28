@@ -65,6 +65,33 @@ P7-to-HEVC modes discard the enhancement layer.
 Confirm the server reports **Direct Play**. Video transcoding can remove the
 enhancement layer needed for FEL playback.
 
+## Optional Fire TV AV system audio
+
+In **Video Playback > Audio**, **Fire TV AV system audio (experimental)** is off
+by default. Enabling it tries Android system passthrough for TrueHD and DTS-HD
+on Cube 3 instead of Felzy's existing player-side packing. It requires the
+active Fire TV AV module, a compatible receiver/HDMI chain, **Audio Passthrough**
+enabled in Felzy, and **Best Available** audio in Fire OS. Reopen the player
+after changing the setting. Use original audio without server transcoding.
+
+DD/DD+ keep their existing system passthrough route. Normalization, downmix,
+and playback-speed restrictions still apply. If system passthrough is not
+advertised, Felzy uses its existing audio route. Audio output failures or
+detected output stalls retry the existing route inside ExoPlayer; the system
+attempt stays disabled for that item to avoid a retry loop.
+
+Compare the receiver's TrueHD/Atmos or DTS-HD MA/DTS:X readout, sync, pause/resume,
+seeking, and track changes with the option off and on. Accepted-but-silent output
+or incorrect sync may not produce an Android error; turn the option off and
+reopen playback if that happens. This path needs hardware testing.
+
+The same ADB capture in [Check FEL playback](check-fel-playback.md) includes:
+
+- `Fire TV AV system passthrough: ...` when the system route is selected.
+- `Fire TV AV system audio failed; retrying with the existing audio path` on recovery.
+- `TrueHD (MAT) via IEC 61937 carrier ...` or `DTS-HD via IEC 61937 carrier ...`
+  when the existing player-side carrier is selected.
+
 ## Supported content
 
 - Single-track P7 FEL MKV.

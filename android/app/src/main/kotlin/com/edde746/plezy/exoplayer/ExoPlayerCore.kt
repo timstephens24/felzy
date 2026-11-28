@@ -577,6 +577,7 @@ class ExoPlayerCore(private val activity: Activity) :
   fun initialize(
     tunnelingEnabled: Boolean = true,
     audioPassthroughEnabled: Boolean = false,
+    fireTvSystemAudioEnabled: Boolean = false,
     // Read-ahead depth, as the wire name Dart sends. Kept a String because `LoadControlPolicy`
     // is internal and this function is not; unrecognised names resolve to Auto, which is also
     // the default (#1816).
@@ -693,6 +694,12 @@ class ExoPlayerCore(private val activity: Activity) :
 
       // Use DefaultRenderersFactory with FFmpeg fallback for unsupported or blocked audio codecs.
       val renderersFactory = PlezyRenderersFactory(activity).apply {
+        preferFireTvSystemAudio = fireTvSystemAudioEnabled &&
+          (Build.BOARD.equals("gazelle", true) || Build.DEVICE.equals("gazelle", true) ||
+            Build.MODEL.equals("AFTGAZL", true))
+        if (fireTvSystemAudioEnabled) {
+          emitLog("info", "audio", "Fire TV AV system audio requested; Cube 3 eligible=$preferFireTvSystemAudio")
+        }
         audioDiagnosticsLogger = { level, prefix, message -> emitLog(level, prefix, message) }
         videoDiagnosticsLogger = { level, prefix, message -> emitLog(level, prefix, message) }
         shouldBlockDirectAudioOutput = { format -> this@ExoPlayerCore.shouldBlockDirectAudioOutput(format, "sink support") }
@@ -1307,6 +1314,15 @@ class ExoPlayerCore(private val activity: Activity) :
     cancelBufferingStallWatchdog()
     emitSeekable(false, force = true)
 
+    // A RAW audio failure must first retry our existing IEC/PCM policy, before
+    // generic AudioTrack recovery disables all direct output or changes DV mode.
+    val audioRendererError = (error as? ExoPlaybackException)?.rendererFormat
+      ?.sampleMimeType?.startsWith("audio/") == true
+    if ((isAudioTrackError(error.errorCode) || (audioRendererError && error.errorCode in 4001..4005)) &&
+      renderersFactory?.disableSystemAudioAfterFailure() == true &&
+      recoverAudioOutputInPlace("Fire TV AV system audio", "system passthrough failed",
+        (error as? ExoPlaybackException)?.rendererFormat, blockDirectOutput = false)) return
+
     // If native DV7 failed, retry with conversion before falling to MPV
     val nativeFelFailure = NativeFelBridge.failed && findDv7VideoFormat()?.customData is NativeFelStream
     if ((nativeFelFailure || error.errorCode in 4001..4005) &&
@@ -1553,7 +1569,11 @@ class ExoPlayerCore(private val activity: Activity) :
     val recoveryFormat = selectedAudioFormat() ?: fallbackFormat
     val actions = mutableListOf<String>()
 
-    if (blockDirectOutput) {
+    // The stall watchdog also arrives here when Android accepts RAW output but
+    // stops advancing. Try the existing carrier before falling back to PCM.
+    val systemAudioFallback = renderersFactory?.disableSystemAudioAfterFailure() == true
+    if (systemAudioFallback) actions.add("existing-audio-path")
+    if (blockDirectOutput && !systemAudioFallback) {
       recoveryFormat?.sampleMimeType
         ?.takeIf { isEncodedAudioMimeType(it) }
         ?.let { mimeType ->

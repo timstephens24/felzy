@@ -117,6 +117,7 @@ class PlayerAndroid extends PlayerBase {
         'tunnelingEnabled': _tunnelingEnabled,
         'dvConversionMode': _dvConversionMode,
         'audioPassthroughEnabled': _audioPassthroughEnabled,
+        'fireTvSystemAudioEnabled': SettingsService.instance.read(SettingsService.fireTvSystemAudio),
         // Cheap (32-bit) TV boxes run the hardware video path a frame behind a GL
         // subtitle overlay; render the ASS one frame earlier there to realign.
         'assVideoLatencyFrames': DevicePerformance.isLowEndHardware ? 1 : 0,

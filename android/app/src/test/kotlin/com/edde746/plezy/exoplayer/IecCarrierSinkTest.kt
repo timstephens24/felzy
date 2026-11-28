@@ -77,6 +77,64 @@ class IecCarrierSinkTest {
    * its raw ENCODING_DOLBY_TRUEHD path, which is the configuration that wedges on these devices.
    */
   @Test
+  fun optionalSystemAudioUsesUnmodifiedCompressedBuffersForTrueHdAndDtsHd() {
+    for (format in listOf(trueHdFormat(), dtsHdFormat())) {
+      val normal = FakeSink().apply { formatSupport = AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY }
+      val carrier = FakeSink()
+      val output = IecCarrierSink(normal, carrier, { true }, { false }, preferSystemAudio = true)
+      assertTrue(output.supportsFormat(format))
+      val config = audioSinkConfig(format)
+      output.configure(config)
+      assertSame(config, normal.configuredConfig)
+      assertEquals(null, carrier.configuredConfig)
+      val bytes = byteArrayOf(1, 2, 3, 4)
+      assertTrue(output.handleBuffer(ByteBuffer.wrap(bytes), 1000, 1))
+      assertArrayEquals(bytes, normal.written.toByteArray())
+      assertEquals(0, carrier.written.size())
+    }
+  }
+
+  @Test
+  fun systemAudioFailureFallsBackToCarrierAndStaysDisabledAcrossReloadUntilNewItem() {
+    val normal = FakeSink().apply { formatSupport = AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY }
+    val carrier = FakeSink()
+    val output = IecCarrierSink(normal, carrier, { true }, { false }, preferSystemAudio = true)
+    val config = audioSinkConfig()
+    output.configure(config)
+    assertTrue(output.disableSystemAudioAfterFailure())
+    assertFalse(output.disableSystemAudioAfterFailure())
+    output.flush()
+    output.reset()
+    output.configure(config)
+    assertEquals(MimeTypes.AUDIO_RAW, carrier.configuredConfig?.format?.sampleMimeType)
+    assertEquals(192_000, carrier.configuredConfig?.format?.sampleRate)
+    output.beginMediaItem()
+    // New item can try system passthrough again; use a new config to show selection.
+    val next = audioSinkConfig(trueHdFormat(96_000))
+    output.configure(next)
+    assertSame(next, normal.configuredConfig)
+    assertTrue(output.disableSystemAudioAfterFailure())
+  }
+
+  @Test
+  fun unsupportedSystemAudioUsesExistingCarrierAndRespectsPcmPolicies() {
+    val normal = FakeSink() // System format unsupported.
+    val carrier = FakeSink()
+    val output = IecCarrierSink(normal, carrier, { true }, { false }, preferSystemAudio = true)
+    assertTrue(output.supportsFormat(trueHdFormat()))
+    output.configure(audioSinkConfig())
+    assertEquals(MimeTypes.AUDIO_RAW, carrier.configuredConfig?.format?.sampleMimeType)
+    assertFalse(output.disableSystemAudioAfterFailure())
+
+    normal.formatSupport = AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+    val blocked = IecCarrierSink(normal, FakeSink(), { true }, { true }, preferSystemAudio = true)
+    assertFalse(blocked.supportsFormat(trueHdFormat()))
+    val speed = IecCarrierSink(normal, FakeSink(), { true }, { false }, preferSystemAudio = true)
+    speed.setPlaybackParameters(PlaybackParameters(1.5f))
+    assertFalse(speed.supportsFormat(trueHdFormat()))
+  }
+
+  @Test
   fun trueHdWithoutACarrierRouteIsReportedUnsupportedSoItDecodes() {
     val normal = FakeSink().apply { formatSupport = AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY }
     val carrierSink = sink(normal = normal, routeAvailable = false)

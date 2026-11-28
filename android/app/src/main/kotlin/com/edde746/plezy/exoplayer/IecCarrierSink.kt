@@ -52,7 +52,8 @@ internal class IecCarrierSink(
   private val carrierRouteAvailable: (Format) -> Boolean,
   /** Whether policy currently forbids bitstreaming at all (downmix, normalization, user setting). */
   private val directOutputBlocked: (Format) -> Boolean,
-  private val log: ((String, String, String) -> Unit)? = null
+  private val log: ((String, String, String) -> Unit)? = null,
+  private val preferSystemAudio: Boolean = false
 ) : AudioSink {
 
   private val matPacker = TrueHdMatPacker()
@@ -63,6 +64,8 @@ internal class IecCarrierSink(
 
   private var active: AudioSink = defaultSink
   private var carrierActive = false
+  @Volatile private var systemAudioActive = false
+  @Volatile private var systemAudioFailedGeneration = -1
   private var loggedCoreStrip = false
 
   /** A burst the delegate refused; it must be placed before any further input is consumed. */
@@ -106,8 +109,8 @@ internal class IecCarrierSink(
    */
   private val mediaGeneration = AtomicInteger(0)
 
-  /** Generation [mediaGeneration] held when the carrier was last configured; playback thread. */
-  private var configuredGeneration = 0
+  /** Generation held when this output was configured; also read during app-thread recovery. */
+  @Volatile private var configuredGeneration = 0
 
   @Volatile
   private var mismatchGeneration = -1
@@ -132,6 +135,21 @@ internal class IecCarrierSink(
     return carrierRouteAvailable(format)
   }
 
+  private fun shouldUseSystemAudio(format: Format): Boolean =
+    preferSystemAudio && (isTrueHd(format) || isDtsHd(format)) &&
+      systemAudioFailedGeneration != mediaGeneration.get() &&
+      mismatchGeneration != mediaGeneration.get() && playbackParameters.speed == 1f &&
+      !directOutputBlocked(format) &&
+      defaultSink.getFormatSupport(format) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+
+  /** Latched for this item across flush/reset/reloads, so recovery cannot loop. */
+  fun disableSystemAudioAfterFailure(): Boolean {
+    if (!systemAudioActive || systemAudioFailedGeneration == configuredGeneration) return false
+    systemAudioFailedGeneration = configuredGeneration
+    log?.invoke("warn", "audio", "Fire TV AV system audio failed; retrying with the existing audio path")
+    return true
+  }
+
   /**
    * The 48kHz family rides the 192kHz carrier this path builds. The 44.1kHz family needs a 176.4kHz
    * carrier, which would be a different AudioTrack tuple throughout, so it decodes instead.
@@ -147,7 +165,8 @@ internal class IecCarrierSink(
     .build()
 
   /**
-   * TrueHD is deliberately binary: the carrier, or decoded PCM. Never media3's own raw TrueHD path.
+   * By default TrueHD is the carrier or decoded PCM. The experimental Fire TV AV
+   * option may select Media3 RAW output first, while retaining this default as fallback.
    *
    * That path builds an `ENCODING_DOLBY_TRUEHD` track at the *stream* rate, which is the
    * configuration #1804 is about — one box takes a single write and never advances its
@@ -173,6 +192,7 @@ internal class IecCarrierSink(
   private fun isDtsHd(format: Format): Boolean = format.sampleMimeType == MimeTypes.AUDIO_DTS_HD
 
   override fun supportsFormat(format: Format): Boolean = when {
+    shouldUseSystemAudio(format) -> true
     shouldUseCarrier(format) -> true
     isTrueHd(format) -> false
     isDtsHd(format) && carrierRouteAvailable(format) -> false
@@ -180,6 +200,7 @@ internal class IecCarrierSink(
   }
 
   override fun getFormatSupport(format: Format): Int = when {
+    shouldUseSystemAudio(format) -> AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
     shouldUseCarrier(format) -> AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
     isTrueHd(format) -> AudioSink.SINK_FORMAT_UNSUPPORTED
     isDtsHd(format) && carrierRouteAvailable(format) -> AudioSink.SINK_FORMAT_UNSUPPORTED
@@ -188,7 +209,14 @@ internal class IecCarrierSink(
 
   override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
     val inputFormat = audioSinkConfig.format
-    val useCarrier = shouldUseCarrier(inputFormat)
+    systemAudioActive = shouldUseSystemAudio(inputFormat)
+    val useCarrier = !systemAudioActive && shouldUseCarrier(inputFormat)
+    if (systemAudioActive) {
+      log?.invoke("info", "audio", "Fire TV AV system passthrough: ${inputFormat.sampleMimeType}, " +
+        "rate=${inputFormat.sampleRate}, channels=${inputFormat.channelCount}")
+    } else if (preferSystemAudio && (isTrueHd(inputFormat) || isDtsHd(inputFormat))) {
+      log?.invoke("info", "audio", "Fire TV AV system passthrough unavailable or disabled for this item; using existing audio path")
+    }
     if (useCarrier != carrierActive) {
       log?.invoke(
         "info",
