@@ -53,7 +53,7 @@ class _CachedUrl {
 /// video and a "Listening" activity for music tracks. Gracefully handles
 /// Discord not running.
 class DiscordRPCService {
-  static const String _applicationId = '1453773470306402439';
+  static const String _applicationId = '1576028551466061937';
   static const String _posterUploadUrl = '$plezyServerBaseUrl/posters';
   static const int _maxPosterUploadBytes = 5 * 1024 * 1024;
 
@@ -388,7 +388,7 @@ class DiscordRPCService {
         return hostedUrl;
       }
     } catch (e) {
-      appLogger.d('Failed to upload thumbnail to Plezy poster host', error: e);
+      appLogger.d('Failed to upload thumbnail to Felzy poster host', error: e);
     }
     return null;
   }
