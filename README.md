@@ -251,6 +251,7 @@ upstream projects. See [donation setup](docs/donations.md) for the configuration
 - [edde746](https://github.com/edde746/plezy) and the Plezy contributors for the original app, playback backends, and ongoing upstream work.
 - [signde](https://github.com/signde) for the [Fire TV AV module](https://github.com/signde/firetv-passthrough) and [Cube 3 libdvfelplay integration](https://github.com/signde/vlc-fel-android/tree/gazelle-fel/libdvfelplay) that make native FEL playback possible on compatible rooted Fire OS.
 - Team CoreELEC and [djnice](https://github.com/djnice/vlc-fel-android) for the original libdvfelplay work.
+- [Kodi](https://github.com/xbmc/xbmc) and its contributors, including quietvoid, for referenced HDR metadata filtering and playback compatibility behavior inherited through Plezy.
 - Built with [Flutter](https://flutter.dev)
 - Supports [Plex Media Server](https://www.plex.tv), [Jellyfin](https://jellyfin.org), and [Emby](https://emby.media)
 - Playback powered by [mpv](https://mpv.io) via the upstream [mpv-build](https://github.com/edde746/mpv-build) pipeline (started as a fork of [MPVKit](https://github.com/mpvkit/MPVKit); on Android through its mpv-android library, whose Kotlin/JNI glue descends from [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)), Android [ExoPlayer](https://developer.android.com/media/media3/exoplayer), and [libass-android](https://github.com/peerless2012/libass-android)

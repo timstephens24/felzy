@@ -27,6 +27,22 @@ joining, independent Android identity, artwork and service configuration.
   installed by Felzy. Reference documentation and acknowledgement do not transfer
   ownership or relicense that external project.
 
+## Kodi references and adapted behavior
+
+[Kodi](https://github.com/xbmc/xbmc), by the Kodi Foundation and contributors,
+is generally [GPL-2.0-or-later](https://github.com/xbmc/xbmc/blob/master/LICENSE.md),
+with per-file exceptions where noted. Plezy's inherited Android code identifies
+Kodi references for HDR metadata filtering, audio transport/downmix behavior and
+display-switch sequencing. In particular, `DvBitstreamSanitizer.kt` identifies
+[quietvoid's Kodi change #24584](https://github.com/xbmc/xbmc/pull/24584) and
+androidx/media#3085 as sources for its metadata-filtering behavior.
+
+These references do not mean Felzy bundles the Kodi application. Keep the source
+comments and original notices of any adapted code. GPL-2.0-or-later material can
+be used under its later-version option in this GPLv3 application; do not replace
+any more specific per-file license with that general label. The GPLv2 text is
+already included in `LICENSES/GPL-2.0-or-later.txt` and the in-app license screen.
+
 The original Android backends also depend on Media3/ExoPlayer, mpv, FFmpeg,
 libass and other native components. Retain their pinned source/build provenance,
 licenses and notices with distributions. Flutter's generated dependency notices
