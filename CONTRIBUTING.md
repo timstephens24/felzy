@@ -1,10 +1,24 @@
-# Contributing to Felzy
+# Contributing to Plezy and Felzy
 
 Felzy is Tim Stephens' independent [Plezy](https://github.com/edde746/plezy) fork,
 currently distributed as an Android ARMv7 APK for compatible rooted Fire TV Cube 3
-devices. Submit Felzy issues and pull requests to
-[timstephens24/felzy](https://github.com/timstephens24/felzy), targeting
-`fire-cube-native-fel`. Do not open an upstream Plezy PR on this fork's behalf.
+devices.
+
+## Where to contribute
+
+- **General app improvements and fixes:** contribute to
+  [Plezy](https://github.com/edde746/plezy), following its
+  [contribution guidelines](https://github.com/edde746/plezy/blob/main/CONTRIBUTING.md).
+  Features, UI improvements, server integrations and playback fixes that are not
+  specific to this FEL build belong upstream so all Plezy users can benefit.
+- **FEL-build-specific changes:** submit issues and pull requests to
+  [timstephens24/felzy](https://github.com/timstephens24/felzy), targeting
+  `fire-cube-native-fel`. This includes native Cube 3 FEL playback, enhancement-layer
+  handling, FEL diagnostics, and Felzy's branding, service configuration or build workflow.
+
+Report general bugs upstream when they also occur in Plezy. Report regressions
+specific to Felzy here. Do not send Felzy-only branding, credentials, deployment
+settings or release changes to Plezy.
 
 Read [LICENSE](LICENSE),
 [TRADEMARKS.md](TRADEMARKS.md), the preserved
@@ -47,7 +61,7 @@ not additional platforms or registrations maintained by Felzy.
 
 ## Getting Started
 
-1. Fork and clone the repository
+1. Fork and clone Plezy for general contributions, or Felzy's `fire-cube-native-fel` branch for FEL-build-specific work
 2. Run `flutter pub get` to install dependencies
 3. Run `scripts/codegen.sh` to generate translations and Dart model code
 4. Start developing!
