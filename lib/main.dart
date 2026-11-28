@@ -1204,7 +1204,6 @@ FutureOr<SentryEvent?> _beforeSend(SentryEvent event, Hint _) {
 void _registerAppLicenses() {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const ['Felzy / Plezy'], await rootBundle.loadString('LICENSE'));
-    yield LicenseEntryWithLineBreaks(const ['Felzy third-party notices'], await rootBundle.loadString('THIRD_PARTY_NOTICES.md'));
     yield LicenseEntryWithLineBreaks(const ['libdvfelplay'], await rootBundle.loadString('LICENSES/GPL-2.0-or-later.txt'));
     yield LicenseEntryWithLineBreaks(const ['libdvfelplay UAPI exception'], await rootBundle.loadString('LICENSES/Linux-syscall-note.txt'));
     yield LicenseEntryWithLineBreaks(const ['libdovi'], await rootBundle.loadString('LICENSES/libdovi-MIT.txt'));

@@ -163,7 +163,6 @@ flutter:
     - assets/licenses/SpatialAudioBridge.txt
     - LICENSE
     - LICENSES/
-    - THIRD_PARTY_NOTICES.md
     - PRIVACY.md
     - assets/branding/felzy-app-icon.png
     - assets/branding/felzy-mark.png

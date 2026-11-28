@@ -7,7 +7,8 @@ GitHub release themselves. The existing Docker volume maps that directory to
 
 The cache is a mirror, not an independent dataset builder. Refreshing still
 downloads edde746's packed release; its data comes from Fribb, Anime-Lists and
-manami. See [third-party notices](../THIRD_PARTY_NOTICES.md). The builder's MIT
+manami. Provenance and data notices are retained beside the cached file in
+`NOTICE.txt` and `SOURCE.json`. The builder's MIT
 license does not license all of the data. Fribb and Anime-Lists have no published
 license identified in the upstream release documentation; this setup does not
 resolve that permission question. Verify applicable rights before public redistribution.

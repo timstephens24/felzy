@@ -6,7 +6,7 @@ devices. Submit Felzy issues and pull requests to
 [timstephens24/felzy](https://github.com/timstephens24/felzy), targeting
 `fire-cube-native-fel`. Do not open an upstream Plezy PR on this fork's behalf.
 
-Read [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+Read [LICENSE](LICENSE),
 [TRADEMARKS.md](TRADEMARKS.md), the preserved
 [Plezy trademark policy](docs/upstream/PLEZY-TRADEMARKS.md), and [PRIVACY.md](PRIVACY.md).
 Contributions must preserve existing license/copyright notices and identify new

@@ -19,7 +19,7 @@ import 'fribb_index.dart';
 
 /// The anime mappings — Fribb's anime-lists and Anime-Lists' episode mappings
 /// in one packed file, cached by Felzy's backend. Data sources and rights:
-/// docs/anime-mappings.md and THIRD_PARTY_NOTICES.md.
+/// docs/anime-mappings.md and the cache's NOTICE.txt.
 ///
 /// Owns the whole lifecycle: lazy download on first use, a disk copy in the
 /// app-support directory, decoding in a background isolate, and a daily

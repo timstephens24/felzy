@@ -227,7 +227,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow, formatting, tes
 ## License
 
 Felzy remains licensed under [GPL-3.0](LICENSE), with existing upstream copyrights
-and component licenses preserved. See [third-party notices](THIRD_PARTY_NOTICES.md),
+and component licenses preserved. See
 [Felzy branding policy](TRADEMARKS.md) and the preserved
 [Plezy branding policy](docs/upstream/PLEZY-TRADEMARKS.md).
 
