@@ -741,8 +741,8 @@ class SettingsService extends BaseSharedPreferencesService {
   static const autoHidePerformanceOverlay = BoolPref('auto_hide_performance_overlay', defaultValue: true);
   static const enableDiscordRPC = BoolPref('enable_discord_rpc');
   static const enableTraktWatchedSync = BoolPref('enable_trakt_watched_sync', defaultValue: true);
-  static const matchContentFrameRate = BoolPref('match_content_frame_rate');
-  static const matchContentResolution = BoolPref('match_content_resolution');
+  static const matchContentFrameRate = BoolPref('match_content_frame_rate', defaultValue: true);
+  static const matchContentResolution = BoolPref('match_content_resolution', defaultValue: true);
   static const tunneledPlayback = BoolPref('tunneled_playback', defaultValue: false);
   static const dvConversionMode = EnumPref<DvConversionModePreference>(
     'dv_conversion_mode',
@@ -855,15 +855,9 @@ class SettingsService extends BaseSharedPreferencesService {
     defaultValue: SpecialsOrdering.respectServer,
   );
 
-  /// mpv is the Android backend; ExoPlayer stays selectable as the escape
-  /// hatch while it still ships.
-  ///
-  /// Deliberately a different key from the `use_exoplayer` it replaces. That
-  /// key only ever holds an explicit pick made while ExoPlayer was the
-  /// default, and honoring those picks would leave the devices that most
-  /// need the new backend on the old one. Dropping it ([onInit]) puts every
-  /// install on mpv; choosing ExoPlayer again writes this key and sticks.
-  static const useExoPlayer = BoolPref('android_use_exoplayer');
+  /// Felzy defaults to ExoPlayer because its native FEL path lives there.
+  /// Existing explicit choices under this key are preserved, including mpv.
+  static const useExoPlayer = BoolPref('android_use_exoplayer', defaultValue: true);
   static const startupSection = EnumPref<NavigationTabId>(
     'startup_section',
     values: NavigationTabId.values,
@@ -1166,8 +1160,8 @@ class SettingsService extends BaseSharedPreferencesService {
 
     const legacyRecentRoomsKey = 'watch_together_recent_rooms';
     await prefs.remove(legacyRecentRoomsKey);
-    // One-way move to the mpv default: the pre-`android_use_exoplayer` pick is
-    // dropped rather than carried over, and nothing reads the old key.
+    // Remove the obsolete preference; the current android_use_exoplayer key
+    // retains explicit choices and otherwise uses Felzy's ExoPlayer default.
     await prefs.remove(_legacyUseExoPlayerKey);
     await _resetGlobalsOfKeyedPlayerScopes();
 

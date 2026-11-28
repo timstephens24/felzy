@@ -45,6 +45,10 @@ its own sign-in and settings; later Felzy builds can update it in place.
 
 In **Video Playback**, use:
 
+New installations default to ExoPlayer with frame-rate and resolution matching
+enabled. Updates preserve previously saved choices, so check these settings on
+an existing installation.
+
 | Setting | Value |
 | --- | --- |
 | Player backend | **ExoPlayer** |
