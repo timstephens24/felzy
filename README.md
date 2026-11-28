@@ -241,11 +241,10 @@ their provenance and separate data-license notices retained.
 
 ## Supporting Felzy
 
-GitHub Sponsors enrollment is planned. There is no active Felzy donation link
-configured yet. Donations will be optional and will support Tim Stephens' work
-on this independent fork; they do not imply sponsorship of or endorsement by
-Plezy, signde or other upstream projects.
-See [donation setup](docs/donations.md) for the activation steps.
+**[Support Felzy through GitHub Sponsors](https://github.com/sponsors/timstephens24).**
+Donations are optional support for Tim Stephens' work on this independent fork;
+they do not imply sponsorship of or endorsement by Plezy, signde or other
+upstream projects. See [donation setup](docs/donations.md) for the configuration.
 
 ## Acknowledgments
 

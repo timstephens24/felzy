@@ -74,7 +74,7 @@ their owners. These services' own privacy policies apply to those requests.
 Donations are optional and do not unlock or restrict the GPL-licensed source.
 If a donation page is configured, payments are handled by the external donation
 platform and its payment provider. Felzy does not collect payment-card details.
-No donation link is enabled until the maintainer configures their own page.
+Felzy's donation link opens [Tim Stephens' GitHub Sponsors page](https://github.com/sponsors/timstephens24).
 
 ## Choices and contact
 

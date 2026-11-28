@@ -64,7 +64,7 @@ jobs:
           printf '%s' "$FEL_TEST_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/feltest-signing.p12"
           echo "PLEZY_FEL_KEYSTORE_PATH=$RUNNER_TEMP/feltest-signing.p12" >> "$GITHUB_ENV"
       - name: Build debug-signed ARMv7 test APK
-        run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked --dart-define=ENABLE_SENTRY=true --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=SENTRY_ENVIRONMENT=felzy-test --dart-define=SENTRY_DIST=armeabi-v7a-${{ github.run_number }} --build-name=${{ steps.version.outputs.version }} --build-number=${{ github.run_number }}
+        run: flutter build apk --debug --target-platform android-arm --dart-define=SUPPORTER_MODE=unlocked --dart-define=ENABLE_DONATIONS=true --dart-define=DONATION_URL=https://github.com/sponsors/timstephens24 --dart-define=ENABLE_SENTRY=true --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=SENTRY_ENVIRONMENT=felzy-test --dart-define=SENTRY_DIST=armeabi-v7a-${{ github.run_number }} --build-name=${{ steps.version.outputs.version }} --build-number=${{ github.run_number }}
       - name: Android playback unit tests
         working-directory: android
         env:
