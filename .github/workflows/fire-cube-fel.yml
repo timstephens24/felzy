@@ -143,7 +143,7 @@ jobs:
           cat > release-notes.md <<EOF
           Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
 
-          Development prerelease with Felzy's name, application ID, URL scheme, Android artwork and independent service registrations. Version 1.0.0 is reserved for completion of integration testing.
+          Experimental test release with Felzy's name, application ID, URL scheme, Android artwork and independent service registrations. Version 1.0.0 is reserved for completion of integration testing.
 
           Services: api.stephens.cc for OAuth, diagnostic logs and cached anime mappings; bugs.stephens.cc for crash reporting. MyAnimeList, AniList, Trakt, Simkl, MDBList and Discord now use Felzy registrations. Previously connected tracker accounts may need to be disconnected and reconnected. [Privacy notice](https://github.com/$GH_REPO/blob/$RELEASE_SHA/PRIVACY.md).
 
@@ -165,8 +165,8 @@ jobs:
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
             gh release upload "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease --latest=false
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           else
             gh release create "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" \
-              --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease --latest=false
+              --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           fi

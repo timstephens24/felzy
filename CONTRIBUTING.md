@@ -18,7 +18,7 @@ third-party code, data, artwork and services with their source and applicable te
   Internal Dart/Kotlin/JNI namespaces are retained for compatibility.
 - Workflow: `.github/workflows/fire-cube-fel.yml`, restricted to this fork/branch.
   It builds a persistently signed ARMv7 test APK and publishes `app-felzy.apk` as
-  a prerelease. `FELZY_VERSION` sets the series/minimum version; later builds
+  an experimental release. `FELZY_VERSION` sets the series/minimum version; later builds
   increment the patch. Reserve 1.0.0 for the completed migration and validation.
 - For a no-build change, use `[skip ci]` in the commit message. Do not dispatch
   the workflow when the maintainer has requested no build.

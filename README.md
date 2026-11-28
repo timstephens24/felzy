@@ -12,7 +12,11 @@ A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL
 </p>
 
 <p align="center">
-  <img src="assets/readme-showcase.webp" alt="Plezy mobile screenshots" width="900" />
+  <a href="assets/screenshots/felzy-home.png"><img src="assets/screenshots/felzy-home.png" alt="Felzy home screen on Fire TV Cube 3" width="900" /></a>
+</p>
+<p align="center">
+  <a href="assets/screenshots/felzy-movies.png"><img src="assets/screenshots/felzy-movies.png" alt="Felzy movie library on Fire TV Cube 3" width="445" /></a>
+  <a href="assets/screenshots/felzy-anime.png"><img src="assets/screenshots/felzy-anime.png" alt="Felzy anime library on Fire TV Cube 3" width="445" /></a>
 </p>
 
 ## Download
@@ -22,7 +26,7 @@ This fork builds **Felzy for Android / Fire TV Cube 3**, as a debug-signed
 
 **[Download Felzy development releases](https://github.com/timstephens24/felzy/releases)**
 
-Felzy is being rebranded in stages. Development prereleases use **0.x.y**
+Felzy is being rebranded in stages. Development releases use **0.x.y**
 versions, currently **0.2.0**, with automatic patch increments. Independent services
 are configured and undergoing integration testing; **1.0.0** is reserved for the validated release. Older Plezy FEL releases
 use a different application ID.
