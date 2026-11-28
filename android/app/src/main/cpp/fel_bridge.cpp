@@ -56,6 +56,23 @@ Java_com_edde746_plezy_exoplayer_NativeFelBridge_probeFel(JNIEnv* env, jobject,
       info.el_type == DVFP_EL_FEL && info.has_el;
 }
 
+// Probe the first extractor sample before configuring either playback route.
+// dvfp_probe uses libdovi's parsed RPU header, not the container's P7 codec tag.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_edde746_plezy_exoplayer_NativeFelBridge_probeEnhancementLayer(JNIEnv* env, jobject,
+    jbyteArray data, jint offset, jint size) {
+  if (!data || offset < 0 || size <= 0) return DVFP_EL_NONE;
+  const auto length = env->GetArrayLength(data);
+  if (offset > length || size > length - offset) return DVFP_EL_NONE;
+  std::vector<uint8_t> sample;
+  try { sample.resize(size); } catch (...) { return DVFP_EL_NONE; }
+  env->GetByteArrayRegion(data, offset, size, reinterpret_cast<jbyte*>(sample.data()));
+  if (env->ExceptionCheck()) return DVFP_EL_NONE;
+  dvfp_rpu_info info{};
+  return dvfp_probe(sample.data(), sample.size(), &info) == 0 && info.profile == 7
+      ? info.el_type : DVFP_EL_NONE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_edde746_plezy_exoplayer_NativeFelBridge_commit(JNIEnv*, jobject, jlong h, jlong pts) {
   dvfp_commit(reinterpret_cast<dvfp*>(h), pts);

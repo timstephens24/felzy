@@ -49,6 +49,13 @@ internal object NativeFelBridge {
     DoviBridge.displaySupportsDolbyVision(context) && runCatching { available() }.getOrDefault(false)
 
   fun fail() { failed = true }
+
+  // Unknown/invalid metadata must retain the existing native validation/fallback.
+  // MEL is a normal stream type, not a native-session failure.
+  fun enhancementLayerType(data: ByteArray, offset: Int, size: Int): Int =
+    if (loaded) runCatching { probeEnhancementLayer(data, offset, size) }.getOrDefault(0) else 0
+
+  private external fun probeEnhancementLayer(data: ByteArray, offset: Int, size: Int): Int
   external fun available(): Boolean
   external fun open(width: Int, height: Int): Long
   external fun probeFel(data: ByteBuffer, offset: Int, size: Int): Boolean

@@ -29,7 +29,8 @@ class DoviConvertingTrackOutput(
   delegate: TrackOutput,
   private val dvMode: DvConversionMode = DvConversionMode.HEVC_STRIP,
   private val emitLog: ((String, String, String) -> Unit)? = null,
-  private val preserveNativeFel: Boolean = false
+  private val preserveNativeFel: Boolean = false,
+  private val probeEnhancementLayer: (ByteArray, Int, Int) -> Int = NativeFelBridge::enhancementLayerType
 ) : BufferedTransformingTrackOutput(delegate, INITIAL_BUFFER_SIZE) {
 
   companion object {
@@ -75,26 +76,40 @@ class DoviConvertingTrackOutput(
   private var loggedSupplementalWrapper = false
   private var loggedEncryptedSupplementalPassthrough = false
   private var outputIsProcessed = false
+  private var pendingNativeFormat: Format? = null
+  private var melDetected = false
 
   override fun format(format: Format) {
-    if (preserveNativeFel && format.drmInitData == null && isDvProfile7Codec(format.codecs)) {
-      logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder " +
-        "(id=${format.id}, container=${format.containerMimeType}, mime=${format.sampleMimeType}, codecs=${format.codecs})")
-      // Match the Cube VLC integration: configure the DV decoder with its P8
-      // capability, but keep original P7 RPUs and EL samples for native composition.
-      val level = format.codecs?.split('.')?.getOrNull(2)?.toIntOrNull() ?: 6
-      delegate.format(format.buildUpon()
-        .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
-        .setCodecs("dvhe.08.%02d".format(level))
-        .setCustomData(NativeFelStream(format))
-        // CSD buffers must contain HEVC parameter sets, not a dvcC record.
-        // hev1 MP4 may have no out-of-band parameter sets at all: they arrive
-        // in the first access unit. The codec string supplies the DV profile.
-        .setInitializationData(stripInitializationData(format.initializationData))
-        .build())
+    pendingNativeFormat = null
+    if (preserveNativeFel && !melDetected && dvMode == DvConversionMode.DV81 &&
+      format.drmInitData == null && isDvProfile7Codec(format.codecs)) {
+      // The container identifies P7, but only the RPU distinguishes MEL from FEL.
+      // Delay decoder configuration until the first complete access unit arrives.
+      pendingNativeFormat = format
       return
     }
-    if (!conversionActive) {
+    emitCompatibilityFormat(format)
+  }
+
+  private fun emitNativeFormat(format: Format) {
+    logInfo("Native FEL candidate: preserving Profile 7 RPU and enhancement layer for decoder " +
+      "(id=${format.id}, container=${format.containerMimeType}, mime=${format.sampleMimeType}, codecs=${format.codecs})")
+    // Match the Cube VLC integration: configure the DV decoder with its P8
+    // capability, but keep original P7 RPUs and EL samples for native composition.
+    val level = format.codecs?.split('.')?.getOrNull(2)?.toIntOrNull() ?: 6
+    delegate.format(format.buildUpon()
+      .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
+      .setCodecs("dvhe.08.%02d".format(level))
+      .setCustomData(NativeFelStream(format))
+      // CSD buffers must contain HEVC parameter sets, not a dvcC record.
+      // hev1 MP4 may have no out-of-band parameter sets at all: they arrive
+      // in the first access unit. The codec string supplies the DV profile.
+      .setInitializationData(stripInitializationData(format.initializationData))
+      .build())
+  }
+
+  private fun emitCompatibilityFormat(format: Format) {
+    if (!conversionActive || melDetected) {
       val codecs = format.codecs
       if (isDvProfile7Codec(codecs)) {
         val codecString = codecs ?: ""
@@ -149,12 +164,37 @@ class DoviConvertingTrackOutput(
   }
 
   override val transformEnabled: Boolean
-    get() = conversionActive
+    get() = conversionActive || pendingNativeFormat != null
 
   override val transformedBuffer: ByteArray
     get() = if (outputIsProcessed) outputBuf else inputBuffer
 
   override fun transformSample(inputLength: Int, flags: Int): Int {
+    pendingNativeFormat?.let { original ->
+      var offset = 0
+      var length = inputLength
+      if ((flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA) != 0) {
+        length = if (inputLength >= 4) readInt32BE(inputBuffer, 0) else -1
+        offset = 4
+      }
+      val type = if ((flags and C.BUFFER_FLAG_ENCRYPTED) == 0 && length > 0 &&
+        offset <= inputLength && length <= inputLength - offset) {
+        probeEnhancementLayer(inputBuffer, offset, length)
+      } else 0
+      pendingNativeFormat = null
+      if (type == 1) { // DVFP_EL_MEL, as reported by libdovi.
+        melDetected = true
+        logInfo("Profile 7 MEL detected: using P8.1 directly; native FEL session is not needed")
+        emitCompatibilityFormat(original)
+      } else {
+        // FEL and unclassified samples retain the existing native validation.
+        emitNativeFormat(original)
+      }
+    }
+    if (!conversionActive) {
+      outputIsProcessed = false
+      return inputLength
+    }
     val processStartNs = System.nanoTime()
     if ((flags and C.BUFFER_FLAG_ENCRYPTED) != 0) {
       outputIsProcessed = false

@@ -104,6 +104,77 @@ class DoviConvertingTrackOutputTest {
   }
 
   @Test
+  fun melSelectsCompatibilityBeforeFirstSampleAndStaysThereAfterFormatUpdate() {
+    val delegate = RecordingTrackOutput()
+    val messages = mutableListOf<String>()
+    var probes = 0
+    val output = DoviConvertingTrackOutput(delegate, DvConversionMode.DV81,
+      emitLog = { _, _, message -> messages.add(message) }, preserveNativeFel = true,
+      probeEnhancementLayer = { _, _, _ -> probes++; 1 })
+    activateProfile7(output)
+    assertTrue("Decoder format must wait for RPU classification", delegate.formats.isEmpty())
+    // Routing is injected here: JNI/libdovi parsing runs on the device. This
+    // access unit checks BL preservation and EL removal without a native library.
+    val base = byteArrayOf(0, 0, 0, 1, 0x26, 1, 9)
+    val enhancement = byteArrayOf(0, 0, 0, 1, 0x7e, 1, 0x26, 1, 5)
+    feed(output, base + enhancement, 0)
+    activateProfile7(output)
+    feed(output, base + enhancement, 0)
+    assertEquals(1, probes)
+    assertTrue(output.conversionActive)
+    delegate.formats.forEach {
+      assertEquals("dvhe.08.06", it.codecs)
+      assertTrue(it.customData !is NativeFelStream)
+    }
+    assertEquals(2, delegate.samples.size)
+    delegate.samples.forEach { assertArrayEquals(base, it) }
+    assertTrue(messages.any { it.contains("MEL detected") })
+    assertTrue(messages.none { it.contains("Native FEL candidate") })
+  }
+
+  @Test
+  fun nativeDecisionPreservesAlreadyBufferedFollowingSamplesAndProbesOnlyOnce() {
+    for (type in listOf(0, 2)) { // Unknown retains native validation; FEL selects native.
+      val delegate = RecordingTrackOutput()
+      var probes = 0
+      val output = DoviConvertingTrackOutput(delegate, DvConversionMode.DV81,
+        preserveNativeFel = true, probeEnhancementLayer = { _, _, _ -> probes++; type })
+      activateProfile7(output)
+      val first = byteArrayOf(0, 0, 0, 1, 0x26, 1, 9)
+      val second = byteArrayOf(0, 0, 0, 1, 0x26, 1, 10)
+      val both = first + second
+      output.sampleData(ParsableByteArray(both), both.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
+      output.sampleMetadata(0, 0, first.size, second.size, null)
+      output.sampleMetadata(1, 0, second.size, 0, null)
+      feed(output, first, 0)
+      assertEquals(1, probes)
+      assertEquals(3, delegate.samples.size)
+      assertArrayEquals(first, delegate.samples[0])
+      assertArrayEquals(second, delegate.samples[1])
+      assertArrayEquals(first, delegate.samples[2])
+      assertTrue(delegate.formats.single().customData is NativeFelStream)
+      assertTrue(!output.conversionActive)
+    }
+  }
+
+  @Test
+  fun melProbeUsesMainSampleInsideSupplementalWrapper() {
+    val delegate = RecordingTrackOutput()
+    val base = byteArrayOf(0, 0, 0, 1, 0x26, 1, 9)
+    val output = DoviConvertingTrackOutput(delegate, DvConversionMode.DV81,
+      preserveNativeFel = true, probeEnhancementLayer = { bytes, offset, size ->
+        assertEquals(4, offset)
+        assertArrayEquals(base, bytes.copyOfRange(offset, offset + size))
+        1
+      })
+    activateProfile7(output)
+    val wrapped = supplementalSample(base, byteArrayOf(0x55))
+    feed(output, wrapped, C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA)
+    assertArrayEquals(wrapped, delegate.samples.single())
+    assertTrue(delegate.formats.single().customData !is NativeFelStream)
+  }
+
+  @Test
   fun compatibilityModeStillStripsRpuAndEnhancementLayer() {
     val delegate = RecordingTrackOutput()
     val output = DoviConvertingTrackOutput(delegate, DvConversionMode.HEVC_STRIP)

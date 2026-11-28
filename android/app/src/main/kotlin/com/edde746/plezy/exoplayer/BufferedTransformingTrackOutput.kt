@@ -55,7 +55,7 @@ abstract class BufferedTransformingTrackOutput(
     allowEndOfInput: Boolean,
     sampleDataPart: Int
   ): Int {
-    if (!transformEnabled) {
+    if (!transformEnabled && !buffering) {
       return delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
     }
 
@@ -70,7 +70,7 @@ abstract class BufferedTransformingTrackOutput(
   }
 
   override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
-    if (!transformEnabled) {
+    if (!transformEnabled && !buffering) {
       delegate.sampleData(data, length, sampleDataPart)
       return
     }
@@ -88,7 +88,9 @@ abstract class BufferedTransformingTrackOutput(
     offset: Int,
     cryptoData: TrackOutput.CryptoData?
   ) {
-    if (!transformEnabled || !buffering) {
+    // A first-sample classifier may disable transformation while later samples
+    // are already buffered. Drain those exact ranges before direct passthrough.
+    if (!buffering) {
       delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
       return
     }

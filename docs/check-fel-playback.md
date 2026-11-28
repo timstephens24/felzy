@@ -39,6 +39,13 @@ again and reopen Felzy before playing the test file.
 If ExoPlayer opens the video but no native FEL session appears, check DV Auto,
 Direct Play, the Fire TV AV module, and the Dolby Vision display connection.
 
+For a Profile 7 **MEL** file, the expected message is
+`Profile 7 MEL detected: using P8.1 directly; native FEL session is not needed`,
+followed by `path=P7 -> P8.1`. MEL uses the compatibility conversion directly,
+without attempting a native FEL session or reloading the video. Only confirmed
+MEL metadata selects this route; FEL retains native playback and its existing
+compatibility fallback.
+
 ## Check enhancement-layer processing
 
 In the saved file, look for messages like:
