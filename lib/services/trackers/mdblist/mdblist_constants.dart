@@ -1,20 +1,19 @@
-/// Bundled MDBList API credentials and endpoints.
+/// Felzy's public MDBList registration and API endpoints.
 ///
 /// Registered as a **Device Code** app at https://mdblist.com/developer. That
 /// app type takes no client secret and no redirect URI, so the public client
-/// ID below is the only credential in the binary — unlike Trakt, there is no
-/// extractable secret to worry about.
+/// ID below identifies the app; user tokens remain private.
 class MdblistConstants {
   MdblistConstants._();
 
   /// Registered MDBList Device Code app client ID. Public by design: the
   /// device-code grant authenticates the user, not the binary.
-  static const String clientId = 'xOUwKUPdGEbHif6aKwW2gCxCAvFx7m0Q3jX0ZxXZ';
+  static const String clientId = 'TO8gy64Lh9RpjxHkH0zKtDMXwF7ZFNlvdy7mlUCN';
 
   static const String apiBase = 'https://api.mdblist.com';
   static const String webBase = 'https://mdblist.com';
 
-  static const String appName = 'plezy';
+  static const String appName = 'felzy';
   static const String appVersion = '2';
 
   /// OAuth endpoints. MDBList runs django-oauth-toolkit, whose routes are
