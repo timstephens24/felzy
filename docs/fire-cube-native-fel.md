@@ -67,8 +67,9 @@ enhancement layer needed for FEL playback.
 
 ## Optional Fire TV AV system audio
 
-In **Video Playback > Audio**, **Fire TV AV system audio (experimental)** is off
-by default. Enabling it tries Android system passthrough for TrueHD and DTS-HD
+In **Video Playback > Audio**, **Fire TV AV system audio (experimental)** is on
+by default for installations without a saved choice. Existing saved choices are
+preserved. When enabled, it tries Android system passthrough for TrueHD and DTS-HD
 on Cube 3 instead of Felzy's existing player-side packing. It requires the
 active Fire TV AV module, a compatible receiver/HDMI chain, **Audio Passthrough**
 enabled in Felzy, and **Best Available** audio in Fire OS. Use original audio
