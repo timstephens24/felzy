@@ -226,7 +226,26 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow, formatting, tes
 
 ## License
 
-Plezy is licensed under [GPL-3.0](LICENSE). The license covers the code, not the Plezy name or logo; forks distributed beyond personal use must follow [TRADEMARKS.md](TRADEMARKS.md).
+Felzy remains licensed under [GPL-3.0](LICENSE), with existing upstream copyrights
+and component licenses preserved. See [third-party notices](THIRD_PARTY_NOTICES.md),
+[Felzy branding policy](TRADEMARKS.md) and the preserved
+[Plezy branding policy](docs/upstream/PLEZY-TRADEMARKS.md).
+
+## Privacy and hosted services
+
+Read [PRIVACY.md](PRIVACY.md) for crash reporting, user-uploaded logs, tracker
+authentication, retention and privacy contact details. Felzy operates its own API
+at `api.stephens.cc` and crash server at `bugs.stephens.cc`.
+[Anime mappings can be cached on the API server](docs/anime-mappings.md), with
+their provenance and separate data-license notices retained.
+
+## Supporting Felzy
+
+GitHub Sponsors enrollment is planned. There is no active Felzy donation link
+configured yet. Donations will be optional and will support Tim Stephens' work
+on this independent fork; they do not imply sponsorship of or endorsement by
+Plezy, signde or other upstream projects.
+See [donation setup](docs/donations.md) for the activation steps.
 
 ## Acknowledgments
 

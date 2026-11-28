@@ -1,4 +1,49 @@
-# Contributing
+# Contributing to Felzy
+
+Felzy is Tim Stephens' independent [Plezy](https://github.com/edde746/plezy) fork,
+currently distributed as an Android ARMv7 APK for compatible rooted Fire TV Cube 3
+devices. Submit Felzy issues and pull requests to
+[timstephens24/felzy](https://github.com/timstephens24/felzy), targeting
+`fire-cube-native-fel`. Do not open an upstream Plezy PR on this fork's behalf.
+
+Read [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+[TRADEMARKS.md](TRADEMARKS.md), the preserved
+[Plezy trademark policy](docs/upstream/PLEZY-TRADEMARKS.md), and [PRIVACY.md](PRIVACY.md).
+Contributions must preserve existing license/copyright notices and identify new
+third-party code, data, artwork and services with their source and applicable terms.
+
+## Felzy builds and services
+
+- App: **Felzy**, package `com.timstephens24.felzy`, URL scheme `felzy://`.
+  Internal Dart/Kotlin/JNI namespaces are retained for compatibility.
+- Workflow: `.github/workflows/fire-cube-fel.yml`, restricted to this fork/branch.
+  It builds a persistently signed ARMv7 test APK and publishes `app-felzy.apk` as
+  a prerelease. `FELZY_VERSION` sets the series/minimum version; later builds
+  increment the patch. Reserve 1.0.0 for the completed migration and validation.
+- For a no-build change, use `[skip ci]` in the commit message. Do not dispatch
+  the workflow when the maintainer has requested no build.
+- Keep the private signing key and server/admin tokens out of git, logs, issues
+  and APK assets. The public certificate fingerprint is pinned in
+  `android/app/feltest-signing.sha256`. Client IDs and crash-ingest DSNs are public
+  app identifiers, not account credentials.
+- API: `api.stephens.cc`; crash ingestion: `bugs.stephens.cc`. Deployment files:
+  `server/compose.unraid.yml` and `server/compose.bugs.unraid.yml`. Both use the
+  existing external Docker network `stephens.cc`, without published host ports.
+  Keep `.env.unraid` and `.env.bugs` private. Use `vim` or your preferred editor.
+- The mapping cache is documented in [docs/anime-mappings.md](docs/anime-mappings.md).
+  Changes to collection, redaction, retention or service operators must update
+  the privacy notice. Never restore Plezy-operated services or app credentials.
+- Android branding is in `assets/branding/`; regenerate density assets with
+  `scripts/codegen/generate_felzy_android_icons.ps1`. Do not regenerate the
+  upstream alternate icons into Felzy's shipped Android resources.
+- Hardware validation uses ExoPlayer, DV Auto, tunneling off, frame-rate and
+  resolution matching on, original-quality Direct Play. Check MKV FEL and ST DL
+  CMV2.9/4.0 plus DT DL CMV4.0 MP4 diagnostics. Plex is verified; Emby/Jellyfin
+  FEL playback remains unverified. See [installation guide](docs/fire-cube-native-fel.md).
+
+The general development instructions below are inherited from Plezy. Desktop,
+Apple, store-payment and release-publishing sections describe upstream tooling,
+not additional platforms or registrations maintained by Felzy.
 
 ## Getting Started
 

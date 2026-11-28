@@ -15,8 +15,9 @@ import 'base_shared_preferences_service.dart';
 /// via auto_updater for native update dialogs and in-app installs.
 /// On all other platforms: falls back to GitHub API check + browser link dialog.
 class UpdateService {
-  static const String _githubRepo = 'edde746/plezy';
-  static const String _feedUrl = 'https://cdn.jsdelivr.net/gh/edde746/plezy@appcast/appcast.xml';
+  static const String _githubRepo = 'timstephens24/felzy';
+  // Felzy currently distributes Android APKs, not a Sparkle/WinSparkle appcast.
+  static const String _feedUrl = String.fromEnvironment('UPDATE_FEED_URL');
 
   static const String _keySkippedVersion = 'update_skipped_version';
   static const String _keyLastCheckTime = 'update_last_check_time';
@@ -41,7 +42,7 @@ class UpdateService {
   /// Whether the native auto_updater (Sparkle/WinSparkle) should be used.
   /// True on macOS (non-Homebrew) and installed Windows (has uninstaller).
   static bool get useNativeUpdater {
-    if (!isUpdateCheckAvailable) return false;
+    if (!isUpdateCheckAvailable || _feedUrl.isEmpty) return false;
     if (Platform.isMacOS) return !_isHomebrewInstall();
     if (Platform.isWindows) return _isInstalledApp() && !_isWingetInstall();
     return false;
@@ -155,14 +156,28 @@ class UpdateService {
       }
 
       final response = await (client ?? httpClient).get(
-        'https://api.github.com/repos/$_githubRepo/releases/latest',
+        'https://api.github.com/repos/$_githubRepo/releases?per_page=100',
         headers: {'Accept': 'application/vnd.github+json'},
       );
 
       if (response.statusCode != 200) {
         throw StateError('Release check returned HTTP ${response.statusCode}');
       }
-      final data = response.data;
+      final releases = response.data;
+      if (releases is! List) throw const FormatException('Expected a release list');
+      Map<String, dynamic>? data;
+      for (final release in releases.whereType<Map<String, dynamic>>()) {
+        if (release['draft'] == true) continue;
+        final assets = release['assets'];
+        if (assets is! List || !assets.whereType<Map>().any((asset) => asset['name'] == 'app-felzy.apk')) continue;
+        final tag = release['tag_name'];
+        if (tag is! String || !RegExp(r'^v?\d+\.\d+\.\d+$').hasMatch(tag)) continue;
+        final version = tag.startsWith('v') ? tag.substring(1) : tag;
+        final selectedTag = data?['tag_name'] as String?;
+        final selectedVersion = selectedTag?.replaceFirst(RegExp(r'^v'), '');
+        if (selectedVersion == null || _isNewerVersion(version, selectedVersion)) data = release;
+      }
+      if (data == null) return null;
       final latestVersion = data['tag_name'] as String;
 
       // Remove 'v' prefix if present
