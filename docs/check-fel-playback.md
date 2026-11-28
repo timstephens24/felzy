@@ -4,11 +4,17 @@ With ADB connected to the Fire TV Cube 3, run these commands before starting pla
 
 ```sh
 adb logcat -c
-adb logcat -v time ExoPlayerCore:I MpvPlayerCore:I PlezyNativeFel:I dvfelplay:I "*:S"
+adb logcat -v time ExoPlayerCore:I MpvPlayerCore:I PlezyNativeFel:I dvfelplay:I "*:S" > felzy-fel-playback.log
 ```
 
-The first command clears the existing log buffer. The second streams player and
-FEL messages. Press Ctrl+C when finished.
+The first command clears the existing log buffer. The second writes player and
+FEL messages to `felzy-fel-playback.log` in your computer's current folder, not
+on the Cube. No messages appear in the terminal while the capture runs.
+
+1. Play a known Profile 7 FEL file for 20–30 seconds.
+2. Stop playback so the closing FEL counters are written.
+3. Press **Ctrl+C** in the terminal to finish recording.
+4. Open **felzy-fel-playback.log** in your text editor and check the messages below.
 
 ## Identify the player first
 
@@ -16,7 +22,7 @@ In **Settings > Video Playback**, check the selected player. Felzy's native FEL
 integration requires **ExoPlayer**. The mpv backend does not use this integration.
 Use **Dolby Vision Conversion: Auto**, with tunneling off.
 
-For the playback attempt you are checking, look at the log tags:
+In the saved file, look at the log tags for your playback attempt:
 
 | Log message | What it indicates |
 | --- | --- |
@@ -35,8 +41,7 @@ Direct Play, the Fire TV AV module, and the Dolby Vision display connection.
 
 ## Check enhancement-layer processing
 
-Play a known Profile 7 FEL file for 20–30 seconds, then stop playback so the
-closing counters are printed. Look for messages like:
+In the saved file, look for messages like:
 
 ```text
 Native P7 FEL session started
@@ -53,18 +58,6 @@ to check the visual output. The TV's Dolby Vision indicator alone does not
 establish enhancement-layer playback.
 
 The log tag remains `PlezyNativeFel` internally, including in Felzy builds.
-
-To save the streamed log on your computer instead of displaying it:
-
-```sh
-adb logcat -c
-adb logcat -v time ExoPlayerCore:I MpvPlayerCore:I PlezyNativeFel:I dvfelplay:I "*:S" > felzy-fel-playback.log
-```
-
-Run these commands before starting the video. Play it for 20–30 seconds, then
-stop playback before pressing Ctrl+C so the saved log includes the closing FEL
-counters. The file `felzy-fel-playback.log` is saved in your computer's current
-folder, not on the Cube.
 
 Before sharing a log, check it for private URLs, account information and tokens
 and redact any that remain.
