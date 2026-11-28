@@ -34,8 +34,8 @@ abstract final class CertificateTrust {
   /// `test/android/network_security_config_test.dart` pins both to the sources.
   static const Set<String> fixedEndpointDomains = {
     'plex.tv',
-    'plezy.app',
     'api.stephens.cc',
+    'bugs.stephens.cc',
     'trakt.tv',
     'myanimelist.net',
     'anilist.co',
