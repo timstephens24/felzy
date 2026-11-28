@@ -1193,7 +1193,7 @@ class Translations$settings$en {
 	/// en: 'Send Dolby/DTS audio to your receiver or TV without re-encoding, preserving surround sound. Turn off if you have no sound.'
 	String get audioPassthroughDescription => 'Send Dolby/DTS audio to your receiver or TV without re-encoding, preserving surround sound. Turn off if you have no sound.';
 	String get fireTvSystemAudio => 'Fire TV AV system audio (experimental)';
-	String get fireTvSystemAudioDescription => 'Try system passthrough for TrueHD and DTS-HD on Fire TV Cube 3 with the Fire TV AV module. Requires audio passthrough. Reopen the player after changing. Falls back on unsupported output or audio errors; turn off if silent or out of sync.';
+	String get fireTvSystemAudioDescription => 'Try system passthrough for TrueHD and DTS-HD on Fire TV Cube 3 with the Fire TV AV module. Requires audio passthrough. Falls back on unsupported output or audio errors; turn off if silent or out of sync.';
 
 	/// en: 'Use Apple's native Dolby decoder for Dolby Digital Plus, including Atmos. DTS and TrueHD still play as multichannel PCM. Turn off if you have no sound.'
 	String get audioPassthroughDescriptionApple => 'Use Apple\'s native Dolby decoder for Dolby Digital Plus, including Atmos. DTS and TrueHD still play as multichannel PCM. Turn off if you have no sound.';
@@ -8518,7 +8518,7 @@ extension on Translations {
 			'settings.audioPassthrough' => 'Audio Passthrough',
 			'settings.audioPassthroughDescription' => 'Send Dolby/DTS audio to your receiver or TV without re-encoding, preserving surround sound. Turn off if you have no sound.',
 			'settings.fireTvSystemAudio' => 'Fire TV AV system audio (experimental)',
-			'settings.fireTvSystemAudioDescription' => 'Try system passthrough for TrueHD and DTS-HD on Fire TV Cube 3 with the Fire TV AV module. Requires audio passthrough. Reopen the player after changing. Falls back on unsupported output or audio errors; turn off if silent or out of sync.',
+			'settings.fireTvSystemAudioDescription' => 'Try system passthrough for TrueHD and DTS-HD on Fire TV Cube 3 with the Fire TV AV module. Requires audio passthrough. Falls back on unsupported output or audio errors; turn off if silent or out of sync.',
 			'settings.audioPassthroughDescriptionApple' => 'Use Apple\'s native Dolby decoder for Dolby Digital Plus, including Atmos. DTS and TrueHD still play as multichannel PCM. Turn off if you have no sound.',
 			'settings.audioPassthroughDescriptionAppleSpatial' => 'Use Apple\'s native Dolby decoder for Dolby Digital Plus, including Atmos. On iOS, iPadOS and tvOS 26 or later, TrueHD Atmos and DTS:X play as spatial audio. Other DTS and TrueHD tracks play as multichannel PCM. Turn off if you have no sound.',
 			'settings.audioPassthroughOverriddenByNormalization' => 'Off while loudness normalization is on',

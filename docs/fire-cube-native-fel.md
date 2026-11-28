@@ -71,8 +71,8 @@ In **Video Playback > Audio**, **Fire TV AV system audio (experimental)** is off
 by default. Enabling it tries Android system passthrough for TrueHD and DTS-HD
 on Cube 3 instead of Felzy's existing player-side packing. It requires the
 active Fire TV AV module, a compatible receiver/HDMI chain, **Audio Passthrough**
-enabled in Felzy, and **Best Available** audio in Fire OS. Reopen the player
-after changing the setting. Use original audio without server transcoding.
+enabled in Felzy, and **Best Available** audio in Fire OS. Use original audio
+without server transcoding.
 
 DD/DD+ keep their existing system passthrough route. Normalization, downmix,
 and playback-speed restrictions still apply. If system passthrough is not
