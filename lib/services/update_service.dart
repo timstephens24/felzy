@@ -9,11 +9,12 @@ import 'package:plezy/utils/platform_detector.dart';
 import 'base_shared_preferences_service.dart';
 
 /// Service to check for new versions on GitHub
-/// Only enabled when ENABLE_UPDATE_CHECK build flag is set
+/// Enabled on Android, or when ENABLE_UPDATE_CHECK is set on other platforms.
 ///
 /// On macOS (non-Homebrew) and installed Windows: delegates to Sparkle/WinSparkle
 /// via auto_updater for native update dialogs and in-app installs.
-/// On all other platforms: falls back to GitHub API check + browser link dialog.
+/// Android installs verified APKs through the system installer. Other platforms
+/// fall back to a GitHub API check and a browser link dialog.
 class UpdateService {
   static const String _githubRepo = 'timstephens24/felzy';
   // Felzy currently distributes Android APKs, not a Sparkle/WinSparkle appcast.
@@ -29,7 +30,7 @@ class UpdateService {
 
   /// Check if update checking is enabled via build flag
   static bool get isUpdateCheckEnabled {
-    return const bool.fromEnvironment('ENABLE_UPDATE_CHECK', defaultValue: false);
+    return const bool.fromEnvironment('ENABLE_UPDATE_CHECK', defaultValue: false) || Platform.isAndroid;
   }
 
   /// Whether any in-app update path applies to this install.
@@ -175,13 +176,14 @@ class UpdateService {
         if (assets is! List ||
             !assets.whereType<Map>().any(
               (asset) => asset['name'] == 'Felzy-$version.apk' || asset['name'] == 'app-felzy.apk',
-            ))
+            )) {
           continue;
+        }
         final selectedTag = data?['tag_name'] as String?;
         final selectedVersion = selectedTag?.replaceFirst(RegExp(r'^v'), '');
         if (selectedVersion == null || _isNewerVersion(version, selectedVersion)) data = release;
       }
-      if (data == null) return null;
+      if (data == null) throw const FormatException('No compatible Felzy release found');
       final latestVersion = data['tag_name'] as String;
 
       // Remove 'v' prefix if present
@@ -192,10 +194,15 @@ class UpdateService {
       if (hasUpdate) {
         // Check if this version was skipped
         final skippedVersion = await getSkippedVersion();
-        if (skippedVersion == cleanVersion) {
+        if (respectCooldown && skippedVersion == cleanVersion) {
           return null;
         }
 
+        final assets = (data['assets'] as List).whereType<Map>();
+        final apk = assets.firstWhere(
+          (asset) => asset['name'] == 'Felzy-$cleanVersion.apk',
+          orElse: () => assets.firstWhere((asset) => asset['name'] == 'app-felzy.apk'),
+        );
         return {
           'hasUpdate': true,
           'currentVersion': currentVersion,
@@ -204,6 +211,8 @@ class UpdateService {
           'releaseName': data['name'] as String? ?? 'Version $cleanVersion',
           'releaseNotes': data['body'] as String? ?? '',
           'publishedAt': data['published_at'] as String,
+          'apkUrl': apk['browser_download_url'],
+          'apkDigest': apk['digest'],
         };
       }
     } catch (error, stackTrace) {

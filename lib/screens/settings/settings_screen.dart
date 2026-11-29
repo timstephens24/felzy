@@ -934,6 +934,8 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
 
         if (updateInfo == null || updateInfo['hasUpdate'] != true) {
           showAppSnackBar(context, t.update.latestVersion);
+        } else {
+          _showUpdateDialog();
         }
       }
     } catch (e) {

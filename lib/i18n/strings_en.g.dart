@@ -416,6 +416,10 @@ class Translations$update$en {
 
 	/// en: 'Failed to check for updates'
 	String get checkFailed => 'Failed to check for updates';
+	String get installUpdate => 'Install Update';
+	String get preparingInstall => 'Preparing update…';
+	String get allowInstall => 'Allow Felzy to install apps in the Android settings screen, then return here and select Install Update again.';
+	String get installFailed => 'Could not download or install the update. Please try again.';
 }
 
 // Path: supporter
@@ -8259,6 +8263,10 @@ extension on Translations {
 			'update.viewRelease' => 'View Release',
 			'update.latestVersion' => 'You are on the latest version',
 			'update.checkFailed' => 'Failed to check for updates',
+			'update.installUpdate' => 'Install Update',
+			'update.preparingInstall' => 'Preparing update…',
+			'update.allowInstall' => 'Allow Felzy to install apps in the Android settings screen, then return here and select Install Update again.',
+			'update.installFailed' => 'Could not download or install the update. Please try again.',
 			'supporter.title' => 'Theme & Icon Pack',
 			'supporter.intro' => 'An optional one-time purchase that adds cosmetic extras:',
 			'supporter.presetThemes' => 'Preset themes',

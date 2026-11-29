@@ -81,7 +81,12 @@ void main() {
               'html_url': 'https://github.com/timstephens24/felzy/releases/tag/v2.0.0',
               'published_at': '2026-11-27',
               'assets': [
-                {'name': 'Felzy-2.0.0.apk'},
+                {
+                  'name': 'Felzy-2.0.0.apk',
+                  'browser_download_url':
+                      'https://github.com/timstephens24/felzy/releases/download/v2.0.0/Felzy-2.0.0.apk',
+                  'digest': 'sha256:test-digest',
+                },
               ],
             },
             {
@@ -116,6 +121,45 @@ void main() {
       throwOnFailure: true,
     );
     expect(result?['latestVersion'], '2.0.0');
+    expect(result?['apkUrl'], endsWith('/Felzy-2.0.0.apk'));
+    expect(result?['apkDigest'], 'sha256:test-digest');
+  });
+
+  test('manual check ignores skipped version but startup respects it', () async {
+    await UpdateService.skipVersion('2.0.0');
+    final client = MediaServerHttpClient(
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode([
+            {
+              'tag_name': 'v2.0.0',
+              'html_url': 'https://github.com/timstephens24/felzy/releases/tag/v2.0.0',
+              'published_at': '2026-11-28',
+              'assets': [
+                {'name': 'Felzy-2.0.0.apk'},
+              ],
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    addTearDown(client.close);
+    expect(await UpdateService.debugPerformUpdateCheck(respectCooldown: true, client: client), isNull);
+    final result = await UpdateService.debugPerformUpdateCheck(respectCooldown: false, client: client);
+    expect(result?['latestVersion'], '2.0.0');
+  });
+
+  test('missing compatible releases reports a failed check rather than up to date', () async {
+    final client = MediaServerHttpClient(
+      client: MockClient((_) async => http.Response('[]', 200, headers: {'content-type': 'application/json'})),
+    );
+    addTearDown(client.close);
+    await expectLater(
+      UpdateService.debugPerformUpdateCheck(respectCooldown: false, client: client, throwOnFailure: true),
+      throwsFormatException,
+    );
   });
 
   for (final failure in failedResponses.entries) {

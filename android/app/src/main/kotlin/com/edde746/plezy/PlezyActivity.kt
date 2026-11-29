@@ -877,6 +877,12 @@ class PlezyActivity : FlutterActivity() {
     flutterEngine.plugins.add(MpvPlayerPlugin())
     flutterEngine.plugins.add(ExoPlayerPlugin())
     flutterEngine.plugins.add(MpvAudioPlayerPlugin())
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "felzy/app_updates").setMethodCallHandler { call, result ->
+      if (call.method == "install") {
+        com.edde746.plezy.updates.FelzyApkInstaller.install(this,
+          call.argument<String>("path"), call.argument<String>("version"), result)
+      } else result.notImplemented()
+    }
 
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL).setMethodCallHandler { call, result ->
       when (call.method) {

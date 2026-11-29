@@ -150,7 +150,11 @@
     "skipVersion": "Skip This Version",
     "viewRelease": "View Release",
     "latestVersion": "You are on the latest version",
-    "checkFailed": "Failed to check for updates"
+    "checkFailed": "Failed to check for updates",
+    "installUpdate": "Install Update",
+    "preparingInstall": "Preparing update…",
+    "allowInstall": "Allow Felzy to install apps in the Android settings screen, then return here and select Install Update again.",
+    "installFailed": "Could not download or install the update. Please try again."
   },
   "supporter": {
     "title": "Theme & Icon Pack",

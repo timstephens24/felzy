@@ -106,6 +106,15 @@ available when native FEL cannot be used.
 
 ## Update an existing installation
 
+In builds with the in-app updater, open **Settings > Updates > Check for Updates**.
+Felzy reports when it is up to date. If a newer version is available, select
+**Install Update** to download and verify the APK, then confirm installation in
+Android. The first time, Android may ask you to allow installs from Felzy; enable
+that permission, return to Felzy, and select **Install Update** again. Your
+settings and sign-in are preserved. This updates Felzy only, not Magisk modules.
+
+Older builds can be updated manually:
+
 Download the new **Felzy-<version>.apk** from a Felzy test release and install it with the same
 command (replace the example filename with the version you downloaded):
 
