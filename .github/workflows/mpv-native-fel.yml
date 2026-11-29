@@ -4,7 +4,7 @@ name: Experimental mpv FEL native library
 on:
   workflow_dispatch:
   push:
-    branches: [codex/felzy-1.0.0]
+    branches: [beta]
     paths:
       - 'native/fel/*.c'
       - 'native/fel/*.h'
