@@ -32,8 +32,10 @@ cc="$sdk/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-android
   -Lplatforms/android/prefix/armeabi-v7a/lib -lavformat -lavcodec -lavutil -ldl -lm \
   -o dist/release/inspect-mp4
 "$cc" -D_GNU_SOURCE -std=c17 -O2 -Wall -Wextra -Werror \
-  -I"$ffmpeg" -I"$felzy/native/fel" "$felzy/native/fel/mov_fel_test.c" \
+  -I"$ffmpeg/_build" -I"$ffmpeg" -I"$felzy/native/fel" "$felzy/native/fel/mov_fel_test.c" \
   -Lplatforms/android/prefix/armeabi-v7a/lib -lavutil -o dist/release/mov-fel-test
+"$cc" -D_GNU_SOURCE -std=c17 -O2 -Wall -Wextra -Werror \
+  "$felzy/native/fel/lifetime_test.c" -ldl -o dist/release/fel-lifetime-test
 cmake -S "$felzy/android/mpv/src/main/cpp" -B "$build/dist/fel-companion" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$sdk/ndk/$ndk/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
