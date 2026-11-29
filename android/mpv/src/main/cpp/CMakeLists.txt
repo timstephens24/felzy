@@ -17,3 +17,8 @@ target_compile_options(felzy_dvfel PRIVATE -O2 -g -fvisibility=hidden)
 target_include_directories(felzy_dvfel PRIVATE include src)
 target_link_libraries(felzy_dvfel PRIVATE "${FELZY_LIBDOVI}" mediandk android EGL GLESv3 log dl m)
 target_link_options(felzy_dvfel PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1)
+
+add_library(felzy_mpv_control SHARED fel_control_jni.c)
+target_compile_options(felzy_mpv_control PRIVATE -O2 -g -fvisibility=hidden)
+target_link_libraries(felzy_mpv_control PRIVATE dl)
+target_link_options(felzy_mpv_control PRIVATE -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1)

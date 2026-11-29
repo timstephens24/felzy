@@ -407,6 +407,7 @@ class MpvPlayerEngine(
 
     /** The `hwdec` the file loaded last asked for (the session's own value). */
     private var requestedHwdec: String? = null
+    @Volatile private var nativeFelExit = false
 
     /** `dolby-vision-profile` of the current file's video track, set in `on_preloaded`; read on the delivery thread. */
     @Volatile private var pendingDoviProfile: Int? = null
@@ -502,6 +503,7 @@ class MpvPlayerEngine(
      * refused playback default is only logged.
      */
     private fun loadFile(request: LoadRequest) {
+        nativeFelExit = false
         val p = player ?: return
         val fd = if (request.url.startsWith(CONTENT_SCHEME)) {
             try {
@@ -1104,6 +1106,19 @@ class MpvPlayerEngine(
             hostSurfacesReleased.countDown()
         }
         executor.shutdown()
+    }
+
+    /** Stop kernel RPU lookups before Android restores the HDMI mode. Never blocks the UI. */
+    fun quiesceFelBeforeDisplayRestore(onReady: (Boolean) -> Unit) {
+        if (!BuildConfig.NATIVE_FEL || (Build.MODEL != "AFTGAZL" && Build.DEVICE != "gazelle")) {
+            onReady(true)
+            return
+        }
+        nativeFelExit = true
+        java.util.concurrent.CompletableFuture.runAsync {
+            val stopped = NativeFelControl.setEnabled(false)
+            Handler(Looper.getMainLooper()).post { onReady(stopped) }
+        }
     }
 
     // Surfaces (main thread)
@@ -1718,7 +1733,7 @@ class MpvPlayerEngine(
 
     private fun writeDvDecoderOptions(p: MpvPlayer, dv: GpuVoPolicy.DvDecoderOptions, profile: Int?, softwareChosen: Boolean): Boolean {
         val configuredVo = extraOptions["vo"] ?: userConfig["vo"]
-        val nativeFel = BuildConfig.NATIVE_FEL && !android.os.Process.is64Bit() &&
+        val eligible = BuildConfig.NATIVE_FEL && !nativeFelExit && !android.os.Process.is64Bit() &&
             !softwareChosen && profile == 7 && dvRouting().displaySupportsDv &&
             dv.dolbyVision && dv.p7Mode == "auto" &&
             (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle") &&
@@ -1727,6 +1742,7 @@ class MpvPlayerEngine(
             // hwdec is a preference list, not the active decoder. The default
             // "mediacodec,mediacodec-copy" still prefers direct surface output.
             p.getString("hwdec").orEmpty().substringBefore(',').trim().endsWith("-copy").not()
+        val nativeFel = eligible && NativeFelControl.setEnabled(true)
         p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
         if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
         return nativeFel

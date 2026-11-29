@@ -61,6 +61,7 @@ bash platforms/android/lib/build-aar.sh --tarballs dist/fel-tarballs -- testDebu
 staging="$build/dist/fel-aar-extra"
 mkdir -p "$staging/jni/armeabi-v7a" "$staging/assets/licenses/felzy-fel"
 cp dist/fel-companion/libfelzy_dvfel.so "$staging/jni/armeabi-v7a/"
+cp dist/fel-companion/libfelzy_mpv_control.so "$staging/jni/armeabi-v7a/"
 cp "$felzy/native/fel/licenses/"* "$staging/assets/licenses/felzy-fel/"
 cp "$felzy/android/mpv/src/main/cpp/PROVENANCE.md" "$staging/assets/licenses/felzy-fel/"
 output="$build/dist/release/mpv-android-fel.aar"

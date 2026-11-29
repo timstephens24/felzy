@@ -16,6 +16,7 @@ android {
 
     defaultConfig {
         minSdk = 25
+        consumerProguardFiles("consumer-rules.pro")
         buildConfigField("boolean", "NATIVE_FEL", project.extra["felzy.nativeFel"].toString())
         // Device tests against real libmpv (src/androidTest), on a connected device.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

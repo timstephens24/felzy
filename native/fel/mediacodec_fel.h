@@ -3,6 +3,7 @@
  * Loaded dynamically so the unmodified decoder remains usable without it.
  */
 #include <dlfcn.h>
+#include <pthread.h>
 #include "dvfelplay.h"
 
 typedef struct FelzyFel {
@@ -10,6 +11,8 @@ typedef struct FelzyFel {
     dvfp *handle;
     int decided, pending;
     int need_initialization;
+    pthread_mutex_t mutex;
+    int lock_ready, disabled;
     int (*available)(void);
     int (*probe)(const uint8_t *, size_t, struct dvfp_rpu_info *);
     dvfp *(*open)(int, int, int);
@@ -20,27 +23,63 @@ typedef struct FelzyFel {
     void (*close)(dvfp *);
 } FelzyFel;
 
+static void felzy_fel_lock(FelzyFel *f) { if (f->lock_ready) pthread_mutex_lock(&f->mutex); }
+static void felzy_fel_unlock(FelzyFel *f) { if (f->lock_ready) pthread_mutex_unlock(&f->mutex); }
+
+static void felzy_fel_drop_locked(FelzyFel *f)
+{
+    if (f->pending) f->drop(f->handle);
+    f->pending = 0;
+}
+
 static void felzy_fel_drop(void *opaque)
 {
     FelzyFel *f = opaque;
-    if (f->pending) f->drop(f->handle);
-    f->pending = 0;
+    felzy_fel_lock(f);
+    felzy_fel_drop_locked(f);
+    felzy_fel_unlock(f);
 }
 
 static void felzy_fel_commit(void *opaque, int64_t codec_pts)
 {
     FelzyFel *f = opaque;
+    felzy_fel_lock(f);
     if (f->pending) f->commit(f->handle, codec_pts);
     f->pending = 0;
+    felzy_fel_unlock(f);
+}
+
+static void felzy_fel_stop_locked(FelzyFel *f)
+{
+    felzy_fel_drop_locked(f);
+    if (f->handle) {
+        f->close(f->handle);
+        f->handle = NULL;
+        av_log(NULL, AV_LOG_WARNING, "[felzy-fel] Compositor stopped before BL surface/codec invalidation\n");
+    }
+    f->need_initialization = 1;
+}
+
+static void felzy_fel_quiesce(void *opaque)
+{
+    FelzyFel *f = opaque;
+    felzy_fel_lock(f);
+    felzy_fel_stop_locked(f);
+    /* A surface replacement can run outside the input thread. Do not reopen
+     * against the old/placeholder surface; use compatibility until reinit. */
+    f->disabled = f->decided = 1;
+    felzy_fel_unlock(f);
 }
 
 static void felzy_fel_flush(void *opaque)
 {
     FelzyFel *f = opaque;
-    /* dvfp_flush retains pending input, but a decoder flush discards it. */
-    felzy_fel_drop(f);
-    if (f->handle) f->flush(f->handle);
-    f->need_initialization = 1;
+    felzy_fel_lock(f);
+    /* BL flush can free metadata still visited by the kernel's vsync hook.
+     * STOP while that memory is live, before MediaCodec.flush is called. */
+    felzy_fel_stop_locked(f);
+    if (!f->disabled) f->decided = 0;
+    felzy_fel_unlock(f);
 }
 
 /* Keep wrapped EL parameter sets from hvcC/Annex-B codec initialization.
@@ -126,9 +165,11 @@ nomem:
 
 static void felzy_fel_close(FelzyFel *f)
 {
-    felzy_fel_drop(f);
-    if (f->handle) f->close(f->handle);
+    felzy_fel_lock(f);
+    felzy_fel_stop_locked(f);
     if (f->library) dlclose(f->library);
+    felzy_fel_unlock(f);
+    if (f->lock_ready) pthread_mutex_destroy(&f->mutex);
     memset(f, 0, sizeof(*f));
 }
 
@@ -155,7 +196,10 @@ static int felzy_fel_load(FelzyFel *f)
     FEL_SYMBOL(flush, "dvfp_flush");
     FEL_SYMBOL(close, "dvfp_close");
 #undef FEL_SYMBOL
-    if (f->available()) return 1;
+    if (f->available() && pthread_mutex_init(&f->mutex, NULL) == 0) {
+        f->lock_ready = 1;
+        return 1;
+    }
 unavailable:
     dlclose(f->library);
     memset(f, 0, sizeof(*f));
@@ -165,13 +209,13 @@ unavailable:
 /* 1: native packet; 0: existing conversion; negative: stop this decoder.
  * The packet is filtered once, not on MediaCodec's EAGAIN retries.
  */
-static int felzy_fel_packet(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
+static int felzy_fel_packet_locked(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
 {
     const uint8_t *out;
     size_t size;
     AVBufferRef *buffer;
     struct dvfp_rpu_info info = {0};
-    if (!f->library) return 0;
+    if (!f->library || f->disabled) return 0;
     if (!f->decided) {
         if (f->probe(pkt->data, pkt->size, &info) < 0 || !info.has_rpu)
             return 0;
@@ -200,7 +244,7 @@ static int felzy_fel_packet(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
     f->pending = 1;
     buffer = av_buffer_alloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
     if (!buffer) {
-        felzy_fel_drop(f);
+        felzy_fel_drop_locked(f);
         return AVERROR(ENOMEM);
     }
     memcpy(buffer->data, out, size);
@@ -210,4 +254,13 @@ static int felzy_fel_packet(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
     pkt->data = buffer->data;
     pkt->size = size;
     return 1;
+}
+
+static int felzy_fel_packet(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
+{
+    int ret;
+    felzy_fel_lock(f);
+    ret = felzy_fel_packet_locked(avctx, f, pkt);
+    felzy_fel_unlock(f);
+    return ret;
 }

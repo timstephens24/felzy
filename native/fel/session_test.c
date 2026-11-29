@@ -17,6 +17,7 @@
 #define AVERROR_EXTERNAL (-1001)
 #define AVERROR_INVALIDDATA (-1002)
 #define AV_LOG_INFO 0
+#define AV_LOG_WARNING 1
 #define AV_RB16(p) (((unsigned)(p)[0] << 8) | (p)[1])
 #define AV_WB32(p, v) do { (p)[0] = (v) >> 24; (p)[1] = (v) >> 16; (p)[2] = (v) >> 8; (p)[3] = (v); } while (0)
 typedef struct AVBufferRef { uint8_t *data; } AVBufferRef;
@@ -62,6 +63,10 @@ static void commit(dvfp *handle, int64_t pts) { assert(handle); committed++; tim
 static void drop(dvfp *handle) { assert(handle); dropped++; }
 static void flush(dvfp *handle) { assert(handle); assert(!committed || timestamp); flushed++; }
 static void close_fel(dvfp *handle) { assert(handle); closed++; }
+static void *commit_worker(void *opaque) {
+    for (int i = 0; i < 1000; i++) felzy_fel_commit(opaque, 100);
+    return NULL;
+}
 static FelzyFel session(void) {
     opened = dropped = flushed = committed = closed = fail_filter = fail_open = saw_init = 0;
     kind = DVFP_EL_FEL; paired = 1; timestamp = 0;
@@ -88,6 +93,16 @@ int main(void) {
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && !opened); /* sticky compatibility */
     finish(&f, &p);
 
+    f = session(); p = packet();
+    assert(!pthread_mutex_init(&f.mutex, NULL)); f.lock_ready = 1;
+    assert(felzy_fel_packet(&ctx, &f, &p) == 1);
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, commit_worker, &f));
+    felzy_fel_quiesce(&f);
+    assert(!pthread_join(worker, NULL));
+    assert(closed == 1 && committed <= 1 && !f.pending && !f.handle);
+    finish(&f, &p);
+
     f = session(); p = packet(); fail_open = 1;
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1 && !f.pending);
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
@@ -98,6 +113,7 @@ int main(void) {
     finish(&f, &p);
 
     f = session(); p = packet(); kind = 0;
+    assert(!pthread_mutex_init(&f.mutex, NULL)); f.lock_ready = 1;
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && !f.decided);
     kind = DVFP_EL_FEL;
     assert(felzy_fel_packet(&ctx, &f, &p) == 1 && opened == 1 && f.pending);
@@ -105,12 +121,23 @@ int main(void) {
     felzy_fel_commit(&f, INT64_C(0x123400000005678));
     assert(committed == 1 && timestamp == INT64_C(0x123400000005678));
     felzy_fel_commit(&f, 8); assert(committed == 1);
+    felzy_fel_drop(&f); /* Idempotent after the queue has committed. */
     assert(felzy_fel_packet(&ctx, &f, &p) == 1);
     felzy_fel_flush(&f);
-    assert(dropped == 1 && flushed == 1 && !f.pending);
+    assert(dropped == 1 && !flushed && closed == 1 && !f.pending && !f.handle);
     felzy_fel_commit(&f, 9); assert(committed == 1);
     assert(felzy_fel_packet(&ctx, &f, &p) == 1);
-    finish(&f, &p); assert(dropped == 2 && closed == 1);
+    finish(&f, &p); assert(dropped == 2 && closed == 2);
+
+    f = session(); p = packet();
+    assert(felzy_fel_packet(&ctx, &f, &p) == 1);
+    felzy_fel_quiesce(&f);
+    assert(closed == 1 && !f.handle && !f.pending && f.disabled);
+    felzy_fel_commit(&f, 100); assert(!committed);
+    assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
+    felzy_fel_flush(&f);
+    assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
+    finish(&f, &p);
 
     f = session(); p = packet(); fail_filter = 1;
     assert(felzy_fel_packet(&ctx, &f, &p) == AVERROR_EXTERNAL && dropped == 1 && !f.pending);

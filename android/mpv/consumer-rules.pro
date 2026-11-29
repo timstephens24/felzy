@@ -1,0 +1,1 @@
+-keep class com.edde746.plezy.mpv.NativeFelControl { *; }

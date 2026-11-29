@@ -173,7 +173,13 @@ internal class AndroidPlaybackOutput(
         handler.removeCallbacks(suppressionOver)
         suppression.clear()
         release()
-        restoreMode(window(), afterHdr = hdrShown)
+        cancelPendingRestore()
+        val generation = restoreGeneration
+        engine.quiesceFelBeforeDisplayRestore { stopped ->
+            if (generation != restoreGeneration) return@quiesceFelBeforeDisplayRestore
+            if (stopped) restoreMode(window(), afterHdr = hdrShown)
+            else Log.e(TAG, "Display restore deferred: native FEL stop was not acknowledged")
+        }
         if (routeWatched) {
             audio.unregisterAudioDeviceCallback(route)
             routeWatched = false
@@ -229,8 +235,10 @@ internal class AndroidPlaybackOutput(
         /** The restore waiting for the HDR exit; a later playback's switch cancels it. Main thread. */
         private val restoreHandler = Handler(Looper.getMainLooper())
         private var pendingRestore: Runnable? = null
+        private var restoreGeneration = 0L
 
         fun cancelPendingRestore() {
+            restoreGeneration++
             pendingRestore?.let(restoreHandler::removeCallbacks)
             pendingRestore = null
         }

@@ -60,4 +60,5 @@ jobs:
             native-build/dist/release/mov-fel-test
             native-build/dist/release/fel-lifetime-test
             native-build/dist/fel-companion/libfelzy_dvfel.so
+            native-build/dist/fel-companion/libfelzy_mpv_control.so
           if-no-files-found: error
