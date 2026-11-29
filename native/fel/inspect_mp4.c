@@ -22,6 +22,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 3; i++) if (av_hash_alloc(&hash[i], "sha256") < 0) return 2;
     for (int i = 0; i < 3; i++) av_hash_init(hash[i]);
     if ((ret = avformat_open_input(&s, argv[1], NULL, NULL)) < 0) goto done;
+    if ((ret = avformat_find_stream_info(s, NULL)) < 0) goto done;
     for (unsigned i = 0; i < s->nb_streams; i++) {
         AVCodecParameters *par = s->streams[i]->codecpar;
         if (par->codec_type == AVMEDIA_TYPE_VIDEO && par->codec_id == AV_CODEC_ID_HEVC) {

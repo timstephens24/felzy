@@ -80,4 +80,8 @@ yet established; the stable branch remains unchanged.
 
 The first native dependency build passed in run `46296746880`. The downloaded
 AAR was verified and the Android playback module compiled with FEL enabled;
-all 67 module tests passed. Hardware video playback has not been tested yet.
+all 67 module tests passed. Subsequent Cube tests visually confirmed native FEL
+with ST DL CMV2.9 and CMV4.0 MP4 diagnostics. DT DL merging and the stop-time
+vsync library lifetime fix are now implemented; actual AAR device tests verify
+layer-byte preservation, seek alignment and live callbacks after loader close.
+See `native/fel/README.md` for the current artifact and remaining visual retests.

@@ -1,7 +1,7 @@
 # Experimental mpv FEL integration
 
-This is an unvalidated playback port for the 1.0.0 integration branch, beginning
-with direct-play Profile 7 MKVs. It is not a replacement for the stable 0.4.x
+This is an experimental playback port for the 1.0.0 integration branch, using
+direct-play Profile 7 MKVs and MP4s. It is not a replacement for the stable 0.4.x
 ExoPlayer build. No APK or release is published by the native workflow.
 
 The patch applies **after** mpv-build's common and Android FFmpeg patches at
@@ -27,6 +27,16 @@ and [libdvfelplay](https://github.com/signde/vlc-fel-android/tree/9eb756ddb8e758
   HDR10+ sanitization still runs. Companion processing is optimized with `-O2`.
 - GL/shader/tone-mapping outputs and copying decode modes do not request FEL.
   Switching the output route updates the option before recreating the decoder.
+- Indexed dual-track MP4s use their explicit `vdep` relationship. Both tracks
+  must have complete, equally sized sample tables and exactly matching DTS and
+  PTS (accounting for their time bases). EL NALs are wrapped in type 63 while
+  RPUs are preserved; the base track receives the combined P7 configuration.
+  Dependent EL is hidden as a separately selectable video track. Seeking uses
+  the sample index directly, with no cross-seek pairing queue. Encrypted,
+  fragmented, unrelated or unaligned tracks are left unchanged.
+- The companion is loaded with `RTLD_NODELETE`: its process-lifetime vsync
+  callback thread must not execute unmapped code after stop. Playback sessions,
+  decoders and compositor resources still close normally.
 - Wrapped EL parameter sets are restored from bounded hvcC/Annex-B initialization
   after open/seek. Malformed initialization fails decoding rather than reading
   outside the buffer. Midstream native failures currently stop the decoder;
@@ -68,8 +78,8 @@ pending-frame cleanup, filter errors and initialization after seek.
 Still required: app APK compilation, automatic compatibility recovery,
 diagnostic MKV playback with visual FEL proof, seek,
 stop/start cycles, displayed frame rate, audio sync and memory measurements.
-Single/dual-track MP4 parity is a later step; dual-track merging has not been
-ported. Updater and app identity porting remain separate work.
+Dual-track visual playback and repeated stop/start testing still require Cube
+validation. Updater and app identity porting remain separate work.
 
 The full source-built ARMv7 FFmpeg/mpv dependency and four-ABI AAR packaging
 subsequently passed in [run 46296746880](https://github.com/timstephens24/felzy/actions/runs/46296746880),
@@ -82,4 +92,37 @@ patched FFmpeg option and the companion library. The Android playback module
 compiled with both the normal pinned AAR and this custom AAR with native FEL
 enabled. All 67 module unit tests passed; a wrong custom-AAR checksum was
 confirmed to fail configuration. This still does not establish actual FEL
-playback in mpv; no test APK has been built or installed.
+playback in mpv by itself. Subsequent user tests visually confirmed FEL in
+both ST DL CMV2.9 and CMV4.0 MP4 diagnostics. Those tests exposed a stop-time
+vsync crash; the process-lifetime library fix above addresses that lifecycle.
+
+### DT DL and stop-crash checkpoint
+
+Native [run 46310587798](https://github.com/timstephens24/felzy/actions/runs/46310587798)
+builds the fixes from `aba3e9b50`. Its AAR SHA-256 is
+`38e982284be734b03d95d3493dd04a568358e515ceffbead87441294cf2a572c`.
+The local copy is under `%LOCALAPPDATA%/Felzy/mpv-fel-ci/46310587798/release/`.
+
+On a Cube 3, using this AAR's actual libraries and FFmpeg stream discovery:
+
+- The DT DL CMV4.0 diagnostic exposes one P7 video with all 1,454 access units
+  carrying EL and RPU. Its BL, unwrapped EL and RPU hashes exactly match the
+  working ST DL CMV4.0 diagnostic.
+- Both ST DL CMV2.9 and CMV4.0 diagnostics retain their original layer hashes.
+- DT reads after seeking to 10 and 40 seconds match the ST DL reference.
+- Locally generated missing-reference and timestamp-mismatch cases stay as
+  separate streams with an unchanged HDR base layer; they are not merged.
+- Native unit tests cover NAL wrapping, existing wrappers, original RPU bytes,
+  buffer bounds, malformed initialization, timing and sample-count mismatches.
+- A real Choreographer callback test survives three library open/close cycles
+  and executes callbacks after `dlclose`. The decoder bridge unit test also
+  checks that its loader requests `RTLD_NODELETE`.
+
+These are device-level demux/lifetime checks. Visual DT playback and stopping
+actual playback still need a user retest with the rebuilt APK. The diagnostic
+videos are not committed or uploaded; regression results are saved locally in
+`%LOCALAPPDATA%/Felzy/mpv-dtdl-regression/`.
+
+The local debug APK assembled successfully with this AAR, and all 67 playback
+module tests passed. Its packaged FFmpeg libraries match the AAR bytes; the
+companion's build ID matches after Android's debug-symbol stripping.
