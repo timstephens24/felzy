@@ -59,6 +59,7 @@ internal object NativeFelBridge {
   external fun available(): Boolean
   external fun open(width: Int, height: Int): Long
   external fun probeFel(data: ByteBuffer, offset: Int, size: Int): Boolean
+  external fun mayContainHdr10Plus(data: ByteBuffer, offset: Int, size: Int): Boolean
   external fun filter(handle: Long, data: ByteBuffer, offset: Int, size: Int, initialization: ByteArray): Int
   external fun commit(handle: Long, pts: Long)
   external fun drop(handle: Long)

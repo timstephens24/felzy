@@ -533,6 +533,7 @@ internal class DvSanitizingVideoRenderer(
   private val sanitizer = DvBitstreamSanitizer()
 
   private var stripHdr10PlusSei = false
+  private var prefilterHdr10Plus = false
   private var stripDvRpu = false
   private var loggedSurfaceWorkaround = false
 
@@ -585,6 +586,7 @@ internal class DvSanitizingVideoRenderer(
           "stripDvRpu=$newStripDvRpu (codec=$name, codecs=${configuration.format.codecs})"
       )
     }
+    prefilterHdr10Plus = newStripHdr10PlusSei && configuration.format.customData is NativeFelStream
     stripHdr10PlusSei = newStripHdr10PlusSei
     stripDvRpu = newStripDvRpu
   }
@@ -592,7 +594,9 @@ internal class DvSanitizingVideoRenderer(
   override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
     if (stripHdr10PlusSei || stripDvRpu) {
       val data = buffer.data
-      if (data != null && data.hasRemaining() && !buffer.isEncrypted) {
+      if (data != null && data.hasRemaining() && !buffer.isEncrypted &&
+        (!prefilterHdr10Plus || NativeFelBridge.mayContainHdr10Plus(data, data.position(), data.remaining()))
+      ) {
         val sizeBefore = data.remaining()
         val startNs = System.nanoTime()
         val stripped = sanitizer.sanitize(data, stripHdr10PlusSei, stripDvRpu)
