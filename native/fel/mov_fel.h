@@ -12,10 +12,20 @@ static int mov_fel_length_size(const AVCodecParameters *par)
            (par->extradata[21] & 3) + 1 : 0;
 }
 
-static int64_t mov_fel_pts(const MOVStreamContext *sc, const AVIndexEntry *entry, int index)
+static int mov_fel_next_offset(const MOVStreamContext *sc, unsigned *group, unsigned *sample, int *offset)
 {
-    return sc->ctts_count ? av_sat_add64(entry->timestamp,
-           av_sat_add64(sc->dts_shift, sc->sample_offsets[index])) : entry->timestamp;
+    *offset = 0;
+    if (!sc->ctts_count) return 1;
+    /* sample_offsets is an optional open-GOP seek cache; normal MP4s may
+     * never build it. Walk the authoritative composition table once instead. */
+    while (*group < sc->tts_count && *sample >= sc->tts_data[*group].count) {
+        *sample -= sc->tts_data[*group].count;
+        (*group)++;
+    }
+    if (*group >= sc->tts_count) return 0;
+    *offset = sc->tts_data[*group].offset;
+    (*sample)++;
+    return 1;
 }
 
 static int mov_fel_aligned(AVStream *bl, AVStream *el)
@@ -23,15 +33,20 @@ static int mov_fel_aligned(AVStream *bl, AVStream *el)
     MOVStreamContext *b = bl->priv_data, *e = el->priv_data;
     FFStream *bi = ffstream(bl), *ei = ffstream(el);
     int count = bi->nb_index_entries;
+    unsigned bg = 0, eg = 0, bs = 0, es = 0;
     if (count <= 0 || count != ei->nb_index_entries ||
         (unsigned)count != b->sample_count || (unsigned)count != e->sample_count ||
-        (b->ctts_count && b->sample_offsets_count < count) ||
-        (e->ctts_count && e->sample_offsets_count < count)) return 0;
+        (b->ctts_count && !b->tts_data) ||
+        (e->ctts_count && !e->tts_data)) return 0;
     for (int i = 0; i < count; i++) {
+        int bo, eo;
+        int64_t bp, ep;
+        if (!mov_fel_next_offset(b, &bg, &bs, &bo) || !mov_fel_next_offset(e, &eg, &es, &eo)) return 0;
+        bp = b->ctts_count ? av_sat_add64(bi->index_entries[i].timestamp, av_sat_add64(b->dts_shift, bo)) : bi->index_entries[i].timestamp;
+        ep = e->ctts_count ? av_sat_add64(ei->index_entries[i].timestamp, av_sat_add64(e->dts_shift, eo)) : ei->index_entries[i].timestamp;
         if (av_compare_ts(bi->index_entries[i].timestamp, bl->time_base,
                           ei->index_entries[i].timestamp, el->time_base) ||
-            av_compare_ts(mov_fel_pts(b, &bi->index_entries[i], i), bl->time_base,
-                          mov_fel_pts(e, &ei->index_entries[i], i), el->time_base)) return 0;
+            av_compare_ts(bp, bl->time_base, ep, el->time_base)) return 0;
     }
     return 1;
 }
@@ -155,8 +170,9 @@ static int mov_fel_merge(AVFormatContext *s, AVStream *bl, AVPacket *pkt)
     el = s->streams[b->fel_el_index - 1]; e = el->priv_data;
     if (index < 0 || index >= ffstream(el)->nb_index_entries) return AVERROR_INVALIDDATA;
     entry = &ffstream(el)->index_entries[index];
+    /* Complete DTS/PTS alignment was verified before publishing this pair.
+     * These nonfragmented, single-description sample tables are immutable. */
     if (av_compare_ts(entry->timestamp, el->time_base, pkt->dts, bl->time_base) ||
-        av_compare_ts(mov_fel_pts(e, entry, index), el->time_base, pkt->pts, bl->time_base) ||
         entry->size <= 0 || entry->size > MOV_FEL_MAX_AU || pkt->size > MOV_FEL_MAX_AU) return AVERROR_INVALIDDATA;
     /* Every MOV packet seeks to its indexed sample. Leave the shared AVIO at
      * the EL sample's end, avoiding a needless backwards network seek. */

@@ -43,12 +43,13 @@ int main(void)
     bl.nb_index_entries = el.nb_index_entries = b.sample_count = e.sample_count = 2;
     assert(mov_fel_aligned(&bl.pub, &el.pub));
     ei[1].timestamp++; assert(!mov_fel_aligned(&bl.pub, &el.pub)); ei[1].timestamp--;
-    int offsets_b[] = {1000,0}, offsets_e[] = {2000,0};
+    MOVTimeToSample offsets_b[] = {{.count=1,.offset=1000},{.count=1,.offset=0}};
+    MOVTimeToSample offsets_e[] = {{.count=1,.offset=2000},{.count=1,.offset=0}};
     b.ctts_count = e.ctts_count = 1;
-    b.sample_offsets = offsets_b; e.sample_offsets = offsets_e;
-    b.sample_offsets_count = e.sample_offsets_count = 2;
+    b.tts_data = offsets_b; e.tts_data = offsets_e;
+    b.tts_count = e.tts_count = 2;
     assert(mov_fel_aligned(&bl.pub, &el.pub));
-    offsets_e[0]++; assert(!mov_fel_aligned(&bl.pub, &el.pub)); offsets_e[0]--;
+    offsets_e[0].offset++; assert(!mov_fel_aligned(&bl.pub, &el.pub)); offsets_e[0].offset--;
     e.sample_count--; assert(!mov_fel_aligned(&bl.pub, &el.pub));
     puts("PASS: dual-track NAL wrapping, RPU preservation, bounds, malformed configuration, DTS/PTS alignment and missing samples");
     return 0;

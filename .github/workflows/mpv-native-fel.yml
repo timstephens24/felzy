@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mpv-native-fel-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   native:
     if: github.repository == 'timstephens24/felzy'
