@@ -231,8 +231,8 @@ object AppSettings {
     val showPlaybackInfo = bool("show_performance_overlay", false, R_E)
     val autoHidePlaybackInfo = bool("auto_hide_performance_overlay", true, R_E)
 
-    val matchContentFrameRate = bool("match_content_frame_rate", false, R_E)
-    val matchContentResolution = bool("match_content_resolution", false, R_E)
+    val matchContentFrameRate = bool("match_content_frame_rate", true, R_E)
+    val matchContentResolution = bool("match_content_resolution", true, R_E)
     val matchRefreshRate = bool("match_refresh_rate", false, E)
     val matchDynamicRange = bool("match_dynamic_range", false, E)
 
