@@ -688,15 +688,16 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
           trailing: _isCheckingForUpdate
               ? const LoadingIndicatorBox(size: 24)
               : const AppIcon(Symbols.chevron_right_rounded, fill: 1),
-          onTap: _isCheckingForUpdate
-              ? null
-              : () {
-                  if (hasUpdate) {
-                    _showUpdateDialog();
-                  } else {
-                    _checkForUpdates();
-                  }
-                },
+          // Keep the tile focusable while checking. A null callback disables
+          // its focus node and moves remote focus to another settings action.
+          onTap: () {
+            if (_isCheckingForUpdate) return;
+            if (hasUpdate) {
+              _showUpdateDialog();
+            } else {
+              _checkForUpdates();
+            }
+          },
         ),
         _buildAutoCheckUpdatesOnStartupTile(),
       ],
@@ -921,6 +922,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
   }
 
   Future<void> _checkForUpdates() async {
+    if (_isCheckingForUpdate) return;
     setState(() => _isCheckingForUpdate = true);
 
     try {
