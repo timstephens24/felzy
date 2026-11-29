@@ -75,7 +75,7 @@ Cube 3. It uses fake compositor calls and does not open hardware or play video.
 It covers MEL/FEL routing, missing EL, delayed classification, exact queue PTS,
 pending-frame cleanup, filter errors and initialization after seek.
 
-Still required: app APK compilation, automatic compatibility recovery,
+The original checkpoint still required app APK compilation, automatic compatibility recovery,
 diagnostic MKV playback with visual FEL proof, seek,
 stop/start cycles, displayed frame rate, audio sync and memory measurements.
 Dual-track visual playback and repeated stop/start testing still require Cube
@@ -152,3 +152,18 @@ ARMv7 object compilation and mock session tests passed, including concurrent
 commit/stop and sticky shutdown. These checks do not reproduce the kernel's
 vsync interrupt. Stopping actual FEL playback and repeated start/stop cycles
 still require a Cube retest with the new native library.
+
+The shutdown-barrier native build passed in
+[run 46318378245](https://github.com/timstephens24/felzy/actions/runs/46318378245)
+from `19b8e2731`. Its AAR SHA-256 is
+`b3bf24d56ed7e47397cee1025ac24a08b603e8173f6a3152313a05ea72a2d2cb`.
+The verified local AAR is at
+`%LOCALAPPDATA%/Felzy/mpv-fel-ci/46318378245/release/mpv-android-fel.aar`.
+The exported FFmpeg control and packaged JNI wrapper loaded and acknowledged
+disable/enable on the Cube with no decoder or hardware playback session open.
+
+The branded local APK assembled with this AAR and native FEL enabled. All 67
+Android playback tests and 145 focused shared settings, appearance, display
+policy and Plex identity tests passed. Packaged FFmpeg bytes match the AAR;
+both helper build IDs match after Android symbol stripping. Actual playback
+stop/restart remains unverified with this build. No public release was made.
