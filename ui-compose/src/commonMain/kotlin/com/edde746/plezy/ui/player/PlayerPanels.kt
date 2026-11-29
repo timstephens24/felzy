@@ -30,9 +30,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -653,8 +652,7 @@ private fun UnlockPillContent(label: String, color: Color, modifier: Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerLoadingIndicator() {
-    LoadingIndicator(Modifier.size(72.dp), color = PlezyColors.OnVideo)
+    CircularProgressIndicator(Modifier.size(48.dp), color = PlezyColors.OnVideo, strokeWidth = 4.dp)
 }

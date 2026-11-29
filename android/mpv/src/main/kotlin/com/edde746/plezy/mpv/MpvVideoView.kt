@@ -5,9 +5,11 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
+import android.os.Looper
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.widget.FrameLayout
 import com.edde746.mpv.VideoRectPolicy
 import com.edde746.plezy.playback.VideoFit
@@ -35,6 +37,11 @@ import com.edde746.plezy.playback.VideoLayout
 class MpvVideoView(context: Context) : FrameLayout(context) {
     private val videoView = SurfaceView(context)
     private val osdView = SurfaceView(context)
+    private val stopCover = View(context).apply {
+        setBackgroundColor(Color.BLACK)
+        visibility = GONE
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private var engine: MpvPlayerEngine? = null
 
     private var videoSurfaceReady = false
@@ -134,6 +141,21 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         })
         addView(videoView)
         addView(osdView)
+        // A normal window view draws above both below-window SurfaceViews without
+        // destroying either surface or changing the decoder shutdown sequence.
+        addView(stopCover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    internal fun coverForStop() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            post { coverForStop() }
+            return
+        }
+        stopCover.visibility = VISIBLE
+    }
+
+    internal fun uncoverForPlayback() {
+        post { stopCover.visibility = GONE }
     }
 
     /** Binds [engine], handing it the Surfaces that already exist; the previous engine lets go of them first. */

@@ -240,6 +240,7 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
         contentColor = PlezyColors.OnPrimary,
         enabled = actions.playEnabled,
         contentAlignment = Alignment.Center,
+        grows = false,
         hitTarget = true,
     ) {
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,6 +295,7 @@ internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, m
             contentColor = PlezyColors.OnPrimary,
             enabled = actions.playEnabled,
             contentAlignment = Alignment.Center,
+            grows = false,
             hitTarget = true,
         ) {
             Box(Modifier.align(Alignment.CenterStart).width(1.dp).fillMaxHeight(0.5f).background(LocalContentColor.current.copy(alpha = 0.3f)))

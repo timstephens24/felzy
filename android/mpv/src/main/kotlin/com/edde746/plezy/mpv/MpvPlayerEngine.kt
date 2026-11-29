@@ -505,6 +505,7 @@ class MpvPlayerEngine(
      */
     private fun loadFile(request: LoadRequest) {
         nativeFelExit = false
+        host?.uncoverForPlayback()
         val p = player ?: return
         val fd = if (request.url.startsWith(CONTENT_SCHEME)) {
             try {
@@ -993,6 +994,7 @@ class MpvPlayerEngine(
     }
 
     override fun stop() {
+        host?.coverForStop()
         submit("stop") { player?.command("stop") }
     }
 
@@ -1091,6 +1093,7 @@ class MpvPlayerEngine(
 
     override fun release() {
         if (!released.compareAndSet(false, true)) return
+        host?.coverForStop()
         // An armed hold is answered; a held decoder goes, its hook continued ahead of the teardown.
         decoderHolds.close()
         statsTick?.cancel(false)
@@ -1111,6 +1114,7 @@ class MpvPlayerEngine(
 
     /** Stop kernel RPU lookups before Android restores the HDMI mode. Never blocks the UI. */
     fun quiesceFelBeforeDisplayRestore(onReady: (Boolean) -> Unit) {
+        host?.coverForStop()
         if (!BuildConfig.NATIVE_FEL || (Build.MODEL != "AFTGAZL" && Build.DEVICE != "gazelle")) {
             onReady(true)
             return
