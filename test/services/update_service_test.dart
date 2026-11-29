@@ -64,23 +64,57 @@ void main() {
   };
 
   test('checks Felzy releases and ignores the older Plezy-branded APK', () async {
-    final client = MediaServerHttpClient(client: MockClient((request) async {
-      expect(request.url.path, '/repos/timstephens24/felzy/releases');
-      return http.Response(jsonEncode([
-        {'tag_name': 'v99.0.0', 'assets': [{'name': 'app-plezy-fel.apk'}]},
-        {
-          'tag_name': 'v2.0.0',
-          'prerelease': true,
-          'html_url': 'https://github.com/timstephens24/felzy/releases/tag/v2.0.0',
-          'published_at': '2026-11-27',
-          'assets': [{'name': 'app-felzy.apk'}],
-        },
-        {'tag_name': 'v1.1.0', 'assets': [{'name': 'app-felzy.apk'}]},
-        {'tag_name': 'v3.0.0', 'draft': true, 'assets': [{'name': 'app-felzy.apk'}]},
-      ]), 200, headers: {'content-type': 'application/json'});
-    }));
+    final client = MediaServerHttpClient(
+      client: MockClient((request) async {
+        expect(request.url.path, '/repos/timstephens24/felzy/releases');
+        return http.Response(
+          jsonEncode([
+            {
+              'tag_name': 'v99.0.0',
+              'assets': [
+                {'name': 'app-plezy-fel.apk'},
+              ],
+            },
+            {
+              'tag_name': 'v2.0.0',
+              'prerelease': true,
+              'html_url': 'https://github.com/timstephens24/felzy/releases/tag/v2.0.0',
+              'published_at': '2026-11-27',
+              'assets': [
+                {'name': 'Felzy-2.0.0.apk'},
+              ],
+            },
+            {
+              'tag_name': 'v1.1.0',
+              'assets': [
+                {'name': 'app-felzy.apk'},
+              ],
+            },
+            {
+              'tag_name': 'v98.0.0',
+              'assets': [
+                {'name': 'Felzy-2.0.0.apk'},
+              ],
+            },
+            {
+              'tag_name': 'v3.0.0',
+              'draft': true,
+              'assets': [
+                {'name': 'app-felzy.apk'},
+              ],
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
     addTearDown(client.close);
-    final result = await UpdateService.debugPerformUpdateCheck(respectCooldown: false, client: client, throwOnFailure: true);
+    final result = await UpdateService.debugPerformUpdateCheck(
+      respectCooldown: false,
+      client: client,
+      throwOnFailure: true,
+    );
     expect(result?['latestVersion'], '2.0.0');
   });
 
@@ -100,7 +134,16 @@ void main() {
     final client = MediaServerHttpClient(
       client: MockClient(
         (_) async => http.Response(
-          jsonEncode([{'tag_name': 'v1.0.0', 'html_url': 'https://example.com', 'published_at': '2026-01-01', 'assets': [{'name': 'app-felzy.apk'}]}]),
+          jsonEncode([
+            {
+              'tag_name': 'v1.0.0',
+              'html_url': 'https://example.com',
+              'published_at': '2026-01-01',
+              'assets': [
+                {'name': 'app-felzy.apk'},
+              ],
+            },
+          ]),
           200,
           headers: {'content-type': 'application/json'},
         ),

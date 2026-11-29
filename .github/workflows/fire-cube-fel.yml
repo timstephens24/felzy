@@ -96,17 +96,20 @@ jobs:
           PY
       - name: Prepare named APK and checksum
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-debug.apk dist/app-felzy.apk
+          APK_NAME="Felzy-$RELEASE_VERSION.apk"
+          cp build/app/outputs/flutter-apk/app-debug.apk "dist/$APK_NAME"
           cd dist
-          sha256sum app-felzy.apk > app-felzy.apk.sha256
+          sha256sum "$APK_NAME" > "$APK_NAME.sha256"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: felzy-fire-cube-armeabi-v7a
           path: |
-            dist/app-felzy.apk
-            dist/app-felzy.apk.sha256
+            dist/Felzy-*.apk
+            dist/Felzy-*.apk.sha256
           if-no-files-found: error
       - name: Upload test diagnostics on failure
         if: failure()
@@ -138,7 +141,8 @@ jobs:
           RELEASE_VERSION: ${{ needs.android.outputs.version }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          (cd dist && sha256sum --check app-felzy.apk.sha256)
+          APK_NAME="Felzy-$RELEASE_VERSION.apk"
+          (cd dist && sha256sum --check "$APK_NAME.sha256")
           RELEASE_TAG="v$RELEASE_VERSION"
           cat > release-notes.md <<EOF
           Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
@@ -149,11 +153,11 @@ jobs:
 
           Optional donations: [GitHub Sponsors](https://github.com/sponsors/timstephens24). Existing crash-reporting controls remain available in Settings. Discord Rich Presence remains desktop-only.
 
-          Download **app-felzy.apk** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
+          Download **$APK_NAME** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
 
           [Installation and playback settings](https://github.com/$GH_REPO/blob/$RELEASE_SHA/docs/fire-cube-native-fel.md)
 
-          FEL playback has been tested with Plex using MKV and ST DL / DT DL P7 MP4 content. Emby and Jellyfin have not been tested with this fork's FEL playback.
+          FEL playback has been tested with Plex using MKV and ST DL / DT DL P7 MP4 content. Contributor testing also verified FEL MKV playback through Jellyfin on Cube 3. Emby FEL playback remains unverified.
 
           Playback settings: **ExoPlayer**, **tunneled playback off**, **match content frame rate on**, **match content resolution on**, and **Dolby Vision Conversion: Auto**. Use original quality / Direct Play.
 
@@ -161,12 +165,24 @@ jobs:
 
           Credits: edde746 and the Plezy contributors; signde for Fire TV AV and the Cube 3 FEL integration; Team CoreELEC and djnice for the original libdvfelplay work. This is an independent fork.
           EOF
+          if [ "$RELEASE_VERSION" = "0.4.1" ]; then
+            cat >> release-notes.md <<'EOF'
+
+          ### Dropped-frame fix
+
+          Merged [signde's native FEL performance fix (#1)](https://github.com/timstephens24/felzy/pull/1): optimize the native library in debug builds and avoid unnecessary Kotlin HDR10+ scans while preserving the existing sanitizer for possible matches.
+
+          Contributor testing on Cube 3 improved Alien: Romulus playback from about 19.4 to 23.98 displayed fps through Plex and Jellyfin. Occasional enhancement-layer timeouts remain in the 25 fps Colored Oils sample. All 626 Android unit tests passed locally before release.
+
+          APKs now use versioned filenames. Existing installations can update in place with the same signing certificate.
+          EOF
+          fi
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
-            gh release upload "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" --clobber
+            gh release upload "$RELEASE_TAG" "dist/$APK_NAME" "dist/$APK_NAME.sha256" --repo "$GH_REPO" --clobber
             gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           else
-            gh release create "$RELEASE_TAG" dist/app-felzy.apk dist/app-felzy.apk.sha256 --repo "$GH_REPO" \
+            gh release create "$RELEASE_TAG" "dist/$APK_NAME" "dist/$APK_NAME.sha256" --repo "$GH_REPO" \
               --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           fi

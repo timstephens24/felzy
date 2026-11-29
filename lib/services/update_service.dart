@@ -169,10 +169,14 @@ class UpdateService {
       for (final release in releases.whereType<Map<String, dynamic>>()) {
         if (release['draft'] == true) continue;
         final assets = release['assets'];
-        if (assets is! List || !assets.whereType<Map>().any((asset) => asset['name'] == 'app-felzy.apk')) continue;
         final tag = release['tag_name'];
         if (tag is! String || !RegExp(r'^v?\d+\.\d+\.\d+$').hasMatch(tag)) continue;
         final version = tag.startsWith('v') ? tag.substring(1) : tag;
+        if (assets is! List ||
+            !assets.whereType<Map>().any(
+              (asset) => asset['name'] == 'Felzy-$version.apk' || asset['name'] == 'app-felzy.apk',
+            ))
+          continue;
         final selectedTag = data?['tag_name'] as String?;
         final selectedVersion = selectedTag?.replaceFirst(RegExp(r'^v'), '');
         if (selectedVersion == null || _isNewerVersion(version, selectedVersion)) data = release;
