@@ -1724,7 +1724,9 @@ class MpvPlayerEngine(
             (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle") &&
             GpuVoPolicy.targetFor(gpuVoReasons) == null &&
             (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
-            !p.getString("hwdec").orEmpty().contains("copy")
+            // hwdec is a preference list, not the active decoder. The default
+            // "mediacodec,mediacodec-copy" still prefers direct surface output.
+            p.getString("hwdec").orEmpty().substringBefore(',').trim().endsWith("-copy").not()
         p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
         if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
         return nativeFel
