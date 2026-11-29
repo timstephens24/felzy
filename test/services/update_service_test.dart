@@ -14,7 +14,11 @@ import '../test_helpers/prefs.dart';
 void main() {
   const lastCheckKey = 'update_last_check_time';
 
-  setUp(resetSharedPreferencesForTest);
+  setUp(() async {
+    await resetSharedPreferencesForTest();
+    final prefs = await BaseSharedPreferencesService.sharedCache();
+    await prefs.setString('update_last_check_version', '1.0.0+1');
+  });
   PackageInfo.setMockInitialValues(
     appName: 'Plezy',
     packageName: 'com.plezy.test',
@@ -55,6 +59,24 @@ void main() {
 
     expect(await UpdateService.shouldCheckForUpdates(), isTrue);
     expect(prefs.getString(lastCheckKey), old);
+  });
+
+  test('a different installed version or build bypasses a recent cooldown', () async {
+    final prefs = await BaseSharedPreferencesService.sharedCache();
+    await prefs.setString(lastCheckKey, DateTime.now().toIso8601String());
+    for (final previous in ['0.9.0+1', '1.0.0+2']) {
+      await prefs.setString('update_last_check_version', previous);
+      expect(await UpdateService.shouldCheckForUpdates(), isTrue);
+    }
+    await prefs.setString('update_last_check_version', '1.0.0+1');
+    expect(await UpdateService.shouldCheckForUpdates(), isFalse);
+  });
+
+  test('an older installation without versioned cooldown state checks immediately', () async {
+    final prefs = await BaseSharedPreferencesService.sharedCache();
+    await prefs.setString(lastCheckKey, DateTime.now().toIso8601String());
+    await prefs.remove('update_last_check_version');
+    expect(await UpdateService.shouldCheckForUpdates(), isTrue);
   });
 
   final failedResponses = <String, Future<http.Response> Function()>{

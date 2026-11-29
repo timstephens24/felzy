@@ -22,6 +22,7 @@ class UpdateService {
 
   static const String _keySkippedVersion = 'update_skipped_version';
   static const String _keyLastCheckTime = 'update_last_check_time';
+  static const String _keyLastCheckVersion = 'update_last_check_version';
 
   // Check cooldown: 6 hours
   static const Duration _checkCooldown = Duration(hours: 6);
@@ -120,11 +121,19 @@ class UpdateService {
       return true;
     }
 
+    final installed = await AppVersion.current();
+    if (installed.version == null ||
+        prefs.getString(_keyLastCheckVersion) != '${installed.version}+${installed.buildNumber ?? ''}') {
+      return true;
+    }
+
     return now.difference(lastCheck) >= _checkCooldown;
   }
 
   static Future<void> _updateLastCheckTime() async {
     final prefs = await BaseSharedPreferencesService.sharedCache();
+    final installed = await AppVersion.current();
+    await prefs.setString(_keyLastCheckVersion, '${installed.version}+${installed.buildNumber ?? ''}');
     await prefs.setString(_keyLastCheckTime, DateTime.now().toIso8601String());
   }
 
