@@ -135,7 +135,10 @@ static void felzy_fel_close(FelzyFel *f)
 static int felzy_fel_load(FelzyFel *f)
 {
     int (*version)(void);
-    f->library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_LOCAL);
+    /* libdvfelplay's VsyncTracker intentionally lives with the process and
+     * posts callbacks from a detached thread. Close playback resources, but
+     * never unmap code that those callbacks can still execute. */
+    f->library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
     if (!f->library) return 0;
 #define FEL_SYMBOL(field, name) do { \
     *(void **)(&f->field) = dlsym(f->library, name); \

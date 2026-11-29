@@ -52,5 +52,7 @@ jobs:
             native-build/dist/release/mpv-android-fel.aar*
             native-build/dist/release/*-symbols.zip
             native-build/dist/release/*-source.txt
+            native-build/dist/release/inspect-mp4
+            native-build/dist/release/mov-fel-test
             native-build/dist/fel-companion/libfelzy_dvfel.so
           if-no-files-found: error

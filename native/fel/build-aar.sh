@@ -8,6 +8,9 @@ test "$(git -C "$build" rev-parse HEAD)" = b92612fd1950fa4e9cf44e2d06e5cfc08219b
 ffmpeg="$build/platforms/android/deps/ffmpeg"
 git -C "$ffmpeg" apply --check "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 git -C "$ffmpeg" apply "$felzy/native/fel/0001-mediacodec-native-fel.patch"
+git -C "$ffmpeg" apply --check "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+git -C "$ffmpeg" apply "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
 
@@ -22,6 +25,15 @@ bash platforms/android/build.sh --arch armv7l
 bash platforms/android/package.sh --arch armv7l
 ndk="$(sed -n 's/^ndk=//p' toolchain/android.txt)"
 sdk="${ANDROID_HOME:?ANDROID_HOME is required}"
+cc="$sdk/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi25-clang"
+"$cc" \
+  -D_GNU_SOURCE -std=c17 -O2 -Wall -Wextra -Werror \
+  -Iplatforms/android/prefix/armeabi-v7a/include "$felzy/native/fel/inspect_mp4.c" \
+  -Lplatforms/android/prefix/armeabi-v7a/lib -lavformat -lavcodec -lavutil -ldl -lm \
+  -o dist/release/inspect-mp4
+"$cc" -D_GNU_SOURCE -std=c17 -O2 -Wall -Wextra -Werror \
+  -I"$ffmpeg" -I"$felzy/native/fel" "$felzy/native/fel/mov_fel_test.c" \
+  -Lplatforms/android/prefix/armeabi-v7a/lib -lavutil -o dist/release/mov-fel-test
 cmake -S "$felzy/android/mpv/src/main/cpp" -B "$build/dist/fel-companion" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$sdk/ndk/$ndk/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \

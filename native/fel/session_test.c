@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 #define AV_INPUT_BUFFER_PADDING_SIZE 64
 #define AVERROR(x) (-(x))
 #define AVERROR_BUG (-1000)
@@ -34,7 +35,11 @@ static int av_buffer_realloc(AVBufferRef **b, size_t size) {
     (*b)->data = data; return 0;
 }
 static void av_log(void *ctx, int level, const char *fmt, ...) { (void)ctx; (void)level; (void)fmt; }
+static int loader_flags;
+static void *test_dlopen(const char *path, int flags) { (void)path; loader_flags = flags; return NULL; }
+#define dlopen test_dlopen
 #include "mediacodec_fel.h"
+#undef dlopen
 
 static int kind, paired, opened, dropped, flushed, committed, closed, fail_filter, fail_open, saw_init;
 static int64_t timestamp;
@@ -73,7 +78,8 @@ static void finish(FelzyFel *f, AVPacket *p) {
     felzy_fel_close(f); av_buffer_unref(&p->buf);
 }
 int main(void) {
-    (void)felzy_fel_load; /* loading a real compositor is outside these tests */
+    FelzyFel unavailable = {0};
+    assert(!felzy_fel_load(&unavailable) && (loader_flags & RTLD_NODELETE));
     AVCodecContext ctx = { .width = 3840, .height = 2160 };
     FelzyFel f = session(); AVPacket p = packet();
     kind = DVFP_EL_MEL;
