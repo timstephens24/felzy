@@ -124,6 +124,7 @@ fun PosterCard(
     caption: Boolean = true,
     position: String? = null,
     titleLines: Int = 1,
+    compactTitle: Boolean = false,
 ) {
     val dimens = LocalPlezyDimens.current
     val corner = if (item.placeholder.circular) CircleShape else MaterialTheme.shapes.medium
@@ -165,7 +166,11 @@ fun PosterCard(
         val lines = if (largeFontScale()) 2 else 1
         // A TV card without its caption keeps the room, shown while focused.
         val shown = caption || focused
-        val titleStyle = MaterialTheme.typography.titleSmall.contentDirection().hyphenated()
+        val baseTitleStyle = MaterialTheme.typography.titleSmall
+        val titleStyle = (if (compactTitle) baseTitleStyle.copy(
+            fontSize = baseTitleStyle.fontSize * 0.9f,
+            lineHeight = baseTitleStyle.lineHeight * 0.9f,
+        ) else baseTitleStyle).contentDirection().hyphenated()
         val captionStyle = MaterialTheme.typography.bodySmall.hyphenated()
         val captionText = item.caption.orEmpty()
         val links = item.titleLink != null || item.captionLink?.let { captionText.startsWith(it.prefix) } == true

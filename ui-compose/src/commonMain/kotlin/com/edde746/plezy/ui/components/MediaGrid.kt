@@ -149,7 +149,8 @@ fun MediaGrid(
                             shape = shape,
                             onLongClick = onLongClick?.let { { it(item) } },
                             position = position(index, count, columns),
-                            titleLines = GridLayout.titleLines(appearance.libraryDensity),
+                            titleLines = if (appearance.tv) 1 else GridLayout.titleLines(appearance.libraryDensity),
+                            compactTitle = appearance.tv,
                         )
                     }
                 }
