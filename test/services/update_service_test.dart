@@ -104,6 +104,12 @@ void main() {
               'published_at': '2026-11-27',
               'assets': [
                 {
+                  'name': 'Felzy-android-armeabi-v7a-2.0.0.apk',
+                  'browser_download_url':
+                      'https://github.com/timstephens24/felzy/releases/download/v2.0.0/Felzy-android-armeabi-v7a-2.0.0.apk',
+                  'digest': 'sha256:platform-digest',
+                },
+                {
                   'name': 'Felzy-2.0.0.apk',
                   'browser_download_url':
                       'https://github.com/timstephens24/felzy/releases/download/v2.0.0/Felzy-2.0.0.apk',
@@ -143,8 +149,8 @@ void main() {
       throwOnFailure: true,
     );
     expect(result?['latestVersion'], '2.0.0');
-    expect(result?['apkUrl'], endsWith('/Felzy-2.0.0.apk'));
-    expect(result?['apkDigest'], 'sha256:test-digest');
+    expect(result?['apkUrl'], endsWith('/Felzy-android-armeabi-v7a-2.0.0.apk'));
+    expect(result?['apkDigest'], 'sha256:platform-digest');
   });
 
   test('manual check ignores skipped version but startup respects it', () async {

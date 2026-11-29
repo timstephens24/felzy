@@ -100,7 +100,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
-          APK_NAME="Felzy-$RELEASE_VERSION.apk"
+          APK_NAME="Felzy-android-armeabi-v7a-$RELEASE_VERSION.apk"
           cp build/app/outputs/flutter-apk/app-debug.apk "dist/$APK_NAME"
           cd dist
           sha256sum "$APK_NAME" > "$APK_NAME.sha256"
@@ -141,8 +141,13 @@ jobs:
           RELEASE_VERSION: ${{ needs.android.outputs.version }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          APK_NAME="Felzy-$RELEASE_VERSION.apk"
+          APK_NAME="Felzy-android-armeabi-v7a-$RELEASE_VERSION.apk"
           (cd dist && sha256sum --check "$APK_NAME.sha256")
+          # Existing 0.4.2 clients look for this name. Keep the same signed APK
+          # available under it while new clients prefer the platform/ABI name.
+          COMPAT_APK_NAME="Felzy-$RELEASE_VERSION.apk"
+          cp "dist/$APK_NAME" "dist/$COMPAT_APK_NAME"
+          (cd dist && sha256sum "$COMPAT_APK_NAME" > "$COMPAT_APK_NAME.sha256")
           RELEASE_TAG="v$RELEASE_VERSION"
           cat > release-notes.md <<EOF
           Experimental Felzy build for compatible rooted Fire TV Cube 3 devices with signde's Fire TV AV module.
@@ -154,6 +159,8 @@ jobs:
           Optional donations: [GitHub Sponsors](https://github.com/sponsors/timstephens24). Existing crash-reporting controls remain available in Settings. Discord Rich Presence remains desktop-only.
 
           Download **$APK_NAME** below. The application is **Felzy**, package **com.timstephens24.felzy**, signed with this fork's persistent certificate.
+
+          The identical **$COMPAT_APK_NAME** asset is retained for older Felzy update checkers. Prefer the platform/ABI filename for manual installation.
 
           [Installation and playback settings](https://github.com/$GH_REPO/blob/$RELEASE_SHA/docs/fire-cube-native-fel.md)
 
@@ -192,9 +199,9 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
-            gh release upload "$RELEASE_TAG" "dist/$APK_NAME" "dist/$APK_NAME.sha256" --repo "$GH_REPO" --clobber
+            gh release upload "$RELEASE_TAG" dist/*.apk dist/*.apk.sha256 --repo "$GH_REPO" --clobber
             gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           else
-            gh release create "$RELEASE_TAG" "dist/$APK_NAME" "dist/$APK_NAME.sha256" --repo "$GH_REPO" \
+            gh release create "$RELEASE_TAG" dist/*.apk dist/*.apk.sha256 --repo "$GH_REPO" \
               --target "$RELEASE_SHA" --title "Felzy $RELEASE_VERSION" --notes-file release-notes.md --prerelease=false --latest
           fi

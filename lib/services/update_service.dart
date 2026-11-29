@@ -184,7 +184,10 @@ class UpdateService {
         final version = tag.startsWith('v') ? tag.substring(1) : tag;
         if (assets is! List ||
             !assets.whereType<Map>().any(
-              (asset) => asset['name'] == 'Felzy-$version.apk' || asset['name'] == 'app-felzy.apk',
+              (asset) =>
+                  asset['name'] == 'Felzy-android-armeabi-v7a-$version.apk' ||
+                  asset['name'] == 'Felzy-$version.apk' ||
+                  asset['name'] == 'app-felzy.apk',
             )) {
           continue;
         }
@@ -209,8 +212,11 @@ class UpdateService {
 
         final assets = (data['assets'] as List).whereType<Map>();
         final apk = assets.firstWhere(
-          (asset) => asset['name'] == 'Felzy-$cleanVersion.apk',
-          orElse: () => assets.firstWhere((asset) => asset['name'] == 'app-felzy.apk'),
+          (asset) => asset['name'] == 'Felzy-android-armeabi-v7a-$cleanVersion.apk',
+          orElse: () => assets.firstWhere(
+            (asset) => asset['name'] == 'Felzy-$cleanVersion.apk',
+            orElse: () => assets.firstWhere((asset) => asset['name'] == 'app-felzy.apk'),
+          ),
         );
         return {
           'hasUpdate': true,

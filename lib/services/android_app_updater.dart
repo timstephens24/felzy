@@ -24,6 +24,7 @@ class AndroidAppUpdater {
       return false;
     }
     return [
+      'Felzy-android-armeabi-v7a-$version.apk',
       'Felzy-$version.apk',
       'app-felzy.apk',
     ].any((name) => uri.path == '/timstephens24/felzy/releases/download/v$version/$name');

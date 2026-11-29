@@ -22,7 +22,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 ## Install
 
 1. Open **[Releases](https://github.com/timstephens24/felzy/releases)** and download
-   `Felzy-<version>.apk` from the newest **Felzy 0.x.y** test release. These development
+   `Felzy-android-armeabi-v7a-<version>.apk` from the newest **Felzy 0.x.y** test release. These development
    builds precede the completed **1.0.0** migration; service migration is still
    in progress.
 2. Enable ADB debugging on the Cube and connect your computer. Follow Amazon's
@@ -31,7 +31,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 3. From the folder containing the APK, install it:
 
    ```sh
-   adb install -r Felzy-0.4.1.apk
+   adb install -r Felzy-android-armeabi-v7a-0.4.3.apk
    ```
 
 4. Open **Felzy** on the Cube and connect your Plex server.
@@ -115,11 +115,11 @@ settings and sign-in are preserved. This updates Felzy only, not Magisk modules.
 
 Older builds can be updated manually:
 
-Download the new **Felzy-<version>.apk** from a Felzy test release and install it with the same
+Download the new **Felzy-android-armeabi-v7a-<version>.apk** from a Felzy test release and install it with the same
 command (replace the example filename with the version you downloaded):
 
 ```sh
-adb install -r Felzy-0.4.1.apk
+adb install -r Felzy-android-armeabi-v7a-0.4.3.apk
 ```
 
 Test APKs for `com.timstephens24.felzy` use the same persistent signing

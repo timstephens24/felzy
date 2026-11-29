@@ -6,12 +6,14 @@ void main() {
   const base = 'https://github.com/timstephens24/felzy/releases/download/v0.4.2';
 
   test('accepts exact versioned and legacy assets from Felzy releases', () {
+    expect(AndroidAppUpdater.isValidAsset('$base/Felzy-android-armeabi-v7a-0.4.2.apk', '0.4.2', digest), isTrue);
     expect(AndroidAppUpdater.isValidAsset('$base/Felzy-0.4.2.apk', '0.4.2', digest), isTrue);
     expect(AndroidAppUpdater.isValidAsset('$base/app-felzy.apk', '0.4.2', digest), isTrue);
   });
 
   test('rejects untrusted hosts, repositories, versions and missing checksums', () {
     for (final url in [
+      '$base/Felzy-android-arm64-v8a-0.4.2.apk',
       '$base/Felzy-0.4.1.apk',
       '$base/Felzy-0.4.2.apk?download=1',
       base.replaceFirst('https:', 'http:') + '/Felzy-0.4.2.apk',
