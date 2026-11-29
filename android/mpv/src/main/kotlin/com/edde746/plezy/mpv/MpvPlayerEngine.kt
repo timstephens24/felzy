@@ -1532,6 +1532,13 @@ class MpvPlayerEngine(
         val target = GpuVoPolicy.targetFor(gpuVoReasons)
         if (target == appliedGpuVo || videoOutputFailed) return
         val p = player ?: return
+        // A GL output cannot feed Fire TV AV's video composer. Update before
+        // the output switch recreates the decoder (shaders, tone mapping, etc.).
+        if (BuildConfig.NATIVE_FEL && pendingDoviProfile == 7) {
+            val routing = dvRouting()
+            val dv = GpuVoPolicy.dvDecoderOptions(routing.conversionMode, routing.displaySupportsDv, 7, nativeP5Decoder = false)
+            writeDvDecoderOptions(p, dv, 7, requestedHwdec == PlaybackOptions.SOFTWARE)
+        }
         val placeholderSurface = placeholder?.surface ?: return
         val video = attachedVideo ?: placeholderSurface
         val onReal = video !== placeholderSurface
@@ -1686,11 +1693,7 @@ class MpvPlayerEngine(
         val routing = dvRouting()
         val displayDv = routing.displaySupportsDv
         val options = GpuVoPolicy.dvDecoderOptions(routing.conversionMode, displayDv, doviProfile, nativeP5Decoder = p5Decoder != null)
-        val nativeFel = BuildConfig.NATIVE_FEL && !android.os.Process.is64Bit() &&
-            !softwareChosen && doviProfile == 7 &&
-            displayDv && options.dolbyVision && options.p7Mode == "auto" &&
-            (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle")
-        p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, options, nativeFel)))
+        writeDvDecoderOptions(p, options, doviProfile, softwareChosen)
         val reshape = GpuVoPolicy.needsDvReshaping(
             doviProfile,
             routing.conversionMode,
@@ -1711,6 +1714,19 @@ class MpvPlayerEngine(
         }
         holdHwdec(p, GpuVoPolicy.REASON_DV_RESHAPE, reshape)
         setGpuVoRequirement(GpuVoPolicy.REASON_DV_RESHAPE, reshape)
+    }
+
+    private fun writeDvDecoderOptions(p: MpvPlayer, dv: GpuVoPolicy.DvDecoderOptions, profile: Int?, softwareChosen: Boolean) {
+        val configuredVo = extraOptions["vo"] ?: userConfig["vo"]
+        val nativeFel = BuildConfig.NATIVE_FEL && !android.os.Process.is64Bit() &&
+            !softwareChosen && profile == 7 && dvRouting().displaySupportsDv &&
+            dv.dolbyVision && dv.p7Mode == "auto" &&
+            (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle") &&
+            GpuVoPolicy.targetFor(gpuVoReasons) == null &&
+            (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
+            !p.getString("hwdec").orEmpty().contains("copy")
+        p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
+        if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
     }
 
     /** The hardware decoder dropped this file's HDR colour aspects: software decode on the GL vo for the rest of it. */
