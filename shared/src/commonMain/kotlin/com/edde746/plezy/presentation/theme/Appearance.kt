@@ -30,9 +30,9 @@ data class AppearanceSettings(
     /** Null: never chosen, the device's default ([AppSettings.defaultGridSpacing]). */
     val gridSpacing: GridSpacing? = null,
     /** 1 most compact to 5 most comfortable. */
-    val libraryDensity: Int = 3,
+    val libraryDensity: Int = AppSettings.libraryDensity.default,
     val viewMode: ViewMode = ViewMode.GRID,
-    val episodePosterMode: EpisodePosterMode = EpisodePosterMode.EPISODE_THUMBNAIL,
+    val episodePosterMode: EpisodePosterMode = AppSettings.episodePosterMode.default,
     val tvFullCardLayout: Boolean = false,
     val focusGlow: Boolean = true,
     val showHeroSection: Boolean = true,

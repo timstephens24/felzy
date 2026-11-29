@@ -124,7 +124,7 @@ object AppSettings {
     val viewMode = setting("view_mode", ViewMode.GRID, ViewMode.serializer(), R_E)
 
     /** Library card density, 1 (most compact) to 5 (most comfortable). */
-    val libraryDensity = int("library_density", 3, R_E, LIBRARY_DENSITY_RANGE)
+    val libraryDensity = int("library_density", 2, R_E, LIBRARY_DENSITY_RANGE)
 
     /** The gap between grid cards; null while unset ([defaultGridSpacing]). */
     val gridSpacing = AppSetting<GridSpacing?>("grid_spacing", null, GridSpacing.serializer().nullable, policy = R_E)
@@ -164,7 +164,7 @@ object AppSettings {
     /** Which artwork an episode card shows. */
     val episodePosterMode = setting(
         "episode_poster_mode",
-        EpisodePosterMode.EPISODE_THUMBNAIL,
+        EpisodePosterMode.SEASON_POSTER,
         StoredNameSerializer("com.edde746.plezy.settings.EpisodePosterMode", EpisodePosterMode.entries, ::camelName),
         R_E,
     )

@@ -1,14 +1,14 @@
 {
   "app": {
-    "title": "Plezy",
-    "name": "Plezy",
+    "title": "Felzy Beta",
+    "name": "Felzy Beta",
     "checkForUpdates": "Yenilənmələri yoxla…",
-    "launchFailed": "Plezy başlaya bilmədi.",
+    "launchFailed": "Felzy başlaya bilmədi.",
     "startup": {
       "database": "Verilənlər bazası açılır…",
       "migration": "Verilənlər bazası yenilənir…"
     },
-    "localNetworkUsage": "Plezy yerli şəbəkənizdəki media serverlərinə qoşulur."
+    "localNetworkUsage": "Felzy yerli şəbəkənizdəki media serverlərinə qoşulur."
   },
   "appIcon": {
     "title": "Tətbiq ikonu",
@@ -17,8 +17,8 @@
     "locked": "Mövzu və ikon paketinə daxildir",
     "lockedHint": "Alternativ ikonlar Mövzu və ikon paketinə daxildir.",
     "changeFailed": "Tətbiq ikonu dəyişdirilə bilmədi",
-    "launcherHint": "Plezy-dən çıxdıqdan sonra yeni ikon ana ekranınızda görünəcək.",
-    "tvLauncherHint": "Plezy-dən çıxdıqdan sonra yeni banner görünəcək. Android TV televizor yenidən başladılana qədər köhnəsini göstərə bilər.",
+    "launcherHint": "Felzy-dən çıxdıqdan sonra yeni ikon ana ekranınızda görünəcək.",
+    "tvLauncherHint": "Felzy-dən çıxdıqdan sonra yeni banner görünəcək. Android TV televizor yenidən başladılana qədər köhnəsini göstərə bilər.",
     "names": {
       "midnight": "Gecəyarısı",
       "ember": "Köz",
@@ -61,7 +61,7 @@
     "quickConnectWaiting": "Təsdiq gözlənilir…",
     "quickConnectCancel": "Ləğv et",
     "quickConnectExpired": "Sürətli Qoşulmanın vaxtı bitdi. Təzədən cəhd edin.",
-    "localDataRecoveryRequired": "Plezy yerli daxil olma və gözləyən oxutma məlumatlarını təhlükəsiz bərpa edə bilmədi. Lütfən təzədən daxil olun."
+    "localDataRecoveryRequired": "Felzy yerli daxil olma və gözləyən oxutma məlumatlarını təhlükəsiz bərpa edə bilmədi. Lütfən təzədən daxil olun."
   },
   "common": {
     "cancel": "Ləğv et",
@@ -165,7 +165,7 @@
     "customTheme": "Xüsusi mövzu",
     "customThemeDescription": "Bütün rəngləri özünüz seçin",
     "appIcons": "Tətbiq ikonları",
-    "appIconsDescription": "Alternativ Plezy ikonu seçin",
+    "appIconsDescription": "Alternativ Felzy ikonu seçin",
     "buy": "${price} qiymətinə al",
     "loadingPrice": "Qiymət yüklənir…",
     "restore": "Alışları bərpa et",
@@ -186,8 +186,8 @@
   },
   "settings": {
     "title": "Tənzimləmələr",
-    "supportDeveloper": "Plezy-yə dəstək ol",
-    "supportDeveloperDescription": "İnkişafı maliyyələşdirmək üçün Liberapay vasitəsilə iyanə edin",
+    "supportDeveloper": "Felzy-yə dəstək ol",
+    "supportDeveloperDescription": "İnkişafı maliyyələşdirmək üçün GitHub Sponsors vasitəsilə iyanə edin",
     "language": "Dil",
     "theme": "Mövzu",
     "appearance": "Görünüş",
@@ -317,7 +317,7 @@
     "importSettingsDescription": "Seçimləri fayldan bərpa edin",
     "importSettingsConfirm": "Bu cari tənzimləmələrinizin üzərinə yazacaq. Davam edilsin?",
     "importSettingsSuccess": "Tənzimləmələr idxal edildi",
-    "importSettingsInvalidFile": "Bu fayl düzgün Plezy tənzimləmələr faylı deyil",
+    "importSettingsInvalidFile": "Bu fayl düzgün Felzy tənzimləmələr faylı deyil",
     "importSettingsNoUser": "Tənzimləmələri idxal etməzdən əvvəl daxil olun",
     "shortcutsReset": "Qısayollar defolt vəziyyətə sıfırlandı",
     "resetShortcutsConfirm": "Bu, xüsusi qısayollarınızı defolt qısayollarla əvəz edəcək. Davam edilsin?",
@@ -444,7 +444,7 @@
     "forceTvMode": "TV rejimini məcburi et",
     "forceTvModeDescription": "TV interfeysini məcburi et. Avtomatik təyin etməyən cihazlar üçündür. Yenidən başlatma tələb olunur.",
     "startInFullscreen": "Tam ekranda başlat",
-    "startInFullscreenDescription": "Plezy-ni açılışda tam ekran rejimində aç",
+    "startInFullscreenDescription": "Felzy-ni açılışda tam ekran rejimində aç",
     "exitFullscreenOnPlayerClose": "Oynadıcı bağlandıqda tam ekrandan çıx",
     "exitFullscreenOnPlayerCloseDescription": "Video oynadıcını bağlayarkən avtomatik tam ekrandan çıx",
     "showPlaybackInfoDescription": "Yayım, video, səs və məhsuldarlıq təfərrüatlarını videonun üzərində göstər",
@@ -739,8 +739,8 @@
       "one": "Eyni faylda saxlanılan ${n} başqa seriya da silinəcək:",
       "other": "Eyni faylda saxlanılan ${n} başqa seriya da silinəcək:"
     },
-    "deleteScopeUnverifiedProbeFailed": "Plezy bunun hansı faylları siləcəyini yoxlaya bilmədi, ona görə də yuxarıda adı çəkilən elementdən daha çoxunu silə bilər. Ləğv edib təzədən cəhd edin və ya yenə də silin.",
-    "deleteScopeUnverifiedNoFileInfo": "Serveriniz bu element üçün fayl təfərrüatlarını təqdim etmədi, ona görə Plezy bunun hansı faylları siləcəyini yoxlaya bilmir. Yuxarıda adı çəkilən elementdən daha çoxunu silə bilər.",
+    "deleteScopeUnverifiedProbeFailed": "Felzy bunun hansı faylları siləcəyini yoxlaya bilmədi, ona görə də yuxarıda adı çəkilən elementdən daha çoxunu silə bilər. Ləğv edib təzədən cəhd edin və ya yenə də silin.",
+    "deleteScopeUnverifiedNoFileInfo": "Serveriniz bu element üçün fayl təfərrüatlarını təqdim etmədi, ona görə Felzy bunun hansı faylları siləcəyini yoxlaya bilmir. Yuxarıda adı çəkilən elementdən daha çoxunu silə bilər.",
     "mediaDeletedSuccessfully": "Media elementi uğurla silindi",
     "mediaFailedToDelete": "Media elementi silinə bilmədi",
     "mediaDeletionDisabledOnServer": "Bu serverdə media elementlərinin silinməsi söndürülüb. Serverin Kitabxana tənzimləmələrində \"Medianın silinməsinə icazə ver\" seçimini yandırın.",
@@ -1054,14 +1054,14 @@
     "accessDeniedMany": "${count} server bu hesaba girişi rədd etdi",
     "signInAgain": "Yenidən daxil ol",
     "editMediaBrowserTitle": "${product} qoşulmasını düzəliş et",
-    "editMediaBrowserIntro": "${serverName} üçün URL-lər əlavə edin və ya silin. Plezy əlçatan olan ən aşağı gecikməli URL-i istifadə edəcək."
+    "editMediaBrowserIntro": "${serverName} üçün URL-lər əlavə edin və ya silin. Felzy əlçatan olan ən aşağı gecikməli URL-i istifadə edəcək."
   },
   "accountPreferences": {
     "sectionTitle": "Hesab tərcihləri",
     "hubSubtitleSingle": "${account} hesabında saxlanılan səs, altyazı və kitabxana seçimləri",
     "hubSubtitleMultiple": "${count} hesabda saxlanılan səs, altyazı və kitabxana seçimləri",
     "pickAccount": "Hər hesab öz tərcihlərini saxlayır. Düzəliş etmək üçün birini seçin.",
-    "storedOnAccount": "Bu seçimlər hesabın özündə saxlanılır, ona görə də ona daxil olan hər tətbiq onlardan istifadə edir — digər cihazlarınızdakı Plezy də daxil olmaqla.",
+    "storedOnAccount": "Bu seçimlər hesabın özündə saxlanılır, ona görə də ona daxil olan hər tətbiq onlardan istifadə edir — digər cihazlarınızdakı Felzy də daxil olmaqla.",
     "noAccounts": "Konfiqurasiya ediləcək hesab yoxdur",
     "noAccountsHint": "Plex-ə daxil olun və ya Jellyfin və ya Emby serverinə qoşulun; o hesabda saxlanılan tərcihlər burada görünəcək.",
     "unavailable": "Bu hesaba çatmaq olmur",
@@ -1343,15 +1343,15 @@
     "uploadLogs": "Jurnalları yüklə"
   },
   "startup": {
-    "failedTitle": "Plezy başlaya bilmədi",
+    "failedTitle": "Felzy başlaya bilmədi",
     "failedBody": "Başlatma zamanı nəsə səhv getdi. Aşağıdakı təfərrüatlar nəyin uğursuz olduğunu göstərir.",
     "phaseLabel": "Addım",
     "copyDetails": "Təfərrüatları kopyala",
     "uploadDetails": "Təfərrüatları yüklə",
-    "dataUnreadableTitle": "Plezy yadda saxlanmış məlumatlarını oxuya bilmir",
-    "dataUnreadableBody": "Plezy-nin bu cihazda yadda saxladığı məlumatlar zədələnib və ya Plezy-nin başqa versiyasına aiddir, buna görə tətbiq onlarla başlaya bilmir.",
-    "dataNewerTitle": "Bu məlumatlar üçün daha yeni Plezy lazımdır",
-    "dataNewerBody": "Bu cihazdakı məlumatları Plezy-nin daha yeni versiyası yadda saxlayıb. Onlardan istifadəni davam etdirmək üçün Plezy-ni yeniləyin və ya yenidən başlamaq üçün tətbiq məlumatlarını sıfırlayın.",
+    "dataUnreadableTitle": "Felzy yadda saxlanmış məlumatlarını oxuya bilmir",
+    "dataUnreadableBody": "Felzy-nin bu cihazda yadda saxladığı məlumatlar zədələnib və ya Felzy-nin başqa versiyasına aiddir, buna görə tətbiq onlarla başlaya bilmir.",
+    "dataNewerTitle": "Bu məlumatlar üçün daha yeni Felzy lazımdır",
+    "dataNewerBody": "Bu cihazdakı məlumatları Felzy-nin daha yeni versiyası yadda saxlayıb. Onlardan istifadəni davam etdirmək üçün Felzy-ni yeniləyin və ya yenidən başlamaq üçün tətbiq məlumatlarını sıfırlayın.",
     "resetData": "Tətbiq məlumatlarını sıfırla",
     "resetConfirmTitle": "Tətbiq məlumatları sıfırlansın?",
     "resetExplanation": "Sıfırlama daxil olduğunuz serverləri və profilləri, tənzimləmələrinizi, həmçinin yükləmələrinizi faylları ilə birlikdə silir. Özünüz seçdiyiniz yükləmə qovluğundakı fayllar saxlanılır. Sonra yenidən daxil olacaqsınız.",
@@ -1756,7 +1756,7 @@
     "codeCopied": "Otaq kodu kopyalandı",
     "shareInvite": "Dəvəti paylaş",
     "inviteCopied": "Dəvət kopyalandı. Onu mesaja yapışdırın.",
-    "inviteMessage": "Plezy-də Birlikdə İzlə otağıma qoşul: Birlikdə İzlə bölməsini aç, \"Otağa qoşul\" düyməsinə bas və ${code} kodunu daxil et.",
+    "inviteMessage": "Felzy-də Birlikdə İzlə otağıma qoşul: Birlikdə İzlə bölməsini aç, \"Otağa qoşul\" düyməsinə bas və ${code} kodunu daxil et.",
     "openSessionControls": "Birlikdə İzlə seans idarəetmələrini aç",
     "reconnecting": "Yenidən qoşulunur…",
     "reconnectingDescription": "Əlaqə kəsildi. Otağa avtomatik olaraq yenidən qoşulacaqsınız.",
@@ -1782,7 +1782,7 @@
     "chooseAnotherCopy": "Başqa nüsxə seç",
     "dontPlay": "Oynatma",
     "unavailableTitle": "Bu video sizdə yoxdur",
-    "unavailableDescription": "Plezy onu kitabxanalarınızda tapa bilmədi. Nüsxəni özünüz seçin və ya yenidən axtarın.",
+    "unavailableDescription": "Felzy onu kitabxanalarınızda tapa bilmədi. Nüsxəni özünüz seçin və ya yenidən axtarın.",
     "chooseCopy": "Nüsxə seç",
     "searchAgain": "Yenidən axtar",
     "noCandidates": "Kitabxanalarınızda nüsxə tapılmadı.",
@@ -1882,7 +1882,7 @@
       "relayFull": "Birlikdə İzlə hazırda məşğuldur. Sonra yenidən cəhd edin.",
       "unreachable": "Birlikdə İzlə relesinə qoşulmaq mümkün olmadı. Bağlantınızı yoxlayın.",
       "rateLimited": "Həddindən çox cəhd. Bir az gözləyib yenidən cəhd edin.",
-      "clientBlocked": "Plezy-nin bu versiyası releni istifadə edə bilmir. Tətbiqi yeniləyin.",
+      "clientBlocked": "Felzy-nin bu versiyası releni istifadə edə bilmir. Tətbiqi yeniləyin.",
       "forbidden": "Bunu yalnız təşkilatçı edə bilər.",
       "notInRoom": "Siz otaqda deyilsiniz.",
       "alreadyInRoom": "Siz artıq otaqdasınız.",
@@ -1983,14 +1983,14 @@
       "bannerAction": "Ətraflı",
       "sheetTitle": "Arxa fonda yükləmələr bloklanıb",
       "sheetTitleDegraded": "Arxa fonda yükləmələr məhdudlaşdırıla bilər",
-      "sheetIntro": "Android Plezy-nin arxa fonda etibarlı şəkildə yükləməsinə mane olur.",
-      "sheetIntroDegraded": "Cihazınız Plezy-nin arxa fonda nə vaxt yükləyə biləcəyini məhdudlaşdırır.",
-      "reasonBackgroundRestricted": "Plezy-nin arxa fon istifadəsi məhdudlaşdırılıb. Batareya və ya arxa fon istifadəsini \"Məhdudiyyətsiz\" edin.",
-      "reasonStandbyRestricted": "Android Plezy-ni məhdud gözləmə rejiminə salıb. Batareya istifadəsini \"Məhdudiyyətsiz\" edin.",
+      "sheetIntro": "Android Felzy-nin arxa fonda etibarlı şəkildə yükləməsinə mane olur.",
+      "sheetIntroDegraded": "Cihazınız Felzy-nin arxa fonda nə vaxt yükləyə biləcəyini məhdudlaşdırır.",
+      "reasonBackgroundRestricted": "Felzy-nin arxa fon istifadəsi məhdudlaşdırılıb. Batareya və ya arxa fon istifadəsini \"Məhdudiyyətsiz\" edin.",
+      "reasonStandbyRestricted": "Android Felzy-ni məhdud gözləmə rejiminə salıb. Batareya istifadəsini \"Məhdudiyyətsiz\" edin.",
       "reasonDownloadChannelBlocked": "Yükləmə bildirişləri söndürülüb, ona görə gedişat və idarəetmələr əlçatan olmaya bilər.",
       "reasonNotificationsDisabled": "Bildirişlər söndürülüb. Android 13 və daha yeni versiyalarda uzun arxa fon yükləmələri üçün onlar tələb olunur.",
       "reasonDataSaver": "Data Saver aktivdir və bu, mobil internetdə arxa fon yükləmələrini bloklayır. Wi-Fi ilə yükləmələr işləməlidir.",
-      "reasonOemUnknown": "Plezy arxa fonda olarkən yükləmələr dəfələrlə dayandı. Plezy-nin batareya və ya arxa fon istifadəsi tənzimləmələrini yoxlayın.",
+      "reasonOemUnknown": "Felzy arxa fonda olarkən yükləmələr dəfələrlə dayandı. Felzy-nin batareya və ya arxa fon istifadəsi tənzimləmələrini yoxlayın.",
       "openSettings": "Tənzimləmələri aç",
       "stillNotWorking": "Cihaza özəl kömək",
       "stillNotWorkingDescription": "Cihazınız üçün addımlara baxın və ya problem davam edərsə Tənzimləmələr › Jurnallara bax bölməsindən jurnal göndərin.",
@@ -2045,7 +2045,7 @@
       "title": "Hara ötürülsün",
       "thisDevice": "Bu cihaz",
       "searching": "Cihazlar axtarılır…",
-      "empty": "Cihaz tapılmadı. Digər cihazda, eyni şəbəkədə Plezy-ni açın və ötürməyə icazə verin.",
+      "empty": "Cihaz tapılmadı. Digər cihazda, eyni şəbəkədə Felzy-ni açın və ötürməyə icazə verin.",
       "playing": "${title} oynadılır",
       "connecting": "Qoşulunur…"
     },
@@ -2083,7 +2083,7 @@
     "settings": {
       "group": "Başqa cihaza ötürmə",
       "allow": "Bu cihaza ötürməyə icazə ver",
-      "allowDescription": "Telefon və kompüterlərinizdəki Plezy burada oynada bilər",
+      "allowDescription": "Telefon və kompüterlərinizdəki Felzy burada oynada bilər",
       "rememberedDescription": "Soruşmadan bura ötürür",
       "removeTitle": "${name} silinsin?",
       "removeMessage": "Bura yenidən ötürmək üçün təsdiqiniz lazım olacaq.",
@@ -2230,11 +2230,11 @@
     "connected": "Qoşuldu",
     "connectedAs": "@${username} olaraq qoşuldu",
     "disconnectConfirm": "Trakt hesabı ayırılsın?",
-    "disconnectConfirmBody": "Plezy Trakt-a məlumat göndərməyi dayandıracaq.",
+    "disconnectConfirmBody": "Felzy Trakt-a məlumat göndərməyi dayandıracaq.",
     "scrobble": "Real vaxt rejimində izləmə",
     "scrobbleDescription": "Oynatma zamanı Trakt-a məlumat göndər.",
     "watchedSync": "Baxış statusunu eyniləşdir",
-    "watchedSyncDescription": "Plezy-də baxıldı işarələdikdə Trakt-da da baxıldı işarələnsin"
+    "watchedSyncDescription": "Felzy-də baxıldı işarələdikdə Trakt-da da baxıldı işarələnsin"
   },
   "seerr": {
     "title": "Seerr",
@@ -2249,7 +2249,7 @@
     "noSignInMethods": "Bu Seerr dəstəklənən daxil olma üsulu təklif etmir.",
     "instance": "Nüsxə",
     "disconnectConfirm": "Seerr ayırılsın?",
-    "disconnectConfirmBody": "Plezy bu Seerr serverini unudacaq. İstənilən vaxt yenidən qoşula bilərsiniz.",
+    "disconnectConfirmBody": "Felzy bu Seerr serverini unudacaq. İstənilən vaxt yenidən qoşula bilərsiniz.",
     "request": "Sorğu göndər",
     "request4k": "4K sorğu göndər",
     "seasons": "Mövsümlər",
@@ -2273,7 +2273,7 @@
     "statusProcessing": "Emal edilir",
     "statusBlocklisted": "Bloklanmış",
     "noInstanceAtUrl": "${url} ünvanında Seerr instansiyası yoxdur (HTTP ${status})",
-    "behindAuthProxy": "Seerr əvəzinə autentifikasiya edən tərs proksi (SSO və ya HTTP auth) cavab verdi. Plezy onun vasitəsilə daxil ola bilmir: bu tətbiq üçün Seerr-in /api/v1 yolunun proksini yan keçməsinə icazə verin və ya Seerr-ə birbaşa çatan ünvan istifadə edin.",
+    "behindAuthProxy": "Seerr əvəzinə autentifikasiya edən tərs proksi (SSO və ya HTTP auth) cavab verdi. Felzy onun vasitəsilə daxil ola bilmir: bu tətbiq üçün Seerr-in /api/v1 yolunun proksini yan keçməsinə icazə verin və ya Seerr-ə birbaşa çatan ünvan istifadə edin.",
     "invalidUrl": "https://seerr.example.com kimi server ünvanı daxil edin",
     "quickConnectUnsupported": "Bu Seerr nüsxəsi Sürətli Qoşulmanı dəstəkləmir. Seerr 3.4 və ya daha yeni versiya tələb olunur.",
     "notInitialized": "Bu Seerr instansiyasının ilkin quraşdırılması tamamlanmayıb",
@@ -2296,7 +2296,7 @@
     "scrobble": "Tərəqqini avtomatik izlə",
     "scrobbleDescription": "Bir epizodu və ya filmi bitirdikdə siyahınızı yeniləyin.",
     "disconnectConfirm": "${service} ayırılsın?",
-    "disconnectConfirmBody": "Plezy ${service} yeniləməyi dayandıracaq. İstənilən vaxt yenidən qoşula bilərsiniz.",
+    "disconnectConfirmBody": "Felzy ${service} yeniləməyi dayandıracaq. İstənilən vaxt yenidən qoşula bilərsiniz.",
     "connectFailed": "${service} qoşula bilmədi. Təzədən cəhd edin.",
     "names": {
       "mal": "MyAnimeList",
@@ -2306,10 +2306,10 @@
     },
     "simklReconnect": {
       "title": "Simkl-ə yenidən qoşul",
-      "subtitle": "Simkl bu bağlantının istifadə etdiyi daxil olma üsulunu ləğv edir. Yenidən qoşulduqda Plezy-ni təsdiqləmək üçün simkl.com açılır — Plezy parolunuzu heç vaxt görmür. Baxış tarixçəniz Simkl-də qalır."
+      "subtitle": "Simkl bu bağlantının istifadə etdiyi daxil olma üsulunu ləğv edir. Yenidən qoşulduqda Felzy-ni təsdiqləmək üçün simkl.com açılır — Felzy parolunuzu heç vaxt görmür. Baxış tarixçəniz Simkl-də qalır."
     },
     "deviceCode": {
-      "title": "Plezy-ni ${service} üzərində aktivləşdirin",
+      "title": "Felzy-ni ${service} üzərində aktivləşdirin",
       "instructions": "QR kodunu skan edin və ya aşağıdakı ünvana keçib bu kodu daxil edin:",
       "openToActivate": "Aktivləşdirmək üçün ${service} açın",
       "copyCode": "Aktivləşdirmə kodunu kopyala",
@@ -2391,7 +2391,7 @@
     "redirectUnsupportedEnterFinal": "Server dəstəklənməyən URL-ə yönləndirdi. Son ${product} URL-ni birbaşa daxil edin."
   },
   "deepLinks": {
-    "invalid": "Bu Plezy linki etibarlı deyil.",
+    "invalid": "Bu Felzy linki etibarlı deyil.",
     "profileNotFound": "\"${profile}\" ilə uyğun profil yoxdur.",
     "serverUnavailable": "Bu link üçün serverə çatmaq olmadı.",
     "notFound": "Bu başlıq kitabxanalarınızda tapılmadı.",

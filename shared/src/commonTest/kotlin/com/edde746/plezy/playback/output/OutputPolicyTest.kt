@@ -108,18 +108,18 @@ class OutputPolicyTest {
 
     @Test
     fun androidSwitchesForTheRateOnlyWithMatchFrameRateOn() {
-        val off = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT, FormFactor.TV, fullscreen = true)
+        val off = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = false, matchResolution = false), FormFactor.TV, fullscreen = true)
         assertNull(off.mode)
         assertEquals(23.976, off.frameRate)
-        val on = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = true), FormFactor.TV, fullscreen = true)
+        val on = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = true, matchResolution = false), FormFactor.TV, fullscreen = true)
         assertEquals(2, on.mode?.id)
-        val phone = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = true), FormFactor.HANDHELD, fullscreen = true)
+        val phone = OutputPolicy.plan(video(23.976), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = true, matchResolution = false), FormFactor.HANDHELD, fullscreen = true)
         assertEquals(2, phone.mode?.id, "phones and tablets switch too")
     }
 
     @Test
     fun resolutionMatchingIsATvsAndNeedsNoRateSetting() {
-        val settings = DeviceSettings.DEFAULT.copy(matchResolution = true)
+        val settings = DeviceSettings.DEFAULT.copy(matchResolution = true, matchFrameRate = false)
         assertEquals(3, OutputPolicy.plan(video(23.976), tvDisplay, settings, FormFactor.TV, fullscreen = true).mode?.id, "1080p at the current rate")
         assertEquals(4, OutputPolicy.plan(video(23.976), tvDisplay, settings.copy(matchFrameRate = true), FormFactor.TV, fullscreen = true).mode?.id)
         assertNull(OutputPolicy.plan(video(23.976), tvDisplay, settings, FormFactor.HANDHELD, fullscreen = true).mode)
@@ -128,7 +128,7 @@ class OutputPolicyTest {
     @Test
     fun theCurrentModeIsPlannedForPinning() {
         val at24 = tvDisplay.copy(current = tv[1])
-        assertEquals(tv[1], OutputPolicy.plan(video(23.976), at24, DeviceSettings.DEFAULT.copy(matchFrameRate = true), FormFactor.TV, fullscreen = true).mode)
+        assertEquals(tv[1], OutputPolicy.plan(video(23.976), at24, DeviceSettings.DEFAULT.copy(matchFrameRate = true, matchResolution = false), FormFactor.TV, fullscreen = true).mode)
     }
 
     @Test
@@ -139,7 +139,7 @@ class OutputPolicyTest {
         assertEquals(23, OutputPolicy.plan(video(23.976), display, settings, FormFactor.DESKTOP, fullscreen = true).mode?.id)
         assertNull(OutputPolicy.plan(video(23.976), display, settings, FormFactor.DESKTOP, fullscreen = false).mode)
         assertNull(
-            OutputPolicy.plan(video(23.976), display, DeviceSettings.DEFAULT.copy(matchFrameRate = true), FormFactor.DESKTOP, fullscreen = true).mode,
+            OutputPolicy.plan(video(23.976), display, DeviceSettings.DEFAULT.copy(matchFrameRate = true, matchResolution = false), FormFactor.DESKTOP, fullscreen = true).mode,
             "the desktop has its own setting",
         )
     }
@@ -161,7 +161,7 @@ class OutputPolicyTest {
     @Test
     fun hdrFollowsTheSettingTheDisplayAndTheVideo() {
         val hdr = video(24.0, DynamicRange.DOLBY_VISION)
-        with(OutputPolicy.plan(hdr, tvDisplay, DeviceSettings.DEFAULT, FormFactor.TV, fullscreen = true)) {
+        with(OutputPolicy.plan(hdr, tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = false, matchResolution = false), FormFactor.TV, fullscreen = true)) {
             assertTrue(this.hdr)
             assertTrue(hdrOutput)
         }
@@ -169,11 +169,11 @@ class OutputPolicyTest {
             assertFalse(this.hdr)
             assertFalse(hdrOutput)
         }
-        with(OutputPolicy.plan(null, tvDisplay, DeviceSettings.DEFAULT, FormFactor.TV, fullscreen = true)) {
+        with(OutputPolicy.plan(null, tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = false, matchResolution = false), FormFactor.TV, fullscreen = true)) {
             assertFalse(this.hdr, "nothing goes out as HDR before the video")
             assertTrue(hdrOutput)
         }
-        assertFalse(OutputPolicy.plan(video(24.0), tvDisplay, DeviceSettings.DEFAULT, FormFactor.TV, fullscreen = true).hdr)
+        assertFalse(OutputPolicy.plan(video(24.0), tvDisplay, DeviceSettings.DEFAULT.copy(matchFrameRate = false, matchResolution = false), FormFactor.TV, fullscreen = true).hdr)
     }
 
     @Test

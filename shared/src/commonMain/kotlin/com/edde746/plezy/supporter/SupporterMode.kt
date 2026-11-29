@@ -70,7 +70,7 @@ enum class SupporterAvailability {
  * [mode], whether it runs as a Microsoft Store package ([packagedInstall]), the device's store ([billing]: Google Play,
  * the App Store; used only in [SupporterMode.IAP] builds), the home-screen icon switcher ([appIcons]: Android's
  * launcher aliases, the iPhone's, iPad's and Apple TV's alternate icons) and whether the build links to donations
- * ([donations]: the Liberapay tile, never inside a Store package). Platforms make it with [of].
+ * ([donations]: the GitHub Sponsors tile, never inside a Store package). Platforms make it with [of].
  */
 class SupporterPlatform(
     val mode: SupporterMode,
@@ -111,6 +111,6 @@ class SupporterPlatform(
         )
 
         /** Where donations go (the Settings tile). */
-        const val DONATION_URL = "https://liberapay.com/edde746"
+        const val DONATION_URL = "https://github.com/sponsors/timstephens24"
     }
 }

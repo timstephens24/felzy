@@ -85,3 +85,15 @@ with ST DL CMV2.9 and CMV4.0 MP4 diagnostics. DT DL merging and the stop-time
 vsync library lifetime fix are now implemented; actual AAR device tests verify
 layer-byte preservation, seek alignment and live callbacks after loader close.
 See `native/fel/README.md` for the current artifact and remaining visual retests.
+
+The user subsequently confirmed all three MP4 diagnostics visually display FEL.
+Stopping playback exposed a kernel panic in the Fire TV AV vsync RPU lookup.
+The current native shutdown barrier stops FEL before BL surface/codec changes
+and HDMI restoration. Hardware stop/restart validation remains outstanding.
+
+Android beta display branding is now Felzy Beta with the approved orange
+launcher icon, splash and TV banner. Donation UI opens GitHub Sponsors for
+timstephens24. Fresh appearance settings default to library density 2 and season
+posters; existing saved choices are preserved. The Android development package
+ID is retained so current local beta installs can update in place. This is not
+a completed public-release identity/services migration.

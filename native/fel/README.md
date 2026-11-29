@@ -126,3 +126,29 @@ videos are not committed or uploaded; regression results are saved locally in
 The local debug APK assembled successfully with this AAR, and all 67 playback
 module tests passed. Its packaged FFmpeg libraries match the AAR bytes; the
 companion's build ID matches after Android's debug-symbol stripping.
+
+### Kernel shutdown barrier
+
+The subsequent user test visually confirmed FEL for DT DL CMV4.0 as well as
+both ST DL diagnostics, but stopping playback rebooted Fire OS. Persistent
+`dmesg-ramoops` records a kernel panic in `rpu_crc_of` from the dvfel vsync hook,
+with a stale BL SEI pointer. This is distinct from the earlier userspace
+library-unload crash. The affected module reports SC2 2026.11.04.3.
+
+The decoder now stops the FEL session before changing its output surface,
+flushing the BL codec, closing it, or deleting the retained codec. Packet,
+commit, flush and stop operations share a mutex. An app-side JNI registry
+barrier stops all owned FEL sessions before restoring the HDMI mode; a latch
+also prevents late decoder attachment from reopening FEL during shutdown.
+The control helper must be present and acknowledge the call before native FEL
+is enabled. Old AARs therefore retain the compatibility route.
+
+Surface replacement retires native FEL for that codec and uses P8.1 until a
+new decoder is created. Seek closes the FEL session before BL flush and may
+open a fresh session on the next paired access unit. If the module is still
+draining, the existing compatibility path applies.
+
+ARMv7 object compilation and mock session tests passed, including concurrent
+commit/stop and sticky shutdown. These checks do not reproduce the kernel's
+vsync interrupt. Stopping actual FEL playback and repeated start/stop cycles
+still require a Cube retest with the new native library.

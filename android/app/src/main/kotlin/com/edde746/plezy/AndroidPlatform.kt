@@ -452,7 +452,7 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
         appIcons = appIcons,
     )
 
-    private val appIconPreviews = AppIconPreviews(this.context, isTelevision)
+    private val appIconPreviews = AppIconPreviews(this.context)
 
     /** The icon picker's thumbnails ([AppIconPreviews]). */
     @Composable

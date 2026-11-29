@@ -72,7 +72,7 @@ android {
         // the default.
         buildConfigField("String", "BUILD_FLAVOR", "\"${project.extra["plezy.flavor"]}\"")
         // The launcher's label (the manifest's android:label); the test builds' own below.
-        manifestPlaceholders["appLabel"] = "Plezy"
+        manifestPlaceholders["appLabel"] = "Felzy Beta"
         if (amazon) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         // Device tests (src/androidTest).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -105,7 +105,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Plezy Dev"
+            manifestPlaceholders["appLabel"] = "Felzy Beta"
         }
         release {
             // R8 with mpv-android's consumer rules (JNI names, the callbacks native code resolves by name).
@@ -123,7 +123,7 @@ android {
             // A test build: debug-signed even where the upload keystore is configured, with debug's package and label.
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Plezy Dev"
+            manifestPlaceholders["appLabel"] = "Felzy Beta"
             ndk { debugSymbolLevel = "NONE" }
             matchingFallbacks += "release"
             // The test APK that instruments it is neither shrunk nor renamed (it takes the app's R8 mapping).

@@ -635,8 +635,8 @@ private fun AboutHeader(header: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(PlezyLogo, contentDescription = null, Modifier.size(72.dp, 80.dp), tint = Color.Unspecified)
-        Text("Plezy", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+        LocalPlezyPlatform.current.AppIconPreview(com.edde746.plezy.supporter.AppIconCatalog.DEFAULT_ID, Modifier.size(80.dp))
+        Text(T.app.name, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
         for (line in header.lines()) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }

@@ -408,6 +408,7 @@ class MpvPlayerEngine(
     /** The `hwdec` the file loaded last asked for (the session's own value). */
     private var requestedHwdec: String? = null
     @Volatile private var nativeFelExit = false
+    private val nativeFelControlLock = Any()
 
     /** `dolby-vision-profile` of the current file's video track, set in `on_preloaded`; read on the delivery thread. */
     @Volatile private var pendingDoviProfile: Int? = null
@@ -1116,7 +1117,7 @@ class MpvPlayerEngine(
         }
         nativeFelExit = true
         java.util.concurrent.CompletableFuture.runAsync {
-            val stopped = NativeFelControl.setEnabled(false)
+            val stopped = synchronized(nativeFelControlLock) { NativeFelControl.setEnabled(false) }
             Handler(Looper.getMainLooper()).post { onReady(stopped) }
         }
     }
@@ -1742,7 +1743,9 @@ class MpvPlayerEngine(
             // hwdec is a preference list, not the active decoder. The default
             // "mediacodec,mediacodec-copy" still prefers direct surface output.
             p.getString("hwdec").orEmpty().substringBefore(',').trim().endsWith("-copy").not()
-        val nativeFel = eligible && NativeFelControl.setEnabled(true)
+        val nativeFel = eligible && synchronized(nativeFelControlLock) {
+            !nativeFelExit && NativeFelControl.setEnabled(true)
+        }
         p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
         if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
         return nativeFel
