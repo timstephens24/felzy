@@ -12,9 +12,11 @@ plugins {
 android {
     namespace = "com.edde746.plezy.mpv"
     compileSdk = 37
+    buildFeatures { buildConfig = true }
 
     defaultConfig {
         minSdk = 25
+        buildConfigField("boolean", "NATIVE_FEL", project.extra["felzy.nativeFel"].toString())
         // Device tests against real libmpv (src/androidTest), on a connected device.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -27,7 +29,9 @@ android {
 
 dependencies {
     api(project(":shared"))
-    implementation(project.extra["mpv.aar"] as String)
+    val customAar = project.extra["felzy.mpvAar"]
+    if (customAar is File) implementation(files(customAar))
+    else implementation(project.extra["mpv.aar"] as String)
     // The decoder hold's answer and release (DecoderHoldGate).
     implementation(libs.kotlinx.coroutines.core)
     // Unit tests (src/test): the frame-rate vote's and the passthrough probe's rules, on JUnit 4 as AGP runs them.

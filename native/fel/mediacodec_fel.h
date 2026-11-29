@@ -1,0 +1,210 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Felzy's optional Fire TV AV bridge. Included by mediacodecdec.c only.
+ * Loaded dynamically so the unmodified decoder remains usable without it.
+ */
+#include <dlfcn.h>
+#include "dvfelplay.h"
+
+typedef struct FelzyFel {
+    void *library;
+    dvfp *handle;
+    int decided, pending;
+    int need_initialization;
+    int (*available)(void);
+    int (*probe)(const uint8_t *, size_t, struct dvfp_rpu_info *);
+    dvfp *(*open)(int, int, int);
+    int (*filter)(dvfp *, const uint8_t *, size_t, const uint8_t **, size_t *);
+    void (*commit)(dvfp *, int64_t);
+    void (*drop)(dvfp *);
+    void (*flush)(dvfp *);
+    void (*close)(dvfp *);
+} FelzyFel;
+
+static void felzy_fel_drop(void *opaque)
+{
+    FelzyFel *f = opaque;
+    if (f->pending) f->drop(f->handle);
+    f->pending = 0;
+}
+
+static void felzy_fel_commit(void *opaque, int64_t codec_pts)
+{
+    FelzyFel *f = opaque;
+    if (f->pending) f->commit(f->handle, codec_pts);
+    f->pending = 0;
+}
+
+static void felzy_fel_flush(void *opaque)
+{
+    FelzyFel *f = opaque;
+    /* dvfp_flush retains pending input, but a decoder flush discards it. */
+    felzy_fel_drop(f);
+    if (f->handle) f->flush(f->handle);
+    f->need_initialization = 1;
+}
+
+/* Keep wrapped EL parameter sets from hvcC/Annex-B codec initialization.
+ * They must reach the EL decoder after open and after every seek.
+ */
+static int felzy_fel_initialization(AVCodecContext *avctx, AVPacket *pkt)
+{
+    const uint8_t *extra = avctx->extradata;
+    size_t length = avctx->extradata_size, pos = 0, used = 0;
+    AVBufferRef *buffer;
+    if (!extra || !length) return 0;
+    if (avctx->extradata_size < 0 || pkt->size < 0 ||
+        pkt->size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE ||
+        length > (size_t)(INT_MAX - pkt->size - AV_INPUT_BUFFER_PADDING_SIZE))
+        return AVERROR_INVALIDDATA;
+    if (extra[0] == 1 && length < 23) return AVERROR_INVALIDDATA;
+    buffer = av_buffer_alloc(length + pkt->size + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!buffer) return AVERROR(ENOMEM);
+    if (length >= 23 && extra[0] == 1) {
+        unsigned arrays = extra[22];
+        pos = 23;
+        while (arrays--) {
+            unsigned type, count;
+            if (length - pos < 3) goto invalid;
+            type = extra[pos++] & 63;
+            count = AV_RB16(extra + pos); pos += 2;
+            while (count--) {
+                unsigned size;
+                if (length - pos < 2) goto invalid;
+                size = AV_RB16(extra + pos); pos += 2;
+                if (size < 2 || size > length - pos) goto invalid;
+                /* Output adds four bytes in place of a two-byte length.
+                 * Grow for unusually dense hvcC arrays rather than assuming
+                 * that the record's fixed header covers that difference. */
+                if (type == 63) {
+                    if (used + size + 4 > (size_t)(INT_MAX - pkt->size - AV_INPUT_BUFFER_PADDING_SIZE))
+                        goto invalid;
+                    if (av_buffer_realloc(&buffer, used + size + 4 + pkt->size + AV_INPUT_BUFFER_PADDING_SIZE) < 0)
+                        goto nomem;
+                    AV_WB32(buffer->data + used, 1); used += 4;
+                    memcpy(buffer->data + used, extra + pos, size); used += size;
+                }
+                pos += size;
+            }
+        }
+    } else {
+        while (pos + 3 < length) {
+            size_t start, end;
+            if (extra[pos] || extra[pos + 1] ||
+                !(extra[pos + 2] == 1 || (!extra[pos + 2] && extra[pos + 3] == 1))) {
+                pos++; continue;
+            }
+            start = pos;
+            pos += extra[pos + 2] == 1 ? 3 : 4;
+            if (length - pos < 2) goto invalid;
+            end = pos + 2;
+            while (end + 3 < length && !(extra[end] == 0 && extra[end + 1] == 0 &&
+                   (extra[end + 2] == 1 || (extra[end + 2] == 0 && extra[end + 3] == 1)))) end++;
+            if (end + 3 >= length) end = length;
+            if (((extra[pos] >> 1) & 63) == 63) {
+                memcpy(buffer->data + used, extra + start, end - start);
+                used += end - start;
+            }
+            pos = end;
+        }
+    }
+    if (used) {
+        memcpy(buffer->data + used, pkt->data, pkt->size);
+        memset(buffer->data + used + pkt->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+        av_buffer_unref(&pkt->buf);
+        pkt->buf = buffer;
+        pkt->data = buffer->data;
+        pkt->size += used;
+    } else av_buffer_unref(&buffer);
+    return 0;
+invalid:
+    av_buffer_unref(&buffer);
+    return AVERROR_INVALIDDATA;
+nomem:
+    av_buffer_unref(&buffer);
+    return AVERROR(ENOMEM);
+}
+
+static void felzy_fel_close(FelzyFel *f)
+{
+    felzy_fel_drop(f);
+    if (f->handle) f->close(f->handle);
+    if (f->library) dlclose(f->library);
+    memset(f, 0, sizeof(*f));
+}
+
+static int felzy_fel_load(FelzyFel *f)
+{
+    int (*version)(void);
+    f->library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_LOCAL);
+    if (!f->library) return 0;
+#define FEL_SYMBOL(field, name) do { \
+    *(void **)(&f->field) = dlsym(f->library, name); \
+    if (!f->field) goto unavailable; \
+} while (0)
+    *(void **)(&version) = dlsym(f->library, "dvfp_api_version");
+    if (!version || version() != DVFP_API_VERSION) goto unavailable;
+    FEL_SYMBOL(available, "dvfp_available");
+    FEL_SYMBOL(probe, "dvfp_probe");
+    FEL_SYMBOL(open, "dvfp_open");
+    FEL_SYMBOL(filter, "dvfp_filter");
+    FEL_SYMBOL(commit, "dvfp_commit");
+    FEL_SYMBOL(drop, "dvfp_drop");
+    FEL_SYMBOL(flush, "dvfp_flush");
+    FEL_SYMBOL(close, "dvfp_close");
+#undef FEL_SYMBOL
+    if (f->available()) return 1;
+unavailable:
+    dlclose(f->library);
+    memset(f, 0, sizeof(*f));
+    return 0;
+}
+
+/* 1: native packet; 0: existing conversion; negative: stop this decoder.
+ * The packet is filtered once, not on MediaCodec's EAGAIN retries.
+ */
+static int felzy_fel_packet(AVCodecContext *avctx, FelzyFel *f, AVPacket *pkt)
+{
+    const uint8_t *out;
+    size_t size;
+    AVBufferRef *buffer;
+    struct dvfp_rpu_info info = {0};
+    if (!f->library) return 0;
+    if (!f->decided) {
+        if (f->probe(pkt->data, pkt->size, &info) < 0 || !info.has_rpu)
+            return 0;
+        f->decided = 1;
+        if (info.profile != 7 || info.el_type != DVFP_EL_FEL || !info.has_el) {
+            av_log(avctx, AV_LOG_INFO, "[felzy-fel] MEL or no paired EL: using P8.1 conversion\n");
+            return 0;
+        }
+        f->handle = f->open(avctx->width, avctx->height, DVFP_MODE_FEL);
+        f->need_initialization = 1;
+        av_log(avctx, AV_LOG_INFO, "[felzy-fel] %s\n", f->handle ?
+               "Native FEL opened (mpv/MediaCodec)" : "Native FEL unavailable: using P8.1 conversion");
+    }
+    if (!f->handle) return 0;
+    if (f->pending) return AVERROR_BUG;
+    if (f->need_initialization) {
+        int ret = felzy_fel_initialization(avctx, pkt);
+        if (ret < 0) return ret;
+        f->need_initialization = 0;
+    }
+    if (f->filter(f->handle, pkt->data, pkt->size, &out, &size) < 0 ||
+        size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) {
+        f->drop(f->handle);
+        return AVERROR_EXTERNAL;
+    }
+    f->pending = 1;
+    buffer = av_buffer_alloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!buffer) {
+        felzy_fel_drop(f);
+        return AVERROR(ENOMEM);
+    }
+    memcpy(buffer->data, out, size);
+    memset(buffer->data + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    av_buffer_unref(&pkt->buf);
+    pkt->buf = buffer;
+    pkt->data = buffer->data;
+    pkt->size = size;
+    return 1;
+}

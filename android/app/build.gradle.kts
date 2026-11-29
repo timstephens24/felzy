@@ -344,7 +344,10 @@ abstract class CheckLicenseTexts : DefaultTask() {
 
 val mpvAar = configurations.dependencyScope("mpvAar")
 val mpvAarFile = configurations.resolvable("mpvAarFile") { extendsFrom(mpvAar.get()) }
-dependencies { add(mpvAar.name, project.extra["mpv.aar"] as String) }
+dependencies {
+    val customAar = project.extra["felzy.mpvAar"]
+    add(mpvAar.name, if (customAar is File) files(customAar) else project.extra["mpv.aar"] as String)
+}
 
 // A per-ABI APK's versionCode thousands (onVariants, below; the scheme at the top).
 val abiThousands = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 4)

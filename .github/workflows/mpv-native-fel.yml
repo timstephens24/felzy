@@ -1,0 +1,52 @@
+name: Experimental mpv FEL native library
+
+# Native dependency only. No APK, tag, release, or stable-branch change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/felzy-1.0.0]
+    paths:
+      - 'native/fel/**'
+      - 'android/mpv/src/main/cpp/**'
+      - '.github/workflows/mpv-native-fel.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    if: github.repository == 'timstephens24/felzy'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: felzy
+      - uses: actions/checkout@v4
+        with:
+          repository: edde746/mpv-build
+          ref: b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
+          path: native-build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned native toolchain
+        working-directory: native-build
+        run: bash platforms/android/include/download-sdk.sh
+      - name: Fetch and patch pinned dependencies
+        working-directory: native-build
+        run: bash platforms/android/download.sh
+      - name: Build ARMv7 FEL dependency and run native tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash felzy/native/fel/build-aar.sh "$GITHUB_WORKSPACE/native-build"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-android-fel-experimental
+          path: |
+            native-build/dist/release/mpv-android-fel.aar*
+            native-build/dist/release/*-symbols.zip
+            native-build/dist/release/*-source.txt
+            native-build/dist/fel-companion/libfelzy_dvfel.so
+          if-no-files-found: error

@@ -373,7 +373,8 @@ val mpvNativesPath = configurations.resolvable("mpvNativesPath") {
     attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named("plezy-mpv-natives")) }
 }
 dependencies {
-    add(mpvArtefacts.name, project.extra["mpv.aar"] as String)
+    val customAar = project.extra["felzy.mpvAar"]
+    add(mpvArtefacts.name, if (customAar is File) files(customAar) else project.extra["mpv.aar"] as String)
     add(mpvNatives.name, project(":mpv-jvm"))
 }
 val licenseTest = tasks.register<Test>("licenseTest") {

@@ -69,4 +69,11 @@ URL scheme, service registrations/endpoints and acknowledgements. The upstream
 baseline still contains Plezy identities, store links, service defaults and
 signing configuration; it must not be distributed unchanged.
 
-No build or release workflow was triggered for this integration branch.
+## Native FEL implementation checkpoint
+
+The initial opt-in FFmpeg input/queue integration, companion library and
+state-machine tests are in `native/fel/`. See its README for current limitations
+and checksum-verified custom-AAR build options. Native changes on this branch
+run the isolated `mpv-native-fel.yml` dependency build. It produces a native AAR
+and symbols only, never an app APK, tag or release. Full playback parity is not
+yet established; the stable branch remains unchanged.

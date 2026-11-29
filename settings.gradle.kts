@@ -25,6 +25,26 @@ val mpvAndroid = mpvLock.getValue("artifacts")["android"]
     ?: throw GradleException("mpv-build.lock.json has no android group; run tools/set_native_revision.sh")
 @Suppress("UNCHECKED_CAST")
 val mpvAar = mpvAndroid.getValue("aar") as Map<String, String>
+// An experimental native build is opt-in and must be checked independently of
+// the published AAR. Never silently replace the pinned dependency.
+val felzyMpvAar = providers.gradleProperty("felzy.mpvAar").orNull?.let(::file)
+val felzyNativeFel = providers.gradleProperty("felzy.nativeFel").orNull == "true"
+if (felzyMpvAar != null) {
+    val expected = providers.gradleProperty("felzy.mpvAarSha256").orNull
+    check(expected != null && expected.matches(Regex("[a-fA-F0-9]{64}"))) {
+        "A custom AAR requires -Pfelzy.mpvAarSha256=<sha256>"
+    }
+    check(felzyMpvAar.isFile) { "Custom mpv AAR does not exist: $felzyMpvAar" }
+    // FileContents also tracks replacement of the AAR when configuration
+    // caching is enabled, so a cached configuration cannot skip verification.
+    val bytes = providers.fileContents(layout.settingsDirectory.file(felzyMpvAar.absolutePath)).asBytes.get()
+    val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+    check(actual.equals(expected, ignoreCase = true)) { "Custom mpv AAR checksum mismatch" }
+}
+check(!felzyNativeFel || felzyMpvAar != null) {
+    "Native FEL requires a patched AAR via -Pfelzy.mpvAar and -Pfelzy.mpvAarSha256"
+}
 val mpvAarKey = Regex.escape(mpvAar.getValue("key"))
 val mpvAarVerified = Regex(
     """<component group="edde746" name="mpv-android" version="$mpvAarKey">\s*<artifact name="mpv-android-$mpvAarKey\.aar">""" +
@@ -82,6 +102,8 @@ gradle.beforeProject {
     extensions.extraProperties["plezy.build"] = buildNumber.toInt()
     extensions.extraProperties["plezy.flavor"] = flavor.uppercase()
     extensions.extraProperties["mpv.aar"] = "edde746:mpv-android:${mpvAar.getValue("key")}@aar"
+    extensions.extraProperties["felzy.mpvAar"] = felzyMpvAar ?: ""
+    extensions.extraProperties["felzy.nativeFel"] = felzyNativeFel
 }
 
 // The Android and desktop modules live in android/ and desktop/ under project names of their own, which name their

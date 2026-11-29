@@ -203,13 +203,14 @@ class MpvPlayerEngine(
          * Media3's threshold), realtime priority, and per file the Dolby Vision decoder routing ([dv]; FFmpeg's own
          * defaults until the first file decides).
          */
-        private fun decoderOptions(sdkInt: Int, dv: GpuVoPolicy.DvDecoderOptions? = null): String = buildList {
+        private fun decoderOptions(sdkInt: Int, dv: GpuVoPolicy.DvDecoderOptions? = null, nativeFel: Boolean = false): String = buildList {
             add("ndk_codec=0")
             if (sdkInt >= Build.VERSION_CODES.S) add("async=1")
             add("priority=0")
             if (dv != null) {
                 add("dolby_vision=${if (dv.dolbyVision) 1 else 0}")
                 add("dv_p7_mode=${dv.p7Mode}")
+                if (nativeFel) add("dv_native_fel=1")
             }
         }.joinToString(",")
 
@@ -1685,7 +1686,11 @@ class MpvPlayerEngine(
         val routing = dvRouting()
         val displayDv = routing.displaySupportsDv
         val options = GpuVoPolicy.dvDecoderOptions(routing.conversionMode, displayDv, doviProfile, nativeP5Decoder = p5Decoder != null)
-        p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, options)))
+        val nativeFel = BuildConfig.NATIVE_FEL && !android.os.Process.is64Bit() &&
+            !softwareChosen && doviProfile == 7 &&
+            displayDv && options.dolbyVision && options.p7Mode == "auto" &&
+            (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle")
+        p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, options, nativeFel)))
         val reshape = GpuVoPolicy.needsDvReshaping(
             doviProfile,
             routing.conversionMode,
