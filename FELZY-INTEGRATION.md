@@ -1,0 +1,72 @@
+# Felzy 1.0.0 integration workspace
+
+This branch starts from Plezy `3.0.0-beta.2`, commit
+`070635aa1914d26f5eef37c559cf728e9f189bab`. It is a migration workspace,
+not a Felzy release or a working native-FEL build yet.
+
+The tested Felzy implementation remains on `fire-cube-native-fel` in the
+separate `felzy` checkout. Do not replace that branch or publish this baseline
+as a Felzy APK. Existing local changes in that checkout were left untouched.
+
+## Architecture change
+
+Upstream 3.0 replaces Flutter with Kotlin Multiplatform and Compose/SwiftUI.
+Android playback now lives in `android/mpv`; there is no ExoPlayer backend to
+merge the existing codec adapter into. The selected direction is to investigate
+native hardware FEL in this mpv backend, not reintroduce ExoPlayer.
+
+The pinned Android native dependency is specified in `mpv-build.lock.json`:
+
+- Build source commit: `b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a` in edde746/mpv-build.
+- AAR key: `95186327a607`.
+- `MpvPlayerEngine.decoderOptions` currently configures FFmpeg's Dolby Vision
+  and Profile 7 conversion options. It does not queue enhancement-layer frames
+  to Fire TV AV.
+- The AAR's `MediaCodecCallbackBridge` delivers decoder events to native code;
+  it does not expose an app-level input-buffer filter where the old ExoPlayer
+  adapter could be inserted.
+
+Native FEL therefore needs work in the native decoder/input path and a rebuilt,
+checksum-pinned mpv/FFmpeg Android artifact, as well as Kotlin-side routing.
+Changing an app preference or copying the ExoPlayer adapter is insufficient.
+
+## Playback port requirements
+
+1. Gate native FEL to compatible Cube 3 devices and an available Fire TV AV
+   interface. Keep the normal mpv path on other devices.
+2. Identify MEL/FEL from the original RPU before conversion. Preserve original
+   P7 metadata and EL for FEL; retain direct MEL-to-P8.1 conversion.
+3. Integrate libdvfelplay at the native compressed-input/decoder boundary:
+   filter before submitting BL, commit the exact decoder timestamp afterward,
+   and handle queue failures, flush, seek, stop and release without stale EL.
+4. Keep native processing optimized in test builds and retain the HDR10+
+   prefilter optimization where the new path needs equivalent sanitization.
+5. Preserve compatibility recovery and verify that it stays inside Felzy.
+6. Test MKV first, then single- and dual-track MP4. Dual-track merging must use
+   explicit relationships and aligned timestamps, not resolution heuristics.
+7. Repeat diagnostic-video, displayed-frame-rate, A/V sync and memory-cycle tests
+   before claiming parity with the 0.4.x branch.
+
+The existing native source and tested implementation are retained in the stable
+branch: `android/app/src/main/cpp/dvfelplay`, `fel_bridge.cpp`, the ExoPlayer FEL
+adapter and extractor code, plus their tests. Signde's performance fix is merge
+commit `33b61643a0df1017233535f6c7a5a02e9750ce64`.
+
+## Updater and release requirements
+
+Port the tested updater behavior into the new `AppUpdates`, Compose update
+dialogs and Android installer integration. Flutter method channels do not carry
+over. Preserve download progress, SHA-256 checks, package/version/certificate
+verification, installation permission flow, remote focus and version-aware
+startup cooldown. Point checks at timstephens24/felzy, not upstream Plezy.
+
+ARMv7 release assets now use `Felzy-android-armeabi-v7a-<version>.apk` on the stable
+branch. Keep asset selection platform-specific and retain the older
+`Felzy-<version>.apk` compatibility alias while existing 0.4.2 clients need it.
+
+Before any new-platform release, port Felzy identity, signing, orange artwork,
+URL scheme, service registrations/endpoints and acknowledgements. The upstream
+baseline still contains Plezy identities, store links, service defaults and
+signing configuration; it must not be distributed unchanged.
+
+No build or release workflow was triggered for this integration branch.
