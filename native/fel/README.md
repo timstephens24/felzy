@@ -21,8 +21,9 @@ and [libdvfelplay](https://github.com/signde/vlc-fel-android/tree/9eb756ddb8e758
   the existing P8.1 conversion path. Failed availability/open checks also use it.
 - Filters each access unit once. MediaCodec retries retain pending EL, and
   successful queueing commits the exact microsecond timestamp handed to the
-  decoder, including generation tags. Flush drops pending EL and resets state.
-  Retained output frames keep the FEL session alive until MediaCodec is deleted.
+  decoder, including generation tags. Flush closes FEL before BL flush.
+  Retained output frames may keep the BL codec alive, but FEL stops before
+  its surface or metadata can be invalidated.
 - Native FEL bypasses FFmpeg's P7 conversion and input-frame shedding; its
   HDR10+ sanitization still runs. Companion processing is optimized with `-O2`.
 - GL/shader/tone-mapping outputs and copying decode modes do not request FEL.
