@@ -55,7 +55,7 @@ jobs:
       - name: Deep links and app identity tests
         run: flutter test test/services/deep_links test/models/external_player_models_test.dart test/services/external_player_service_test.dart test/widgets/deep_link_dialog_test.dart test/services/jellyfin_auth_header_test.dart test/models/plex_config_test.dart
       - name: Service migration tests
-        run: flutter test test/services/trackers test/services/update_service_test.dart test/utils/certificate_trust_test.dart test/android/network_security_config_test.dart test/screens/settings/logs_screen_test.dart
+        run: flutter test test/services/trackers test/services/update_service_test.dart test/services/android_app_updater_test.dart test/utils/certificate_trust_test.dart test/android/network_security_config_test.dart test/screens/settings/logs_screen_test.dart
       - name: Restore persistent FEL test signing key
         shell: bash
         env:

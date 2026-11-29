@@ -31,7 +31,7 @@ diagnostic content. FEL playback through **Emby and Jellyfin has not yet been te
 3. From the folder containing the APK, install it:
 
    ```sh
-   adb install -r Felzy-android-armeabi-v7a-0.4.3.apk
+   adb install -r Felzy-android-armeabi-v7a-0.4.2.apk
    ```
 
 4. Open **Felzy** on the Cube and connect your Plex server.
@@ -119,7 +119,7 @@ Download the new **Felzy-android-armeabi-v7a-<version>.apk** from a Felzy test r
 command (replace the example filename with the version you downloaded):
 
 ```sh
-adb install -r Felzy-android-armeabi-v7a-0.4.3.apk
+adb install -r Felzy-android-armeabi-v7a-0.4.2.apk
 ```
 
 Test APKs for `com.timstephens24.felzy` use the same persistent signing
