@@ -52,6 +52,6 @@ cp "$felzy/android/mpv/src/main/cpp/PROVENANCE.md" "$staging/assets/licenses/fel
 output="$build/dist/release/mpv-android-fel.aar"
 cp dist/release/mpv-android.aar "$output"
 (cd "$staging" && zip -q -r "$output" jni assets)
-sha256sum "$output" > "$output.sha256"
+(cd dist/release && sha256sum mpv-android-fel.aar > mpv-android-fel.aar.sha256)
 git -C "$felzy" rev-parse HEAD > "$build/dist/release/felzy-source.txt"
 git rev-parse HEAD > "$build/dist/release/mpv-build-source.txt"

@@ -1693,14 +1693,14 @@ class MpvPlayerEngine(
         val routing = dvRouting()
         val displayDv = routing.displaySupportsDv
         val options = GpuVoPolicy.dvDecoderOptions(routing.conversionMode, displayDv, doviProfile, nativeP5Decoder = p5Decoder != null)
-        writeDvDecoderOptions(p, options, doviProfile, softwareChosen)
+        val nativeFelCandidate = writeDvDecoderOptions(p, options, doviProfile, softwareChosen)
         val reshape = GpuVoPolicy.needsDvReshaping(
             doviProfile,
             routing.conversionMode,
             nativeP5Decoder = p5Decoder != null,
             softwareDecode = softwareChosen,
         )
-        val decoder = GpuVoPolicy.nativeDvDecoder(candidates, doviProfile)
+        val decoder = GpuVoPolicy.nativeDvDecoder(candidates, if (nativeFelCandidate) 8 else doviProfile)
         dolbyVisionDecoder = options.dolbyVision && decoder != null
         refreshPictureOutput()
         if (doviProfile != null) {
@@ -1716,7 +1716,7 @@ class MpvPlayerEngine(
         setGpuVoRequirement(GpuVoPolicy.REASON_DV_RESHAPE, reshape)
     }
 
-    private fun writeDvDecoderOptions(p: MpvPlayer, dv: GpuVoPolicy.DvDecoderOptions, profile: Int?, softwareChosen: Boolean) {
+    private fun writeDvDecoderOptions(p: MpvPlayer, dv: GpuVoPolicy.DvDecoderOptions, profile: Int?, softwareChosen: Boolean): Boolean {
         val configuredVo = extraOptions["vo"] ?: userConfig["vo"]
         val nativeFel = BuildConfig.NATIVE_FEL && !android.os.Process.is64Bit() &&
             !softwareChosen && profile == 7 && dvRouting().displaySupportsDv &&
@@ -1727,6 +1727,7 @@ class MpvPlayerEngine(
             !p.getString("hwdec").orEmpty().contains("copy")
         p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
         if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
+        return nativeFel
     }
 
     /** The hardware decoder dropped this file's HDR colour aspects: software decode on the GL vo for the rest of it. */

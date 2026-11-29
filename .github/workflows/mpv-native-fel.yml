@@ -6,7 +6,11 @@ on:
   push:
     branches: [codex/felzy-1.0.0]
     paths:
-      - 'native/fel/**'
+      - 'native/fel/*.c'
+      - 'native/fel/*.h'
+      - 'native/fel/*.patch'
+      - 'native/fel/build-aar.sh'
+      - 'native/fel/licenses/**'
       - 'android/mpv/src/main/cpp/**'
       - '.github/workflows/mpv-native-fel.yml'
 

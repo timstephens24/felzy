@@ -25,6 +25,8 @@ and [libdvfelplay](https://github.com/signde/vlc-fel-android/tree/9eb756ddb8e758
   Retained output frames keep the FEL session alive until MediaCodec is deleted.
 - Native FEL bypasses FFmpeg's P7 conversion and input-frame shedding; its
   HDR10+ sanitization still runs. Companion processing is optimized with `-O2`.
+- GL/shader/tone-mapping outputs and copying decode modes do not request FEL.
+  Switching the output route updates the option before recreating the decoder.
 - Wrapped EL parameter sets are restored from bounded hvcC/Annex-B initialization
   after open/seek. Malformed initialization fails decoding rather than reading
   outside the buffer. Midstream native failures currently stop the decoder;
@@ -63,8 +65,21 @@ Cube 3. It uses fake compositor calls and does not open hardware or play video.
 It covers MEL/FEL routing, missing EL, delayed classification, exact queue PTS,
 pending-frame cleanup, filter errors and initialization after seek.
 
-Still required: full patched FFmpeg/AAR compilation, app compilation, automatic
-compatibility recovery, diagnostic MKV playback with visual FEL proof, seek,
+Still required: app APK compilation, automatic compatibility recovery,
+diagnostic MKV playback with visual FEL proof, seek,
 stop/start cycles, displayed frame rate, audio sync and memory measurements.
 Single/dual-track MP4 parity is a later step; dual-track merging has not been
 ported. Updater and app identity porting remain separate work.
+
+The full source-built ARMv7 FFmpeg/mpv dependency and four-ABI AAR packaging
+subsequently passed in [run 46296746880](https://github.com/timstephens24/felzy/actions/runs/46296746880),
+including the native bridge tests and upstream AAR JVM tests. Its native source
+checkpoint is `fa9de7aae`; later Kotlin routing changes do not change these bytes.
+The generated AAR SHA-256 is
+`d5d41ecf3ef9ff58d7a1c0d41c3578aa0087fb60a7fbba7466e4588321d7ed0a`.
+The downloaded AAR was checked for that digest, ARMv7 ELF architecture, the
+patched FFmpeg option and the companion library. The Android playback module
+compiled with both the normal pinned AAR and this custom AAR with native FEL
+enabled. All 67 module unit tests passed; a wrong custom-AAR checksum was
+confirmed to fail configuration. This still does not establish actual FEL
+playback in mpv; no test APK has been built or installed.

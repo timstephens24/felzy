@@ -77,3 +77,7 @@ and checksum-verified custom-AAR build options. Native changes on this branch
 run the isolated `mpv-native-fel.yml` dependency build. It produces a native AAR
 and symbols only, never an app APK, tag or release. Full playback parity is not
 yet established; the stable branch remains unchanged.
+
+The first native dependency build passed in run `46296746880`. The downloaded
+AAR was verified and the Android playback module compiled with FEL enabled;
+all 67 module tests passed. Hardware video playback has not been tested yet.
