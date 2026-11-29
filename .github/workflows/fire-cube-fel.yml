@@ -177,6 +177,18 @@ jobs:
           APKs now use versioned filenames. Existing installations can update in place with the same signing certificate.
           EOF
           fi
+          if [ "$RELEASE_VERSION" = "0.4.2" ]; then
+            cat >> release-notes.md <<'EOF'
+
+          ### In-app updates
+
+          Settings > Updates now checks Felzy releases, reports when the app is up to date, and downloads verified APKs for Android's installation confirmation. Downloads show progress and are checked against the release SHA-256 digest; installation checks the package, version and signing certificate.
+
+          Automatic startup checks are enabled by default. Their six-hour cooldown tracks the installed version and build, so installing a different build triggers a fresh check. The update button keeps remote focus while checking.
+
+          Manual and automatic download/install flows were tested on Fire TV Cube 3. The first installation may require allowing installs from Felzy in Android settings. This updater manages Felzy only, not Magisk modules. Older builds without the updater need this APK installed manually once.
+          EOF
+          fi
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             TARGET=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json targetCommitish --jq .targetCommitish)
             test "$TARGET" = "$RELEASE_SHA" || { echo 'Existing release targets another commit' >&2; exit 1; }
