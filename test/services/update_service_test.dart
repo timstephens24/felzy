@@ -15,7 +15,7 @@ void main() {
   const lastCheckKey = 'update_last_check_time';
 
   setUp(() async {
-    await resetSharedPreferencesForTest();
+    resetSharedPreferencesForTest();
     final prefs = await BaseSharedPreferencesService.sharedCache();
     await prefs.setString('update_last_check_version', '1.0.0+1');
   });
