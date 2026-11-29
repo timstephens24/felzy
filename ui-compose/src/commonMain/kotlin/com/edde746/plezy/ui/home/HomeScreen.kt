@@ -227,10 +227,10 @@ internal fun HomeContent(
         val stayInView = remember(platformScroll) { StayInViewSpec(platformScroll) }
         val keys = buildList {
             if (continueWatching != null || loading) add(CONTINUE_WATCHING)
-            add(SHORTCUTS)
+            if (!appearance.tv) add(SHORTCUTS)
             hubs.forEach { add(it.id) }
         }
-        KeepAtTop(list, keys.first(), memory, firstCard) { key -> keys.indexOf(key).takeIf { it >= 0 } }
+        KeepAtTop(list, keys.firstOrNull() ?: STATE, memory, firstCard) { key -> keys.indexOf(key).takeIf { it >= 0 } }
         val cardModifier = @Composable { hub: HubUi, card: MediaCardUi ->
             Modifier
                 .rememberFocus(memory, cardKey(hub, card))
@@ -266,7 +266,7 @@ internal fun HomeContent(
                         continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
                         loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) }
                     }
-                    item(key = SHORTCUTS, contentType = SHORTCUTS) {
+                    if (!appearance.tv) item(key = SHORTCUTS, contentType = SHORTCUTS) {
                         // Down from the row: the first hub's first card, not the card under the chip.
                         CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
                             shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))

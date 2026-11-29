@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import com.edde746.plezy.ui.icons.PlezyIcons
+import com.edde746.plezy.ui.navigation.RailExtra
+import com.edde746.plezy.ui.home.ServerTasksPanel
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -379,6 +384,19 @@ private fun ChromeContent(app: AppSession) {
         SystemBackHandler(enabled = backStack.size == 1) {
             if (app.shell.back() == ShellBack.EXIT) platform.exit()
         }
+        val watchToolbar by app.watchToolbar.collectAsState()
+        val serverTasks by app.serverTasks.state.collectAsState()
+        val sidebarActions = if (tv) buildList {
+            add(RailExtra(watchToolbar.label, "nav.watchTogether", { tint ->
+                Icon(if (watchToolbar.inSession) PlezyIcons.Group else PlezyIcons.GroupOutlined, null, Modifier.size(24.dp), tint = tint)
+            }, { app.navigator.navigate(Route.WatchTogether) }, watchToolbar.badge?.toString()))
+            if (serverTasks.shown) add(RailExtra(T.serverTasks.title, "nav.serverTasks", { tint ->
+                Icon(PlezyIcons.MonitorHeart, null, Modifier.size(24.dp), tint = tint)
+            }, app.serverTasks::toggle))
+            add(RailExtra(T.common.refresh, "nav.refresh", { tint ->
+                Icon(PlezyIcons.Refresh, null, Modifier.size(24.dp), tint = tint)
+            }, { app.home(Route.Home)?.refresh() }))
+        } else emptyList()
         NavigationScaffold(
             destinations = shell.destinations,
             selected = highlighted,
@@ -389,6 +407,7 @@ private fun ChromeContent(app: AppSession) {
             libraryKind = libraryKind,
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
+            tvActions = sidebarActions,
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
             bottomAccessory = {
                 Column {
@@ -399,6 +418,9 @@ private fun ChromeContent(app: AppSession) {
             atRoot = backStack.size == 1,
             footer = { expanded -> ProfileButton(app, shell.offline, expanded) },
         ) {
+            if (tv && screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
+                ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)
+            }
             val lined = screen != Route.Player && screen != Route.NowPlaying
             val offlineLine = lined && shell.offline
             val authLine = banner?.takeIf { lined && !shell.offline }

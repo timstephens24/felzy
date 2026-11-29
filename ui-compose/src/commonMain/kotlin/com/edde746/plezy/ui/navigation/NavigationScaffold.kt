@@ -206,6 +206,7 @@ fun NavigationScaffold(
     modifier: Modifier = Modifier,
     barLabels: Boolean = true,
     railExtra: RailExtra? = null,
+    tvActions: List<RailExtra> = emptyList(),
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -302,7 +303,7 @@ fun NavigationScaffold(
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
-                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, libraryKind, onSelect, railExtra, footer, nav)
+                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, tvActions)
                     NavigationKind.BAR -> Unit
                 }
             }
@@ -762,6 +763,7 @@ private fun TvSideNavigation(
     extra: RailExtra?,
     footer: (@Composable (expanded: Boolean) -> Unit)?,
     nav: SideFocus,
+    actions: List<RailExtra>,
 ) {
     var open by remember { mutableStateOf(false) }
     // Read while measuring: the widening re-lays the column out on each frame without composing it again.
@@ -791,7 +793,7 @@ private fun TvSideNavigation(
         ) {
             Spacer(Modifier.height(if (footer != null) FooterHeight else 0.dp))
             Column(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
                 val entered = selected ?: destinations.first()
@@ -805,6 +807,9 @@ private fun TvSideNavigation(
                         open,
                         nav.itemModifier(destination, entered),
                     ) { onSelect(destination) }
+                }
+                for (action in actions) {
+                    TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, action.onClick)
                 }
             }
             footer?.invoke(open)
