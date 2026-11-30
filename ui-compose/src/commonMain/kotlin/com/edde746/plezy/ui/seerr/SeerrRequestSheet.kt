@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -157,7 +157,7 @@ fun SeerrRequestContent(state: SeerrRequestUiState, intents: SeerrRequestIntents
         ) {
             Text(state.title, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             when (val body = state.body) {
-                SeerrRequestBody.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(40.dp)) }
+                SeerrRequestBody.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(40.dp)) }
                 is SeerrRequestBody.LoadFailed -> {
                     Text(body.message, style = MaterialTheme.typography.bodyMedium)
                     PlezyButton(body.retryLabel, intents.retry, Modifier.focusRequester(retry).layoutProbe("seerr.request.retry"))
@@ -282,7 +282,7 @@ private fun Advanced(section: SeerrAdvancedSection, enabled: Boolean, intents: S
             GroupHeader(section.heading)
             if (section.loading) {
                 Spacer(Modifier.width(10.dp))
-                LoadingIndicator(Modifier.size(14.dp))
+                CircularProgressIndicator(Modifier.size(14.dp))
             }
         }
         val tags = section.tags

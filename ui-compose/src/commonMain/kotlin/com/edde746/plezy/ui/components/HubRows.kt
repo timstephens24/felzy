@@ -41,6 +41,7 @@ import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.LocalPerfProbe
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.PlezyColors
+import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
@@ -70,6 +71,7 @@ fun HubRow(
     onViewAll: (() -> Unit)? = null,
 ) {
     val open = onViewAll?.takeIf { hub.more }
+    val cardWidth = LocalPlezyDimens.current.shelfCardWidth(hub.shape, appearance.libraryDensity)
     val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     ShelfRow(
         title = hub.title,
@@ -104,7 +106,7 @@ fun HubRow(
                 }
             }
         },
-        end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card")) }) else null,
+        end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card"), width = cardWidth) }) else null,
         follow = ::followFocus,
     ) { _, item ->
         PosterCard(
@@ -112,6 +114,7 @@ fun HubRow(
             onClick = onCardClick?.let { { it(item) } },
             modifier = cardModifier(item),
             shape = hub.shape,
+            width = cardWidth,
             onLongClick = onCardLongClick?.let { { it(item) } },
         )
     }

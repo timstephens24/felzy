@@ -20,6 +20,8 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
@@ -57,6 +59,17 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class DetailTvFocusTest {
     private val probe = FocusedProbe()
+
+    @Test
+    fun theVersionButtonsSharedEdgeHasNoHalfHeightDividerInEitherFocusState() = runComposeUiTest {
+        detail(DetailFixture.movie(tv = true))
+        repeat(2) {
+            mainClock.advanceTimeBy(200)
+            val pixels = onNode(hasContentDescription(T.mediaMenu.playVersion) and hasClickAction()).captureToImage().toPixelMap()
+            assertEquals(pixels[0, pixels.height / 8], pixels[0, pixels.height / 2])
+            press(Key.DirectionRight)
+        }
+    }
 
     @Test
     fun aMoviesActionRowRunsPlayVersionsTrailerDownloadWatchedThenMore() = runComposeUiTest {

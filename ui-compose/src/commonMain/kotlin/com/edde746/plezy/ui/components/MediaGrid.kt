@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,7 +187,7 @@ fun MoreFooter(error: String?, onRetry: () -> Unit, modifier: Modifier = Modifie
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (error == null) {
-            LoadingIndicator(Modifier.size(40.dp))
+            CircularProgressIndicator(Modifier.size(40.dp))
         } else {
             Text(error, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted)
             PlezyButton(T.common.retry, onRetry, Modifier.layoutProbe("grid.retry"), style = ButtonStyle.PRIMARY, icon = PlezyIcons.Refresh)

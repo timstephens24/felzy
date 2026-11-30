@@ -47,7 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -550,7 +550,7 @@ private fun PlayPause(p: Pieces) {
         contentAlignment = Alignment.Center,
     ) {
         if (p.state.loading) {
-            LoadingIndicator(Modifier.size(26.dp), color = LocalContentColor.current)
+            CircularProgressIndicator(Modifier.size(26.dp), color = LocalContentColor.current)
         } else {
             Icon(if (p.state.isPlaying) PlezyIcons.Pause else PlezyIcons.PlayArrow, if (p.state.isPlaying) T.common.pause else T.common.play, Modifier.size(36.dp))
         }
@@ -766,7 +766,7 @@ private fun LyricsPane(lyrics: LyricsUi, store: NowPlayingStore, focus: LyricsFo
         contentAlignment = Alignment.Center,
     ) {
         when (lyrics) {
-            LyricsUi.Loading -> LoadingIndicator(Modifier.size(40.dp), color = PlezyColors.TextMuted)
+            LyricsUi.Loading -> CircularProgressIndicator(Modifier.size(40.dp), color = PlezyColors.TextMuted)
             LyricsUi.None -> EmptyState(T.music.noLyrics, Modifier.layoutProbe("music.np.noLyrics"), icon = PlezyIcons.Lyrics)
             is LyricsUi.Lines -> {
                 val showFocus = paneFocused && isFocusVisible() && lyrics.synced

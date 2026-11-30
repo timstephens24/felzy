@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -263,7 +263,7 @@ private fun QrTile(payload: String?) {
     val size = qrSize()
     Box(Modifier.background(Color.White, MaterialTheme.shapes.large).padding(12.dp), contentAlignment = Alignment.Center) {
         if (payload == null) {
-            Box(Modifier.size(size), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(48.dp)) }
         } else {
             QrCodeImage(payload, T.auth.scanQRToSignIn, size, Modifier.layoutProbe("signin.qr.code"), pureWhite = true)
         }
@@ -343,7 +343,7 @@ internal fun AccountPage(
 @Composable
 internal fun ProgressLine(text: String?, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        LoadingIndicator(Modifier.size(32.dp))
+        CircularProgressIndicator(Modifier.size(32.dp))
         if (text != null) Text(text, style = MaterialTheme.typography.bodyLarge, color = PlezyColors.TextMuted)
     }
 }

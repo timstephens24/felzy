@@ -19,7 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -158,7 +158,7 @@ internal fun SheetMessage(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun SheetSpinner() {
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-        LoadingIndicator(Modifier.size(28.dp))
+        CircularProgressIndicator(Modifier.size(28.dp))
     }
 }
 
@@ -467,7 +467,7 @@ internal fun SubtitleSearchSheet(search: SubtitleSearchState?, initial: FocusReq
                     enabled = search.downloading == null,
                     contentLabel = true,
                     trailing = if (downloading) {
-                        { LoadingIndicator(Modifier.size(20.dp)) }
+                        { CircularProgressIndicator(Modifier.size(20.dp)) }
                     } else {
                         { Icon(PlezyIcons.Download, contentDescription = null, Modifier.size(20.dp)) }
                     },

@@ -61,6 +61,10 @@ data class PlezyDimens(
         CardShape.WIDE -> posterWidth * 1.9f
     }
 
+    /** Level 2 TV portrait posters follow the Plex reference: about 240 × 360 px at 1080p. */
+    fun shelfCardWidth(shape: CardShape, density: Int): Dp =
+        if (focusGrows && density == 2 && shape == CardShape.POSTER) 120.dp else cardWidth(shape)
+
     /**
      * A grid's least column width for [shape] at the library density setting ([density], 1 most compact to 5 most
      * comfortable): [cardWidth] at the middle setting, from 20 % narrower to 20 % wider. The grid fits as many columns
@@ -74,6 +78,9 @@ data class PlezyDimens(
      * thumbnail 1.9 times. Null elsewhere.
      */
     fun gridCardMaxWidth(shape: CardShape, density: Int): Dp? = gridPosterMaxWidth?.let { poster ->
+        // A little room for column rounding keeps common TV grids near 120 dp
+        // rather than squeezing an extra narrow poster into the row.
+        if (density == 2 && shape == CardShape.POSTER) return@let 128.dp
         val width = poster * (2f / 3f + 2f / 3f * densityFactor(density).toFloat())
         if (shape == CardShape.WIDE) width * 1.9f else width
     }

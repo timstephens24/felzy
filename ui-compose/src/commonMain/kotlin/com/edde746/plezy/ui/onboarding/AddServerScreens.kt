@@ -21,7 +21,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -197,7 +197,7 @@ fun AddMediaBrowserScreen(store: AddMediaBrowserStore, onBack: () -> Unit, modif
                     )
                 }
             }
-            if (state.busy) LoadingIndicator(Modifier.size(40.dp).align(Alignment.CenterHorizontally).layoutProbe("addserver.busy"))
+            if (state.busy) CircularProgressIndicator(Modifier.size(40.dp).align(Alignment.CenterHorizontally).layoutProbe("addserver.busy"))
             state.error?.let { InlineError(it, Modifier.layoutProbe("addserver.error")) }
         }
     }
@@ -223,7 +223,7 @@ private fun LocalServers(state: AddMediaBrowserUiState, enabled: Boolean, store:
     val product = state.dialect.productName
     if (state.discovering) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LoadingIndicator(Modifier.size(20.dp))
+            CircularProgressIndicator(Modifier.size(20.dp))
             Text(T.addServer.searchingLocalMediaBrowserServers(product), style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted)
         }
         return

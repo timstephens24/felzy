@@ -17,7 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -176,7 +176,7 @@ private fun ServiceRow(row: ServiceRowUi, shape: Shape, modifier: Modifier, onCl
         shape = shape,
         subtitle = row.subtitle,
         leading = { TrackerLogo(row.service, size = 24.dp) },
-        trailing = { if (row.busy) LoadingIndicator(Modifier.size(24.dp)) else Chevron() },
+        trailing = { if (row.busy) CircularProgressIndicator(Modifier.size(24.dp)) else Chevron() },
     )
 }
 
@@ -230,7 +230,7 @@ private fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel
                     QrPanel(dialog, qr, Modifier.align(Alignment.CenterHorizontally))
                 }
                 Row(Modifier.layoutProbe("services.connect.waiting"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LoadingIndicator(Modifier.size(24.dp))
+                    CircularProgressIndicator(Modifier.size(24.dp))
                     Text(dialog.waiting, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted)
                 }
             }

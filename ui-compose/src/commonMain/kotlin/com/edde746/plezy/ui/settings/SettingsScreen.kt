@@ -25,7 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -724,7 +724,7 @@ private fun OverlayRow(
 @Composable
 private fun LinkItem(row: SettingLinkRow, onActivate: () -> Unit, shape: Shape, modifier: Modifier, selected: Boolean) {
     val trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = when {
-        row.busy -> { { LoadingIndicator(Modifier.size(20.dp), color = LocalContentColor.current) } }
+        row.busy -> { { CircularProgressIndicator(Modifier.size(20.dp), color = LocalContentColor.current) } }
         row.trailing == LinkTrailing.CHEVRON -> { { Chevron() } }
         row.trailing == LinkTrailing.EXTERNAL -> { { Icon(PlezyIcons.OpenInNew, contentDescription = null, tint = PlezyColors.MutedContent) } }
         else -> null

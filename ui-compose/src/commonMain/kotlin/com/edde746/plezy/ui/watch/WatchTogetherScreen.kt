@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -247,7 +247,7 @@ private fun Lobby(lobby: WatchLobbyUi, join: JoinRoomUi?, actions: WatchScreenAc
         modifier = Modifier.focusRequester(first).layoutProbe("watch.create"),
         icon = PlezyIcons.Add,
         enabled = !lobby.busy,
-        trailing = { if (lobby.creating) LoadingIndicator(Modifier.size(24.dp)) else Chevron() },
+        trailing = { if (lobby.creating) CircularProgressIndicator(Modifier.size(24.dp)) else Chevron() },
     )
     join?.let {
         Column {
@@ -402,7 +402,7 @@ private fun RecentRoomRow(room: RecentRoomUi, labels: RecentRoomActionsUi, index
                     room.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent) }
                 }
             }
-            if (room.joining) LoadingIndicator(Modifier.size(24.dp))
+            if (room.joining) CircularProgressIndicator(Modifier.size(24.dp))
             PlezyIconButton(PlezyIcons.MoreVert, labels.menuLabel, { menu = true }, Modifier.layoutProbe("$probe.menu"), style = IconButtonStyle.PLAIN, enabled = enabled)
         }
         ItemMenu(

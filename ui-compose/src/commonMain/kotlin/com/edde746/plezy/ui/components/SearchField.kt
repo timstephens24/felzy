@@ -17,7 +17,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -162,7 +162,7 @@ internal fun SearchField(
                 } else {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (searching) LoadingIndicator(Modifier.size(LoadingIndicatorSize))
+                            if (searching) CircularProgressIndicator(Modifier.size(LoadingIndicatorSize))
                             // The clear button's room: the button is drawn over it.
                             if (field.text.isNotEmpty()) Spacer(Modifier.padding(end = 4.dp).size(dimens.iconButtonSize))
                         }

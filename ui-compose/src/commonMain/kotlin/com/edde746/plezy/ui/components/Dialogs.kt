@@ -11,7 +11,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -174,7 +174,7 @@ fun BusyOverlay(title: String?, onCancel: (() -> Unit)?, probe: String) {
         maxWidth = if (title == null && onCancel == null) 120.dp else 360.dp,
         dismissOnScrim = false,
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         if (onCancel != null) {
             OverlayActions(primary = cancel) {
                 PlezyButton(T.common.cancel, onCancel, Modifier.focusRequester(cancel).layoutProbe("$probe.cancel"), style = ButtonStyle.TEXT)

@@ -41,7 +41,7 @@ class MediaGridColumnsTest {
 
     @Test
     fun theTvDensitySettingSpansTenToSixPosters() {
-        assertEquals(listOf(10, 8, 7, 6, 6), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
+        assertEquals(listOf(10, 6, 7, 6, 6), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
         assertEquals(listOf(6, 5, 4, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE, it) })
     }
 

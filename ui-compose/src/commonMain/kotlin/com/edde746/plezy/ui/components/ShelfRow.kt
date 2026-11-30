@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import com.edde746.plezy.presentation.layout.CardShape
@@ -70,8 +70,8 @@ import com.edde746.plezy.ui.navigation.clipToNavigation
 import com.edde746.plezy.ui.navigation.rememberNavigationClearance
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.ui.platform.LocalLayoutDirection
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.PlezyDimens
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -363,13 +363,14 @@ const val SHELF_LOAD_AHEAD: Int = 8
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoadingShelf(title: String, modifier: Modifier = Modifier, shape: CardShape = CardShape.POSTER) {
+    val width = LocalPlezyDimens.current.shelfCardWidth(shape, LocalAppearance.current.libraryDensity)
     ShelfRow(
         title = title,
         items = BLANK_CARDS,
         key = { it },
         modifier = modifier,
-        action = { LoadingIndicator(Modifier.size(24.dp)) },
-    ) { _, _ -> BlankCard(shape) }
+        action = { CircularProgressIndicator(Modifier.size(24.dp)) },
+    ) { _, _ -> BlankCard(shape, width = width) }
 }
 
 private val BLANK_CARDS = List(8) { it }

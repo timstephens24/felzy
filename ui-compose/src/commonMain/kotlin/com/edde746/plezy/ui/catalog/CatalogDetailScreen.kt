@@ -39,7 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -686,7 +686,7 @@ private fun Library(section: CatalogLibrarySection, onOpen: (CatalogLibraryCopy)
     Box(Modifier.layoutProbe("catalogDetail.library", reportsFocus = false)) {
         when (section) {
             CatalogLibrarySection.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                LoadingIndicator(Modifier.size(16.dp))
+                CircularProgressIndicator(Modifier.size(16.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(T.explore.checkingLibrary, style = MaterialTheme.typography.bodyMedium, color = muted)
             }

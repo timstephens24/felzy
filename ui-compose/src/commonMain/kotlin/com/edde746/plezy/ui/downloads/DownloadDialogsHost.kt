@@ -14,7 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -159,7 +159,7 @@ private fun DialogSwitch(switch: DownloadDialogSwitch, onToggle: (Boolean) -> Un
 fun DeletionProgressDialog(dialog: DeletionDialog) {
     ModalOverlay(title = null, onDismiss = {}) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (dialog.fraction == null) LoadingIndicator(Modifier.size(24.dp))
+            if (dialog.fraction == null) CircularProgressIndicator(Modifier.size(24.dp))
             Text(dialog.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).layoutProbe("downloads.deleting", reportsFocus = false))
             dialog.percentLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted) }
         }

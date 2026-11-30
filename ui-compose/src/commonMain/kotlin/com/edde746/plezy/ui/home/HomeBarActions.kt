@@ -20,7 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -219,7 +219,7 @@ internal fun ServerTasksPanel(state: ServerTasksUiState, onCancel: (serverId: St
 private fun ServerTasksBody(state: ServerTasksUiState, onCancel: (String, String) -> Unit) {
     when {
         state.load == ServerTasksLoad.LOADING -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-            LoadingIndicator(Modifier.size(24.dp))
+            CircularProgressIndicator(Modifier.size(24.dp))
         }
         state.load == ServerTasksLoad.ERROR -> ErrorState(T.serverTasks.failedToLoad)
         state.groups.isEmpty() -> EmptyState(T.serverTasks.noTasks, icon = PlezyIcons.MonitorHeart)

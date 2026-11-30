@@ -117,3 +117,13 @@ Home information updates and shelf traversal, server-choice layout, and the
 existing profile picker and Plex PIN/QR flows. An on-Cube visual/remote check of
 these layouts is still required. These UI changes do not rebuild native playback
 libraries or publish an APK/release.
+
+The Plex screenshot sizing pass sets TV sidebar labels to 12 sp (about 24 px
+at the Cube's usual 1080p density) and level-2 portrait shelf posters to 120 dp
+(about 240 × 360 px). TV grids at level 2 allow 128 dp before rounding columns,
+keeping typical grid posters near that reference. Other density levels retain
+their earlier sizes for later tuning. Wide and square artwork are unchanged.
+All expressive Material loading indicators now use circular spinners, including
+PIN sign-in, search, settings and loading overlays. Play/Resume and Versions
+share one outer pill clip without a divider at the internal edge. Compile and
+49 focused UI tests passed, including both focus states of the button join.

@@ -16,7 +16,6 @@ import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.onboarding.PlezyLogo
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,7 +112,7 @@ fun StartingScreen(status: String?, transparent: Boolean = false) {
         return
     }
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
-        LoadingIndicator(Modifier.size(LoaderSize))
+        CircularProgressIndicator(Modifier.size(LoaderSize))
         if (status != null) {
             // The lower half of the screen, the line at its top just under the loader.
             Column(Modifier.fillMaxSize()) {

@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.zIndex
 import com.edde746.plezy.presentation.navigation.NavigationTabs
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
@@ -929,9 +930,9 @@ private fun TvItem(
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { icon(LocalContentColor.current) }
             if (open) {
                 Column(Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Clip)
+                    Text(label, style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Clip)
                     if (subtitle != null) {
-                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = PlezyColors.MutedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = PlezyColors.MutedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (expanded != null) Icon(if (expanded) PlezyIcons.KeyboardArrowDown else PlezyIcons.ChevronRight,

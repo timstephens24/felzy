@@ -5,6 +5,7 @@ import com.edde746.plezy.presentation.browse.PlaceholderKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -255,7 +256,7 @@ internal val PlayMinWidth = 120.dp
 
 /**
  * Play ([PlayButton]) with its chevron ([VersionsButton]) where it has one: one split capsule, Play its start and the
- * narrower chevron its end, a hairline between them, both the row's height; the chevron keeps its room where the label
+ * narrower chevron its end, one outer clip around them, both the row's height; the chevron keeps its room where the label
  * is cut short. Focus keys `play` and `versions` in [focus].
  */
 @Composable
@@ -264,18 +265,14 @@ internal fun PlaySplitButton(actions: DetailActionsUi, store: MediaDetailStore, 
         PlayButton(actions, store, Modifier.rememberFocus(focus, PLAY_KEY))
         return
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        PlayButton(actions, store, Modifier.weight(1f, fill = false).rememberFocus(focus, PLAY_KEY), SplitStart)
-        VersionsButton(actions, store, Modifier.rememberFocus(focus, "versions"))
+    Row(Modifier.height(LocalPlezyDimens.current.controlHeight).clip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(actions, store, Modifier.weight(1f, fill = false).rememberFocus(focus, PLAY_KEY), RectangleShape)
+        VersionsButton(actions, store, Modifier.rememberFocus(focus, "versions"), RectangleShape)
     }
 }
 
-/** The start and the end of Play's split capsule ([PlaySplitButton]). */
-private val SplitStart = RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-private val SplitEnd = RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-
 /**
- * Play's chevron, the end of Play's split capsule ([PlaySplitButton]), narrower than the row's circles, a hairline at
+ * Play's chevron, the end of Play's split capsule ([PlaySplitButton]), narrower than the row's circles, flush at
  * its start: a menu of the item's versions where it has several, the one Play plays
  * checked, then where the server transcodes the Quality submenu, the quality Play plays at checked (with one version,
  * its qualities are the menu); a pick plays it. Shown where [DetailActionsUi.versions] or [DetailActionsUi.qualities]
@@ -283,14 +280,14 @@ private val SplitEnd = RoundedCornerShape(topEndPercent = 50, bottomEndPercent =
  * `detail.version.quality.<i>`.
  */
 @Composable
-internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier) {
+internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     var open by remember { mutableStateOf(false) }
     val size = LocalPlezyDimens.current.controlHeight
     Box {
         PlezySurface(
             onClick = { open = true },
             modifier = modifier.height(size).width(size * 0.8f).layoutProbe("detail.versions"),
-            shape = SplitEnd,
+            shape = shape,
             color = PlezyColors.Primary,
             contentColor = PlezyColors.OnPrimary,
             enabled = actions.playEnabled,
@@ -298,7 +295,6 @@ internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, m
             grows = false,
             hitTarget = true,
         ) {
-            Box(Modifier.align(Alignment.CenterStart).width(1.dp).fillMaxHeight(0.5f).background(LocalContentColor.current.copy(alpha = 0.3f)))
             Icon(PlezyIcons.KeyboardArrowDown, contentDescription = T.mediaMenu.playVersion, Modifier.size(size * 0.5f))
         }
         val versions = actions.versions.mapIndexed { index, name ->

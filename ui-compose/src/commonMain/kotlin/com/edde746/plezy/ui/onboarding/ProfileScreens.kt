@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -702,7 +702,7 @@ fun BorrowConnectionScreen(store: BorrowStore, onBack: () -> Unit, modifier: Mod
                             )
                         }
                     }
-                    if (state.busy) LoadingIndicator(Modifier.size(40.dp).align(Alignment.CenterHorizontally))
+                    if (state.busy) CircularProgressIndicator(Modifier.size(40.dp).align(Alignment.CenterHorizontally))
                 }
             }
         }

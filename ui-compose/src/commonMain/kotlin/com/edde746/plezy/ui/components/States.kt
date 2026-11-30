@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +46,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(LocalPlezyDimens.current.screenPadding), contentAlignment = Alignment.Center) {
-        LoadingIndicator(Modifier.size(64.dp))
+        CircularProgressIndicator(Modifier.size(64.dp))
     }
 }
 

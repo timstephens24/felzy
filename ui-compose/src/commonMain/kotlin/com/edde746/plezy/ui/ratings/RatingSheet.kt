@@ -21,7 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -207,7 +207,7 @@ private fun RatingRow(
                     if (loading || status != null) {
                         Spacer(Modifier.width(6.dp))
                         if (loading) {
-                            LoadingIndicator(Modifier.size(16.dp), color = LocalContentColor.current)
+                            CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current)
                         } else if (status != null) {
                             Icon(
                                 if (status.isError) PlezyIcons.Error else RatingGlyphs.CheckCircle,

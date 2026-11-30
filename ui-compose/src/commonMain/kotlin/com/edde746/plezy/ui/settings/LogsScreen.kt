@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,7 +92,7 @@ internal fun LogsPage(store: LogsStore, toasts: SettingsToasts, onBack: () -> Un
         PlezyIconButton(PlezyIcons.Refresh, T.common.refresh, store::refresh, Modifier.layoutProbe("settings.logs.refresh"), style = IconButtonStyle.PLAIN)
         PlezyIconButton(SettingSymbols.ContentCopy, T.logs.copyLogs, store::copy, Modifier.layoutProbe("settings.logs.copy"), style = IconButtonStyle.PLAIN, enabled = state.hasLogs)
         if (state.uploading) {
-            LoadingIndicator(Modifier.size(24.dp))
+            CircularProgressIndicator(Modifier.size(24.dp))
         } else {
             PlezyIconButton(SettingIcon.UPLOAD.vector, T.logs.uploadLogs, store::upload, Modifier.layoutProbe("settings.logs.upload"), style = IconButtonStyle.PLAIN, enabled = state.hasLogs)
         }

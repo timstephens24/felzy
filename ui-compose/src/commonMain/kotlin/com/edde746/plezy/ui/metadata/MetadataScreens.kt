@@ -30,7 +30,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -116,7 +116,7 @@ internal fun MetadataEditScreen(app: AppSession, route: Route.MetadataEdit) {
             onBack = { if (!state.committing) app.navigator.back() },
             actions = {
                 if (state.committing) {
-                    LoadingIndicator(Modifier.size(24.dp).layoutProbe("metadata.edit.saving", reportsFocus = false))
+                    CircularProgressIndicator(Modifier.size(24.dp).layoutProbe("metadata.edit.saving", reportsFocus = false))
                 } else {
                     PlezyIconButton(PlezyIcons.Check, state.saveLabel, store::save, Modifier.layoutProbe("metadata.edit.save"), enabled = state.canSave)
                 }
@@ -224,7 +224,7 @@ private fun ArtworkPickerDialog(app: AppSession, store: ArtworkPickerStore, onDi
     ModalOverlay(title = state.title, onDismiss = onDismiss, initialFocus = cancel) {
         Box(Modifier.fillMaxWidth().height(400.dp), contentAlignment = Alignment.Center) {
             when {
-                state.loading -> LoadingIndicator(Modifier.size(40.dp))
+                state.loading -> CircularProgressIndicator(Modifier.size(40.dp))
                 state.tiles.isEmpty() -> Text(state.emptyText, Modifier.layoutProbe("metadata.artwork.empty", reportsFocus = false))
                 else -> LazyVerticalGrid(
                     GridCells.Fixed(state.columns),
@@ -259,7 +259,7 @@ private fun ArtworkPickerDialog(app: AppSession, store: ArtworkPickerStore, onDi
             }
         }
         OverlayActions {
-            if (state.applying) LoadingIndicator(Modifier.size(24.dp).layoutProbe("metadata.artwork.applying", reportsFocus = false))
+            if (state.applying) CircularProgressIndicator(Modifier.size(24.dp).layoutProbe("metadata.artwork.applying", reportsFocus = false))
             PlezyButton(state.fromUrlLabel, { fromUrl = true }, Modifier.layoutProbe("metadata.artwork.url"), style = ButtonStyle.TEXT, enabled = !state.applying)
             if (platform.hasFileDialogs) {
                 PlezyButton(
@@ -398,7 +398,7 @@ internal fun PlexMatchScreen(app: AppSession, route: Route.PlexMatch) {
                                 }
                             }
                             when {
-                                result.applying -> LoadingIndicator(Modifier.size(24.dp))
+                                result.applying -> CircularProgressIndicator(Modifier.size(24.dp))
                                 result.score != null -> Text(
                                     result.score!!,
                                     Modifier.background(MaterialTheme.colorScheme.secondaryContainer, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
