@@ -17,7 +17,7 @@ internal class SubtitleStylingPage(
     settings: DeviceSettingsRepository,
     private val facts: StateFlow<SettingsFacts>,
     parentScope: CoroutineScope,
-) : RowPageStore(settings, parentScope, { T.screens.subtitleStyling }) {
+) : RowPageStore(settings, parentScope, { T.settings.subtitles }) {
     init {
         follow(facts) {}
         start(

@@ -1,5 +1,11 @@
 package com.edde746.plezy.ui.settings
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import com.edde746.plezy.ui.components.LocalCompactGroupRows
+import com.edde746.plezy.ui.home.Backdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -120,7 +126,12 @@ fun SettingsScreen(app: AppSession, route: Route, modifier: Modifier = Modifier)
         else -> return
     }
     val arg = (route as? Route.SettingsPage)?.arg
-    Box(modifier.fillMaxSize()) {
+    SettingsContainer(modifier, background = {
+        val home = remember { app.home(Route.Home) }
+        val homeState = home?.state?.collectAsState()?.value
+        val card by rememberUpdatedState(homeState?.rows?.firstOrNull()?.items?.firstOrNull())
+        Backdrop { card }
+    }) {
         SettingsSplit(app, route) {
             when (page) {
                 SettingsPageId.HUB, SettingsPageId.GENERAL, SettingsPageId.APPEARANCE, SettingsPageId.VIDEO_PLAYBACK,
@@ -139,6 +150,45 @@ fun SettingsScreen(app: AppSession, route: Route, modifier: Modifier = Modifier)
         SupporterSheetHost(app)
         // The hub's Log out asks first through the profile menu's confirmation, which a phone (no profile button) shows here.
         if (page == SettingsPageId.HUB && LocalWindowLayout.current.navigation == NavigationKind.BAR) UserMenuNotices(app)
+    }
+}
+
+/** TV settings keep a compact panel beside the navigation, leaving Home artwork visible. */
+@Composable
+internal fun SettingsContainer(
+    modifier: Modifier = Modifier,
+    background: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    if (LocalWindowLayout.current.formFactor != FormFactor.TV) {
+        Box(modifier.fillMaxSize()) { content() }
+        return
+    }
+    val typography = MaterialTheme.typography
+    val compactType = typography.copy(
+        headlineLarge = typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+        headlineMedium = typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        headlineSmall = typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleLarge = typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        titleSmall = typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
+        bodyLarge = typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        bodyMedium = typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+        bodySmall = typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+    )
+    val dimens = LocalPlezyDimens.current.copy(screenPadding = 16.dp, sectionSpacing = 16.dp, iconButtonSize = 32.dp, controlHeight = 36.dp)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        background()
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        val panelWidth = (maxWidth - 32.dp).coerceAtMost(400.dp)
+        val shape = RoundedCornerShape(12.dp)
+        MaterialTheme(typography = compactType) {
+            CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true) {
+                Box(Modifier.padding(16.dp).width(panelWidth).fillMaxHeight().clip(shape)
+                    .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                    .layoutProbe("settings.tvPanel", reportsFocus = false)) { content() }
+            }
+        }
     }
 }
 
@@ -349,14 +399,14 @@ internal fun SettingsPageFrame(
 ) {
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub) {
+            if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = statusBarOverlap + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) { actions?.invoke(this) }
             } else {
-                ScreenHeader(title, Modifier.layoutProbe("settings.title", reportsFocus = false), onBack = onBack, actions = actions, scrolled = scrolled)
+                ScreenHeader(title, Modifier.layoutProbe("settings.title", reportsFocus = false), onBack = onBack.takeUnless { hub }, actions = actions, scrolled = scrolled)
             }
             content()
         }
@@ -447,7 +497,8 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         rows.map { row ->
                             SettingsItem(row.id) { shape ->
                                 SettingRowItem(
-                                    row, store, shape, memory, onOpen = { dialogs.row = it },
+                                    if (id == SettingsPageId.HUB && LocalCompactGroupRows.current && row is SettingLinkRow) row.copy(caption = null, icon = null) else row,
+                                    store, shape, memory, onOpen = { dialogs.row = it },
                                     selected = selection != null && row.id == (if (stack.size > 1) selection.id else HubGeneral),
                                     onActivated = { selection?.id = row.id },
                                 ) { slot, slotShape, slotModifier -> SettingSlotContent(slot.slot, app, slotShape, toasts, slotModifier) }

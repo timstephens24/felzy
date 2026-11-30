@@ -14,10 +14,9 @@ import kotlin.test.assertTrue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -71,10 +70,10 @@ class ManageLibrariesPaneTest {
         waitForIdle()
         assertEquals(listOf(SHARED, OWNED), state.libraries)
 
-        switch("Shows").assertIsOn().performClick()
+        visibility("Shows").assertContentDescriptionEquals(T.libraries.hideLibrary(isolate("Shows"))).performClick()
         waitForIdle()
         assertEquals(setOf(SHARED.globalKey), state.hiddenKeys)
-        switch("Shows").assertIsOff()
+        visibility("Shows").assertContentDescriptionEquals(T.libraries.showLibrary(isolate("Shows")))
     }
 
     @Test
@@ -104,13 +103,13 @@ class ManageLibrariesPaneTest {
         waitForIdle()
         assertEquals(listOf(OWNED, SHARED), state.libraries)
 
-        // The switch sits inside the row: Right from the row reaches it, Left goes back.
+        // The visibility button sits inside the row: Right from the row reaches it, Left goes back.
         onNode(hasText("Movies") and hasClickAction() and !isToggleable()).requestFocus().performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
-        switch("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        visibility("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(setOf(OWNED.globalKey), state.hiddenKeys)
-        switch("Movies").performKeyInput { pressKey(Key.DirectionLeft) }
+        visibility("Movies").performKeyInput { pressKey(Key.DirectionLeft) }
         waitForIdle()
         onNode(hasText("Movies") and hasClickAction() and !isToggleable()).assertIsFocused()
     }
@@ -146,14 +145,14 @@ class ManageLibrariesPaneTest {
     }
 
     @Test
-    fun tvVisibilitySwitchFollowsTheMovementButtons() = runComposeUiTest {
+    fun tvVisibilityButtonFollowsTheMovementButtons() = runComposeUiTest {
         setContent { TvFrame { pane() } }
         val down = onNode(hasContentDescription(T.libraries.moveDownNamed(isolate("Movies"))))
-        assertTrue(switch("Movies").getUnclippedBoundsInRoot().left > down.getUnclippedBoundsInRoot().right)
+        assertTrue(visibility("Movies").getUnclippedBoundsInRoot().left > down.getUnclippedBoundsInRoot().right)
         onNode(hasText("Movies") and hasClickAction() and !isToggleable()).requestFocus()
             .performKeyInput { pressKey(Key.DirectionRight) }
         down.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        switch("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        visibility("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(setOf(OWNED.globalKey), state.hiddenKeys)
     }
@@ -190,7 +189,7 @@ class ManageLibrariesPaneTest {
 
     private fun ComposeUiTest.more(title: String) = onNode(hasContentDescription(T.libraries.moreActionsNamed(isolate(title))))
 
-    private fun ComposeUiTest.switch(title: String) = onNode(hasContentDescription(title) and isToggleable())
+    private fun ComposeUiTest.visibility(title: String) = onNode(hasContentDescription(T.libraries.hideLibrary(isolate(title))) or hasContentDescription(T.libraries.showLibrary(isolate(title))))
 
     private companion object {
         val OWNED = MediaLibrary(id = "1", backend = BackendKind.JELLYFIN, title = "Movies", kind = MediaKind.MOVIE, serverId = "s1", serverName = "Home")

@@ -43,11 +43,6 @@ internal class VideoPlaybackPage(
             SettingsGroup("video", T.settings.videoAndDisplay, videoRows(rows, facts)),
             SettingsGroup("audio", T.settings.audio, audioRows(rows, facts)),
             SettingsGroup("quality", T.settings.quality, qualityRows(rows, facts)),
-            SettingsGroup(
-                "subtitles",
-                T.settings.subtitles,
-                listOf(rows.page(SUBTITLE_STYLING, T.settings.subtitleStyling, T.settings.subtitleStylingDescription, SettingIcon.SUBTITLES, SettingsPageId.SUBTITLE_STYLING)),
-            ),
             SettingsGroup("seek", T.settings.seekAndTiming, seekRows(rows)),
             SettingsGroup("auto_play", T.settings.autoPlayAndSkip, autoPlayRows(rows)),
             SettingsGroup("behavior", T.settings.behavior, behaviorRows(rows, facts)),

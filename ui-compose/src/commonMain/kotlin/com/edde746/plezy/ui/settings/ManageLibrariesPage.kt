@@ -1,11 +1,8 @@
 package com.edde746.plezy.ui.settings
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -13,10 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.model.FormFactor
@@ -34,8 +28,7 @@ import com.edde746.plezy.ui.components.GroupGap
 import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.OrderedRow
 import com.edde746.plezy.ui.components.OrderedRowActions
-import com.edde746.plezy.ui.components.PlezyToggleSurface
-import com.edde746.plezy.ui.components.RowSwitch
+import com.edde746.plezy.ui.components.PlezyIconButton
 import com.edde746.plezy.ui.components.ReorderState
 import com.edde746.plezy.ui.components.rememberReorderState
 import com.edde746.plezy.ui.components.reorderHandle
@@ -61,7 +54,7 @@ internal fun ManageLibrariesPage(app: AppSession) {
 
 /**
  * Every library, in the Libraries destination's order (its server under its name where they come from several), each
- * an [OrderedRow] with its switch at its end, which shows or hides it. A library moves by its drag handle (mouse, touch;
+ * an [OrderedRow] with its visibility button at its end, which shows or hides it. A library moves by its drag handle (mouse, touch;
  * a press on the handle only drags) or its menu (a click or Enter on the row, ⋮, a right click or the Menu key): Move up
  * and Move down; on TV by its ↑ and ↓ buttons instead. Where the user administers its server, its menu adds the admin
  * actions ([actionsFor]), each asking first and then running ([onAction]).
@@ -174,23 +167,19 @@ private fun LibraryRow(
         probe = probe,
         index = index,
         shape = shape,
-        // Enter, like a click, opens the row's menu (Move up, Move down): only the switch shows or hides the library.
+        // Enter, like a click, opens the row's menu (Move up, Move down): only the eye button shows or hides the library.
         onClick = null,
         modifier = Modifier.reorderItem(reorder, key, index),
         surfaceModifier = Modifier.rememberFocus(memory, key).layoutProbe(probe),
         contentTitle = true,
         trailingAfterMoves = true,
         trailing = {
-            PlezyToggleSurface(
-                shown,
-                { show -> onHidden(key, !show) },
-                Modifier.layoutProbe("$probe.switch").semantics { contentDescription = library.title },
-                shape = CircleShape,
-                color = Color.Transparent,
-                contentColor = LocalContentColor.current,
-            ) {
-                Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) { RowSwitch(shown) }
-            }
+            PlezyIconButton(
+                if (shown) PlezyIcons.VisibilityOutlined else PlezyIcons.VisibilityOff,
+                if (shown) T.libraries.hideLibrary(name) else T.libraries.showLibrary(name),
+                { onHidden(key, shown) },
+                Modifier.layoutProbe("$probe.switch"),
+            )
         },
     ) {
         if (draggable) {

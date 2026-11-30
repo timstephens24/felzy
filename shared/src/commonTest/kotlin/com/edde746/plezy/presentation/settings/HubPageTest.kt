@@ -82,7 +82,7 @@ class HubPageTest {
         runCurrent()
         assertEquals(
             listOf(
-                Hub.SUPPORTER, Hub.GENERAL, Hub.APPEARANCE, Hub.PLAYBACK, Hub.MANAGE_LIBRARIES, Hub.SERVICES,
+                Hub.SUPPORTER, Hub.GENERAL, Hub.APPEARANCE, Hub.PLAYBACK, Hub.SUBTITLES, Hub.MANAGE_LIBRARIES, Hub.SERVICES,
                 Hub.SERVER_TASKS, Hub.ADD_CONNECTION, Hub.PROFILES,
                 Hub.DOWNLOAD_LOCATION, Hub.DOWNLOAD_ON_WIFI_ONLY, Hub.AUTO_REMOVE_WATCHED,
                 Hub.VIDEO_PLAYER_CONTROLS, Hub.VIDEO_PLAYER_NAVIGATION, Hub.CAST_ALLOW,

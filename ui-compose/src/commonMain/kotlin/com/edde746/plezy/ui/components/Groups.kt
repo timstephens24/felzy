@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,9 @@ fun GroupHeader(text: String, modifier: Modifier = Modifier) {
  * waiting: the warning colour); [subtitleLines] caps the subtitle's lines; [subtitleMonospace] sets it in a monospace
  * face (a pattern).
  */
+/** Smaller menu rows inside the TV settings panel. */
+val LocalCompactGroupRows = staticCompositionLocalOf { false }
+
 @Composable
 fun GroupRow(
     title: String,
@@ -105,9 +109,10 @@ fun GroupRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val compact = LocalCompactGroupRows.current
     val body: @Composable () -> Unit = {
         Row(
-            Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = if (trailing != null) 12.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.heightIn(min = if (compact) 40.dp else 56.dp).padding(start = if (compact) 12.dp else 16.dp, end = if (trailing != null) 12.dp else 16.dp, top = if (compact) 6.dp else 10.dp, bottom = if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -168,12 +173,13 @@ fun GroupRow(
             }
         }
     }
-    val color = if (selected) PlezyColors.SurfaceHighest else PlezyColors.SurfaceHigh
+    val color = if (selected) PlezyColors.SurfaceHighest else if (compact) Color.Transparent else PlezyColors.SurfaceHigh
+    val rowShape = if (compact) RoundedCornerShape(20.dp) else shape
     if (onClick != null) {
         PlezySurface(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
-            shape = shape,
+            shape = rowShape,
             color = color,
             contentColor = if (destructive) PlezyColors.Error else MaterialTheme.colorScheme.onSurface,
             enabled = enabled,
@@ -181,7 +187,7 @@ fun GroupRow(
             grows = false,
         ) { body() }
     } else {
-        Box(modifier.fillMaxWidth().background(color, shape)) { body() }
+        Box(modifier.fillMaxWidth().background(color, rowShape)) { body() }
     }
 }
 

@@ -116,11 +116,12 @@ internal fun LazyListScope.settingsGroup(key: String, header: String?, rows: Lis
 @Composable
 internal fun SettingsList(modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     val dimens = LocalPlezyDimens.current
+    val compact = com.edde746.plezy.ui.components.LocalCompactGroupRows.current
     LazyColumn(
         modifier.contentColumn().fillMaxSize().layoutProbe("settings.list", reportsFocus = false),
         state = state,
         contentPadding = PaddingValues(start = dimens.screenPadding, end = dimens.screenPadding, top = dimens.focusReach, bottom = dimens.sectionSpacing),
-        verticalArrangement = Arrangement.spacedBy(GroupGap),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else GroupGap),
         content = content,
     )
 }
@@ -155,12 +156,13 @@ internal fun SettingToggleItem(
     contentTitle: Boolean = false,
     tickBox: Boolean = false,
 ) {
+    val compact = com.edde746.plezy.ui.components.LocalCompactGroupRows.current
     PlezyToggleSurface(
         row.checked, onChange, modifier.fillMaxWidth(), shape = shape, enabled = row.enabled,
         role = if (tickBox) Role.Checkbox else Role.Switch,
     ) {
         Row(
-            Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.heightIn(min = if (compact) 40.dp else 56.dp).padding(start = if (compact) 12.dp else 16.dp, end = 12.dp, top = if (compact) 6.dp else 10.dp, bottom = if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {

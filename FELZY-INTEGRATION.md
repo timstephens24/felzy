@@ -228,11 +228,11 @@ that both sliders persist separately and export/import includes the new setting.
 
 ## Audio formats and sidebar settings
 
-Video Playback → Audio → Passthrough Formats allows AC3, E-AC3, TrueHD,
+Video & Audio → Audio → Passthrough Formats allows AC3, E-AC3, TrueHD,
 DTS and DTS-HD independently of the master passthrough switch. All are allowed
 by default, but every format must still pass the existing route capability
 checks. DTS-HD includes the DTS core, so its selection also requires DTS.
-Unchecked formats are decoded by mpv. Settings apply to the next video.
+Unchecked formats are decoded by mpv.
 For an Onn connected to equipment without lossless passthrough, disable TrueHD
 and DTS-HD and select only the remaining formats that equipment supports.
 Atmos travels in E-AC3/TrueHD and DTS:X in DTS-HD; neither is a separate switch.
@@ -242,3 +242,14 @@ TV visibility switches sit after each row's up/down arrows. Server Tasks is
 in Settings → Connections and uses a modal with a Close button. Downloads
 follows Search, Settings follows Watch Together, and the TV sidebar's contents
 are vertically centered when they fit, with scrolling when needed.
+
+
+## Compact Android TV settings
+
+The TV settings screen now occupies a 400 dp panel beside the navigation,
+with rounded edges, smaller typography and compact rows. Home artwork remains
+visible behind the panel. Section menus omit repeated descriptions; individual
+settings retain their help and values. Other form factors keep their layouts.
+Video Playback is labeled Video & Audio, and Subtitles is a separate entry in
+the main settings menu. Manage Libraries uses eye / crossed-out eye buttons
+for visibility, after the movement arrows on TV, with Show/Hide action labels.

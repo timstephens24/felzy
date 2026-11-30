@@ -110,6 +110,7 @@ internal class HubPage(
         rows.page(GENERAL, T.settings.general, T.settings.generalDescription, SettingIcon.TUNE, SettingsPageId.GENERAL),
         rows.page(APPEARANCE, T.settings.appearance, appearanceSubtitle(), SettingIcon.PALETTE, SettingsPageId.APPEARANCE),
         rows.page(PLAYBACK, T.settings.videoPlayback, T.settings.videoPlaybackDescription, SettingIcon.PLAY_CIRCLE, SettingsPageId.VIDEO_PLAYBACK),
+        rows.page(SUBTITLES, T.settings.subtitles, T.settings.subtitleStylingDescription, SettingIcon.SUBTITLES, SettingsPageId.SUBTITLE_STYLING),
         if (hasLibraries) {
             rows.page(MANAGE_LIBRARIES, T.libraries.manageLibraries, T.settings.manageLibrariesDescription, SettingIcon.VIDEO_LIBRARY, SettingsPageId.MANAGE_LIBRARIES)
         } else {
@@ -407,6 +408,7 @@ internal class HubPage(
         const val SUPPORTER = "supporter"
         const val GENERAL = "general"
         const val APPEARANCE = "appearance"
+        const val SUBTITLES = "subtitles"
         const val PLAYBACK = "playback"
         const val MANAGE_LIBRARIES = "manage_libraries"
         const val SERVICES = "services"

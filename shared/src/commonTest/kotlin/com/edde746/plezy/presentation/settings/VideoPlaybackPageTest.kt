@@ -339,13 +339,16 @@ class VideoPlaybackPageTest {
     }
 
     @Test
-    fun theSubtitlesRowOpensSubtitleStylingOnEveryPlatform() = runTest {
+    fun subtitlesAreASeparateSectionOnEveryPlatform() = runTest {
         for (platform in listOf(androidPhone, SettingsPlatform(os = "macOS"), SettingsPlatform(), appleTv)) {
-            val (_, page) = playback(platform)
-            val row = page.rowOf<SettingLinkRow>(Pb.SUBTITLE_STYLING)
-            assertEquals(T.settings.subtitleStyling, row.title)
-            page.store.activate(Pb.SUBTITLE_STYLING)
-            assertEquals(SettingsEvent.Open(SettingsPageId.SUBTITLE_STYLING), page.events.last())
+            val (fixture, page) = playback(platform)
+            assertFalse(page.has(Pb.SUBTITLE_STYLING))
+            val hub = fixture.page(SettingsPageId.HUB)
+            runCurrent()
+            val id = HubPage.SUBTITLES
+            assertEquals(T.settings.subtitles, hub.rowOf<SettingLinkRow>(id).title)
+            hub.store.activate(id)
+            assertEquals(SettingsEvent.Open(SettingsPageId.SUBTITLE_STYLING), hub.events.last())
         }
     }
 
