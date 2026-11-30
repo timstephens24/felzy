@@ -29,6 +29,8 @@ sealed interface Installation {
     data class Mac(val bundlePath: String) : Installation
 
     /** Linux, Android, iOS: the GitHub check is the only updater there. */
+    data class Android(val beta: Boolean) : Installation
+
     data object Other : Installation
 }
 
@@ -49,6 +51,7 @@ fun updaterFor(flavor: BuildFlavor, installation: Installation): Updater {
         }
         is Installation.Mac ->
             if ("/Caskroom/" in installation.bundlePath || "/homebrew/" in installation.bundlePath) Updater.GITHUB else Updater.NATIVE
+        is Installation.Android -> Updater.NATIVE
         Installation.Other -> Updater.GITHUB
     }
 }

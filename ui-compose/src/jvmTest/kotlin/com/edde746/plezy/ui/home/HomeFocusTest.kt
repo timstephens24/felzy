@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -188,6 +189,11 @@ class HomeFocusTest {
         repeat(3) {
             key(Key.DirectionDown)
             onNode(card("Alpha")).assertIsFocused()
+            onNodeWithText("Continue Watching").assertIsNotDisplayed()
+            onNode(card("Resume")).assertIsNotDisplayed()
+            val afterDown = onNodeWithText("Recently Added").getBoundsInRoot()
+            mainClock.advanceTimeBy(500)
+            assertEquals(afterDown, onNodeWithText("Recently Added").getBoundsInRoot(), "no delayed second scroll")
             key(Key.DirectionUp)
             onNode(card("Resume")).assertIsFocused()
             val viewport = onRoot().getBoundsInRoot()

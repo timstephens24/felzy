@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
@@ -175,6 +176,7 @@ internal class ShelfNavigation(
     private val focusManager: FocusManager,
     private val scope: CoroutineScope,
     private val onTv: Boolean,
+    private val alignToHeading: Boolean,
 ) {
     /** The list item that holds focus; -1 before any has. */
     private var focused = -1
@@ -189,7 +191,7 @@ internal class ShelfNavigation(
     fun item(index: Int): Modifier = items.getOrPut(index) { Modifier.onFocusChanged { if (it.hasFocus) focused = index } }
 
     /** On the list. */
-    val modifier: Modifier = Modifier.onKeyEvent(::onKey)
+    val modifier: Modifier = if (alignToHeading) Modifier.onPreviewKeyEvent(::onKey) else Modifier.onKeyEvent(::onKey)
 
     private fun onKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
@@ -205,6 +207,15 @@ internal class ShelfNavigation(
         val target = if (direction == FocusDirection.Down) from + 1 else from - 1
         val layout = state.layoutInfo
         if (from < 0 || target !in 0 until layout.totalItemsCount) return false
+        if (alignToHeading) {
+            scrolling = scope.launch {
+                // One scroll owns vertical placement; automatic poster scrolling is disabled by Home.
+                // Consume the top content padding too, so the preceding shelf cannot peek into it.
+                state.animateScrollToItem(target, layout.beforeContentPadding)
+                focusManager.moveFocus(direction)
+            }
+            return true
+        }
         val shown = layout.visibleItemsInfo.firstOrNull { it.index == target }
         val whole = shown != null && shown.offset >= layout.viewportStartOffset && shown.offset + shown.size <= layout.viewportEndOffset
         if (whole || onTv && shown != null) return focusManager.moveFocus(direction)
@@ -221,7 +232,7 @@ internal class ShelfNavigation(
  * list comes to rest after a scroll, with its first item and that item's offset in pixels (`first=`, `offset=`).
  */
 @Composable
-internal fun rememberShelfNavigation(state: LazyListState): ShelfNavigation {
+internal fun rememberShelfNavigation(state: LazyListState, alignToHeading: Boolean = false): ShelfNavigation {
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val onTv = LocalWindowLayout.current.formFactor == FormFactor.TV
@@ -233,5 +244,5 @@ internal fun rememberShelfNavigation(state: LazyListState): ShelfNavigation {
             }
         }
     }
-    return remember(state, focusManager, scope, onTv) { ShelfNavigation(state, focusManager, scope, onTv) }
+    return remember(state, focusManager, scope, onTv, alignToHeading) { ShelfNavigation(state, focusManager, scope, onTv, alignToHeading) }
 }

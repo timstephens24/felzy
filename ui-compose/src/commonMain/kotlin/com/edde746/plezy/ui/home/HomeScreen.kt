@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.edde746.plezy.ui.image.RemoteImage
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.withFrameNanos
 import com.edde746.plezy.ui.detail.RatingSourcesRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -215,15 +214,6 @@ internal fun HomeContent(
     val showsBackdrop = layout.formFactor == FormFactor.TV || layout.widthClass == WidthClass.EXPANDED
     // The focused card's id, not a copy of it: the backdrop shows its latest copy ([backdropCard]).
     var focusedCard by remember { mutableStateOf<String?>(null) }
-    var focusedShelf by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(focusedShelf) {
-        if (appearance.tv) focusedShelf?.let { index ->
-            // Let the poster's own bring-into-view finish, then align its whole shelf,
-            // including the heading and focus growth, below the fixed spotlight.
-            withFrameNanos { }
-            list.animateScrollToItem(index)
-        }
-    }
     // Whether a key has reached Home since it opened (kept while a screen pushed over it shows).
     var keyed by rememberSaveable { mutableStateOf(false) }
     val continueWatching = state.continueWatching
@@ -241,9 +231,12 @@ internal fun HomeContent(
                 false
             },
     ) {
-        val spotlightHeight = (maxHeight * 0.43f).coerceIn(180.dp, 300.dp)
+        val preferredSpotlight = (maxHeight * 0.43f).coerceIn(180.dp, 300.dp)
+        // Larger poster densities need enough viewport for a complete shelf and its captions.
+        val shelfRoom = dimens.shelfCardWidth(com.edde746.plezy.presentation.layout.CardShape.POSTER, appearance.libraryDensity) * 1.5f + 112.dp
+        val spotlightHeight = if (appearance.tv) preferredSpotlight.coerceAtMost((maxHeight - shelfRoom).coerceAtLeast(140.dp)) else preferredSpotlight
         if (showsBackdrop) Backdrop { backdropCard(currentShelves, focusedCard) }
-        val navigation = rememberShelfNavigation(list)
+        val navigation = rememberShelfNavigation(list, alignToHeading = appearance.tv)
         val platformScroll = LocalBringIntoViewSpec.current
         val stayInView = remember(platformScroll) { StayInViewSpec(platformScroll) }
         val keys = buildList {
@@ -263,7 +256,7 @@ internal fun HomeContent(
                 HubRow(
                     hub,
                     appearance,
-                    navigation.item(index).onFocusChanged { if (it.hasFocus) focusedShelf = index },
+                    navigation.item(index),
                     cardModifier = { cardModifier(hub, it) },
                     seeAllModifier = Modifier.rememberFocus(memory, "seeAll:${hub.id}"),
                     onCardClick = { actions.open(hub, it) },
@@ -272,9 +265,8 @@ internal fun HomeContent(
                 )
             }
         }
-        // Focus moving to a shelf or the shortcuts wholly in view scrolls the list nowhere (a TV's pivot would push
-        // Continue Watching half off the top for the chips under it); one partly out of view comes in as the platform
-        // scrolls it. The rows inside keep the platform's own scrolling.
+        // TV vertical scrolling is owned by ShelfNavigation, not the poster focus pivot.
+        // Horizontal rows retain their own platform scrolling; touch/desktop keep normal bring-into-view.
         Column(Modifier.fillMaxSize()) {
             if (appearance.tv) {
                 HomeSpotlight(
@@ -282,7 +274,7 @@ internal fun HomeContent(
                     Modifier.fillMaxWidth().height(spotlightHeight),
                 )
             }
-            CompositionLocalProvider(LocalBringIntoViewSpec provides stayInView) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides if (appearance.tv) com.edde746.plezy.ui.focus.StaysPut else stayInView) {
                 TouchPullToRefresh(refreshing, actions.refresh, Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         state = list,

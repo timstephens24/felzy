@@ -72,6 +72,17 @@ class AppUpdatesTest {
     )
 
     @Test
+    fun androidCooldownTracksTheInstalledVersion() = runTest {
+        val updater = AppUpdates(Updater.NATIVE, HttpClient(MockEngine { error("No request expected") }), data.deviceSettings,
+            "1.0.0-beta.2", clock, scope, androidCooldown = true)
+        data.deviceSettings.set(AppSettings.updateLastCheckedVersion, "1.0.0-beta.1")
+        setLastCheck(clock.now().toString())
+        assertTrue(updater.nativeCheckAtLaunch())
+        assertEquals("1.0.0-beta.2", data.deviceSettings.value(AppSettings.updateLastCheckedVersion))
+        assertFalse(updater.nativeCheckAtLaunch())
+    }
+
+    @Test
     fun `malformed cooldown state fails open and removes the invalid value`() = runTest {
         setLastCheck("not-an-instant")
 

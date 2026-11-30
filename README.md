@@ -23,8 +23,9 @@ Felzy links use `felzy://`.
 
 Build instructions and the checksum-pinned experimental native dependency are
 in [native/fel/README.md](native/fel/README.md). The native dependency workflow
-produces an AAR, not an APK or a public release. Public beta APK releases and the
-full Android download/install updater port are separate release work.
+produces an AAR, not an APK or a public release. Sideloaded Android builds include
+the [download/install updater](docs/beta-android-updater.md). Public beta APK
+packaging, versioning and signing still need release preparation.
 
 ## Services
 

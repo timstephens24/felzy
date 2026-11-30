@@ -130,7 +130,9 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
      * The GitHub release check in the release build (a store build's flavor has none); none in the debug and harness
      * builds.
      */
-    override val updates: PlatformUpdates? = if (BuildConfig.BUILD_TYPE == "release") PlatformUpdates(Installation.Other) else null
+    override val updates: PlatformUpdates? = if (BuildConfig.BUILD_FLAVOR == "SIDELOADED" && BuildConfig.BUILD_TYPE != "harness") {
+        PlatformUpdates(Installation.Android(context.packageName.endsWith(".dev")), com.edde746.plezy.updates.AndroidApkUpdater(this.context) { activity })
+    } else null
 
     val isTelevision: Boolean get() = formFactor == FormFactor.TV
 

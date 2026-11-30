@@ -428,6 +428,7 @@ object AppSettings {
 
     /** The update the user chose to skip, and when updates were last checked (ISO 8601). */
     val updateSkippedVersion = nullableString("update_skipped_version", SettingPolicy.NONE)
+    val updateLastCheckedVersion = nullableString("update_last_checked_version", SettingPolicy.NONE)
     val updateLastCheckTime = nullableString("update_last_check_time", SettingPolicy.NONE)
 
     /** This device's identity to servers: Plex's client identifier, Jellyfin's and Emby's device id (a UUID). */
@@ -532,7 +533,7 @@ object AppSettings {
             customDownloadPathType, downloadOnWifiOnly, autoRemoveWatchedDownloads, backgroundDownloadWarningAck,
             downloadIncludeSpecials, downloadPathsNormalizedVersion, enableTraktWatchedSync, animeMappingsEtag,
             animeMappingsLastCheck, cleanedOldImageCache, supporterEntitlementCached, updateSkippedVersion,
-            updateLastCheckTime, clientIdentifier, activeAppProfileId, profileMigrationDone, currentUserUuid,
+            updateLastCheckTime, updateLastCheckedVersion, clientIdentifier, activeAppProfileId, profileMigrationDone, currentUserUuid,
             homeUsersCache, homeUsersCacheExpiry, serversList, serverOrder,
         ) + TrackerService.entries.flatMap { listOf(scrobble(it), trackerFilterMode(it), trackerFilterIds(it)) }
     }

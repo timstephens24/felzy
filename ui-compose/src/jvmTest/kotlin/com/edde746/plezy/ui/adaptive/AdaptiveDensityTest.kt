@@ -23,6 +23,15 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class AdaptiveDensityTest {
     @Test
+    fun tvPosterDensitiesScaleGraduallyAroundLevelTwo() {
+        val dimens = com.edde746.plezy.ui.theme.PlezyDimens.of(WindowLayout(FormFactor.TV, WidthClass.EXPANDED))
+        val poster = com.edde746.plezy.presentation.layout.CardShape.POSTER
+        val expected = listOf(104.dp, 120.dp, 136.dp, 152.dp, 168.dp)
+        assertEquals(expected, (1..5).map { dimens.shelfCardWidth(poster, it) })
+        assertEquals(expected.map { it + 8.dp }, (1..5).map { dimens.gridCardMaxWidth(poster, it) })
+    }
+
+    @Test
     fun aNewDensityOverTheSamePixelsResizesTheWindow() = runComposeUiTest {
         var density by mutableFloatStateOf(0.75f * 1.35f)
         var width = 0f

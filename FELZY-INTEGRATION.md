@@ -54,11 +54,11 @@ commit `33b61643a0df1017233535f6c7a5a02e9750ce64`.
 
 ## Updater and release requirements
 
-Port the tested updater behavior into the new `AppUpdates`, Compose update
-dialogs and Android installer integration. Flutter method channels do not carry
-over. Preserve download progress, SHA-256 checks, package/version/certificate
-verification, installation permission flow, remote focus and version-aware
-startup cooldown. Point checks at timstephens24/felzy, not upstream Plezy.
+The updater is ported into `AppUpdates`, Compose dialogs and Android's installer.
+It includes streamed downloads, progress/cancellation, SHA-256 and package/version/
+certificate verification, Android's install permission and confirmation flow,
+remote focus and version-aware startup cooldown. See docs/beta-android-updater.md
+for release-channel, naming and testing requirements.
 
 ARMv7 release assets now use `Felzy-android-armeabi-v7a-<version>.apk` on the stable
 branch. Keep asset selection platform-specific and retain the older
@@ -152,9 +152,8 @@ reporting. Watch Together keeps Open Watch Party's public relays, matching 0.4.2
 The existing backend supports these requests without a deployment change.
 See README.md and PRIVACY.md for configuration and data handling.
 
-Update checks now read timstephens24/felzy releases. Porting the full Android APK
-download/install updater and preparing beta release packaging remain separate
-work. macOS/tvOS bundle IDs, signing and release pipelines still need a
+Android checks and downloads now use timstephens24/felzy releases. Preparing
+beta release packaging, versioning and signing remains separate release work. macOS/tvOS bundle IDs, signing and release pipelines still need a
 platform-specific migration before distribution. Internal Kotlin/JNI namespaces
 remain unchanged for native compatibility; they are not the installed app ID.
 
@@ -191,3 +190,14 @@ shading and transport layouts are unchanged.
 Rendered regression checks cover returning up through shelves, remote transport
 order, Stop, prompt focus/placement and clear TV overlay pixels. Android compilation
 is checked without assembling an APK. On-Cube visual checks remain necessary.
+
+
+## Home navigation and density follow-up
+
+TV Home now uses one vertical shelf scroll before moving focus, with the poster's
+vertical bring-into-view disabled. It consumes top content padding at the target
+so the preceding section cannot peek through. Horizontal row scrolling is retained.
+TV portrait shelf widths for density 1–5 are 104/120/136/152/168 dp, with grid caps
+8 dp above each target to allow column rounding. Level 2 is unchanged. Larger
+posters get extra vertical room by shortening the Home spotlight as needed.
+The reported opening crash has not recurred; memory remains an unconfirmed cause.

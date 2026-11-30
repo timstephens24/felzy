@@ -77,6 +77,8 @@ class PlatformUpdates(val installation: Installation, val installer: InstallerUp
     private lateinit var scope: CoroutineScope
     private var currentVersion = ""
     private var installing: Job? = null
+    var checkingInstaller: Boolean by mutableStateOf(false)
+        private set
 
     /**
      * Attaches to [root]'s graph and runs the launch's check ([AppUpdates.checkAtLaunch]) once the app shows
@@ -124,9 +126,15 @@ class PlatformUpdates(val installation: Installation, val installer: InstallerUp
      * build (one they skipped too), else false. Throws when the feed can't be read.
      */
     suspend fun checkInstallerNow(): Boolean {
-        val found = installerUpdater().check() ?: return false
-        offer = UpdateOffer.Installer(found, currentVersion, InstallStep.Offered)
-        return true
+        check(!checkingInstaller) { "An update check is already running" }
+        checkingInstaller = true
+        try {
+            val found = installerUpdater().check() ?: return false
+            offer = UpdateOffer.Installer(found, currentVersion, InstallStep.Offered)
+            return true
+        } finally {
+            checkingInstaller = false
+        }
     }
 
     internal fun skip(offer: UpdateOffer) {
@@ -136,13 +144,21 @@ class PlatformUpdates(val installation: Installation, val installer: InstallerUp
 
     /** Downloads and starts [offer]'s installer; the dialog shows the download, then the failure if there is one. */
     internal fun install(offer: UpdateOffer.Installer) {
+        if (installing?.isActive == true) return
         val installer = installerUpdater()
         this.offer = offer.copy(step = InstallStep.Downloading(0f))
         installing = scope.launch {
             try {
                 installer.install(offer.update) { share ->
                     // Posted to the main thread as a child of the install: once Cancel stops it, a late report is dropped.
-                    launch { this@PlatformUpdates.offer = offer.copy(step = InstallStep.Downloading(share)) }
+                    launch {
+                        if ((this@PlatformUpdates.offer as? UpdateOffer.Installer)?.step is InstallStep.Downloading) {
+                            this@PlatformUpdates.offer = offer.copy(step = InstallStep.Downloading(share))
+                        }
+                    }
+                }
+                if (installation is Installation.Android) {
+                    this@PlatformUpdates.offer = offer.copy(step = InstallStep.Offered)
                 }
             } catch (e: CancellationException) {
                 throw e

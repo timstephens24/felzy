@@ -63,9 +63,10 @@ class AppUpdates internal constructor(
     private val currentVersion: String,
     private val clock: Clock,
     private val scope: CoroutineScope,
+    private val androidCooldown: Boolean = false,
 ) {
     constructor(graph: AppGraph, installation: Installation) :
-        this(updaterFor(graph.flavor, installation), graph.http, graph.data.deviceSettings, graph.appVersion, graph.clock, graph.scope)
+        this(updaterFor(graph.flavor, installation), graph.http, graph.data.deviceSettings, graph.appVersion, graph.clock, graph.scope, installation is Installation.Android)
 
     /** Whether the app updates itself at all: Settings shows its Updates group only then. */
     val available: Boolean get() = updater != Updater.NONE
@@ -83,8 +84,15 @@ class AppUpdates internal constructor(
     }
 
     /** Whether the platform's updater checks in the background now, at launch: its updater, the setting on. */
-    internal suspend fun nativeCheckAtLaunch(): Boolean =
-        updater == Updater.NATIVE && settings.value(AppSettings.autoCheckUpdatesOnStartup)
+    internal suspend fun nativeCheckAtLaunch(): Boolean {
+        if (updater != Updater.NATIVE || !settings.value(AppSettings.autoCheckUpdatesOnStartup)) return false
+        if (androidCooldown) {
+            if (!isDue()) return false
+            settings.set(AppSettings.updateLastCheckedVersion, currentVersion)
+            settings.set(AppSettings.updateLastCheckTime, clock.now().toString())
+        }
+        return true
+    }
 
     /** The launch's GitHub check: a release to offer, or null (another updater, the setting off, not due, none, failed). */
     internal suspend fun releaseAtLaunch(): ReleaseUpdate? {
@@ -110,6 +118,7 @@ class AppUpdates internal constructor(
 
     /** Whether 6 hours have passed since the last launch check; a stored time unparsed or in the future is removed. */
     internal suspend fun isDue(): Boolean {
+        if (androidCooldown && settings.value(AppSettings.updateLastCheckedVersion) != currentVersion) return true
         val stored = settings.value(AppSettings.updateLastCheckTime) ?: return true
         val now = clock.now()
         val last = parseCheckTime(stored)

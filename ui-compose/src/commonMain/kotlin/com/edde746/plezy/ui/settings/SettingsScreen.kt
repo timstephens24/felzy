@@ -548,6 +548,7 @@ internal fun SettingsEvents(
 
 /** The installer updater's check the user asked for: its dialog when the feed has an update, else a message. */
 private suspend fun checkInstaller(updates: PlatformUpdates, toasts: SettingsToasts) {
+    if (updates.checkingInstaller) return
     val found = try {
         updates.checkInstallerNow()
     } catch (e: CancellationException) {
@@ -723,15 +724,16 @@ private fun OverlayRow(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LinkItem(row: SettingLinkRow, onActivate: () -> Unit, shape: Shape, modifier: Modifier, selected: Boolean) {
+    val busy = row.busy || row.id == "check_for_updates" && LocalPlezyPlatform.current.updates?.checkingInstaller == true
     val trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = when {
-        row.busy -> { { CircularProgressIndicator(Modifier.size(20.dp), color = LocalContentColor.current) } }
+        busy -> { { CircularProgressIndicator(Modifier.size(20.dp), color = LocalContentColor.current) } }
         row.trailing == LinkTrailing.CHEVRON -> { { Chevron() } }
         row.trailing == LinkTrailing.EXTERNAL -> { { Icon(PlezyIcons.OpenInNew, contentDescription = null, tint = PlezyColors.MutedContent) } }
         else -> null
     }
     GroupRow(
         row.title,
-        onClick = { if (!row.busy) onActivate() },
+        onClick = { if (!busy) onActivate() },
         modifier = modifier,
         shape = shape,
         subtitle = row.subtitle,

@@ -66,7 +66,7 @@ class UpdateDialogTest {
 
     private val platform = TestPlatform()
     private val installer = FakeInstaller()
-    private val updates = PlatformUpdates(Installation.Windows("C:\\Plezy\\Plezy.exe", hasUninstaller = true, hasWingetMarker = false), installer)
+    private var updates = PlatformUpdates(Installation.Windows("C:\\Plezy\\Plezy.exe", hasUninstaller = true, hasWingetMarker = false), installer)
 
     private val release = ReleaseUpdate(
         currentVersion = "2.25.9",
@@ -103,6 +103,23 @@ class UpdateDialogTest {
         onNodeWithText("Update Available").assertDoesNotExist()
         runBlocking { graph.data.deviceSettings.observe(AppSettings.updateSkippedVersion).first { it == "2.26.0" } }
         assertEquals(emptyList(), platform.opened.toList())
+    }
+
+    @Test
+    fun androidKeepsTheInstallActionAfterOpeningSystemConfirmation() {
+        updates = PlatformUpdates(Installation.Android(beta = true), installer)
+        dialog { _ ->
+            runOnIdle { runBlocking { updates.checkInstallerNow() } }
+            onNodeWithText("Install Update").performClick()
+            runBlocking { installer.started.await() }
+            installer.result.complete(Unit)
+            settled()
+            onNodeWithText("Install Update").assertExists()
+            onNodeWithText("Downloading the update…").assertDoesNotExist()
+            installer.progress(0.9f)
+            settled()
+            onNodeWithText("Install Update").assertExists()
+        }
     }
 
     @Test
