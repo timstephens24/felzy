@@ -900,7 +900,7 @@ class JellyfinPlaybackTest {
 
     @Test fun embySynthesizesOneItemDerivedPlaySessionIdForAReplay() = runTest {
         val bodies = replayTriple(PlaybackFixture(MediaBrowserDialect.EMBY))
-        assertEquals(List(3) { "plezy-replay-item-1" }, bodies.map { it["PlaySessionId"]!!.jsonPrimitive.content })
+        assertEquals(List(3) { "felzy-replay-item-1" }, bodies.map { it["PlaySessionId"]!!.jsonPrimitive.content })
         assertTrue(bodies.all { it["ItemId"]!!.jsonPrimitive.content == "item-1" })
     }
 

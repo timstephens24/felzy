@@ -8,7 +8,7 @@ import TVServices
 /// Nothing written, no item, or a payload of another build's format: nil, and the system shows the static Top Shelf
 /// image from the app's asset catalog.
 final class TopShelfProvider: TVTopShelfContentProvider {
-    private static let log = Logger(subsystem: "com.edde746.plezy", category: "topshelf")
+    private static let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "topshelf")
 
     /// The completion handler's form: the content is made and handed over on the system's call, nothing crossing to
     /// another task (TVServices' content objects aren't Sendable).

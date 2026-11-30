@@ -295,3 +295,11 @@ attached dropdown; Resume's dropdown contains Play from Beginning. TV detail
 actions use compact sizing, clear resting fills and white focus highlights.
 Regression checks cover start-over playback, independent version focus, closing
 Settings on Back and the full-screen loading view. No APK or release was created.
+
+
+### Branding and service audit
+
+- Android entrypoints are now FelzyActivity/FelzyApplication. Shared startup/sign-in branding uses FelzyBranding.kt; removed the unused upstream logo vector. The icon picker offers only the approved Felzy primary icon, not upstream alternate artwork.
+- GitHub funding, issue links, exported settings filenames, Jellyfin download/session labels and diagnostic labels use Felzy. Tracker relay, anime mappings, uploads, Discord, crash reporting and Android updates point to Felzy services. Server compose defaults now use api.stephens.cc and bugs.stephens.cc.
+- Apple application identities use com.timstephens24.felzy.dev. Removed upstream macOS Sparkle feed/key; Sparkle stays disabled until Felzy has its own signed feed. Removed the upstream-only Homebrew cask; inherited package publication is restricted to the upstream repository.
+- Retained upstream credit/license/dependency URLs, source package namespaces, generated framework/project names, Gradle property names, database/import formats, PIN salt and native/JNI identifiers for compatibility. The inherited website and desktop/tvOS artwork/packaging remain upstream scaffolding, not Felzy release targets; they need their own platform pass before distribution.

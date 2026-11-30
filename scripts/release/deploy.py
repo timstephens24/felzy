@@ -60,7 +60,7 @@ Credentials come from .env at the repository root:
     PLEZY_SENTRY_DSN                         crash reports' DSN, built into the store builds
     SENTRY_AUTH_TOKEN (or BUGS_ADMIN_TOKEN)  the crash-report server's token for tools/upload_symbols.sh;
                                              SENTRY_URL, SENTRY_ORG, SENTRY_PROJECT default to
-                                             https://bugs.plezy.app, plezy, plezy
+                                             https://bugs.stephens.cc, plezy, plezy
 The Play bundle and the Amazon APK are signed with the upload keystore android/app/key.properties names.
 The App Store export signs with the Xcode account signed in on this Mac (team G88U5B5783).
 GitHub auth comes from the `gh` CLI login.
@@ -121,7 +121,7 @@ VERSION_FILE = "version.xcconfig"
 METAINFO_FILE = "desktop/app/packaging/linux/com.edde746.plezy.metainfo.xml"
 EXPORT_OPTIONS = SCRIPT_DIR / "ExportOptions.plist"
 
-REPO = "edde746/plezy"
+REPO = "timstephens24/felzy"
 APPLE_TEAM_ID = "G88U5B5783"
 BUNDLE_ID = "com.edde746.plezy"
 TOP_SHELF_BUNDLE_ID = "com.edde746.plezy.TopShelfExtension"
@@ -650,7 +650,7 @@ def current_version() -> tuple[str, int]:
 def symbols_env(env: dict[str, str]) -> dict[str, str]:
     """tools/upload_symbols.sh's environment: the crash-report server, its organization and project, its token."""
     return {
-        "SENTRY_URL": env.get("SENTRY_URL") or "https://bugs.plezy.app",
+        "SENTRY_URL": env.get("SENTRY_URL") or "https://bugs.stephens.cc",
         "SENTRY_ORG": env.get("SENTRY_ORG") or "plezy",
         "SENTRY_PROJECT": env.get("SENTRY_PROJECT") or "plezy",
         "SENTRY_AUTH_TOKEN": env.get("SENTRY_AUTH_TOKEN") or env.get("BUGS_ADMIN_TOKEN", ""),

@@ -131,7 +131,7 @@ internal object OnboardingMarks {
 
 /** Plezy's logo, [size] tall. */
 @Composable
-internal fun PlezyLogo(size: Dp, modifier: Modifier = Modifier) {
+internal fun FelzyLogo(size: Dp, modifier: Modifier = Modifier) {
     com.edde746.plezy.ui.app.LocalPlezyPlatform.current.AppIconPreview(
         com.edde746.plezy.supporter.AppIconCatalog.DEFAULT_ID, modifier.size(size),
     )

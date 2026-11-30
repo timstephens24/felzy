@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Downloads on Android, one per process (`PlezyApplication.downloads`): the app's [PlatformDownloads], the
+ * Downloads on Android, one per process (`FelzyApplication.downloads`): the app's [PlatformDownloads], the
  * [DownloadPlatform] of its [TaskDownloader] ([install]) and the WorkManager worker its bytes move in.
  *
  * - **Directories:** the earlier releases' (`app_flutter` for the documents base, `files` for support), so the paths

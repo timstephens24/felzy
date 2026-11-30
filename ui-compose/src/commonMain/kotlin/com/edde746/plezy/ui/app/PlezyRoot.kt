@@ -14,7 +14,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
-import com.edde746.plezy.ui.onboarding.PlezyLogo
+import com.edde746.plezy.ui.onboarding.FelzyLogo
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -100,7 +100,7 @@ fun StartingScreen(status: String?, transparent: Boolean = false) {
     if (LocalWindowLayout.current.formFactor == FormFactor.TV) {
         Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                PlezyLogo(120.dp)
+                FelzyLogo(120.dp)
                 Text(T.app.title, style = MaterialTheme.typography.headlineMedium)
                 CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
                 Box(Modifier.height(40.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {

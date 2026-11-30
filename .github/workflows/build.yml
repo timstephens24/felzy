@@ -149,7 +149,7 @@ jobs:
     env:
       HAS_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'edde746/plezy' }}
+      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'timstephens24/felzy' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -187,7 +187,7 @@ jobs:
           EOF
 
       # Three builds: AGP refuses to build the bundle while the per-ABI APK splits are on, and Amazon's APK is one APK
-      # of its own flavor. Each runs R8 once; bugs.plezy.app takes no mapping, so each mapping file is kept as
+      # of its own flavor. Each runs R8 once; bugs.stephens.cc takes no mapping, so each mapping file is kept as
       # r8-mappings/<uuid>.txt, by the UUID its app carries and its reports name (assets/sentry-debug-meta.properties,
       # android/app/build.gradle.kts). Each build's outputs are copied out before the next writes the same paths.
       - name: Build the Play bundle
@@ -316,7 +316,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       PRODUCTS: ${{ matrix.products }}
       IPA: ${{ matrix.ipa }}
-      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'edde746/plezy' }}
+      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'timstephens24/felzy' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -390,7 +390,7 @@ jobs:
       HAS_NOTARIZATION: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
       HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'edde746/plezy' }}
+      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'timstephens24/felzy' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -605,7 +605,7 @@ jobs:
       contents: read
     env:
       PLEZY_ANDROID: "false"
-      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'edde746/plezy' }}
+      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'timstephens24/felzy' }}
     strategy:
       fail-fast: false
       matrix:
@@ -826,7 +826,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       VERSION: ${{ needs.validate-trusted-ref.outputs.version }}
       APP_IMAGE: desktop/app/build/compose/binaries/main-release/app/Plezy
-      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'edde746/plezy' }}
+      HAS_SYMBOL_UPLOAD: ${{ secrets.BUGS_ADMIN_TOKEN != '' && github.repository == 'timstephens24/felzy' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

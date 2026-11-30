@@ -52,7 +52,7 @@ final class DataResetTests: PlezyUITestCase {
     private func databasePath() throws -> String {
         #if os(macOS)
         let home = String(cString: try XCTUnwrap(getpwuid(getuid())).pointee.pw_dir)
-        return home + "/Library/Application Support/com.edde746.plezy.dev/databases/plezy.db"
+        return home + "/Library/Application Support/com.timstephens24.felzy.dev/databases/plezy.db"
         #else
         #if os(tvOS)
         let relative = "Library/Caches/databases/plezy.db"
@@ -62,7 +62,7 @@ final class DataResetTests: PlezyUITestCase {
         let containers = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
         for container in try FileManager.default.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil) {
             let metadata = NSDictionary(contentsOf: container.appending(path: ".com.apple.mobile_container_manager.metadata.plist"))
-            if metadata?["MCMMetadataIdentifier"] as? String == "com.edde746.plezy" { return container.appending(path: relative).path }
+            if metadata?["MCMMetadataIdentifier"] as? String == "com.timstephens24.felzy.dev" { return container.appending(path: relative).path }
         }
         // Not installed yet: no database to remove.
         return containers.appending(path: "none/\(relative)").path

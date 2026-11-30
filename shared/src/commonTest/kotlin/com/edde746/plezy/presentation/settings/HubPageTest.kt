@@ -401,7 +401,7 @@ class HubPageTest {
         hub.store.activate(Hub.EXPORT_SETTINGS)
         runCurrent()
         val file = assertIs<SettingsEvent.SaveFile>(hub.events.last())
-        assertTrue(Regex("""plezy-settings-\d{8}\.json""").matches(file.fileName), file.fileName)
+        assertTrue(Regex("""felzy-settings-\d{8}\.json""").matches(file.fileName), file.fileName)
         assertTrue("\"seek_time_small\"" in file.bytes.decodeToString())
 
         hub.store.exported(saved = false)

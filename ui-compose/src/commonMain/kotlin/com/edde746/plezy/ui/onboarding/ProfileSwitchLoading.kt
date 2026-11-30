@@ -32,7 +32,7 @@ internal fun ProfileSwitchLoading(probe: String) {
             .pointerInput(Unit) { detectTapGestures {} }
             .layoutProbe(probe, reportsFocus = false), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                PlezyLogo(120.dp)
+                FelzyLogo(120.dp)
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
             }
         }

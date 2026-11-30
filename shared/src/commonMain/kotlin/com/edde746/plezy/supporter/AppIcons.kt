@@ -28,11 +28,7 @@ object AppIconCatalog {
     /** What the platforms call the icon the app ships with. */
     const val DEFAULT_ID = "default"
 
-    val options: List<AppIconOption> = listOf(
-        DEFAULT_ID, "midnight", "ember", "paper", "oled", "line", "ocean", "ultraviolet", "matcha", "sunset", "gold",
-        "titanium", "glass", "crt", "vhs", "synthwave", "pixel", "neon", "sticker", "ticket", "pop", "strata", "facet",
-        "tilde",
-    ).map(::AppIconOption)
+    val options: List<AppIconOption> = listOf(AppIconOption(DEFAULT_ID))
 
     /** The catalog entry for a platform id; null for an id this build doesn't know. */
     fun byId(id: String): AppIconOption? = options.firstOrNull { it.id == id }

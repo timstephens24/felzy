@@ -14,8 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
-import com.edde746.plezy.PlezyActivity
-import com.edde746.plezy.PlezyApplication
+import com.edde746.plezy.FelzyActivity
+import com.edde746.plezy.FelzyApplication
 import com.edde746.plezy.R
 import com.edde746.plezy.downloads.TaskNotification
 import com.edde746.plezy.strings.T
@@ -112,7 +112,7 @@ internal class DownloadNotifications(private val context: Context) {
 
     /** The app as the launcher opens it: the running task comes back as it was. */
     private fun openApp(): PendingIntent {
-        val intent = Intent(context, PlezyActivity::class.java)
+        val intent = Intent(context, FelzyActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -145,7 +145,7 @@ internal class DownloadNotifications(private val context: Context) {
 /** The notification's actions, in this process (not exported): Pause and Cancel of the task it showed. */
 internal class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val downloads = (context.applicationContext as PlezyApplication).downloads
+        val downloads = (context.applicationContext as FelzyApplication).downloads
         val taskId = intent.getStringExtra(DownloadNotifications.EXTRA_TASK) ?: return
         when (intent.action) {
             DownloadNotifications.ACTION_PAUSE -> downloads.pause(taskId)

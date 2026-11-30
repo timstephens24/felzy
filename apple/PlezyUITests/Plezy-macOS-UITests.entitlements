@@ -12,7 +12,7 @@ iOS and tvOS simulators' runners aren't sandboxed.
 	<true/>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>
-		<string>/Library/Application Support/com.edde746.plezy.dev/</string>
+		<string>/Library/Application Support/com.timstephens24.felzy.dev/</string>
 	</array>
 </dict>
 </plist>

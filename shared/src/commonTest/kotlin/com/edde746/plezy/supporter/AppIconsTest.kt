@@ -55,23 +55,19 @@ class AppIconsTest {
         val ids = AppIconCatalog.options.map { it.id }
         assertEquals(AppIconCatalog.DEFAULT_ID, ids.first())
         assertEquals(ids.size, ids.toSet().size)
-        assertEquals(23, ids.count { it != AppIconCatalog.DEFAULT_ID })
+        assertEquals(0, ids.count { it != AppIconCatalog.DEFAULT_ID })
         assertNull(AppIconCatalog.byId("retired"))
     }
 
     @Test
     fun theCatalogKeepsItsPermanentIdsInOrderEachWithItsOwnName() {
         InterfaceLocale.setSystemLanguages(listOf("en"))
-        val ids = listOf(
-            "default", "midnight", "ember", "paper", "oled", "line", "ocean", "ultraviolet", "matcha", "sunset", "gold",
-            "titanium", "glass", "crt", "vhs", "synthwave", "pixel", "neon", "sticker", "ticket", "pop", "strata", "facet",
-            "tilde",
-        )
+        val ids = listOf("default")
         assertEquals(ids, AppIconCatalog.options.map { it.id })
         val labels = AppIconCatalog.options.map { it.label }
         assertTrue(labels.none { it.isBlank() || it in ids }, "every icon has a localized name: $labels")
         assertEquals(labels.size, labels.toSet().size)
-        assertEquals("Ember", AppIconCatalog.byId("ember")?.label)
+        assertNull(AppIconCatalog.byId("ember"))
     }
 
     // ---- refresh -------------------------------------------------------------------------------------------------
@@ -160,11 +156,11 @@ class AppIconsTest {
         val icons = AppIcons(platform, MutableStateFlow(true), backgroundScope)
         icons.refresh()
 
-        assertNull(icons.setIcon("ember"))
+        assertNull(icons.setIcon(AppIconCatalog.DEFAULT_ID))
 
-        assertEquals("ember", platform.current)
-        assertEquals("setIcon:ember", platform.calls.last())
-        assertEquals("ember", icons.state.value.currentId)
+        assertEquals(AppIconCatalog.DEFAULT_ID, platform.current)
+        assertEquals("setIcon:default", platform.calls.last())
+        assertEquals(AppIconCatalog.DEFAULT_ID, icons.state.value.currentId)
     }
 
     @Test

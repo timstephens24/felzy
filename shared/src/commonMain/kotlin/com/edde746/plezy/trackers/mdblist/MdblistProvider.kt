@@ -126,7 +126,7 @@ class MdblistProvider internal constructor(
         private const val DEFAULT_EXPIRES_IN = 1800L
 
         /** What MDBList's API asks apps to identify as. */
-        const val USER_AGENT = "plezy/2"
+        const val USER_AGENT = "felzy/1.0"
     }
 }
 

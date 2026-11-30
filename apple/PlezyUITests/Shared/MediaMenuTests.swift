@@ -548,7 +548,7 @@ final class MediaMenuTests: PlezyUITestCase {
     /// Whether the app shows a menu (a window at the menus' level), in its accessibility tree or not. Escape goes to an
     /// open menu, never to the screen under it.
     private var menuOnScreen: Bool {
-        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.edde746.plezy.dev").map(\.processIdentifier)
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.timstephens24.felzy.dev").map(\.processIdentifier)
         let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.contains { window in

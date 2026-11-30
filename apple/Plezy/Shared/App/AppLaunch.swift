@@ -269,7 +269,7 @@ final class AppLaunch {
         var url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
         #if os(macOS)
-        url.append(path: Bundle.main.bundleIdentifier ?? "com.edde746.plezy", directoryHint: .isDirectory)
+        url.append(path: Bundle.main.bundleIdentifier ?? "com.timstephens24.felzy.dev", directoryHint: .isDirectory)
         #endif
         return url
     }
@@ -304,7 +304,7 @@ final class AppLaunch {
     }
 }
 
-/// The shared core's log (`Log`) in the unified log beside the app's own lines: subsystem com.edde746.plezy, the
+/// The shared core's log (`Log`) in the unified log beside the app's own lines: subsystem com.timstephens24.felzy.dev, the
 /// shared tag (`RootSession`) as the category. Info goes in as notice, the level the system keeps (as the app's own
 /// lines), where `log show` and a sysdiagnose find it. The shared `Redactor` has already taken the secrets out, so the
 /// text is public.

@@ -326,7 +326,7 @@ internal class HubPage(
         },
     )
 
-    /** Export: the settings file for the user to save as `plezy-settings-YYYYMMDD.json`. */
+    /** Export: the settings file for the user to save as `felzy-settings-YYYYMMDD.json`. */
     private fun export() {
         scope.launch {
             val now = graph.clock.now()

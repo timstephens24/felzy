@@ -59,10 +59,10 @@ import kotlinx.coroutines.launch
  * `felzy://` link opens the app (or comes to the running one) and goes to the product's root ([openLink]). An external
  * player a play hands off to reports back as an activity result ([com.edde746.plezy.players.AndroidPlayerApps]). The
  * network and the system's settings reach the shared cores from
- * the process ([ProcessNetwork], [PlezyApplication]), not from here.
+ * the process ([ProcessNetwork], [FelzyApplication]), not from here.
  */
-class PlezyActivity : ComponentActivity() {
-    private val plezy: PlezyApplication get() = application as PlezyApplication
+class FelzyActivity : ComponentActivity() {
+    private val plezy: FelzyApplication get() = application as FelzyApplication
     private var launch: TestLaunch? = null
     private var product: ProductApp? = null
     private var pictureInPicture: PictureInPicture? = null
@@ -179,7 +179,7 @@ class PlezyActivity : ComponentActivity() {
         AppBootstrap.resetData(
             DatabaseFactory(this), AndroidSecretStore(this), DownloadStoragePlatform.android(this), AndroidDownloads.tempDirectory(this),
         )
-        startActivity(Intent.makeRestartActivityTask(ComponentName(this, PlezyActivity::class.java)))
+        startActivity(Intent.makeRestartActivityTask(ComponentName(this, FelzyActivity::class.java)))
         Runtime.getRuntime().exit(0)
     }
 

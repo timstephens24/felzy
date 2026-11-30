@@ -293,7 +293,7 @@ final class MusicAudioSession {
 
 /// The audio session's activations and deactivations, the video's and the music's, in the order they were asked for, off
 /// the main thread: each waits for the audio server. [then] runs on the queue after the call.
-private let audioSessionQueue = DispatchQueue(label: "com.edde746.plezy.audio-session")
+private let audioSessionQueue = DispatchQueue(label: "com.timstephens24.felzy.dev.audio-session")
 
 private func setAudioSessionActive(
     _ active: Bool,

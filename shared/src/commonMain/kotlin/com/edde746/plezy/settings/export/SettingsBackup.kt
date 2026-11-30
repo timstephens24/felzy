@@ -239,9 +239,9 @@ class SettingsBackup internal constructor(private val db: Db) {
         /** The file format this build writes and the newest it reads. */
         const val FORMAT_VERSION = 1
 
-        /** The export's suggested file name for the local date: `plezy-settings-YYYYMMDD.json`. */
+        /** The export's suggested file name for the local date: `felzy-settings-YYYYMMDD.json`. */
         fun defaultFileName(year: Int, month: Int, day: Int): String =
-            "plezy-settings-${year.toString().padStart(4, '0')}${month.pad2()}${day.pad2()}.json"
+            "felzy-settings-${year.toString().padStart(4, '0')}${month.pad2()}${day.pad2()}.json"
 
         private fun Int.pad2() = toString().padStart(2, '0')
 

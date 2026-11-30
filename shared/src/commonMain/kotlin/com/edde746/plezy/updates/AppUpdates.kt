@@ -45,7 +45,7 @@ class UpdateCheckException(message: String, cause: Throwable? = null) : Exceptio
 
 /**
  * This install's updates ([updater], from [updaterFor]) and the GitHub release check: `GET` the latest release of
- * edde746/plezy, its tag without a leading `v` compared part by part with the running app's version.
+ * timstephens24/felzy, its tag without a leading `v` compared part by part with the running app's version.
  *
  * - [checkAtLaunch]: with `auto_check_updates_on_startup` on, the platform's updater checks in the background
  *   ([Updater.NATIVE]), or the GitHub release is checked at most every 6 hours ([Updater.GITHUB]). The check's time

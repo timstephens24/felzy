@@ -86,7 +86,7 @@ import kotlin.concurrent.thread
 
 /**
  * The Compose app's platform on Android phones, tablets, Android TV and Fire TV, one per process
- * ([PlezyApplication]). The activity on screen attaches itself as [activity] for what needs one: launching other
+ * ([FelzyApplication]). The activity on screen attaches itself as [activity] for what needs one: launching other
  * apps, leaving, the display mode, and its [pictureInPicture]. Phones and tablets are both [FormFactor.HANDHELD]; the
  * window's size picks their layout.
  *
@@ -278,7 +278,7 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
         thread(name = "codec list") { MediaCodecList(MediaCodecList.REGULAR_CODECS) }
     }
 
-    /** External players: an intent hand-off to the selected player app; results come back to [PlezyActivity]. */
+    /** External players: an intent hand-off to the selected player app; results come back to [FelzyActivity]. */
     override val externalPlayers: AndroidPlayerApps = AndroidPlayerApps(this.context)
 
     /**
@@ -426,7 +426,7 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
         start(activity, Intent.createChooser(send, null))
     }
 
-    /** The document picker ([saveFile], [openFile]); its answers come back to [PlezyActivity]. */
+    /** The document picker ([saveFile], [openFile]); its answers come back to [FelzyActivity]. */
     val files: AndroidFiles = AndroidFiles(this.context)
 
     /**
@@ -441,7 +441,7 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WatchNext.create(this.context) else null
 
     /**
-     * The launcher icon: one pick for the process, applied as the user leaves ([PlezyActivity.onStop]); Android TV
+     * The launcher icon: one pick for the process, applied as the user leaves ([FelzyActivity.onStop]); Android TV
      * switches the banner the same way, Fire TV and cars don't ([AppIconSwitcher.isSupported]).
      */
     internal val appIcons = AppIconSelection(AppIconSwitcher(this.context.packageManager, this.context.packageName))

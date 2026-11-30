@@ -12,7 +12,7 @@ import android.graphics.drawable.Icon
 import android.media.session.MediaSession
 import android.os.Build
 import com.edde746.plezy.R
-import com.edde746.plezy.PlezyApplication
+import com.edde746.plezy.FelzyApplication
 import com.edde746.plezy.presentation.player.MediaCommand
 import com.edde746.plezy.presentation.player.NowPlaying
 import com.edde746.plezy.presentation.player.NowPlayingKind
@@ -128,7 +128,7 @@ internal class PlaybackNotification(private val context: Context) {
 /** The media notification's actions and its dismissal, in this process (not exported): the playback's commands. */
 internal class MediaActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val controls = (context.applicationContext as PlezyApplication).platform.mediaControls
+        val controls = (context.applicationContext as FelzyApplication).platform.mediaControls
         val command = when (intent.getIntExtra(PlaybackNotification.EXTRA_COMMAND, 0)) {
             PlaybackNotification.PLAY -> MediaCommand.Play
             PlaybackNotification.PAUSE -> MediaCommand.Pause

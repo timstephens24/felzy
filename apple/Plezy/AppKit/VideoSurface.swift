@@ -138,7 +138,7 @@ final class VideoSurface: NSView {
         let renderer = sampleBufferLayer.sampleBufferRenderer
         guard renderer.status == .failed || renderer.requiresFlushToResumeDecoding else { return false }
         renderer.flush()
-        Logger(subsystem: "com.edde746.plezy", category: "display").notice("display layer flushed as the video came back in sight")
+        Logger(subsystem: "com.timstephens24.felzy.dev", category: "display").notice("display layer flushed as the video came back in sight")
         return true
     }
 

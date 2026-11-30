@@ -8,7 +8,7 @@ import CoreMedia
 import SwiftUI
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "mpv")
+private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "mpv")
 
 /// Debug builds: the engine's side of the UI tests' probes (`PlayerProbes`), held by `MpvPlayerEngine.debug`: the
 /// readings it hands what mpv reports, and the `-mpvMute` launch argument. The engine calls it on its queue, which its

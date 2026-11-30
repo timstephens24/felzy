@@ -1,4 +1,6 @@
-# Contributing
+# Contributing to Felzy
+
+Felzy-specific playback, branding and updater changes belong here. For general improvements that also apply to Plezy, please contribute to [edde746/Plezy](https://github.com/edde746/plezy) upstream.
 
 ## Getting Started
 
@@ -16,7 +18,7 @@
 
 ## Building and running
 
-- **Android:** `./gradlew :app-android:installDebug`. Debug builds install as `com.edde746.plezy.dev`, beside a
+- **Android:** `./gradlew :app-android:installDebug`. Debug builds install as `com.timstephens24.felzy.dev`, beside a
   release install.
 - **Desktop (Windows, Linux):** `./gradlew :app-desktop:run`.
 - **iOS, iPadOS, tvOS, macOS:** open `apple/Plezy.xcodeproj` and run the `Plezy-iOS`, `Plezy-tvOS` or `Plezy-macOS`

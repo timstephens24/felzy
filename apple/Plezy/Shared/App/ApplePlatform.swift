@@ -313,7 +313,7 @@ final class AppleAppPlatform: @preconcurrency AppPlatform {
         let caches = NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first
             ?? NSHomeDirectory() + "/Library/Caches"
         #if os(macOS)
-        let app = "/" + (Bundle.main.bundleIdentifier ?? "com.edde746.plezy")
+        let app = "/" + (Bundle.main.bundleIdentifier ?? "com.timstephens24.felzy.dev")
         #else
         let app = ""
         #endif

@@ -12,7 +12,7 @@ import TVServices
 /// Compiled into the tvOS app (the App Group, the key and the folders it writes) and the extension.
 struct TopShelfContent: Decodable, Equatable {
     /// The App Group the app and its extension share, named after the app's bundle identifier.
-    static let appGroup = "group.com.edde746.plezy"
+    static let appGroup = "group.com.timstephens24.felzy.dev"
     /// The payload's key in the App Group's defaults.
     static let defaultsKey = "topShelf.continueWatching"
     /// The payload's format (`TopShelfPayload.SCHEMA_VERSION`): another one (an older or newer build's) shows nothing

@@ -4,7 +4,7 @@ import Sparkle
 import SwiftUI
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "updates")
+private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "updates")
 
 /// Sparkle for the notarized DMG: the feed and the key that signs every update are in Info.plist (SUFeedURL,
 /// SUPublicEDKey), and Sparkle checks only when asked (SUEnableAutomaticChecks off): the launch's background check
@@ -27,7 +27,7 @@ final class AppUpdater {
         #if DEBUG
         started = false
         #else
-        started = updater == .native
+        started = updater == .native && Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil && Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
         #endif
         controller = SPUStandardUpdaterController(startingUpdater: started, updaterDelegate: nil, userDriverDelegate: nil)
         log.notice("updater \(String(describing: self.updater), privacy: .public) for \(bundle, privacy: .public); Sparkle \(self.started ? "started" : "not started", privacy: .public)")

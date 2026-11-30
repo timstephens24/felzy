@@ -36,8 +36,8 @@ final class BackgroundTransport: NSObject, DownloadTransport, @unchecked Sendabl
     static let shared = BackgroundTransport()
 
     /// The sessions: any network, and Wi-Fi only (no expensive or constrained network).
-    private static let anyNetwork = "com.edde746.plezy.downloads"
-    private static let unmetered = "com.edde746.plezy.downloads.wifi"
+    private static let anyNetwork = "com.timstephens24.felzy.dev.downloads"
+    private static let unmetered = "com.timstephens24.felzy.dev.downloads.wifi"
     private static let recordsKey = "downloads.transfers"
     private static let chunksKey = "downloads.chunks"
     /// The least time between two progress reports of a transfer.
@@ -45,7 +45,7 @@ final class BackgroundTransport: NSObject, DownloadTransport, @unchecked Sendabl
     /// The statuses of a link that expired.
     private static let expired: Set<Int> = [403, 404, 410]
 
-    private let queue = DispatchQueue(label: "com.edde746.plezy.downloads")
+    private let queue = DispatchQueue(label: "com.timstephens24.felzy.dev.downloads")
     private var sessions: [String: URLSession] = [:]
     private var transfers: [String: Transfer] = [:]
     /// The downloads that lost bytes to a dying link, by id: the size of the chunks their tasks ask for. Kept in the

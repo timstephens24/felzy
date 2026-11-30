@@ -669,7 +669,7 @@ class SettingsBackupTest {
 
     @Test
     fun theDefaultFileNameCarriesTheDate() {
-        assertEquals("plezy-settings-20261106.json", SettingsBackup.defaultFileName(2026, 11, 6))
+        assertEquals("felzy-settings-20261106.json", SettingsBackup.defaultFileName(2026, 11, 6))
     }
 
     // ---- Reset All Settings --------------------------------------------------------------------------------------------

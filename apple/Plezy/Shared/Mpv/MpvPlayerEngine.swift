@@ -63,7 +63,7 @@ struct EngineLog: Sendable {
 ///
 /// Not an NSObject subclass: NSObject's (ARC-unavailable) `-release` would make the protocol's `release()` ambiguous.
 final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.edde746.plezy.mpv", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.timstephens24.felzy.dev.mpv", qos: .userInitiated)
 
     /// Keeps the layer mpv holds as `wid` alive until the handle is gone (the engine outlives `release()`'s
     /// teardown block). Let go of on the main thread (`deinit`).

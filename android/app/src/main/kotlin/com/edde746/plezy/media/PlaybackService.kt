@@ -10,7 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.ServiceCompat
-import com.edde746.plezy.PlezyApplication
+import com.edde746.plezy.FelzyApplication
 
 /**
  * Shows the playback's media notification ([AndroidMediaControls], [PlaybackNotification]): as a media-playback
@@ -19,7 +19,7 @@ import com.edde746.plezy.PlezyApplication
  * session is theirs, the service only shows it.
  */
 class PlaybackService : Service() {
-    private val controls: AndroidMediaControls get() = (application as PlezyApplication).platform.mediaControls
+    private val controls: AndroidMediaControls get() = (application as FelzyApplication).platform.mediaControls
 
     override fun onCreate() {
         super.onCreate()

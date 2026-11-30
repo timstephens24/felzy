@@ -12,7 +12,7 @@ import android.media.tv.TvContract.WatchNextPrograms
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
-import com.edde746.plezy.PlezyActivity
+import com.edde746.plezy.FelzyActivity
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.presentation.homescreen.HomeScreen
 import com.edde746.plezy.presentation.homescreen.HomeScreenArtwork
@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
  * between its poster downloads, so a newer shelf (a sign-out's clear) never waits behind an older one's. An item the user
  * removed from the home screen stays off it until it is watched again: the launcher hides its row
  * ([WatchNextPrograms.COLUMN_BROWSABLE]) or tells this app ([WatchNextRemovedReceiver]), and the removal is kept in
- * this app's preferences. A row opens [PlezyActivity] with `felzy://play?content_id=…` (an explicit intent: the test
+ * this app's preferences. A row opens [FelzyActivity] with `felzy://play?content_id=…` (an explicit intent: the test
  * builds' manifest has no link filters).
  *
  * Posters: the app downloads them ([ShelfArtwork]) and the rows point at its own copies, which the launchers read from
@@ -185,7 +185,7 @@ internal class WatchNext private constructor(context: Context) : HomeScreen {
     }
 
     private fun intentUri(link: String): String =
-        Intent(Intent.ACTION_VIEW, Uri.parse(link), context, PlezyActivity::class.java).toUri(Intent.URI_INTENT_SCHEME)
+        Intent(Intent.ACTION_VIEW, Uri.parse(link), context, FelzyActivity::class.java).toUri(Intent.URI_INTENT_SCHEME)
 
     private fun programUri(id: Long): Uri = ContentUris.withAppendedId(WatchNextPrograms.CONTENT_URI, id)
 

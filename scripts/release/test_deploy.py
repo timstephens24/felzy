@@ -345,7 +345,7 @@ class AndroidBuildTest(unittest.TestCase):
         symbols = run_command.call_args_list[1]
         self.assertEqual(symbols.args[0][1:], ["android", root / deploy.GRADLE_BUILDS["play"].output])
         self.assertEqual(symbols.kwargs["env"]["SENTRY_AUTH_TOKEN"], "t")
-        self.assertEqual(symbols.kwargs["env"]["SENTRY_URL"], "https://bugs.plezy.app")
+        self.assertEqual(symbols.kwargs["env"]["SENTRY_URL"], "https://bugs.stephens.cc")
 
 
 class AppleUploadTest(unittest.TestCase):
@@ -424,7 +424,7 @@ class AppleUploadTest(unittest.TestCase):
                 "-f", str(ipa),
                 "--apiKey", "KEY1234567",
                 "--apiIssuer", "issuer",
-                "--p8-file-path", "/keys/AuthKey_KEY1234567.p8",
+                "--p8-file-path", str(Path("/keys/AuthKey_KEY1234567.p8").resolve()),
             ]
         )
 

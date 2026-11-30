@@ -18,7 +18,7 @@ import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.edde746.plezy.PlezyActivity
+import com.edde746.plezy.FelzyActivity
 import com.edde746.plezy.presentation.player.MediaCommand
 import com.edde746.plezy.presentation.player.MediaCommandHandler
 import com.edde746.plezy.presentation.player.MediaControlsHost
@@ -97,7 +97,7 @@ internal class AndroidMediaControls(context: Context, television: Boolean) : Med
     private val open = PendingIntent.getActivity(
         this.context,
         0,
-        Intent(this.context, PlezyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        Intent(this.context, FelzyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -215,7 +215,7 @@ internal class AndroidMediaControls(context: Context, television: Boolean) : Med
     }
 
     /**
-     * The app is in front ([com.edde746.plezy.PlezyActivity.onStart]): background playback may run again, and a
+     * The app is in front ([com.edde746.plezy.FelzyActivity.onStart]): background playback may run again, and a
      * playback without its service gets it now (music only while it plays).
      */
     fun onForeground() {

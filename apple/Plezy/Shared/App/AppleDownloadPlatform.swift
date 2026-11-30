@@ -23,7 +23,7 @@ final class AppleDownloadPlatform: DownloadPlatform {
         let support = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first
             ?? NSHomeDirectory() + "/Library/Application Support"
         #if os(macOS)
-        return support + "/" + (Bundle.main.bundleIdentifier ?? "com.edde746.plezy")
+        return support + "/" + (Bundle.main.bundleIdentifier ?? "com.timstephens24.felzy.dev")
         #else
         return support
         #endif

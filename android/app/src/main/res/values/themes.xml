@@ -2,7 +2,7 @@
 <resources>
     <!-- Compose draws everything. The window shows the launch colour (splash_background: the device's light or dark,
          black on a TV) until the app's first frame, behind the splash, which leaves it on display, and behind the
-         system bars; PlezyActivity paints it in the user's theme first (SplashTheme), and the video view paints its
+         system bars; FelzyActivity paints it in the user's theme first (SplashTheme), and the video view paints its
          own black. -->
     <style name="Theme.Plezy" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>

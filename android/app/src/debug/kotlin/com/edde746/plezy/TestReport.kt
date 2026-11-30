@@ -80,7 +80,7 @@ internal class TestReport(private val context: Context) {
 
     fun start(extras: LaunchExtras) {
         val display = context.resources.displayMetrics
-        val features = (context.applicationContext as PlezyApplication).platform.deviceFeatures()
+        val features = (context.applicationContext as FelzyApplication).platform.deviceFeatures()
         val dev = extras.dev
         event(
             "start",
@@ -131,7 +131,7 @@ internal class TestReport(private val context: Context) {
     }
 
     private fun ui(): Ui {
-        val plezy = context.applicationContext as PlezyApplication
+        val plezy = context.applicationContext as FelzyApplication
         val root = root
         val rootScreen = root?.screen?.value
         val app = if (rootScreen == null || rootScreen is RootScreen.Main) root?.app ?: app else null

@@ -48,10 +48,10 @@ class AppIconSwitcherTest {
                 packageName = PACKAGE
                 applicationInfo = application
                 activities = arrayOf(
-                    activity("$PACKAGE.PlezyActivity", enabled = true, target = null),
-                    activity("$PACKAGE.MainActivity", enabled = true, target = "$PACKAGE.PlezyActivity"),
-                    activity("$PACKAGE.appicon.midnight", enabled = false, target = "$PACKAGE.PlezyActivity"),
-                    activity("$PACKAGE.appicon.ember", enabled = false, target = "$PACKAGE.PlezyActivity"),
+                    activity("$PACKAGE.FelzyActivity", enabled = true, target = null),
+                    activity("$PACKAGE.MainActivity", enabled = true, target = "$PACKAGE.FelzyActivity"),
+                    activity("$PACKAGE.appicon.midnight", enabled = false, target = "$PACKAGE.FelzyActivity"),
+                    activity("$PACKAGE.appicon.ember", enabled = false, target = "$PACKAGE.FelzyActivity"),
                 )
             },
         )

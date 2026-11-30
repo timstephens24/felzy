@@ -37,7 +37,7 @@ import com.edde746.plezy.ui.probe.PerfProbe
  * [testLaunch]. Both outlive the activity, so a recreated or relaunched activity shows the app as it was. The process
  * hears the system's settings ([SystemInputs]) and the default network ([network]) from its start, whatever starts it.
  */
-class PlezyApplication : Application() {
+class FelzyApplication : Application() {
     internal val platform: AndroidPlatform by lazy { AndroidPlatform(this, downloads) }
 
     /** As shown in About. */
@@ -96,7 +96,7 @@ class PlezyApplication : Application() {
     /**
      * Evicts the image caches before the process's memory gets it killed ([RssWatchdog]): above 45 % of the device's RAM
      * (within 512 MiB..1.5 GiB), checked every 15 s on low-end hardware, 30 s otherwise; above 35 % as the app goes to
-     * the background ([PlezyActivity.onStop]); at once on the system's memory pressure. Checking from the first activity
+     * the background ([FelzyActivity.onStop]); at once on the system's memory pressure. Checking from the first activity
      * on ([armMemoryWatchdog]).
      */
     internal val memoryWatchdog: RssWatchdog by lazy {

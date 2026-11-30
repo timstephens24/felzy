@@ -12,7 +12,7 @@
             android:shell="true"
             tools:targetApi="29" />
         <activity
-            android:name=".PlezyActivity"
+            android:name=".FelzyActivity"
             android:exported="true">
         </activity>
         <!-- This app's Watch Next rows for the shell, to which the TV provider shows none of them (WatchNextQuery).

@@ -11,7 +11,7 @@ private let log = EngineLog(tag: "mpv-audio")
 /// Threading: every libmpv call runs on `queue`, a private serial queue, in call order, and requests use libmpv's async
 /// API; answers and reports go out from `queue`. `start` waits on `queue`, from the shared player's own thread.
 final class AppleMpvAudioCore: MpvAudioCore, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.edde746.plezy.mpv-audio", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.timstephens24.felzy.dev.mpv-audio", qos: .userInitiated)
 
     // Confined to `queue`.
     private var mpv: OpaquePointer?

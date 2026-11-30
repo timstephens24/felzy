@@ -9,7 +9,7 @@ import com.edde746.plezy.supporter.AppIconError
 import com.edde746.plezy.supporter.AppIconSwitch
 
 /**
- * Switches the launcher icon and Android TV banner between the activity-aliases that target [com.edde746.plezy.PlezyActivity]:
+ * Switches the launcher icon and Android TV banner between the activity-aliases that target [com.edde746.plezy.FelzyActivity]:
  * `.MainActivity` is the default icon, `.appicon.<id>` are the Supporter alternates. Exactly one alias is enabled.
  *
  * `.MainActivity` keeps the component name the launcher activity always had, so home-screen shortcuts and TV favourites

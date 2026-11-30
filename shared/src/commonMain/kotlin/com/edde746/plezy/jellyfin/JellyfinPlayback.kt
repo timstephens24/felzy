@@ -469,7 +469,7 @@ internal class JellyfinPlayback(
      */
     private fun resolvePlaySessionId(playSessionId: String?, itemId: String): String? = when {
         playSessionId != null -> playSessionId
-        core.dialect.requiresPlaySessionId -> "plezy-replay-$itemId"
+        core.dialect.requiresPlaySessionId -> "felzy-replay-$itemId"
         else -> null
     }
 

@@ -25,7 +25,7 @@ internal class AndroidMusicSystem(context: Context) : MusicSystem {
         keyHandler = handler
     }
 
-    /** The activity's key [event] ([com.edde746.plezy.PlezyActivity.dispatchKeyEvent]): true when the handler consumed it. */
+    /** The activity's key [event] ([com.edde746.plezy.FelzyActivity.dispatchKeyEvent]): true when the handler consumed it. */
     fun dispatch(event: KeyEvent): Boolean {
         val handler = keyHandler ?: return false
         val key = musicKey(event.keyCode) ?: return false

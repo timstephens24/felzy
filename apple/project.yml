@@ -7,7 +7,7 @@
 name: Plezy
 
 options:
-  bundleIdPrefix: com.edde746
+  bundleIdPrefix: com.timstephens24
   createIntermediateGroups: true
   deploymentTarget:
     iOS: "17.0"
@@ -76,10 +76,10 @@ targetTemplates:
     type: application
     settings:
       base:
-        PRODUCT_NAME: Plezy
+        PRODUCT_NAME: Felzy Beta
         PRODUCT_MODULE_NAME: Plezy
         # One bundle ID for all three apps' releases; the Mac's Debug build has its own (Plezy-macOS below).
-        PRODUCT_BUNDLE_IDENTIFIER: com.edde746.plezy
+        PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev
         INFOPLIST_FILE: Plezy/Shared/Info.plist
         # The one Info.plist goes through the C preprocessor, in traditional mode, where two slashes start no comment
         # (Sparkle's feed URL), and without the warning for each apostrophe in its comment, which C would read as an
@@ -87,7 +87,7 @@ targetTemplates:
         # PLEZY_TVOS, PLEZY_MACOS).
         INFOPLIST_PREPROCESS: YES
         INFOPLIST_OTHER_PREPROCESSOR_FLAGS: -traditional -Wno-invalid-pp-token
-        INFOPLIST_KEY_CFBundleDisplayName: Plezy
+        INFOPLIST_KEY_CFBundleDisplayName: Felzy Beta
         # The local network prompt's purpose (iPhone, iPad; the Mac from macOS 15): reaching a media server at home. This English text is the key's base value; the prompt shows i18n's app.localNetworkUsage in
         # the app's language, from the InfoPlist.strings the Kotlin phase below copies in.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Plezy connects to your media servers on your local network.
@@ -170,7 +170,7 @@ targetTemplates:
     type: bundle.ui-testing
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.edde746.plezy.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev.uitests
 
 targets:
   Plezy-iOS:
@@ -272,7 +272,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: PlezyTopShelf
-        PRODUCT_BUNDLE_IDENTIFIER: com.edde746.plezy.TopShelfExtension
+        PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev.TopShelfExtension
         INFOPLIST_FILE: TopShelf/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Plezy Top Shelf
         TARGETED_DEVICE_FAMILY: "3"
@@ -322,7 +322,7 @@ targets:
         # data on the same Mac. Debug builds (the UI tests') get their own ID and data; iPhone, iPad and Apple TV apps
         # keep theirs in their own containers on each device.
         Debug:
-          PRODUCT_BUNDLE_IDENTIFIER: com.edde746.plezy.dev
+          PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev
     scheme:
       testTargets: [Plezy-macOS-UITests]
 

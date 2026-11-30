@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.edde746.plezy.PlezyApplication
+import com.edde746.plezy.FelzyApplication
 import com.edde746.plezy.log.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +36,7 @@ import kotlin.time.Duration.Companion.seconds
  */
 internal class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val downloads = (applicationContext as PlezyApplication).downloads
+        val downloads = (applicationContext as FelzyApplication).downloads
         withContext(Dispatchers.Main) { downloads.ensureInstalled() }
         // After a process start the downloader reads its tasks first (milliseconds): give it a moment to have work.
         if (withTimeoutOrNull(START_GRACE) { downloads.active.first { it } } == null) return end(downloads)

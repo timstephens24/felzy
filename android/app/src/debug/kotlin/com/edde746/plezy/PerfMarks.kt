@@ -24,7 +24,7 @@ import com.edde746.plezy.ui.probe.PerfProbe
  * down (not a repeat) any of the app's activities received, read in front of the activity's own dispatch. The launch's
  * first `home.content` mark reports the activity fully drawn.
  */
-internal class PerfMarks(private val application: PlezyApplication) : PerfProbe, Application.ActivityLifecycleCallbacks {
+internal class PerfMarks(private val application: FelzyApplication) : PerfProbe, Application.ActivityLifecycleCallbacks {
     private class KeyPress(val time: Long, val code: Int)
 
     @Volatile private var lastKey: KeyPress? = null

@@ -109,11 +109,11 @@ class PlezyUITestCase: XCTestCase {
     /// Opens `url` in the running app under test through the system, as a link opened elsewhere (a browser, another
     /// app) reaches it: `XCUIApplication.open` launches the app again with it, which ends a dev session. On the Mac it
     /// goes to the running app's own bundle by path (the latest launched), since a Mac may have other builds registered
-    /// for the app's scheme; the tests run the Debug build, whose bundle ID on the Mac is com.edde746.plezy.dev
+    /// for the app's scheme; the tests run the Debug build, whose bundle ID on the Mac is com.timstephens24.felzy.dev
     /// (project.yml).
     func openFromOutside(_ url: URL) {
         #if os(macOS)
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.edde746.plezy.dev")
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.timstephens24.felzy.dev")
             .max { ($0.launchDate ?? .distantPast) < ($1.launchDate ?? .distantPast) }
         guard let bundle = running?.bundleURL else {
             return fail("no running app to send \(url.scheme ?? "the") link to")

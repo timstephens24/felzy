@@ -55,7 +55,7 @@ final class DisplayModeSwitch: NSObject {
     /// How long a switch waits for the window to finish entering full screen.
     private static let transitionTimeout: DispatchTimeInterval = .seconds(3)
 
-    private static let log = Logger(subsystem: "com.edde746.plezy", category: "display")
+    private static let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "display")
 
     /// Switches the display of `window()`'s window, read when a mode is set.
     init(window: @escaping () -> NSWindow?) {

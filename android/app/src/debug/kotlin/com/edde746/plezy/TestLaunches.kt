@@ -48,7 +48,7 @@ import org.json.JSONObject
  * Debug builds' launch extras, what the device test harness passes to `am start` ([LaunchExtras]), or null for a plain
  * launch (the product).
  */
-internal fun testLaunch(application: PlezyApplication, intent: Intent): TestLaunch? {
+internal fun testLaunch(application: FelzyApplication, intent: Intent): TestLaunch? {
     val extras = LaunchExtras.from(intent) ?: return null
     return DebugLaunch(application, extras)
 }
@@ -158,7 +158,7 @@ internal sealed interface Replay {
  * the process's network; with `devReplay` its HTTP is answered from the replay from the start ([replayRecording],
  * [replayRequests]).
  */
-private class DebugLaunch(private val application: PlezyApplication, private val extras: LaunchExtras) : TestLaunch {
+private class DebugLaunch(private val application: FelzyApplication, private val extras: LaunchExtras) : TestLaunch {
     private val scope = MainScope()
     private val report: TestReport? = if (extras.report) TestReport(application) else null
 

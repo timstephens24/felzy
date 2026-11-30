@@ -44,7 +44,7 @@ class MdblistAuthTest {
         assertEquals(mapOf("client_id" to "client-id", "scope" to "write"), request.form())
         // MDBList answers 400 to `application/x-www-form-urlencoded; charset=UTF-8`.
         assertEquals("application/x-www-form-urlencoded", request.contentType)
-        assertEquals("plezy/2", request.headers["User-Agent"])
+        assertEquals("felzy/1.0", request.headers["User-Agent"])
         assertEquals(
             DeviceCodeGrant("dev-code", "LPF9MQ3Q", "https://mdblist.com/oauth/device/", "https://mdblist.com/oauth/device/?user_code=LPF9MQ3Q", 1800, 5),
             grant,

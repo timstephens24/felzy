@@ -4,7 +4,7 @@ import Observation
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "player")
 
 /// Picture in picture on the Mac (PiP is native, not shared): the system's picture in picture window from
 /// PIP.framework's `PIPViewController`, private API declared in Plezy-Bridging-Header.h. This file is its only user,

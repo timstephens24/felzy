@@ -156,7 +156,7 @@ final class GamepadInput {
     #if os(macOS)
     /// The controllers' handler queue on the Mac, off the main queue: an open menu's tracking runs no main-queue work, so
     /// B would reach a menu only once it closed, then go back as well.
-    private static let handlerQueue = DispatchQueue(label: "com.edde746.plezy.gamepad")
+    private static let handlerQueue = DispatchQueue(label: "com.timstephens24.felzy.dev.gamepad")
 
     /// `work` on the main thread in the run loop's common modes, which an open menu's tracking runs too (`WindowBack`
     /// closes it on B). Called on the handler queue.

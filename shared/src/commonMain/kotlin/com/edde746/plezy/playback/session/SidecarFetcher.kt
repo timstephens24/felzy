@@ -44,7 +44,7 @@ class SidecarFetcher internal constructor(
     private val io: CoroutineDispatcher,
 ) {
     /** Fetches into the system's temporary directory (the app's cache directory on Android). */
-    constructor(http: HttpClient) : this(http, Path(SystemTemporaryDirectory, "plezy-subtitles"), SystemFileSystem, Dispatchers.IO)
+    constructor(http: HttpClient) : this(http, Path(SystemTemporaryDirectory, "felzy-subtitles"), SystemFileSystem, Dispatchers.IO)
 
     private val preparing = Mutex()
     private var prepared = false

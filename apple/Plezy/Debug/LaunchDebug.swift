@@ -10,7 +10,7 @@ import UIKit
 import AppKit
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "app")
+private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "app")
 
 extension LaunchOptions {
     /// The development options a Debug build reads (`parse`), the same on every platform (the dev module's
@@ -19,7 +19,7 @@ extension LaunchOptions {
     /// `--dev-discord` shows on the Mac, and while a session runs the link `felzy://dev-setting?<key>=<value>` (the spec
     /// percent-encoded as the query) applies a `--dev-setting` at once (`AppModel.followDevLink`).
     ///
-    /// Pass them after the app on the command line (`xcrun simctl launch booted com.edde746.plezy --dev …`, the Mac
+    /// Pass them after the app on the command line (`xcrun simctl launch booted com.timstephens24.felzy.dev --dev …`, the Mac
     /// binary's arguments, or a UI test's `launchArguments`). Other arguments are the system's (Xcode adds `-NS…` pairs)
     /// and are left alone; an unknown `--dev…` option fails the launch. On the Mac, AppKit takes unknown values for
     /// documents to open and then opens no window, unless `-NSTreatUnknownArgumentsAsOpen NO` comes first.
@@ -262,7 +262,7 @@ extension AppModel {
 }
 
 #if os(iOS) || os(tvOS)
-private let playerLog = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let playerLog = Logger(subsystem: "com.timstephens24.felzy.dev", category: "player")
 
 extension PlaybackAudioSession {
     /// A UI test's audio route change, which a simulator can't make (it has no headphones to plug in or out): the link

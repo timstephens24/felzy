@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "discord")
+private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "discord")
 
 /// Discord's Rich Presence on the Mac (`DiscordPresenceHost`), as the desktop app has it on Windows and Linux: the
 /// connection to the Discord app runs on a thread of its own, started at the first activity, so nothing the main thread

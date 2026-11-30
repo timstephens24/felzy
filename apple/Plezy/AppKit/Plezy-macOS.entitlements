@@ -6,7 +6,7 @@ under team G88U5B5783.
 
 - application-identifier, team-identifier, keychain-access-groups: KeychainSecretStore keeps the app's secrets in
   the data protection keychain, which on macOS needs the app's access group. These are restricted entitlements, so the
-  app must carry a Developer ID provisioning profile for com.edde746.plezy that grants them
+  app must carry a Developer ID provisioning profile for com.timstephens24.felzy.dev that grants them
   (Contents/embedded.provisionprofile, from the MACOS_PROVISIONING_PROFILE_BASE64 secret); without one macOS refuses
   to launch the app.
 - allow-jit, allow-unsigned-executable-memory: the exceptions for the embedded MPVKit (LuaJIT).
@@ -16,12 +16,12 @@ under team G88U5B5783.
 <plist version="1.0">
 <dict>
 	<key>com.apple.application-identifier</key>
-	<string>G88U5B5783.com.edde746.plezy</string>
+	<string>$(AppIdentifierPrefix)com.timstephens24.felzy.dev</string>
 	<key>com.apple.developer.team-identifier</key>
-	<string>G88U5B5783</string>
+	<string>$(DEVELOPMENT_TEAM)</string>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>G88U5B5783.com.edde746.plezy</string>
+		<string>$(AppIdentifierPrefix)com.timstephens24.felzy.dev</string>
 	</array>
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
