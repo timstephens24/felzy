@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -257,6 +259,7 @@ internal fun ComposeUiTest.player(
     playbackInfo: StateFlow<List<InfoSection>>? = null,
     onPlaybackInfoFrame: (Long) -> Unit = {},
     onControlsHeightChanged: (Double) -> Unit = {},
+    videoColor: Color? = null,
     state: () -> PlayerUiState,
 ) = setContent {
     val owner = remember {
@@ -271,7 +274,7 @@ internal fun ComposeUiTest.player(
     )
     CompositionLocalProvider(*locals.toTypedArray()) {
         PlezyTheme {
-            Box(Modifier.size(size)) {
+            Box(Modifier.size(size).then(videoColor?.let { Modifier.background(it) } ?: Modifier)) {
                 AdaptiveLayout(formFactor, Modifier.arrowKeyFocus()) {
                     OverlayHostBox {
                         PlayerScreen(

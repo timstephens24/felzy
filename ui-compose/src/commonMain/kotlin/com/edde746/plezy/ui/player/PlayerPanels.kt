@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -293,25 +294,28 @@ internal fun PromptButton(prompt: PlayerPrompt, focus: PlayerFocus, onCommand: (
         label = "prompt",
     )
     val upNext = prompt.kind == PromptKind.UP_NEXT
-    PlezyButton(
-        prompt.text,
-        onClick = { onCommand(prompt.command) },
-        modifier = modifier
-            .widthIn(max = if (tv) CornerTvWidth else CornerWidth)
-            .focusRequester(focus.prompt)
-            .semantics {
-                contentDescription = prompt.label
-                prompt.countdown?.let { stateDescription = it }
-            }
-            .layoutProbe(if (upNext) "player.upNext" else "player.skip"),
-        icon = if (upNext || prompt.command == PlayerCommand.NextEpisode) PlezyIcons.SkipNext else PlezyIcons.FastForward,
-        progress = if (countdown != null) fill else null,
-        trailingIcon = if (upNext && prompt.shuffled) PlezyIcons.Shuffle else null,
-        lead = prompt.lead,
-        // Up next's text is the episode's name (its code alone where it has none, which opens on a letter of the
-        // interface's own script in every language we ship); a skip's is ours.
-        contentText = upNext,
-    )
+    val dimens = LocalPlezyDimens.current
+    CompositionLocalProvider(LocalPlezyDimens provides if (tv && !upNext) dimens.copy(controlHeight = 40.dp) else dimens) {
+        PlezyButton(
+            prompt.text,
+            onClick = { onCommand(prompt.command) },
+            modifier = modifier
+                .widthIn(max = if (tv) CornerTvWidth else CornerWidth)
+                .focusRequester(focus.prompt)
+                .semantics {
+                    contentDescription = prompt.label
+                    prompt.countdown?.let { stateDescription = it }
+                }
+                .layoutProbe(if (upNext) "player.upNext" else "player.skip"),
+            icon = if (upNext || prompt.command == PlayerCommand.NextEpisode) PlezyIcons.SkipNext else PlezyIcons.FastForward,
+            progress = if (countdown != null) fill else null,
+            trailingIcon = if (upNext && prompt.shuffled) PlezyIcons.Shuffle else null,
+            lead = prompt.lead,
+            // Up next's text is the episode's name (its code alone where it has none, which opens on a letter of the
+            // interface's own script in every language we ship); a skip's is ours.
+            contentText = upNext,
+        )
+    }
 }
 
 /** How often the store steps a prompt's countdown: the fill moves on between its steps over this long. */

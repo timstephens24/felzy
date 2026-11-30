@@ -37,6 +37,15 @@ class MediaCardsTest {
     }
 
     @Test
+    fun spotlightFactsMatchDetailFormattingWithoutRepeatingTheYearOrGenericRating() {
+        val movie = item("m", MediaKind.MOVIE).copy(year = 2017, contentRating = "PG-13", durationMs = 5_700_000, genres = listOf("Western", "Fantasy"))
+        val facts = movie.toCardUi(null).spotlightMetadata.orEmpty()
+        assertEquals(listOf("2017", "PG-13", "1 h 35 min", "Western", "Fantasy"), facts)
+        val episode = item("e", MediaKind.EPISODE).copy(parentIndex = 3, index = 7, durationMs = 2_700_000)
+        assertEquals("S3 E7", episode.toCardUi(null).spotlightMetadata?.first())
+    }
+
+    @Test
     fun musicCardsShowNoWatchedMarkOrUnwatchedCount() {
         for (kind in listOf(MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.TRACK)) {
             assertEquals(false, item("a", kind).copy(viewCount = 1, leafCount = 4, viewedLeafCount = 4).toCardUi(null).watched, "$kind")

@@ -1,5 +1,6 @@
 package com.edde746.plezy.presentation.browse
 
+import com.edde746.plezy.model.MediaRatingSource
 import com.edde746.plezy.image.Artwork
 import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.navigation.Route
@@ -34,6 +35,9 @@ data class MediaCardUi(
     val summary: String? = null,
     /** The hero's and spotlight's metadata line ("TV Show • ★ 8.4 • TV-MA • 2019"). */
     val metadata: String? = null,
+    /** Detail-style facts for server media. Null retains the catalog's own metadata. */
+    val spotlightMetadata: List<String>? = null,
+    val spotlightRatings: List<MediaRatingSource> = emptyList(),
     /** Watched: the check badge. */
     val watched: Boolean = false,
     /** The playback progress, 0–1, while it is partly watched: the bar at the artwork's foot. */

@@ -75,6 +75,7 @@ import com.edde746.plezy.presentation.detail.InfoRowUi
 import com.edde746.plezy.presentation.detail.MediaDetailStore
 import com.edde746.plezy.presentation.detail.MediaDetailUiState
 import com.edde746.plezy.presentation.detail.SectionLoad
+import com.edde746.plezy.model.MediaRatingSource
 import com.edde746.plezy.presentation.ratings.GenericRatingIcon
 import com.edde746.plezy.presentation.ratings.inlineRatingBadges
 import com.edde746.plezy.presentation.ratings.ratingsSemanticLabel
@@ -190,7 +191,13 @@ private const val MAX_GENRES = 3
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RatingsRow(hero: DetailHeroUi, centred: Boolean, tv: Boolean = false) {
-    val badges = remember(hero.ratings) { inlineRatingBadges(hero.ratings) }
+    RatingSourcesRow(hero.ratings, centred, tv)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RatingSourcesRow(ratings: List<MediaRatingSource>, centred: Boolean, tv: Boolean = false) {
+    val badges = remember(ratings) { inlineRatingBadges(ratings) }
     if (badges.isEmpty()) return
     val text = if (tv) {
         MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -198,7 +205,7 @@ internal fun RatingsRow(hero: DetailHeroUi, centred: Boolean, tv: Boolean = fals
         MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     }
     val mark = if (tv) 20.dp else 16.dp
-    val label = remember(hero.ratings) { ratingsSemanticLabel(hero.ratings) }
+    val label = remember(ratings) { ratingsSemanticLabel(ratings) }
     Box(Modifier.fillMaxWidth(), contentAlignment = if (centred) Alignment.Center else Alignment.CenterStart) {
         FlowRow(
             Modifier.layoutProbe("ratings.strip", reportsFocus = false).clearAndSetSemantics { contentDescription = label },

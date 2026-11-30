@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -44,7 +45,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class PlayerTransportTest {
     private val transport = listOf(
-        "player.previous", "player.previousChapter", "player.rewind", "player.playPause", "player.fastForward", "player.nextChapter", "player.next",
+        "player.previous", "player.previousChapter", "player.rewind", "player.stop", "player.playPause", "player.fastForward", "player.nextChapter", "player.next",
     )
     private val commands = mutableListOf<PlayerCommand>()
 
@@ -61,7 +62,7 @@ class PlayerTransportTest {
         val lefts = transport.map { probe.bounds.getValue(it).left }
         assertEquals(lefts.sorted(), lefts, "the transport's buttons from left to right")
 
-        repeat(3) { press(Key.DirectionLeft) }
+        repeat(4) { press(Key.DirectionLeft) }
         val walked = mutableListOf<String?>(runOnIdle { probe.focused })
         repeat(transport.size - 1) {
             press(Key.DirectionRight)
@@ -72,6 +73,30 @@ class PlayerTransportTest {
         runOnIdle { assertEquals("player.options", probe.focused) }
     }
 
+    @Test
+    fun pausedTvControlsLeaveThePictureClearAtBothEdges() = runComposeUiTest {
+        val picture = Color(0xFF386DB2)
+        player(FormFactor.TV, videoColor = picture) { testPlayerState().copy(paused = true) }
+        val pixels = onRoot().captureToImage().toPixelMap()
+        val x = with(density) { 480.dp.toPx().roundToInt() }
+        for (y in listOf(4.dp, 536.dp)) {
+            val actual = pixels[x, with(density) { y.toPx().roundToInt() }]
+            assertTrue(abs(actual.red - picture.red) < 0.01f && abs(actual.green - picture.green) < 0.01f && abs(actual.blue - picture.blue) < 0.01f,
+                "the picture stays clear at $y: $actual")
+        }
+    }
+
+    @Test
+    fun stopIsImmediatelyLeftOfPlayAndClosesThroughNormalTeardown() = runComposeUiTest {
+        val probe = PlayerProbe()
+        player(FormFactor.TV, probe = probe, onCommand = { commands += it }) { testPlayerState().copy(paused = true) }
+        runOnIdle {
+            assertTrue(probe.bounds.getValue("player.stop").right <= probe.bounds.getValue("player.playPause").left)
+        }
+        onNodeWithContentDescription(T.music.stopPlayback).performClick()
+        runOnIdle { assertEquals(PlayerCommand.Close, commands.last()) }
+    }
+
     /**
      * On the first episode Previous is there but off, drawn at half its brightness, and a press does nothing; on the last
      * Next is. The one that is on plays its episode.
@@ -79,7 +104,7 @@ class PlayerTransportTest {
     @Test
     fun previousIsOffOnTheFirstEpisodeAndNextOnTheLast() = runComposeUiTest {
         var state by mutableStateOf(testPlayerState(episodes = EpisodeButtons(previous = false, next = true)))
-        player(FormFactor.TV, onCommand = { commands += it }) { state }
+        player(FormFactor.TV, onCommand = { commands += it }, videoColor = Color.Black) { state }
         onNodeWithContentDescription(T.videoControls.previousButton).assertIsNotEnabled()
         onNodeWithContentDescription(T.videoControls.nextButton).assertIsEnabled()
         val faint = brightest(T.videoControls.previousButton)

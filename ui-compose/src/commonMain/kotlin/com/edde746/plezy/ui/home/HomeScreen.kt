@@ -29,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.edde746.plezy.ui.image.RemoteImage
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
+import com.edde746.plezy.ui.detail.RatingSourcesRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -213,6 +215,15 @@ internal fun HomeContent(
     val showsBackdrop = layout.formFactor == FormFactor.TV || layout.widthClass == WidthClass.EXPANDED
     // The focused card's id, not a copy of it: the backdrop shows its latest copy ([backdropCard]).
     var focusedCard by remember { mutableStateOf<String?>(null) }
+    var focusedShelf by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(focusedShelf) {
+        if (appearance.tv) focusedShelf?.let { index ->
+            // Let the poster's own bring-into-view finish, then align its whole shelf,
+            // including the heading and focus growth, below the fixed spotlight.
+            withFrameNanos { }
+            list.animateScrollToItem(index)
+        }
+    }
     // Whether a key has reached Home since it opened (kept while a screen pushed over it shows).
     var keyed by rememberSaveable { mutableStateOf(false) }
     val continueWatching = state.continueWatching
@@ -252,7 +263,7 @@ internal fun HomeContent(
                 HubRow(
                     hub,
                     appearance,
-                    navigation.item(index),
+                    navigation.item(index).onFocusChanged { if (it.hasFocus) focusedShelf = index },
                     cardModifier = { cardModifier(hub, it) },
                     seeAllModifier = Modifier.rememberFocus(memory, "seeAll:${hub.id}"),
                     onCardClick = { actions.open(hub, it) },
@@ -335,16 +346,17 @@ internal fun HomeSpotlight(card: () -> MediaCardUi?, modifier: Modifier = Modifi
     }
     BoxWithConstraints(modifier.padding(horizontal = LocalPlezyDimens.current.screenPadding, vertical = 16.dp)
         .layoutProbe("home.spotlight", reportsFocus = false)) {
-        val logoHeight = (maxHeight * 0.32f).coerceIn(40.dp, 72.dp)
-        val summaryLines = if (maxHeight < 190.dp) 2 else 3
+        val logoHeight = (maxHeight * 0.28f).coerceIn(40.dp, 64.dp)
+        val summaryLines = if (maxHeight < 190.dp) 1 else 2
         Column(Modifier.fillMaxWidth(0.7f).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (item?.logo != null) {
                 RemoteImage(item.logo, null, Modifier.fillMaxWidth(0.65f).height(logoHeight),
                     contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, fallback = title)
             } else title()
-            val metadata = listOfNotNull(item?.caption?.takeIf { it.isNotBlank() }, item?.metadata?.takeIf { it.isNotBlank() }).distinct().joinToString(" · ")
+            val metadata = item?.spotlightMetadata?.joinToString(" · ") ?: item?.metadata.orEmpty()
             if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = PlezyColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            item?.let { RatingSourcesRow(it.spotlightRatings, centred = false) }
             item?.summary?.takeIf { !item.blurred && it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = PlezyColors.TextMuted,
                     maxLines = summaryLines, overflow = TextOverflow.Ellipsis)

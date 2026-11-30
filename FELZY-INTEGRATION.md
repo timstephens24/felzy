@@ -171,3 +171,23 @@ The developer team is intentionally unset for the owner to supply in Xcode.
 Native Apple target/framework names remain unchanged. iOS compilation, signing
 and device checks have not been run from this Windows checkout. The Android TV
 Compose interface and rooted Cube playback path are not SwiftUI/iOS ports.
+
+
+## TV Home and playback overlay polish
+
+Home aligns the whole focused shelf below its fixed spotlight when changing rows,
+so returning to Continue Watching restores its heading and focus-growth space.
+Server-media spotlight facts use the detail header's metadata formatter, followed
+by the same rating badge renderer. This removes the repeated year and generic
+combined rating line; available facts and ratings still depend on the server's
+shelf response, without adding a detail request for every focus move.
+
+The TV playback controls no longer paint the dark edge overlay. TV control sizes
+are slightly smaller, and Skip Intro uses a shorter pill. A Stop button immediately
+left of Play/Pause sends the existing Close command, preserving normal playback
+and native FEL teardown. Initial focus stays on Play/Pause. Phone/desktop overlay
+shading and transport layouts are unchanged.
+
+Rendered regression checks cover returning up through shelves, remote transport
+order, Stop, prompt focus/placement and clear TV overlay pixels. Android compilation
+is checked without assembling an APK. On-Cube visual checks remain necessary.

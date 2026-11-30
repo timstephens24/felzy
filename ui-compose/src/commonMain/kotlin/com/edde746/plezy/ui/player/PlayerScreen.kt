@@ -549,7 +549,7 @@ private fun BoxScope.PlayerOverlays(
     val overError = state.error != null
     AnimatedVisibility(state.controlsVisible, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().then(underMenu)) {
-            if (!overError) {
+            if (!overError && LocalWindowLayout.current.formFactor != FormFactor.TV) {
                 val titleBottom = topReach?.let { it.bottom + videoTop.toFloat() } ?: 0f
                 Box(Modifier.fillMaxSize().beyond(videoInsets).scrim(state.hdrPicture, titleBottom))
             }

@@ -1272,7 +1272,7 @@ class MediaDetailStore(
         }
         return hero(shown).copy(
             episodeTitle = episode.title,
-            metadata = metadataParts(episode),
+            metadata = detailMetadataParts(episode),
             summary = summary,
             qualityLabels = mediaQualityLabels(episode),
             sizeLabel = mediaSizeLabel(episode),
@@ -1302,7 +1302,7 @@ class MediaDetailStore(
             backdrops = backdrops(shown),
             poster = art(shown.thumbPath, ImageKind.POSTER),
             tagline = shown.tagline?.takeIf { it.isNotBlank() },
-            metadata = metadataParts(shown),
+            metadata = detailMetadataParts(shown),
             genres = shown.genres.orEmpty(),
             summary = shown.summary?.takeIf { it.isNotBlank() },
             qualityLabels = mediaQualityLabels(shown),
@@ -1347,12 +1347,6 @@ class MediaDetailStore(
     }
 
     /** "S1 E4", the air date (episodes) or year, the certification and the running time. */
-    private fun metadataParts(shown: MediaItem): List<String> = listOfNotNull(
-        if (shown.kind == MediaKind.EPISODE && shown.parentIndex != null && shown.index != null) "S${shown.parentIndex} E${shown.index}" else null,
-        if (shown.kind == MediaKind.EPISODE) shown.originallyAvailableAt?.let { formatDate(it, DateLength.MEDIUM) } else shown.year?.toString(),
-        formatContentRating(shown.contentRating).takeIf { it.isNotEmpty() },
-        shown.durationMs?.takeIf { it > 0 && shown.kind != MediaKind.SHOW }?.let(::formatDurationTextual),
-    )
 
     private fun infoRows(shown: MediaItem): List<InfoRowUi> {
         val directors = shown.directors.orEmpty()

@@ -17,7 +17,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.edde746.plezy.model.MediaRatingSource
+import com.edde746.plezy.presentation.ratings.ratingsSemanticLabel
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -153,6 +157,20 @@ class HomeFocusTest {
         onNodeWithText("Summary for Bravo").assertIsDisplayed()
         onNodeWithText("Summary for Alpha").assertDoesNotExist()
     }
+    @Test
+    fun spotlightUsesDetailFactsAndRatingBadgesInsteadOfTheGenericSummary() = runComposeUiTest {
+        val ratings = listOf(MediaRatingSource("imdb", 7.4))
+        recent = recent.copy(items = recent.items.map {
+            it.copy(caption = "2017", metadata = "Movie · ★ 3.7 · PG-13 · 2017",
+                spotlightMetadata = listOf("2017", "PG-13", "1 h 35 min", "Fantasy"), spotlightRatings = ratings)
+        })
+        home()
+        mainClock.advanceTimeBy(BACKDROP_SETTLE_MS + 100)
+        onNodeWithText("2017 · PG-13 · 1 h 35 min · Fantasy").assertIsDisplayed()
+        onNodeWithContentDescription(ratingsSemanticLabel(ratings)).assertIsDisplayed()
+        onNodeWithText("Movie · ★ 3.7 · PG-13 · 2017").assertDoesNotExist()
+    }
+
     /** Continue Watching and Recently Added are adjacent shelves on TV. */
     @Test
     fun downFromContinueWatchingReachesRecentlyAddedWithoutAButtonRow() = runComposeUiTest {
@@ -163,6 +181,24 @@ class HomeFocusTest {
         onNode(card("Alpha")).assertIsFocused()
         onNodeWithText(LIVE_TV).assertDoesNotExist()
     }
+    @Test
+    fun returningUpToContinueWatchingRestoresItsHeadingAndWholePoster() = runComposeUiTest {
+        continueWatching = hub(CONTINUE_WATCHING, "Continue Watching", "Resume")
+        home()
+        repeat(3) {
+            key(Key.DirectionDown)
+            onNode(card("Alpha")).assertIsFocused()
+            key(Key.DirectionUp)
+            onNode(card("Resume")).assertIsFocused()
+            val viewport = onRoot().getBoundsInRoot()
+            val heading = onNodeWithText("Continue Watching").getBoundsInRoot()
+            val poster = onNode(card("Resume")).getBoundsInRoot()
+            assertEquals(onNodeWithText("Continue Watching").getUnclippedBoundsInRoot(), heading, "the whole heading is visible")
+            assertTrue(poster.top >= heading.bottom, "the focused poster starts below its heading")
+            assertTrue(poster.bottom <= viewport.bottom, "the focused poster is not cut off")
+        }
+    }
+
     /** A hub with more ends in View All, which the remote reaches as the row's last card and which opens the hub. */
     @Test
     fun theViewAllCardEndsAHubWithMoreAndOpensIt() = runComposeUiTest {
