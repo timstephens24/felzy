@@ -107,6 +107,9 @@
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "pressBackAgainToExit": "Press back again to exit",
+    "exitConfirmationTitle": "Are you sure you want to exit Felzy?",
+    "exitConfirm": "Yes, Exit",
+    "exitCancel": "No, Keep Watching",
     "ratingSource": {
       "critic": "Critics",
       "audience": "Audience",

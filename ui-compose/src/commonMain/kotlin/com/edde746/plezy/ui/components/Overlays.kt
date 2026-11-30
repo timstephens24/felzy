@@ -75,6 +75,8 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -497,12 +499,15 @@ fun ModalOverlay(
     maxWidth: Dp = 560.dp,
     dismissOnScrim: Boolean = true,
     padded: Boolean = true,
+    centeredOnTv: Boolean = false,
+    cardColor: Color = PlezyColors.Surface,
+    cardShape: Shape = MaterialTheme.shapes.extraLarge,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val host = LocalOverlayHost.current
     // Opening: the element that has focus now, before anything in the dialog takes it, is where it goes back to.
     val focus = remember { DialogFocus(host?.opener()) }
-    HostedOverlay { isTop, pass -> OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, focus, isTop, pass, content) }
+    HostedOverlay { isTop, pass -> OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, centeredOnTv, cardColor, cardShape, focus, isTop, pass, content) }
     DisposableEffect(host) {
         onDispose {
             focus.closed = true
@@ -529,6 +534,9 @@ private fun OverlayCard(
     maxWidth: Dp,
     dismissOnScrim: Boolean,
     padded: Boolean,
+    centeredOnTv: Boolean,
+    cardColor: Color,
+    cardShape: Shape,
     focus: DialogFocus,
     isTop: () -> Boolean,
     pass: OverlayPass,
@@ -536,8 +544,8 @@ private fun OverlayCard(
 ) {
     val cardFocus = remember { FocusRequester() }
     SystemBackHandler(onBack = onDismiss)
-    // On TV no card in the middle: the sheet's panel along the right edge.
-    val docked = LocalWindowLayout.current.formFactor == FormFactor.TV
+    // TV sheets dock by default; a small confirmation can opt into a centered card.
+    val docked = LocalWindowLayout.current.formFactor == FormFactor.TV && !centeredOnTv
     Box(
         Modifier
             .fillMaxSize()
@@ -566,7 +574,7 @@ private fun OverlayCard(
                 .focusRequester(cardFocus)
                 .focusProperties { onExit = { if (!focus.closed) cancelFocusChange() } }
                 .focusGroup()
-                .background(PlezyColors.Surface, if (docked) RectangleShape else MaterialTheme.shapes.extraLarge)
+                .background(cardColor, if (docked) RectangleShape else cardShape)
                 .then(fit.modifier(padding)),
             verticalArrangement = fit.arrangement,
         ) {

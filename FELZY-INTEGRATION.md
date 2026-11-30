@@ -136,3 +136,9 @@ labels and episode views. Both card titles and episode captions scroll after
 1.5 seconds, only when needed, and return to static truncated text after focus
 leaves. The font-size option no longer gates scrolling. A rendered motion test
 checks both shelf text lines, stable card dimensions and stopping on focus loss.
+
+TV root Back now opens a centered exit confirmation over the dimmed app, with
+“Are you sure you want to exit Felzy?”, “Yes, Exit” and “No, Keep Watching”.
+The exit button starts focused, matching the reference. Back or cancel dismisses
+without exiting. The timed double-Back prompt is disarmed when the dialog opens;
+the dialog does not expire. Non-TV behavior is unchanged.

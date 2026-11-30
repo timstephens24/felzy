@@ -70,7 +70,6 @@ import com.edde746.plezy.model.ServerId
 import com.edde746.plezy.presentation.navigation.BackStackLayout
 import com.edde746.plezy.presentation.navigation.PlezyNavigator
 import com.edde746.plezy.presentation.navigation.Route
-import com.edde746.plezy.presentation.navigation.ShellBack
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.presentation.theme.Palette
@@ -313,6 +312,7 @@ private fun accountGate(backStack: List<Route>): Boolean = backStack.first().let
  */
 @Composable
 private fun AccountShell(app: AppSession) {
+    val appBack = rememberAppBack(app)
     val platform = LocalPlezyPlatform.current
     val backStack by app.navigator.backStack.collectAsState()
     val shell by app.shell.state.collectAsState()
@@ -321,7 +321,7 @@ private fun AccountShell(app: AppSession) {
     val backKeys = Modifier.backOnKeyUp(escapeIsBack = { tv || backStack.size > 1 }, onEscape = { platform.setFullscreen(false) })
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(backKeys)) {
         SystemBackHandler {
-            if (backStack.size > 1) app.navigator.back() else if (app.shell.back() == ShellBack.EXIT) platform.exit()
+            if (backStack.size > 1) app.navigator.back() else appBack()
         }
         val top = backStack.last()
         androidx.compose.runtime.key(top) { RouteContent(app, top) }
@@ -332,6 +332,7 @@ private fun AccountShell(app: AppSession) {
 
 @Composable
 private fun ChromeContent(app: AppSession) {
+    val appBack = rememberAppBack(app)
     val navigator = app.navigator
     val platform = LocalPlezyPlatform.current
     val stacks by navigator.stacks.collectAsState()
@@ -388,7 +389,7 @@ private fun ChromeContent(app: AppSession) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
         // The navigation container hands Back on only at a stack's root.
         SystemBackHandler(enabled = backStack.size == 1) {
-            if (app.shell.back() == ShellBack.EXIT) platform.exit()
+            appBack()
         }
         val watchToolbar by app.watchToolbar.collectAsState()
         val serverTasks by app.serverTasks.state.collectAsState()

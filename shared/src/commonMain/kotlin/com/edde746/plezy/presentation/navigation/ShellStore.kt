@@ -195,6 +195,12 @@ class ShellStore(
         }
     }
 
+    /** A TV confirmation dialog takes over from the timed double-Back prompt. */
+    fun dismissExitPrompt() {
+        disarmExit()
+        publish()
+    }
+
     fun close() {
         scope.cancel()
     }
