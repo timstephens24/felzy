@@ -131,12 +131,7 @@ fun SettingsScreen(app: AppSession, route: Route, modifier: Modifier = Modifier)
         else -> return
     }
     val arg = (route as? Route.SettingsPage)?.arg
-    SettingsContainer(modifier, background = {
-        val home = remember { app.home(Route.Home) }
-        val homeState = home?.state?.collectAsState()?.value
-        val card by rememberUpdatedState(homeState?.rows?.firstOrNull()?.items?.firstOrNull())
-        Backdrop { card }
-    }) {
+    SettingsContainer(app, modifier) {
         SettingsSplit(app, route) {
             when (page) {
                 SettingsPageId.HUB, SettingsPageId.GENERAL, SettingsPageId.APPEARANCE, SettingsPageId.VIDEO_PLAYBACK,
@@ -156,6 +151,17 @@ fun SettingsScreen(app: AppSession, route: Route, modifier: Modifier = Modifier)
         // The hub's Log out asks first through the profile menu's confirmation, which a phone (no profile button) shows here.
         if (page == SettingsPageId.HUB && LocalWindowLayout.current.navigation == NavigationKind.BAR) UserMenuNotices(app)
     }
+}
+
+/** Shared settings presentation for sections implemented outside the settings row renderer. */
+@Composable
+internal fun SettingsContainer(app: AppSession, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SettingsContainer(modifier, background = {
+        val home = remember { app.home(Route.Home) }
+        val homeState = home?.state?.collectAsState()?.value
+        val card by rememberUpdatedState(homeState?.rows?.firstOrNull()?.items?.firstOrNull())
+        Backdrop { card }
+    }, content = content)
 }
 
 /** TV settings keep a compact panel beside the navigation, leaving Home artwork visible. */

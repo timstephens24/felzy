@@ -133,28 +133,30 @@ class ManageLibrariesPaneTest {
     }
 
     @Test
-    fun onTvTheArrowsMoveALibrary() = runComposeUiTest {
-        setContent { TvFrame { pane() } }
-        onAllNodesWithText(T.libraries.moveDown).assertCountEquals(0)
-        onNode(hasContentDescription(T.libraries.moveDownNamed(isolate("Movies")))).performClick()
+    fun tvLibrariesAreSingleRowsWithMovementActionsInTheirSelectionPage() = runComposeUiTest {
+        setContent { TvFrame { SettingsContainer { pane() } } }
+        onAllNodes(hasContentDescription(T.libraries.moveDownNamed(isolate("Movies")))).assertCountEquals(0)
+        onNode(hasText("Movies") and hasClickAction()).performClick()
+        onNodeWithText(T.libraries.moveDown).performClick()
         waitForIdle()
         assertEquals(listOf(SHARED, OWNED), state.libraries)
-        onNode(hasContentDescription(T.libraries.moveUpNamed(isolate("Movies")))).performClick()
+        onNode(hasText("Movies") and hasClickAction()).performClick()
+        onNodeWithText(T.libraries.moveUp).performClick()
         waitForIdle()
         assertEquals(listOf(OWNED, SHARED), state.libraries)
     }
 
     @Test
-    fun tvVisibilityButtonFollowsTheMovementButtons() = runComposeUiTest {
-        setContent { TvFrame { pane() } }
-        val down = onNode(hasContentDescription(T.libraries.moveDownNamed(isolate("Movies"))))
-        assertTrue(visibility("Movies").getUnclippedBoundsInRoot().left > down.getUnclippedBoundsInRoot().right)
-        onNode(hasText("Movies") and hasClickAction() and !isToggleable()).requestFocus()
-            .performKeyInput { pressKey(Key.DirectionRight) }
-        down.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        visibility("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+    fun tvLibraryVisibilityIsAnActionInItsSelectionPage() = runComposeUiTest {
+        setContent { TvFrame { SettingsContainer { pane() } } }
+        onNode(hasText("Movies") and hasClickAction()).performClick()
+        onNodeWithText(T.libraries.hideLibrary(isolate("Movies"))).performClick()
         waitForIdle()
         assertEquals(setOf(OWNED.globalKey), state.hiddenKeys)
+        onNode(hasText("Movies") and hasClickAction()).performClick()
+        onNodeWithText(T.libraries.showLibrary(isolate("Movies"))).performClick()
+        waitForIdle()
+        assertTrue(state.hiddenKeys.isEmpty())
     }
 
     @Composable

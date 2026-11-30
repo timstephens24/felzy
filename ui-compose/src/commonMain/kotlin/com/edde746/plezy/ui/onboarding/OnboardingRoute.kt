@@ -1,5 +1,8 @@
 package com.edde746.plezy.ui.onboarding
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.edde746.plezy.ui.settings.SettingsContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.edde746.plezy.app.AppSession
@@ -12,7 +15,16 @@ import com.edde746.plezy.ui.settings.SettingsSplit
  * Settings, they show beside its list on wide windows ([SettingsSplit]).
  */
 @Composable
-fun OnboardingRoute(app: AppSession, route: Route) = SettingsSplit(app, route) {
+fun OnboardingRoute(app: AppSession, route: Route) {
+    val stack by app.navigator.backStack.collectAsState()
+    val connectionPage = route is Route.AddConnection || route is Route.AddPlexAccount || route is Route.AddMediaBrowser || route is Route.EditConnection || route is Route.BorrowConnection
+    if (stack.firstOrNull() == Route.Settings && connectionPage) {
+        SettingsContainer(app) { OnboardingContent(app, route) }
+    } else OnboardingContent(app, route)
+}
+
+@Composable
+private fun OnboardingContent(app: AppSession, route: Route) = SettingsSplit(app, route) {
     val navigator = app.navigator
     val back: () -> Unit = { navigator.back() }
     when (route) {

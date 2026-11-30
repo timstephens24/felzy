@@ -268,3 +268,15 @@ Other TV sheets and dialog panels use the compact movie-menu style. The settings
 panel has extra clearance from the sidebar focus pill. Home and Library density
 controls use a 32 dp slider, a 20 dp thumb and an 8 dp track, with redundant end
 labels omitted on TV. These layout changes do not alter the poster-size levels.
+
+
+Manage Libraries now presents each library as one TV settings row. Selecting it
+opens move, visibility and server actions in the same panel instead of putting
+several controls alongside the name. Services, its service settings and connection
+pages opened from Settings use the same compact panel. Off switches use the
+inverse light/dark colors of on switches rather than gray tracks.
+
+Ask for profile on app open applies at cold startup only. Returning from a
+screensaver, another app or picture in picture preserves the current profile;
+stale content refresh still runs after a long absence. Cold-start profile and
+PIN handling are unchanged.

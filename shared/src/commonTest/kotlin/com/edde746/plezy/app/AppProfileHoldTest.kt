@@ -17,8 +17,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * With "ask for a profile on open", a return to the app shows the picker over an open player, which stays paused until
- * a profile is chosen; a backgrounding spent in picture in picture asks for none.
+ * "Ask for a profile on open" applies at boot, not when returning from a screensaver or another app.
  */
 class AppProfileHoldTest {
     private class App(val session: AppSession, val platform: FakeAppPlatform, val graph: AppGraph) {
@@ -53,31 +52,12 @@ class AppProfileHoldTest {
     }
 
     @Test
-    fun `the profile picker over a playing video holds it paused until a profile is chosen`() = runTest {
+    fun `returning from the screensaver keeps the profile without reopening the picker`() = runTest {
         val app = app()
         away(app)
-        assertTrue(app.pickerShown, "the picker shows over the player")
-        assertTrue(app.engine.state.paused, "the return didn't start the video: ${app.engine.pauses}")
-
-        app.store.dispatch(PlayerCommand.Play)
-        app.store.dispatch(PlayerCommand.TogglePause)
-        app.store.dispatch(PlayerCommand.SystemResume)
-        runCurrent()
-        assertTrue(app.engine.state.paused, "no press starts it under the picker")
-
-        // Audio focus back: the engine starts by itself.
-        app.engine.report { it.copy(paused = false) }
-        runCurrent()
-        assertTrue(app.engine.state.paused, "a start from outside pauses again")
-
-        app.session.onboarding.profileChosen(Route.ProfilePicker(required = true))
-        runCurrent()
         assertFalse(app.pickerShown)
-        assertTrue(app.engine.state.paused, "the same profile chosen, it stays paused")
-
-        app.store.dispatch(PlayerCommand.Play)
-        runCurrent()
-        assertEquals(false, app.engine.pauses.last(), "the viewer plays it again")
+        away(app)
+        assertFalse(app.pickerShown, "repeated returns are not fresh launches")
         app.session.close()
     }
 
@@ -91,7 +71,7 @@ class AppProfileHoldTest {
 
         app.store.onPictureInPictureChanged(false)
         away(app)
-        assertTrue(app.pickerShown, "a backgrounding out of picture in picture asks again")
+        assertFalse(app.pickerShown, "leaving picture in picture is still not a fresh launch")
         app.session.close()
     }
 

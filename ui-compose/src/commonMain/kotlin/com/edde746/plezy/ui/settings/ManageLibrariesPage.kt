@@ -23,6 +23,9 @@ import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.components.ConfirmDialog
 import com.edde746.plezy.ui.components.EmptyState
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.ui.components.LocalCompactGroupRows
+import com.edde746.plezy.ui.components.ItemMenu
+import com.edde746.plezy.ui.components.Chevron
 import com.edde746.plezy.ui.components.GroupRow
 import com.edde746.plezy.ui.components.GroupGap
 import com.edde746.plezy.ui.components.ItemMenuEntry
@@ -160,6 +163,25 @@ private fun LibraryRow(
             ItemMenuEntry(action.label, action.name.lowercase(), destructive = action.destructive, icon = adminIcon(action)) { onAsk(action) }
         },
     )
+    if (LocalCompactGroupRows.current) {
+        var menu by remember { mutableStateOf(false) }
+        GroupRow(
+            library.title, { menu = true },
+            Modifier.rememberFocus(memory, key).layoutProbe(probe), shape = shape,
+            subtitle = server,
+            icon = if (shown) PlezyIcons.VisibilityOutlined else PlezyIcons.VisibilityOff,
+            trailing = { Chevron() },
+        )
+        ItemMenu(menu, { menu = false },
+            listOfNotNull(actions.moveUp.takeIf { actions.canMoveUp }, actions.moveDown.takeIf { actions.canMoveDown }) +
+                ItemMenuEntry(
+                    if (shown) T.libraries.hideLibrary(name) else T.libraries.showLibrary(name), "visibility",
+                    icon = if (shown) PlezyIcons.VisibilityOff else PlezyIcons.VisibilityOutlined,
+                ) { onHidden(key, shown) } + actions.more,
+            probe = "$probe.menu", title = library.title, media = true, contentTitle = true,
+        )
+        return
+    }
     OrderedRow(
         actions = actions,
         title = library.title,

@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.widthIn
 import com.edde746.plezy.ui.settings.SettingsItem
 import com.edde746.plezy.ui.settings.SettingsList
 import com.edde746.plezy.ui.settings.SettingsPageFrame
+import com.edde746.plezy.ui.settings.SettingsContainer
 import com.edde746.plezy.ui.settings.SettingsSplit
 import com.edde746.plezy.ui.settings.SettingsToasts
 import com.edde746.plezy.ui.settings.settingsGroup
@@ -106,7 +107,9 @@ fun SeerrConnectScreen(app: AppSession, modifier: Modifier = Modifier) {
             cancelQuickConnect = store::cancelQuickConnect,
         )
     }
-    SettingsSplit(app, Route.SeerrConnect) { SeerrConnectContent(state, intents, onBack = { app.navigator.back() }, modifier) }
+    SettingsContainer(app) {
+        SettingsSplit(app, Route.SeerrConnect) { SeerrConnectContent(state, intents, onBack = { app.navigator.back() }, modifier) }
+    }
 }
 
 /**
@@ -297,32 +300,34 @@ fun SeerrSettingsScreen(app: AppSession, modifier: Modifier = Modifier) {
     LaunchedEffect(state.closed) { if (state.closed) app.navigator.back() }
     val first = remember { FocusRequester() }
     val list = rememberLazyListState()
-    SettingsSplit(app, Route.SeerrSettings) {
-        SettingsPageFrame(state.title, app, hub = false, toasts = remember { SettingsToasts() }, modifier = modifier.layoutProbe("seerr.settings", reportsFocus = false), scrolled = { list.canScrollBackward }) {
-            SettingsList(state = list) {
-                settingsGroup(
-                    "account",
-                    null,
-                    listOf(
-                        SettingsItem("connectedAs") { shape -> GroupRow(state.connectedAs, onClick = null, shape = shape, subtitle = state.method) },
-                        SettingsItem("instance") { shape -> GroupRow(state.instanceLabel, onClick = null, shape = shape, subtitle = state.baseUrl) },
-                    ),
-                )
-                settingsGroup(
-                    "disconnect",
-                    null,
-                    listOf(
-                        SettingsItem("disconnect") { shape ->
-                            GroupRow(
-                                state.disconnectLabel,
-                                onClick = store::requestDisconnect,
-                                modifier = Modifier.focusRequester(first).layoutProbe("seerr.settings.disconnect"),
-                                shape = shape,
-                                destructive = true,
-                            )
-                        },
-                    ),
-                )
+    SettingsContainer(app) {
+        SettingsSplit(app, Route.SeerrSettings) {
+            SettingsPageFrame(state.title, app, hub = false, toasts = remember { SettingsToasts() }, modifier = modifier.layoutProbe("seerr.settings", reportsFocus = false), scrolled = { list.canScrollBackward }) {
+                SettingsList(state = list) {
+                    settingsGroup(
+                        "account",
+                        null,
+                        listOf(
+                            SettingsItem("connectedAs") { shape -> GroupRow(state.connectedAs, onClick = null, shape = shape, subtitle = state.method) },
+                            SettingsItem("instance") { shape -> GroupRow(state.instanceLabel, onClick = null, shape = shape, subtitle = state.baseUrl) },
+                        ),
+                    )
+                    settingsGroup(
+                        "disconnect",
+                        null,
+                        listOf(
+                            SettingsItem("disconnect") { shape ->
+                                GroupRow(
+                                    state.disconnectLabel,
+                                    onClick = store::requestDisconnect,
+                                    modifier = Modifier.focusRequester(first).layoutProbe("seerr.settings.disconnect"),
+                                    shape = shape,
+                                    destructive = true,
+                                )
+                            },
+                        ),
+                    )
+                }
             }
         }
     }

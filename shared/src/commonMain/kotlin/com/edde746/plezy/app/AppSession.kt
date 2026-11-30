@@ -1814,7 +1814,7 @@ class AppSession(
         scope.launch {
             // Visibility, not activation: a Mac window left in sight while another app is in front was never away.
             graph.visible.drop(1).collect { foreground ->
-                if (!foreground) return@collect resumeGate.backgrounded(inPictureInPicture = playbacks.continuesInPictureInPicture)
+                if (!foreground) return@collect resumeGate.backgrounded()
                 val resume = resumeGate.resumed() ?: return@collect
                 if (!primed) return@collect
                 scope.launch { seerr.refreshUser() }
@@ -1823,17 +1823,9 @@ class AppSession(
                     scope.launch { servers.libraries.refresh() }
                     refreshContentTabs()
                 }
-                val prompt = shouldPromptProfileOnResume(
-                    resumedFromBackground = resume.prompt,
-                    offline = offline,
-                    pickerShown = navigator.backStack.value.any { it is Route.ProfilePicker },
-                    desktop = platform.formFactor == FormFactor.DESKTOP,
-                    castReceiving = castReceiver.state.value.castingFrom != null,
-                )
-                // The picker shows over an open player, which stays paused until a profile is chosen.
-                if (prompt && !links.selectsProfile && profiles.requiresSelectionOnOpen()) {
-                    scope.launch { playbacks.holdForProfilePick { onboarding.pickProfile() } }
-                }
+                // Profile selection is a cold-start rule. Screensavers and other background returns
+                // keep the current profile; bootRoute still enforces the setting on the next launch.
+
             }
         }
     }

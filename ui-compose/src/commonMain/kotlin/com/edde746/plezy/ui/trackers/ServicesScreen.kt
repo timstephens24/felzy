@@ -82,6 +82,7 @@ import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.ratings.TrackerLogo
 import com.edde746.plezy.ui.settings.RowText
 import com.edde746.plezy.ui.settings.SettingToggleItem
+import com.edde746.plezy.ui.settings.SettingsContainer
 import com.edde746.plezy.ui.settings.SettingsItem
 import com.edde746.plezy.ui.settings.SettingsList
 import com.edde746.plezy.ui.settings.SettingsNote
@@ -104,13 +105,15 @@ internal fun ServicesPage(app: AppSession, route: Route, store: TrackerServicesS
         app.openUrl(url)
         store.urlOpened()
     }
-    Box(Modifier.fillMaxSize()) {
-        SettingsSplit(app, route) {
-            SettingsPageFrame(title, app, hub = false, toasts = remember { SettingsToasts() }, scrolled = { list.canScrollBackward }) { content(list) }
+    SettingsContainer(app) {
+        Box(Modifier.fillMaxSize()) {
+            SettingsSplit(app, route) {
+                SettingsPageFrame(title, app, hub = false, toasts = remember { SettingsToasts() }, scrolled = { list.canScrollBackward }) { content(list) }
+            }
+            state.message?.let { TimedToast(it, "services.toast", store::messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = dimens.sectionSpacing)) }
+            state.dialog?.let { ConnectOverlay(it, onOpen = { app.openUrl(it.url) }, onCancel = store::cancelConnect) }
         }
-        state.message?.let { TimedToast(it, "services.toast", store::messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = dimens.sectionSpacing)) }
     }
-    state.dialog?.let { ConnectOverlay(it, onOpen = { app.openUrl(it.url) }, onCancel = store::cancelConnect) }
 }
 
 /**

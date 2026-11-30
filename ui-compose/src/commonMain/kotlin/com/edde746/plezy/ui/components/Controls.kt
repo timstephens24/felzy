@@ -256,7 +256,14 @@ private fun onFocusFill(): Boolean = (LocalContentColor.current.luminance() < 0.
  */
 @Composable
 fun RowSwitch(checked: Boolean, enabled: Boolean = true) {
-    val colors = if (onFocusFill()) {
+    val colors = if (LocalCompactGroupRows.current) {
+        val foreground = LocalContentColor.current
+        val background = if (onFocusFill()) PlezyColors.Text else PlezyColors.Background
+        SwitchDefaults.colors(
+            checkedThumbColor = background, checkedTrackColor = foreground,
+            uncheckedThumbColor = foreground, uncheckedTrackColor = background, uncheckedBorderColor = foreground,
+        )
+    } else if (onFocusFill()) {
         SwitchDefaults.colors(
             checkedThumbColor = MaterialTheme.colorScheme.primary,
             checkedTrackColor = PlezyColors.OnPrimary,

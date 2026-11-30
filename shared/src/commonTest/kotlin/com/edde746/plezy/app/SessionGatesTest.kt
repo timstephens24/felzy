@@ -20,17 +20,17 @@ class SessionGatesTest {
     }
 
     @Test
-    fun aShortBackgroundingPromptsButDoesNotRefresh() {
+    fun aShortBackgroundingDoesNotRefresh() {
         gate.backgrounded()
         time += 4.minutes
-        assertEquals(ResumeGate.Resume(prompt = true, staleRefresh = false), gate.resumed())
+        assertEquals(ResumeGate.Resume(staleRefresh = false), gate.resumed())
     }
 
     @Test
     fun aBackgroundingLongerThanTheThresholdRefreshesOnce() {
         gate.backgrounded()
         time += 5.minutes
-        assertEquals(ResumeGate.Resume(prompt = true, staleRefresh = true), gate.resumed())
+        assertEquals(ResumeGate.Resume(staleRefresh = true), gate.resumed())
         assertNull(gate.resumed())
     }
 
@@ -54,26 +54,14 @@ class SessionGatesTest {
     }
 
     @Test
-    fun aBackgroundingSpentInPictureInPictureDoesNotPromptButStillCountsAsStale() {
-        gate.backgrounded(inPictureInPicture = true)
-        time += 10.minutes
-        assertEquals(ResumeGate.Resume(prompt = false, staleRefresh = true), gate.resumed())
-
-        gate.backgrounded(inPictureInPicture = true)
+    fun aBackgroundingStillCountsAsStale() {
         gate.backgrounded()
-        assertEquals(ResumeGate.Resume(prompt = true, staleRefresh = false), gate.resumed(), "it left picture in picture in the background")
-    }
+        time += 10.minutes
+        assertEquals(ResumeGate.Resume(staleRefresh = true), gate.resumed())
 
-    @Test
-    fun theResumePromptIsSuppressedWhileACastPlaysHereButNotDuringPlayback() {
-        fun prompt(offline: Boolean = false, picker: Boolean = false, desktop: Boolean = false, casting: Boolean = false) =
-            shouldPromptProfileOnResume(true, offline, picker, desktop, casting)
-        assertTrue(prompt())
-        assertFalse(prompt(casting = true))
-        assertFalse(prompt(offline = true))
-        assertFalse(prompt(picker = true))
-        assertFalse(prompt(desktop = true))
-        assertFalse(shouldPromptProfileOnResume(false, false, false, false, false))
+        gate.backgrounded()
+        gate.backgrounded()
+        assertEquals(ResumeGate.Resume(staleRefresh = false), gate.resumed(), "it left picture in picture in the background")
     }
 
     @Test
