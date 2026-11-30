@@ -137,6 +137,7 @@ fun CastButton(modifier: Modifier = Modifier, overPicture: Boolean = false) {
         modifier.layoutProbe("cast.button"),
         style = when {
             casting -> IconButtonStyle.PRIMARY
+            com.edde746.plezy.ui.components.LocalCompactGroupRows.current -> IconButtonStyle.PLAIN
             overPicture -> IconButtonStyle.OVER_PICTURE
             else -> IconButtonStyle.FILLED
         },

@@ -11,6 +11,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
+import com.edde746.plezy.ui.onboarding.ProfileSwitchLoading
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,7 +106,16 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean)
         } + state.actions.map { action ->
             ItemMenuEntry(action.label, probe = action.name.lowercase(), destructive = action == UserMenuAction.LOGOUT) { app.userMenu.act(action) }
         }
-        ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = active?.name)
+        val density = LocalDensity.current
+        val window = LocalWindowInfo.current.containerSize
+        val bounds = if (LocalAppearance.current.tv) with(density) {
+            val left = 68.dp.toPx()
+            val top = 16.dp.toPx()
+            Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
+        } else null
+        CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
+            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = T.screens.switchProfile)
+        }
     }
     UserMenuNotices(app)
 }
@@ -112,6 +127,7 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean)
 @Composable
 internal fun UserMenuNotices(app: AppSession) {
     val state by app.userMenu.state.collectAsState()
+    if (state.switching) ProfileSwitchLoading("nav.profile.switching")
     state.confirm?.let { confirm ->
         ConfirmDialog(
             confirm.title,

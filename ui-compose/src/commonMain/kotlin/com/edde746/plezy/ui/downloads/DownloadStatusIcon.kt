@@ -73,7 +73,7 @@ fun DetailDownloadButton(spec: DownloadButtonSpec, onPress: () -> Unit, modifier
             onClick = { if (spec.interactive) onPress() },
             modifier = modifier.size(size).semantics { contentDescription = label },
             shape = CircleShape,
-            color = if (overPicture) PlezyColors.PictureButton else LocalPlezyColors.current.surfaceHigh,
+            color = if (com.edde746.plezy.ui.components.LocalCompactGroupRows.current) androidx.compose.ui.graphics.Color.Transparent else if (overPicture) PlezyColors.PictureButton else LocalPlezyColors.current.surfaceHigh,
             contentAlignment = Alignment.Center,
             hitTarget = true,
         ) {

@@ -68,7 +68,6 @@ import com.edde746.plezy.presentation.onboarding.ProfilePickerUiState
 import com.edde746.plezy.presentation.onboarding.ProfileTileUi
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
-import com.edde746.plezy.ui.components.BusyOverlay
 import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.Chevron
 import com.edde746.plezy.ui.components.ConfirmDialog
@@ -205,7 +204,7 @@ fun ProfilePickerScreen(state: ProfilePickerUiState, intents: ProfilePickerInten
                 }
             }
         }
-        if (state.switching) BusyOverlay(T.profiles.switchingProfile, null, "picker.switching")
+        if (state.switching) ProfileSwitchLoading("picker.switching")
         state.message?.let { TimedToast(it, "picker.toast", intents.messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = dimens.sectionSpacing)) }
     }
     state.confirm?.let { confirm ->

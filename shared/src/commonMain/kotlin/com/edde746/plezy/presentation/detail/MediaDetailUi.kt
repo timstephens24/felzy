@@ -128,7 +128,7 @@ data class DetailActionsUi(
     val playLabel: String? = null,
     /** Play resumes: the target has a saved position, and Play from start is offered. */
     val resume: Boolean = false,
-    /** The versions' names when there are several: the split segment that picks one. */
+    /** The versions' names when there are several: a separate button picks one. */
     val versions: List<String> = emptyList(),
     /** The version Play plays (the saved version choice, else the first), an index of [versions]. */
     val version: Int = 0,

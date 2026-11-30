@@ -260,7 +260,11 @@ fun NavigationScaffold(
     val first = destinations.firstOrNull()
     SystemBackHandler(enabled = keyed && atRoot && (!nav.focused || (selected != first && first != null))) {
         if (!nav.focused) {
-            nav.enter()
+            if (tv && selected == TopLevelDestination.SETTINGS && first != null) {
+                onSelect(first)
+                nav.refocus++
+                nav.held = true
+            } else nav.enter()
         } else if (first != null) {
             onSelect(first)
             nav.refocus++

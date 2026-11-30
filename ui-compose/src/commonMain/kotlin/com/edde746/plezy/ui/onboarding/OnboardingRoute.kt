@@ -18,7 +18,7 @@ import com.edde746.plezy.ui.settings.SettingsSplit
 fun OnboardingRoute(app: AppSession, route: Route) {
     val stack by app.navigator.backStack.collectAsState()
     val connectionPage = route is Route.AddConnection || route is Route.AddPlexAccount || route is Route.AddMediaBrowser || route is Route.EditConnection || route is Route.BorrowConnection
-    if (stack.firstOrNull() == Route.Settings && connectionPage) {
+    if (stack.firstOrNull() == Route.Settings && connectionPage || route is Route.ProfilePicker && !route.required) {
         SettingsContainer(app) { OnboardingContent(app, route) }
     } else OnboardingContent(app, route)
 }

@@ -7,6 +7,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import com.edde746.plezy.ui.components.PlezyButton
+import com.edde746.plezy.ui.focus.arrowKeyFocus
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -31,6 +41,33 @@ class NavigationBackTest {
     private val back = DirectNavigationEventInput().also { dispatcher.addInput(it) }
     private var show by mutableStateOf(true)
     private var pops = 0
+
+    @Test
+    fun backFromTheTvSettingsRootClosesSettingsBeforeEnteringNavigation() = runComposeUiTest {
+        val owner = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = dispatcher
+        }
+        var selected by mutableStateOf(TopLevelDestination.SETTINGS)
+        setContent {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                PlezyTheme {
+                    Box(Modifier.size(960.dp, 540.dp)) {
+                        AdaptiveLayout(FormFactor.TV, Modifier.arrowKeyFocus()) {
+                            NavigationScaffold(TopLevelDestination.entries, selected, { selected = it }, showNavigation = true) {
+                                val focus = remember { FocusRequester() }
+                                PlezyButton("Settings content", {}, Modifier.focusRequester(focus))
+                                LaunchedEffect(Unit) { focus.requestFocus() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        runOnIdle { back.backCompleted() }
+        waitForIdle()
+        assertEquals(TopLevelDestination.HOME, selected)
+    }
 
     /**
      * On a TV a pushed screen's own Back (its pop) stays newer than the navigation's Back (focus to the rail), also

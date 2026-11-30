@@ -280,3 +280,18 @@ Ask for profile on app open applies at cold startup only. Returning from a
 screensaver, another app or picture in picture preserves the current profile;
 stale content refresh still runs after a long absence. Cold-start profile and
 PIN handling are unchanged.
+
+
+## 1.0 beta polish
+
+The shared marketing version is 1.0.0; the Android install build number is
+retained. Back from the TV Settings root returns to Home and its navigation,
+removing the settings panel. The profile menu opens at the left in the settings
+panel's style. During a profile switch, a full-screen Felzy icon and spinner
+cover the app instead of a right-hand busy dialog; PIN prompts remain separate.
+
+Detail pages offer version/quality selection on its own button. Play has no
+attached dropdown; Resume's dropdown contains Play from Beginning. TV detail
+actions use compact sizing, clear resting fills and white focus highlights.
+Regression checks cover start-over playback, independent version focus, closing
+Settings on Back and the full-screen loading view. No APK or release was created.

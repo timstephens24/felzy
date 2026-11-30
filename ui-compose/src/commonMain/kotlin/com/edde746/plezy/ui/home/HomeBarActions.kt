@@ -53,7 +53,6 @@ import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.components.ModalOverlay
 import com.edde746.plezy.ui.components.OverlayActions
 import com.edde746.plezy.ui.components.PlezyButton
-import com.edde746.plezy.ui.components.BusyOverlay
 import com.edde746.plezy.ui.components.ConfirmDialog
 import com.edde746.plezy.ui.components.EmptyState
 import com.edde746.plezy.ui.components.ErrorState
@@ -129,7 +128,9 @@ private fun userMenuSections(state: UserMenuUiState, switchTo: (String) -> Unit,
 internal fun BoxScope.UserMenuOverlays(app: AppSession) {
     val store = app.userMenu
     val state by store.state.collectAsState()
-    if (state.switching) BusyOverlay(T.profiles.switchingProfile, null, "home.switching")
+    if (state.switching && LocalWindowLayout.current.navigation == com.edde746.plezy.ui.adaptive.NavigationKind.BAR) {
+        com.edde746.plezy.ui.onboarding.ProfileSwitchLoading("home.switching")
+    }
     state.confirm?.let { confirm ->
         ConfirmDialog(
             confirm.title,

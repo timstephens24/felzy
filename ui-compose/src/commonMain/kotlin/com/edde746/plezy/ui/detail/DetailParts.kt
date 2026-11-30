@@ -87,6 +87,7 @@ import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.components.IconButtonStyle
 import com.edde746.plezy.ui.components.ItemMenuSection
 import com.edde746.plezy.ui.components.SectionedItemMenu
+import com.edde746.plezy.ui.components.ItemMenu
 import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.LabelAutoSize
 import com.edde746.plezy.ui.components.PlezyButton
@@ -110,6 +111,7 @@ import com.edde746.plezy.ui.ratings.RatingGlyphs
 import com.edde746.plezy.ui.ratings.RatingLogo
 import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.browse.MediaCardUi
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
@@ -237,15 +239,16 @@ internal fun RatingSourcesRow(ratings: List<MediaRatingSource>, centred: Boolean
 @Composable
 internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     val size = LocalPlezyDimens.current.controlHeight
-    val label = actions.playLabel ?: if (actions.resume) T.common.resume else T.common.play
+    val tv = LocalAppearance.current.tv
+    val label = if (actions.resume) T.common.resume else actions.playLabel ?: T.common.play
     PlezySurface(
         onClick = store::play,
         onLongClick = if (actions.resume) store::playFromStart else null,
         onLongClickLabel = if (actions.resume) T.mediaMenu.playFromBeginning else null,
-        modifier = modifier.height(size).widthIn(min = PlayMinWidth).layoutProbe("detail.play"),
+        modifier = modifier.height(size).widthIn(min = if (tv) 88.dp else PlayMinWidth).layoutProbe("detail.play"),
         shape = shape,
-        color = PlezyColors.Primary,
-        contentColor = PlezyColors.OnPrimary,
+        color = if (tv) Color.Transparent else PlezyColors.Primary,
+        contentColor = if (tv) PlezyColors.Text else PlezyColors.OnPrimary,
         enabled = actions.playEnabled,
         contentAlignment = Alignment.Center,
         grows = false,
@@ -261,39 +264,49 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
 /** Play is at least this wide. */
 internal val PlayMinWidth = 120.dp
 
-/**
- * Play ([PlayButton]) with its chevron ([VersionsButton]) where it has one: one split capsule, Play its start and the
- * narrower chevron its end, one outer clip around them, both the row's height; the chevron keeps its room where the label
- * is cut short. Focus keys `play` and `versions` in [focus].
- */
+/** Play stands alone; Resume adds a dropdown for Play from Beginning. Version selection is separate. */
 @Composable
 internal fun PlaySplitButton(actions: DetailActionsUi, store: MediaDetailStore, focus: FocusMemory) {
-    if (!actions.hasVersionMenu) {
+    if (!actions.resume) {
         PlayButton(actions, store, Modifier.rememberFocus(focus, PLAY_KEY))
         return
     }
     Row(Modifier.height(LocalPlezyDimens.current.controlHeight).clip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
         PlayButton(actions, store, Modifier.weight(1f, fill = false).rememberFocus(focus, PLAY_KEY), RectangleShape)
-        VersionsButton(actions, store, Modifier.rememberFocus(focus, "versions"), RectangleShape)
+        ResumeOptionsButton(store, actions.playEnabled, Modifier.rememberFocus(focus, "resumeOptions"))
     }
 }
 
-/**
- * Play's chevron, the end of Play's split capsule ([PlaySplitButton]), narrower than the row's circles, flush at
- * its start: a menu of the item's versions where it has several, the one Play plays
- * checked, then where the server transcodes the Quality submenu, the quality Play plays at checked (with one version,
- * its qualities are the menu); a pick plays it. Shown where [DetailActionsUi.versions] or [DetailActionsUi.qualities]
- * has entries ([hasVersionMenu]). Harness names `detail.versions`, `detail.version.<i>`, `detail.version.quality`,
- * `detail.version.quality.<i>`.
- */
+/** Resume's only secondary action; version selection is an independent button. */
 @Composable
-internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+private fun ResumeOptionsButton(store: MediaDetailStore, enabled: Boolean, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val size = LocalPlezyDimens.current.controlHeight
     Box {
         PlezySurface(
+            onClick = { open = true }, enabled = enabled,
+            modifier = modifier.height(size).width(size * 0.8f).layoutProbe("detail.resumeOptions"),
+            shape = RectangleShape, color = Color.Transparent, contentColor = PlezyColors.Text,
+            contentAlignment = Alignment.Center, grows = false,
+        ) {
+            Icon(PlezyIcons.KeyboardArrowDown, T.mediaMenu.playFromBeginning, Modifier.size(size * 0.5f))
+        }
+        ItemMenu(open, { open = false }, listOf(
+            ItemMenuEntry(T.mediaMenu.playFromBeginning, "start", icon = PlezyIcons.PlayArrow) { store.playFromStart() },
+        ), probe = "detail.resume", title = T.common.resume)
+    }
+}
+
+/** Independent version/quality button. Harness names: `detail.versions`, `detail.version.<i>`. */
+@Composable
+internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+    var open by remember { mutableStateOf(false) }
+    val size = LocalPlezyDimens.current.controlHeight
+    val tv = LocalAppearance.current.tv
+    Box {
+        PlezySurface(
             onClick = { open = true },
-            modifier = modifier.height(size).width(size * 0.8f).layoutProbe("detail.versions"),
+            modifier = modifier.size(size).layoutProbe("detail.versions"),
             shape = shape,
             color = PlezyColors.Primary,
             contentColor = PlezyColors.OnPrimary,
@@ -302,7 +315,7 @@ internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, m
             grows = false,
             hitTarget = true,
         ) {
-            Icon(PlezyIcons.KeyboardArrowDown, contentDescription = T.mediaMenu.playVersion, Modifier.size(size * 0.5f))
+            Icon(PlezyIcons.VideoLibrary, contentDescription = T.mediaMenu.playVersion, Modifier.size(size * 0.5f))
         }
         val versions = actions.versions.mapIndexed { index, name ->
             ItemMenuEntry(name, selected = index == actions.version, contentLabel = true) { store.playVersion(index) }
@@ -375,16 +388,16 @@ internal fun ActionButton(action: DetailAction, state: MediaDetailUiState, inten
     val store = intents.store
     when (action) {
         DetailAction.TRAILER ->
-            PlezyIconButton(PlezyIcons.Trailer, T.tooltips.playTrailer, store::playTrailer, modifier.layoutProbe("detail.trailer"), style = IconButtonStyle.OVER_PICTURE)
+            PlezyIconButton(PlezyIcons.Trailer, T.tooltips.playTrailer, store::playTrailer, modifier.layoutProbe("detail.trailer"), style = if (LocalAppearance.current.tv) IconButtonStyle.PLAIN else IconButtonStyle.OVER_PICTURE)
         DetailAction.SHUFFLE ->
-            PlezyIconButton(PlezyIcons.Shuffle, T.tooltips.shufflePlay, store::shuffle, modifier.layoutProbe("detail.shuffle"), style = IconButtonStyle.OVER_PICTURE)
-        DetailAction.DOWNLOAD -> state.download?.let { DetailDownloadButton(it, store::pressDownload, modifier.anchorsMenus().layoutProbe("detail.download"), overPicture = true) }
+            PlezyIconButton(PlezyIcons.Shuffle, T.tooltips.shufflePlay, store::shuffle, modifier.layoutProbe("detail.shuffle"), style = if (LocalAppearance.current.tv) IconButtonStyle.PLAIN else IconButtonStyle.OVER_PICTURE)
+        DetailAction.DOWNLOAD -> state.download?.let { DetailDownloadButton(it, store::pressDownload, modifier.anchorsMenus().layoutProbe("detail.download"), overPicture = !LocalAppearance.current.tv) }
         DetailAction.WATCHED -> PlezyIconButton(
             if (state.actions.watched) PlezyIcons.CheckCircle else watchedIcon(watched = false),
             if (state.actions.watched) T.tooltips.markAsUnwatched else T.tooltips.markAsWatched,
             store::toggleWatched,
             modifier.layoutProbe("detail.watched"),
-            style = IconButtonStyle.OVER_PICTURE,
+            style = if (LocalAppearance.current.tv) IconButtonStyle.PLAIN else IconButtonStyle.OVER_PICTURE,
             selected = state.actions.watched,
         )
         DetailAction.WATCHLIST -> intents.watchlist?.let { DetailWatchlistButton(it, modifier) }
@@ -394,7 +407,7 @@ internal fun ActionButton(action: DetailAction, state: MediaDetailUiState, inten
 /** ⋮: the item's media menu (online only), without the entries of the buttons the row shows ([onRow]). Harness name `detail.more`. */
 @Composable
 internal fun MoreButton(intents: DetailIntents, onRow: Set<RowAction>, modifier: Modifier = Modifier) {
-    PlezyIconButton(PlezyIcons.MoreVert, T.common.options, { intents.openMenu(onRow) }, modifier.overlayOpener().layoutProbe("detail.more"), style = IconButtonStyle.OVER_PICTURE)
+    PlezyIconButton(PlezyIcons.MoreVert, T.common.options, { intents.openMenu(onRow) }, modifier.overlayOpener().layoutProbe("detail.more"), style = if (LocalAppearance.current.tv) IconButtonStyle.PLAIN else IconButtonStyle.OVER_PICTURE)
 }
 
 /**

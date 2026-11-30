@@ -19,6 +19,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performClick
+import com.edde746.plezy.playback.session.PlayRequest
+import kotlin.time.Duration
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.toPixelMap
@@ -38,7 +41,6 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.edde746.plezy.model.MediaHub
 import com.edde746.plezy.model.MediaKind
-import com.edde746.plezy.playback.session.PlayRequest
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
@@ -61,14 +63,32 @@ class DetailTvFocusTest {
     private val probe = FocusedProbe()
 
     @Test
-    fun theVersionButtonsSharedEdgeHasNoHalfHeightDividerInEitherFocusState() = runComposeUiTest {
+    fun resumeHasAStartOverMenuSeparateFromVersions() = runComposeUiTest {
+        val fixture = DetailFixture.movie(tv = true, resume = true)
+        detail(fixture)
+        assertEquals("detail.play", probe.focused)
+        assertEquals(listOf("detail.resumeOptions", "detail.versions"), walk(Key.DirectionRight, 2))
+        press(Key.DirectionLeft)
+        press(Key.DirectionCenter)
+        onNode(hasText(T.mediaMenu.playFromBeginning) and hasClickAction()).performClick()
+        waitForIdle()
+        assertEquals(Duration.ZERO, (fixture.plays.single() as PlayRequest.Item).startPosition)
+    }
+
+    @Test
+    fun playHasNoResumeDropdownAndVersionsHaveTheirOwnButton() = runComposeUiTest {
         detail(DetailFixture.movie(tv = true))
-        repeat(2) {
-            mainClock.advanceTimeBy(200)
-            val pixels = onNode(hasContentDescription(T.mediaMenu.playVersion) and hasClickAction()).captureToImage().toPixelMap()
-            assertEquals(pixels[0, pixels.height / 8], pixels[0, pixels.height / 2])
-            press(Key.DirectionRight)
-        }
+        assertEquals("detail.versions", walk(Key.DirectionRight, 1).single())
+        onNode(hasContentDescription(T.mediaMenu.playFromBeginning) and hasClickAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun versionSelectionIsSeparatedFromPlayByAGap() = runComposeUiTest {
+        detail(DetailFixture.movie(tv = true))
+        val play = onNode(hasText(T.common.play) and hasClickAction()).getBoundsInRoot()
+        val versions = onNode(hasContentDescription(T.mediaMenu.playVersion) and hasClickAction()).getBoundsInRoot()
+        assertTrue(versions.left > play.right)
+        assertEquals(play.bottom - play.top, versions.bottom - versions.top)
     }
 
     @Test

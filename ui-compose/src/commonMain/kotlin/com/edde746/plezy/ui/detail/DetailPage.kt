@@ -421,6 +421,13 @@ private fun Headline(
  */
 @Composable
 private fun DetailActions(state: MediaDetailUiState, focus: FocusMemory, intents: DetailIntents, modifier: Modifier) {
+    if (LocalAppearance.current.tv) {
+        com.edde746.plezy.ui.components.CompactTvPanelStyle { DetailActionControls(state, focus, intents, modifier) }
+    } else DetailActionControls(state, focus, intents, modifier)
+}
+
+@Composable
+private fun DetailActionControls(state: MediaDetailUiState, focus: FocusMemory, intents: DetailIntents, modifier: Modifier) {
     val offered = offeredActions(state, intents)
     val actions = state.actions
     ActionRow(
@@ -433,7 +440,8 @@ private fun DetailActions(state: MediaDetailUiState, focus: FocusMemory, intents
         },
     ) {
         PlaySplitButton(actions, intents.store, focus)
-        if (!castInTopBar) CastButton(Modifier.rememberFocus(focus, "cast"), overPicture = true)
+        if (actions.hasVersionMenu) VersionsButton(actions, intents.store, Modifier.rememberFocus(focus, "versions"))
+        if (!castInTopBar) CastButton(Modifier.rememberFocus(focus, "cast"), overPicture = !LocalAppearance.current.tv)
     }
 }
 
