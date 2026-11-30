@@ -54,7 +54,7 @@ class TvLibrarySidebarTest {
         val before = onNodeWithText("Resume film").getBoundsInRoot().left
         onNodeWithContentDescription(T.navigation.libraries).requestFocus()
         waitForIdle()
-        onNodeWithText(T.navigation.libraries).performClick()
+        onNodeWithContentDescription(T.navigation.libraries).performClick()
         onNodeWithText("Movies").assertIsDisplayed()
         onNodeWithText("Shows").assertIsDisplayed()
         assertEquals(TopLevelDestination.HOME, selected)
@@ -62,6 +62,8 @@ class TvLibrarySidebarTest {
         assertTrue(onNodeWithText("Resume film").getBoundsInRoot().left > before)
         onNodeWithText("Shows").performClick()
         assertEquals("shows", picked)
+        onNodeWithText("Shows").assertDoesNotExist()
+        onNodeWithContentDescription(T.navigation.libraries).performClick()
         moviesVisible = false
         onNodeWithText("Movies").assertDoesNotExist()
         onNodeWithText("Shows").requestFocus()

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -101,6 +102,15 @@ class MediaGridPrefetchTest {
 
     @Test
     fun `the posters on screen are asked for once each and the two rows past them ahead of time`() = runComposeUiTest {
+        checkPrefetchRows(appearance, 2)
+    }
+
+    @Test
+    fun `TV prefetches only one row beyond the visible posters`() = runComposeUiTest {
+        checkPrefetchRows(Appearance.of(AppearanceSettings(), FormFactor.TV, supporterUnlocked = false), 1)
+    }
+
+    private fun ComposeUiTest.checkPrefetchRows(appearance: Appearance, rows: Int) {
         val state = LazyGridState()
         setContent {
             TvFrame {
@@ -112,7 +122,7 @@ class MediaGridPrefetchTest {
         waitForIdle()
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.last().index
-        val expected = (0..last + 2 * info.maxSpan).map(::url).toSet()
+        val expected = (0..last + rows * info.maxSpan).map(::url).toSet()
 
         waitUntil(timeoutMillis = 10_000) { asked.keys == expected }
         waitForIdle()

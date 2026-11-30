@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -457,7 +458,10 @@ fun BlankCard(shape: CardShape, modifier: Modifier = Modifier, width: Dp = Local
 @Composable
 private fun BlankLine(style: TextStyle, lines: Int, fraction: Float, bar: Dp) {
     Box(contentAlignment = Alignment.CenterStart) {
-        Text("", style = style, minLines = lines, modifier = Modifier.fillMaxWidth().semantics { hideFromAccessibility() })
+        // A placeholder needs only geometry, not a Material Text composition for each unloaded cell.
+        val line = if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.2f
+        val height = with(LocalDensity.current) { line.toDp() } * lines
+        Spacer(Modifier.fillMaxWidth().height(height))
         Box(Modifier.fillMaxWidth(fraction).height(bar).background(PlezyColors.SurfaceHigh, MaterialTheme.shapes.extraSmall))
     }
 }

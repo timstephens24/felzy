@@ -56,6 +56,8 @@ import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.PlezyDimens
 import coil3.request.Disposable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
 /**
@@ -68,7 +70,7 @@ import kotlin.math.ceil
  * [header] goes above the cards; under them, while [loadingMore] the loading indicator, or with [moreError] the error
  * with Retry ([onRetryMore]) ([MoreFooter]). [onNearEnd] comes as the last cards come into view, once for each [count].
  * [cardModifier] goes on each card or row (given its index); [onClick] and [onLongClick] are its press and long press.
- * After each move the posters of the two rows past the last shown cell are fetched at the cells' size. With
+ * After each move the posters of the next row on TV (two elsewhere) are fetched at the cells' size. With
  * [layerMotion] (a TV's library) focus moves the grid through a layer ([GridMotion]), as the platform would scroll it.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -174,7 +176,7 @@ fun MediaGrid(
             }.collect { if (it) nearEnd() }
         }
     }
-    if (!list) PrefetchPosters(state, card, shape)
+    if (!list) PrefetchPosters(state, card, shape, rowsAhead = if (appearance.tv) 1 else 2)
 }
 
 /** Under a paged grid: the loading indicator while its next page comes, or why it failed ([error]) with Retry. */
@@ -233,18 +235,18 @@ private fun LazyGridItemInfo.cell(): Int? = (key as? String)?.let { key ->
 }
 
 /**
- * Once each move of [grid] ends, the posters of the two rows past its last shown cell, fetched at a card's artwork size
+ * Once each move of [grid] ends, the posters of [rowsAhead] rows past its last shown cell, fetched at a card's artwork size
  * in pixels; the shown cards load their own. A fetch still going when its poster leaves those rows (it shows, or the
  * grid moved past it) or the grid leaves is cancelled, so it never queues ahead of the posters on screen.
  */
 @Composable
-private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, shape: CardShape) {
+private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, shape: CardShape, rowsAhead: Int) {
     val context = LocalPlatformContext.current
     val display = LocalArtworkDisplay.current
     val density = LocalDensity.current.density
     val aspect = LocalPlezyDimens.current.artworkAspectRatio(shape)
     val cards by rememberUpdatedState(card)
-    LaunchedEffect(grid, shape, aspect) {
+    LaunchedEffect(grid, shape, aspect, rowsAhead) {
         // The rows ahead's posters asked for, by key, done or not.
         val asked = HashMap<String, Disposable>()
         try {
@@ -256,9 +258,15 @@ private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, sh
                 val sized = cells.firstOrNull { it.contentType == CARD } ?: return@snapshotFlow null
                 val last = cells.last().cell() ?: return@snapshotFlow null
                 // The cards too: a page that loads brings posters to fetch without a move.
-                Shown(last + 1..last + 2 * info.maxSpan, sized.size.width, (sized.size.width / aspect).toInt(), cards)
-            }.collect { shown ->
-                if (shown == null || shown.width <= 0 || shown.height <= 0) return@collect
+                Shown(last + 1..last + rowsAhead * info.maxSpan, sized.size.width, (sized.size.width / aspect).toInt(), cards)
+            }.collectLatest { shown ->
+                if (shown == null || shown.width <= 0 || shown.height <= 0) {
+                    asked.values.forEach { it.dispose() }
+                    asked.clear()
+                    return@collectLatest
+                }
+                // Visible posters get the network and decoder first; speculative work starts after focus settles.
+                delay(120)
                 val ahead = shown.range.mapNotNull { shown.cards(it)?.artwork }.associateBy { it.key }
                 asked.entries.removeAll { (key, fetch) -> (key !in ahead).also { gone -> if (gone) fetch.dispose() } }
                 for ((key, artwork) in ahead) {

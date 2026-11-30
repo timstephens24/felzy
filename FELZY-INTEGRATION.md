@@ -311,3 +311,13 @@ Settings on Back and the full-screen loading view. No APK or release was created
 - Confirmed Android Exit gracefully shuts down the session and removes the task, then terminates the process after activity destruction. Playing/loading music instead backgrounds the task. Paused/idle/error sessions fully exit.
 - Reopening through the launcher resets navigation to Home and creates fresh UI focus state, collapsing the sidebar and choosing the first Continue Watching card (or the first available shelf). Screensaver wakes do not trigger this launcher reset. Android incoming links use felzy://.
 - Verified Android compilation, 46 focused Compose tests (details, Home and sidebar), and 2 music exit policy tests. No APK assembled and no release published. Actual device exit/reopen and animation behavior still need local installation testing.
+
+
+### Onn library ANR and navigation work
+
+- The supplied November 30 log/bugreport contains three input-dispatch ANRs while the main thread was composing/measuring the library grid. The latest trace was inside BlankCard/BlankLine/Material Text. The report shows an ANR followed by user-requested termination, not a recorded out-of-memory exception; memory pressure may still contribute.
+- Replaced each loading caption's Material Text with lightweight reserved geometry. Reduced the scrolling grid's buffer from half a window to a quarter at each end. Kept layer scrolling after regression tests showed that removing it could skip the first row when moving back Up.
+- TV poster prefetch is limited to one row, waits briefly for scrolling to settle, and cancels speculative requests during scrolling so visible posters get priority.
+- Sidebar expansion now requires deliberate navigation. Selecting a library immediately closes it and transfers focus toward content; temporary focus during loading does not reopen it. Added regression coverage for this transition and one-row TV image prefetch.
+- TV banner now spells Felzy with the orange F mark replacing the text F. Primary Android legacy/adaptive and iOS icons use black-backed branding; updated all Android banner densities. New banner master: assets/branding/felzy-tv-banner.png. Transparent foreground masks remain transparent over the black adaptive-icon backing.
+- Android compilation and focused grid/sidebar/poster tests pass. No APK/release built. Onn device retest is required to establish whether its ANRs are resolved.

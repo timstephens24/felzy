@@ -68,6 +68,39 @@ import kotlin.test.assertTrue
 class NavigationRailTest {
     private val destinations = TopLevelDestination.entries
 
+    @Test
+    fun automaticFocusAndLibraryLoadingDoNotExpandTheSidebar() = runComposeUiTest {
+        var selected by mutableStateOf(TopLevelDestination.HOME)
+        setContent {
+            PlezyTheme {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    AdaptiveLayout(FormFactor.TV, Modifier.arrowKeyFocus()) {
+                        NavigationScaffold(
+                            destinations = destinations,
+                            selected = selected,
+                            onSelect = { selected = it },
+                            showNavigation = true,
+                            tvLibraries = listOf(RailExtra("Movies", "nav.library.movies", {}, {
+                                selected = TopLevelDestination.LIBRARIES
+                            })),
+                        ) { Box(Modifier.fillMaxSize()) }
+                    }
+                }
+            }
+        }
+        onNode(named(TopLevelDestination.HOME.label)).requestFocus()
+        waitForIdle()
+        assertTrue(shown(named(TopLevelDestination.HOME.label)).right <= 80.dp)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        waitForIdle()
+        assertEquals(TopLevelDestination.LIBRARIES, selected)
+        assertTrue(shown(named(TopLevelDestination.HOME.label)).right <= 80.dp,
+            "temporary navigation focus while the library loads must stay collapsed")
+    }
+
     /**
      * A phone held upright (412 × 700 dp) gets the bar along the window's foot, every destination it holds named under
      * its icon, side by side, More last for those it leaves (Explore shown: Downloads and Settings).

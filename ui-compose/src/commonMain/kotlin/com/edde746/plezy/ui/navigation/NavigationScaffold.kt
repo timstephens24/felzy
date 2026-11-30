@@ -308,7 +308,7 @@ fun NavigationScaffold(
         Column(Modifier.fillMaxSize().padding(start = start).graphicsLayer {
             translationX = slide.value.toPx() * if (rtl) -1f else 1f
         }) {
-            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(entry) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
+            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
                 CompositionLocalProvider(LocalStatusBarOverlap provides overlap, LocalSideNavigation provides side) { content() }
             }
             bottomAccessory()
@@ -332,6 +332,7 @@ fun NavigationScaffold(
 @Stable
 private class SideFocus {
     var focused by mutableStateOf(false)
+    var expansionAllowed by mutableStateOf(false)
     val entry = FocusRequester()
 
     /** The screen's place: [screenGroup], left to the navigation and returned to from it. */
@@ -348,7 +349,17 @@ private class SideFocus {
     fun item(destination: TopLevelDestination): FocusRequester = items.getOrPut(destination) { FocusRequester() }
 
     /** Focus into the navigation: the item focused there last while it is still shown, else [entry] (the selected one). */
-    fun enter(): Boolean = last?.let { items[it]?.requestFocus() } == true || entry.requestFocus()
+    fun enter(): Boolean {
+        expansionAllowed = true
+        return last?.let { items[it]?.requestFocus() } == true || entry.requestFocus()
+    }
+
+    fun showContent(select: () -> Unit) {
+        expansionAllowed = false
+        held = false
+        select()
+        screen.requestFocus(FocusDirection.Enter)
+    }
 
     /** [destination]'s item: its requester, the last focused as it takes focus, and [entry] when it is [entered]. */
     fun itemModifier(destination: TopLevelDestination, entered: TopLevelDestination): Modifier = Modifier
@@ -785,7 +796,7 @@ private fun TvSideNavigation(
     selectedLibrary: String?,
     onExpandedChanged: (Boolean) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val open = nav.focused && nav.expansionAllowed
     var librariesExpanded by remember { mutableStateOf(false) }
     val collapseKey = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionRight else Key.DirectionLeft
     LaunchedEffect(open) {
@@ -815,11 +826,11 @@ private fun TvSideNavigation(
                 .drawBehind { drawRect(background, alpha = opacity.value) }
                 .padding(horizontal = 12.dp, vertical = 24.dp)
                 .onFocusChanged {
-                    open = it.hasFocus
                     nav.focused = it.hasFocus
                 }
                 .focusEntry(nav.entry.takeIf { selected != null })
                 .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
                     if (librariesExpanded && it.type == KeyEventType.KeyDown && it.key == collapseKey) {
                         librariesExpanded = false
                         nav.item(TopLevelDestination.LIBRARIES).requestFocus()
@@ -854,15 +865,19 @@ private fun TvSideNavigation(
                         nav.itemModifier(destination, entered),
                         expanded = if (destination == TopLevelDestination.LIBRARIES) librariesExpanded else null,
                     ) {
-                        if (destination == TopLevelDestination.LIBRARIES) librariesExpanded = !librariesExpanded
-                        else onSelect(destination)
+                        if (destination == TopLevelDestination.LIBRARIES) {
+                            nav.expansionAllowed = true
+                            nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+                            librariesExpanded = !librariesExpanded
+                        }
+                        else nav.showContent { onSelect(destination) }
                     }
                     if (destination == TopLevelDestination.LIBRARIES && open && librariesExpanded) {
                         for (library in libraries) key(library.probe) {
                             TvItem(library.label, library.probe, library.icon,
                                 selected = library.probe == selectedLibrary, open = true,
                                 modifier = Modifier.padding(start = 16.dp), subtitle = library.subtitle,
-                            ) { library.onClick() }
+                            ) { nav.showContent(library.onClick) }
                         }
                         if (libraries.isEmpty()) {
                             Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
@@ -898,16 +913,19 @@ private fun Modifier.backToScreen(nav: SideFocus): Modifier {
 
 /**
  * Left (Right in a right-to-left layout) from the screen beside the TV column where nothing lies further that way goes
- * into the column at [entry].
+ * into the column through [nav].
  */
 @Composable
-private fun Modifier.towardTvColumn(entry: FocusRequester): Modifier {
+private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
     val focusManager = LocalFocusManager.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return onKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.key != (if (rtl) Key.DirectionRight else Key.DirectionLeft)) return@onKeyEvent false
         val direction = if (rtl) FocusDirection.Right else FocusDirection.Left
-        focusManager.moveFocus(direction) || entry.requestFocus(direction)
+        if (focusManager.moveFocus(direction)) {
+            nav.expansionAllowed = nav.focused
+            true
+        } else nav.enter()
     }
 }
 

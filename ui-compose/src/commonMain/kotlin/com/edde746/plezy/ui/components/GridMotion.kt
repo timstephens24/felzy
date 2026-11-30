@@ -159,9 +159,9 @@ internal class GridMotion(private val state: LazyGridState) {
     }
 }
 
-/** How far past each end a grid [gridMotion] moves is laid out (px): half the window, more than the row a move brings in. */
+/** A quarter-window buffer at each end keeps remote focus smooth without preparing a second screen of cards. */
 @Composable
-internal fun gridMotionReach(): Int = LocalWindowInfo.current.containerSize.height / 2
+internal fun gridMotionReach(): Int = LocalWindowInfo.current.containerSize.height / 4
 
 /**
  * Moves this grid by [motion] as focus goes through it, as [platform] would bring each focused card into view: the grid
