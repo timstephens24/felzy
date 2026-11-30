@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -510,7 +511,13 @@ fun ModalOverlay(
     val host = LocalOverlayHost.current
     // Opening: the element that has focus now, before anything in the dialog takes it, is where it goes back to.
     val focus = remember { DialogFocus(host?.opener()) }
-    HostedOverlay { isTop, pass -> OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, centeredOnTv, cardColor, cardShape, focus, isTop, pass, content) }
+    val settingsBounds = LocalSettingsPanelBounds.current
+    val compact = LocalWindowLayout.current.formFactor == FormFactor.TV && !centeredOnTv
+    HostedOverlay { isTop, pass ->
+        if (compact) CompactTvPanelStyle {
+            OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, centeredOnTv, cardColor, cardShape, focus, isTop, pass, settingsBounds, content)
+        } else OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, centeredOnTv, cardColor, cardShape, focus, isTop, pass, null, content)
+    }
     DisposableEffect(host) {
         onDispose {
             focus.closed = true
@@ -543,6 +550,7 @@ private fun OverlayCard(
     focus: DialogFocus,
     isTop: () -> Boolean,
     pass: OverlayPass,
+    settingsBounds: Rect?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardFocus = remember { FocusRequester() }
@@ -554,16 +562,16 @@ private fun OverlayCard(
             .fillMaxSize()
             .background(PlezyColors.Scrim)
             .pointerInput(onDismiss, dismissOnScrim) { detectTapGestures { if (dismissOnScrim) onDismiss() } },
-        contentAlignment = if (docked) Alignment.CenterEnd else Alignment.Center,
+        contentAlignment = if (settingsBounds != null) Alignment.TopStart else if (docked) Alignment.CenterEnd else Alignment.Center,
     ) {
         val padding = when {
-            docked -> PaddingValues(start = 32.dp, end = 48.dp, top = 32.dp, bottom = 24.dp)
+            docked -> PaddingValues(16.dp)
             padded -> PaddingValues(24.dp)
             else -> PaddingValues(0.dp)
         }
         val fit = remember { CardFit() }
         Column(
-            modifier = (if (docked) Modifier.sidePanel() else Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth())
+            modifier = (if (docked) Modifier.compactTvPanel(settingsBounds) else Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth())
                 .then(modifier)
                 .semantics {
                     if (title != null) paneTitle = title
@@ -577,11 +585,12 @@ private fun OverlayCard(
                 .focusRequester(cardFocus)
                 .focusProperties { onExit = { if (!focus.closed) cancelFocusChange() } }
                 .focusGroup()
-                .background(cardColor, if (docked) RectangleShape else cardShape)
+                .background(if (docked) Color.Black else cardColor, if (docked) RoundedCornerShape(12.dp) else cardShape)
                 .then(fit.modifier(padding)),
             verticalArrangement = fit.arrangement,
         ) {
-            if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall)
+            if (settingsBounds != null) ScreenHeader(title.orEmpty(), onBack = onDismiss)
+            else if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall)
             ForPass(pass) { content() }
         }
     }
@@ -720,9 +729,10 @@ fun PlezySheet(
     contentTitle: Boolean = false,
     header: (@Composable RowScope.() -> Unit)? = null,
     dockInLandscape: Boolean = false,
-    compactTv: Boolean = false,
+    compactTv: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val settingsBounds = LocalSettingsPanelBounds.current
     val shown = remember { MutableTransitionState(false) }
     val focus = remember { SheetFocus() }
     val host = LocalOverlayHost.current
@@ -738,9 +748,9 @@ fun PlezySheet(
     HostedOverlay { isTop, pass ->
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
-                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, content)
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, content)
             }
-        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, content)
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, content)
     }
     DisposableEffect(host) {
         onDispose {
@@ -770,6 +780,7 @@ private fun SheetFrame(
     isTop: () -> Boolean,
     pass: OverlayPass,
     compact: Boolean,
+    settingsBounds: Rect?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layout = LocalWindowLayout.current
@@ -821,7 +832,7 @@ private fun SheetFrame(
         if (layout.formFactor == FormFactor.DESKTOP || tv && !bottom || handheldDock) {
             transition.AnimatedVisibility(
                 visible = { it },
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier.align(if (settingsBounds != null) Alignment.TopStart else Alignment.CenterEnd),
                 enter = slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
                 exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
             ) {
@@ -833,17 +844,15 @@ private fun SheetFrame(
                 val top = if (tv && !compact) 32.dp else 16.dp
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
-                val shape = RoundedCornerShape(12.dp)
-                val panel = if (compact) modifier.padding(16.dp).width(400.dp).fillMaxHeight()
-                    .clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-                else modifier.sidePanel()
+                val panel = if (compact) modifier.compactTvPanel(settingsBounds) else modifier.sidePanel()
                 Box(panel.then(trap).background(if (compact) Color.Black else PlezyColors.Surface)) {
                     Column(
                         Modifier.fillMaxSize().padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
                     ) {
                         val style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
-                        SheetHeader(
+                        if (settingsBounds != null) ScreenHeader(title.orEmpty(), onBack = onBack)
+                        else SheetHeader(
                             title,
                             contentTitle,
                             header,

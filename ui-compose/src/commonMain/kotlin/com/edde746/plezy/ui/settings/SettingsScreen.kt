@@ -47,6 +47,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
+import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -165,15 +169,19 @@ internal fun SettingsContainer(
         Box(modifier.fillMaxSize()) { content() }
         return
     }
+    var panelBounds by remember { mutableStateOf<Rect?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         background()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-        val panelWidth = (maxWidth - 32.dp).coerceAtMost(400.dp)
+        val panelWidth = (maxWidth - 44.dp).coerceAtMost(400.dp)
         val shape = RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
-            Box(Modifier.padding(16.dp).width(panelWidth).fillMaxHeight().clip(shape)
+            Box(Modifier.padding(start = 28.dp, top = 16.dp, end = 16.dp, bottom = 16.dp).width(panelWidth).fillMaxHeight().clip(shape)
                 .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-                .layoutProbe("settings.tvPanel", reportsFocus = false)) { content() }
+                .onGloballyPositioned { panelBounds = it.boundsInRoot() }
+                .layoutProbe("settings.tvPanel", reportsFocus = false)) {
+                CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }
+            }
         }
     }
 }
@@ -817,7 +825,7 @@ internal fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape
             modifier = focus.layoutProbe(probe),
             onLightBackground = highlighted,
         )
-        if (row.startLabel != null || row.endLabel != null) {
+        if (!compact && (row.startLabel != null || row.endLabel != null)) {
             Row {
                 Text(row.startLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
                 Text(row.endLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -833,7 +841,7 @@ private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, focused: Boo
     val fill = if (focused) PlezyColors.Text else if (compact) Color.Transparent else PlezyColors.SurfaceHigh
     val foreground = if (focused) PlezyColors.Background else LocalContentColor.current
     CompositionLocalProvider(LocalContentColor provides foreground) {
-        Column(modifier.fillMaxWidth().background(fill, if (compact) RoundedCornerShape(20.dp) else shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+        Column(modifier.fillMaxWidth().background(fill, if (compact) RoundedCornerShape(20.dp) else shape).padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 12.dp), content = content)
     }
 }
 

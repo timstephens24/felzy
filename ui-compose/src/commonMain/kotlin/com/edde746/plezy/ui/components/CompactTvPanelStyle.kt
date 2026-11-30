@@ -1,5 +1,19 @@
 package com.edde746.plezy.ui.components
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,4 +40,20 @@ internal fun CompactTvPanelStyle(content: @Composable () -> Unit) {
     MaterialTheme(typography = compactType) {
         CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true, content = content)
     }
+}
+
+
+/** Bounds of the TV settings panel; its editors occupy the same panel instead of a second flyout. */
+internal val LocalSettingsPanelBounds = compositionLocalOf<Rect?> { null }
+
+@Composable
+internal fun Modifier.compactTvPanel(bounds: Rect? = null): Modifier {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(12.dp)
+    val placed = if (bounds != null) {
+        offset { IntOffset(bounds.left.toInt(), bounds.top.toInt()) }
+            .width(with(density) { bounds.width.toDp() })
+            .height(with(density) { bounds.height.toDp() })
+    } else padding(16.dp).width(400.dp).fillMaxHeight()
+    return placed.clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
 }

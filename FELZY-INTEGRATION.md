@@ -260,3 +260,11 @@ transparent at rest and white with focus. Focused sliders invert their labels
 and track for contrast. TV item menus and their submenus share the settings
 panel's 400 dp width, 16 dp outer margin, rounded black surface, border and
 compact typography. Menus keep their existing focus, actions and Back behavior.
+
+
+Settings choices and editors on TV now occupy the existing settings panel's
+bounds with a Back header, rather than opening another panel at the right edge.
+Other TV sheets and dialog panels use the compact movie-menu style. The settings
+panel has extra clearance from the sidebar focus pill. Home and Library density
+controls use a 32 dp slider, a 20 dp thumb and an 8 dp track, with redundant end
+labels omitted on TV. These layout changes do not alter the poster-size levels.

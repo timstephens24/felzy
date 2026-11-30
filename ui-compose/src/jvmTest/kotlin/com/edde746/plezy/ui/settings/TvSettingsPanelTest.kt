@@ -8,6 +8,14 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import com.edde746.plezy.presentation.settings.SettingSliderRow
 import com.edde746.plezy.presentation.settings.SettingToggleRow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.performClick
+import com.edde746.plezy.presentation.settings.SettingChoiceRow
+import com.edde746.plezy.presentation.settings.SettingChoiceOption
+import com.edde746.plezy.ui.probe.LocalLayoutProbe
+import com.edde746.plezy.ui.probe.LayoutProbe
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,6 +38,36 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TvSettingsPanelTest {
+    @Test
+    fun aSettingsChoiceOccupiesTheExistingPanelInsteadOfOpeningOnTheRight() = runComposeUiTest {
+        val placed = ConcurrentHashMap<String, Rect>()
+        val probe = LayoutProbe { name, bounds -> if (bounds == null) placed.remove(name) else placed[name] = bounds }
+        var selected = ""
+        setContent {
+            CompositionLocalProvider(LocalLayoutProbe provides probe) {
+                TvFrame {
+                    SettingsContainer {
+                        SettingChoiceItem(
+                            SettingChoiceRow("channels", "Audio Channels", null,
+                                listOf(SettingChoiceOption("original", "Original", true), SettingChoiceOption("stereo", "Stereo", false))),
+                            { selected = it }, "channels", RoundedCornerShape(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+        onNodeWithText("Audio Channels").performClick()
+        waitForIdle()
+        val panel = placed.getValue("settings.tvPanel")
+        val choice = placed.getValue("channels.sheet")
+        assertEquals(panel.left, choice.left, 1f)
+        assertEquals(panel.top, choice.top, 1f)
+        assertEquals(panel.width, choice.width, 1f)
+        assertEquals(panel.height, choice.height, 1f)
+        onNodeWithText("Stereo").performClick()
+        assertEquals("stereo", selected)
+    }
+
     @Test
     fun switchesAndSlidersAreClearAtRestAndWhiteWhenFocused() = runComposeUiTest {
         setContent {
@@ -54,6 +92,8 @@ class TvSettingsPanelTest {
         onNodeWithText("Normal").requestFocus()
         assertTrue(shade("toggle") < 0.02f)
         assertTrue(shade("slider") < 0.02f)
+        val slider = onNode(hasTestTag("slider")).getUnclippedBoundsInRoot()
+        assertTrue(slider.bottom - slider.top <= 64.dp, "density controls stay compact")
         onNodeWithText("Toggle").requestFocus()
         assertTrue(shade("toggle") > 0.8f)
         onNode(hasContentDescription("Density")).requestFocus()

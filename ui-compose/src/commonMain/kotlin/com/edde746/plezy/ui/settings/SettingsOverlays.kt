@@ -18,6 +18,11 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.DpSize
+import com.edde746.plezy.ui.components.LocalCompactGroupRows
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -328,32 +333,42 @@ internal fun PlezySlider(
 ) {
     val focusManager = LocalFocusManager.current
     val interactions = remember { MutableInteractionSource() }
-    Slider(
-        value = value.coerceIn(range),
-        onValueChange = onChange,
-        onValueChangeFinished = onChangeFinished,
-        valueRange = range,
-        steps = steps,
-        interactionSource = interactions,
-        colors = if (onLightBackground) SliderDefaults.colors(
+    val compact = LocalCompactGroupRows.current
+    val colors = if (onLightBackground) SliderDefaults.colors(
             thumbColor = PlezyColors.Background, activeTrackColor = PlezyColors.Background,
             inactiveTrackColor = PlezyColors.Background.copy(alpha = 0.25f),
             activeTickColor = PlezyColors.Text, inactiveTickColor = PlezyColors.Background,
-        ) else SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest),
-        modifier = modifier
-            .fillMaxWidth()
-            .focusGrowth(CircleShape, grows = false)
-            .semantics { contentDescription = label }
-            .onPreviewKeyEvent { event ->
-                val direction = when (event.key) {
-                    Key.DirectionUp -> FocusDirection.Up
-                    Key.DirectionDown -> FocusDirection.Down
-                    else -> return@onPreviewKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(direction)
-                true
+        ) else SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (compact) 32.dp else LocalMinimumInteractiveComponentSize.current) {
+        Slider(
+            value = value.coerceIn(range),
+            onValueChange = onChange,
+            onValueChangeFinished = onChangeFinished,
+            valueRange = range,
+            steps = steps,
+            interactionSource = interactions,
+            colors = colors,
+            thumb = {
+                if (compact) SliderDefaults.Thumb(interactions, colors = colors, thumbSize = DpSize(3.dp, 20.dp))
+                else SliderDefaults.Thumb(interactions, colors = colors)
             },
-    )
+            track = { SliderDefaults.Track(it, colors = colors, modifier = if (compact) Modifier.height(8.dp) else Modifier) },
+            modifier = modifier
+                .fillMaxWidth()
+                .then(if (compact) Modifier.height(32.dp) else Modifier)
+                .focusGrowth(CircleShape, grows = false)
+                .semantics { contentDescription = label }
+                .onPreviewKeyEvent { event ->
+                    val direction = when (event.key) {
+                        Key.DirectionUp -> FocusDirection.Up
+                        Key.DirectionDown -> FocusDirection.Down
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(direction)
+                    true
+                },
+        )
+    }
 }
 
 /** A colour as hue (0–360), saturation, value (0–1) and alpha (0–1). */
