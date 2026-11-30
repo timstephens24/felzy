@@ -127,3 +127,12 @@ All expressive Material loading indicators now use circular spinners, including
 PIN sign-in, search, settings and loading overlays. Play/Resume and Versions
 share one outer pill clip without a divider at the internal edge. Compile and
 49 focused UI tests passed, including both focus states of the button join.
+
+The next TV spacing pass narrows the expanded sidebar to 200 dp, uses 36 dp
+rows with 4 dp gaps, and shortens its edge fade to 32 dp. The profile footer
+follows the items rather than leaving a large spacer; long lists still scroll.
+Focused scrolling is shared across poster/shelf cards, media lists, sidebar
+labels and episode views. Both card titles and episode captions scroll after
+1.5 seconds, only when needed, and return to static truncated text after focus
+leaves. The font-size option no longer gates scrolling. A rendered motion test
+checks both shelf text lines, stable card dimensions and stopping on focus loss.

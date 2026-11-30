@@ -16,6 +16,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -102,10 +107,13 @@ fun MediaRow(
     label: String = item.title,
 ) {
     val state = item.cardState()
+    var focused by remember { mutableStateOf(false) }
+    val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
     PlezySurface(
         onClick = onClick ?: {},
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { focused = it.hasFocus }
             .semantics {
                 contentDescription = label
                 if (state != null) stateDescription = state
@@ -117,6 +125,7 @@ fun MediaRow(
         grows = false,
     ) {
         val stacked = largeFontScale()
+        val scrollText = tv && focused && !stacked
         val width = rowArtworkWidth(shape)
         ArtworkRow(
             stacked,
@@ -139,11 +148,12 @@ fun MediaRow(
                 item.titleLink,
                 MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).contentDirection(),
                 LocalContentColor.current,
+                modifier = Modifier.focusedTextMarquee(scrollText),
                 maxLines = all ?: 2,
                 minLines = 1,
             )
-            item.listMetadata?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = all ?: 1, overflow = TextOverflow.Ellipsis) }
-            item.listSubtitle?.let { LinkedLine(it, item.captionLink, MaterialTheme.typography.bodySmall, muted, maxLines = all ?: 1, minLines = 1) }
+            item.listMetadata?.let { Text(it, Modifier.focusedTextMarquee(scrollText), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = all ?: 1, overflow = TextOverflow.Ellipsis) }
+            item.listSubtitle?.let { LinkedLine(it, item.captionLink, MaterialTheme.typography.bodySmall, muted, modifier = Modifier.focusedTextMarquee(scrollText), maxLines = all ?: 1, minLines = 1) }
             item.summary?.let {
                 Text(
                     it,

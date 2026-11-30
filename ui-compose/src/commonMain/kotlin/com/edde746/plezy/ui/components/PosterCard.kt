@@ -18,8 +18,6 @@ import com.edde746.plezy.presentation.browse.retryArtwork
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.ui.focus.isFocusVisible
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -138,7 +136,7 @@ fun PosterCard(
             item,
             Modifier
                 .fillMaxWidth()
-                .then(if (tv && (!caption || compactTitle)) Modifier.onFocusChanged { focused = it.hasFocus } else Modifier)
+                .then(if (tv) Modifier.onFocusChanged { focused = it.hasFocus } else Modifier)
                 .aspectRatio(shape.aspectRatio)
                 .focusRing(corner)
                 .clip(corner)
@@ -176,26 +174,22 @@ fun PosterCard(
         val captionStyle = MaterialTheme.typography.bodySmall.hyphenated()
         val captionText = item.caption.orEmpty()
         val links = item.titleLink != null || item.captionLink?.let { captionText.startsWith(it.prefix) } == true
-        if (tv && compactTitle && focused && lines == 1) {
-            // Only the focused grid title scrolls. Keep its single-line height so
-            // the posters never move as focus enters or leaves a card.
+        if (tv && focused) {
+            // Shared by every poster/shelf, not tied to the grid's font style.
+            // Reserve the same line heights as the unfocused label.
             Column(Modifier.clearAndSetSemantics {}) {
                 Text(
                     item.title,
-                    modifier = Modifier.fillMaxWidth().basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        initialDelayMillis = 1500,
-                        repeatDelayMillis = 1500,
-                        spacing = MarqueeSpacing(32.dp),
-                        velocity = 24.dp,
-                    ),
+                    modifier = Modifier.fillMaxWidth().focusedTextMarquee(true),
                     style = titleStyle,
                     color = LocalContentColor.current,
-                    maxLines = 1,
+                    maxLines = maxOf(lines, titleLines),
+                    minLines = maxOf(lines, titleLines),
                     softWrap = false,
                     overflow = TextOverflow.Clip,
                 )
-                Text(captionText, style = captionStyle, color = PlezyColors.TextMuted, maxLines = 1, minLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(captionText, Modifier.fillMaxWidth().focusedTextMarquee(true), style = captionStyle,
+                    color = PlezyColors.TextMuted, maxLines = lines, minLines = lines, softWrap = false, overflow = TextOverflow.Clip)
             }
         } else if (links && LocalOpenRoute.current != null && !isFocusVisible()) {
             // Links under a pointer or a touch; the text under the artwork is hidden from screen readers: one cleared

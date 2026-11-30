@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.edde746.plezy.image.Artwork
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.components.focusedTextMarquee
 import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.adaptive.largeFontScale
 import com.edde746.plezy.ui.components.ArtworkProgress
@@ -150,13 +151,14 @@ internal fun EpisodeListRow(
         ) {
             BasicText(
                 title,
+                Modifier.focusedTextMarquee(focused && !largeText),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).contentDirection(),
                 overflow = TextOverflow.Ellipsis,
                 maxLines = if (largeText) Int.MAX_VALUE else 2,
                 color = if (titleMuted) muted else text,
             )
             infoLine?.let {
-                BasicText(it, style = MaterialTheme.typography.bodySmall, maxLines = if (largeText) Int.MAX_VALUE else infoLines, overflow = TextOverflow.Ellipsis, color = muted)
+                BasicText(it, Modifier.focusedTextMarquee(focused && !largeText), style = MaterialTheme.typography.bodySmall, maxLines = if (largeText) Int.MAX_VALUE else infoLines, overflow = TextOverflow.Ellipsis, color = muted)
             }
             badge()
             overview?.let {

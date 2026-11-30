@@ -130,6 +130,7 @@ import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.libraries.libraryIcon
 import com.edde746.plezy.ui.player.MenuList
 import com.edde746.plezy.strings.T
+import com.edde746.plezy.ui.components.focusedTextMarquee
 import com.edde746.plezy.ui.image.effectMillis
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
@@ -145,7 +146,7 @@ private val TvCollapsedWidth = 72.dp
 private val TvContentGap = 16.dp
 
 /** The width of the TV column while focus is in it (icons and labels, over the screen). */
-private val TvExpandedWidth = 248.dp
+private val TvExpandedWidth = 200.dp
 
 /** The height of the [NavigationScaffold]'s footer (the profile's avatar in its round 4 dp frame). */
 private val FooterHeight = 48.dp
@@ -808,7 +809,7 @@ private fun TvSideNavigation(
                 }
                 .fillMaxHeight()
                 .drawBehind { drawRect(background, alpha = opacity.value) }
-                .padding(horizontal = 12.dp, vertical = 27.dp)
+                .padding(horizontal = 12.dp, vertical = 24.dp)
                 .onFocusChanged {
                     open = it.hasFocus
                     nav.focused = it.hasFocus
@@ -823,10 +824,9 @@ private fun TvSideNavigation(
                 }
                 .backToScreen(nav),
         ) {
-            Spacer(Modifier.height(if (footer != null) FooterHeight else 0.dp))
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val entered = selected ?: destinations.first()
                 for ((index, destination) in destinations.withIndex()) {
@@ -863,7 +863,7 @@ private fun TvSideNavigation(
         }
         // The screen under the open column dims towards it, eased so the dim shows no edge.
         AnimatedVisibility(open, enter = fadeIn(tween(effectMillis(180))), exit = fadeOut(tween(effectMillis(180)))) {
-            Box(Modifier.width(96.dp).fillMaxHeight().background(Brush.horizontalGradient(*fadeStops(background, 0f, 1f, from = 1f))))
+            Box(Modifier.width(32.dp).fillMaxHeight().background(Brush.horizontalGradient(*fadeStops(background, 0f, 1f, from = 1f))))
         }
     }
 }
@@ -913,10 +913,11 @@ private fun TvItem(
     expanded: Boolean? = null,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
     PlezySurface(
         onClick = onClick,
         // Collapsed, the column shows no label: the destination's name is its description.
-        modifier = modifier.fillMaxWidth().height(48.dp).layoutProbe(probe).then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
+        modifier = modifier.fillMaxWidth().height(36.dp).onFocusChanged { focused = it.hasFocus }.layoutProbe(probe).then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
         shape = CircleShape,
         color = if (selected) PlezyColors.SurfaceHigh else Color.Transparent,
         contentColor = if (selected) PlezyColors.Text else PlezyColors.TextMuted,
@@ -927,12 +928,12 @@ private fun TvItem(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The icon keeps its place (the middle of the collapsed column) as the column widens.
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { icon(LocalContentColor.current) }
+            Box(Modifier.width(48.dp).height(36.dp), contentAlignment = Alignment.Center) { icon(LocalContentColor.current) }
             if (open) {
                 Column(Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Clip)
+                    Text(label, Modifier.focusedTextMarquee(focused), style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal), maxLines = 1, softWrap = false, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
                     if (subtitle != null) {
-                        Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = PlezyColors.MutedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, Modifier.focusedTextMarquee(focused), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = PlezyColors.MutedContent, maxLines = 1, softWrap = false, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
                     }
                 }
                 if (expanded != null) Icon(if (expanded) PlezyIcons.KeyboardArrowDown else PlezyIcons.ChevronRight,

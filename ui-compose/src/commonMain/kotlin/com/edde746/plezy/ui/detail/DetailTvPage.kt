@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.edde746.plezy.ui.components.focusedTextMarquee
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -329,15 +330,17 @@ private fun TvEpisodes(state: MediaDetailUiState, focus: FocusMemory, intents: D
     val startId = rows.firstOrNull { it.id == state.initialEpisodeId }?.id ?: rows.firstOrNull()?.id
     var shownId by rememberSaveable(state.selectedSeason) { mutableStateOf(startId) }
     val shown = rows.firstOrNull { it.id == shownId } ?: rows.firstOrNull()
+    var rowFocused by remember { mutableStateOf(false) }
     val row = rememberSaveable(state.selectedSeason, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
         androidx.compose.foundation.lazy.LazyListState((rows.indexOfFirst { it.id == startId } - 1).coerceAtLeast(0))
     }
     Column(modifier.fillMaxWidth()) {
         if (state.seasons.isEmpty()) SectionTitle(T.libraries.groupings.episodes, Modifier.padding(horizontal = side).padding(bottom = LocalPlezyDimens.current.shelfHeaderGap))
-        shown?.let { TvEpisodeDetails(it, Modifier.padding(horizontal = side).widthIn(max = TextColumnWidth)) }
+        shown?.let { TvEpisodeDetails(it, rowFocused, Modifier.padding(horizontal = side).widthIn(max = TextColumnWidth)) }
         ScrollRow(
             Modifier
                 .fillMaxWidth()
+                .onFocusChanged { rowFocused = it.hasFocus }
                 .tvRow { shownId?.let { focus.focus(episodeFocusKey(it)) } }
                 .layoutProbe("detail.episodes", reportsFocus = false),
             state = row,
@@ -362,9 +365,9 @@ private val EpisodeGap = 16.dp
 
 /** The focused episode large above the row: its numbered title, its metadata, three lines of summary. Harness name `detail.episodeDetails`. */
 @Composable
-private fun TvEpisodeDetails(episode: EpisodeRowUi, modifier: Modifier) {
+private fun TvEpisodeDetails(episode: EpisodeRowUi, focused: Boolean, modifier: Modifier) {
     Column(modifier.heightIn(min = 120.dp).layoutProbe("detail.episodeDetails", reportsFocus = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(episode.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(episode.title, Modifier.fillMaxWidth().focusedTextMarquee(focused), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             episode.download?.let { EpisodeDownloadMark(it) }
             Text(episode.metadata.joinToString("  •  "), style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
