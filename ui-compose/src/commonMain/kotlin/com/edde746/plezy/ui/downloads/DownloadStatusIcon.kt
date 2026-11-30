@@ -84,13 +84,14 @@ fun DetailDownloadButton(spec: DownloadButtonSpec, onPress: () -> Unit, modifier
     val button: @Composable () -> Unit = {
         PlezySurface(
             onClick = { if (spec.interactive) onPress() },
-            modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = size).semantics { contentDescription = label },
+            modifier = modifier.onFocusChanged { focused = it.hasFocus }.height(size).widthIn(min = size).semantics { contentDescription = label },
             shape = CircleShape,
             color = if (com.edde746.plezy.ui.components.LocalCompactGroupRows.current) androidx.compose.ui.graphics.Color.Transparent else if (overPicture) PlezyColors.PictureButton else LocalPlezyColors.current.surfaceHigh,
             contentAlignment = Alignment.Center,
             hitTarget = true,
+            grows = !expands,
         ) {
-            Row(Modifier.padding(horizontal = if (expands && focused) 14.dp else size * 0.2f),
+            Row(Modifier.then(if (expands) Modifier.animateContentSize() else Modifier).padding(horizontal = if (expands && focused) 14.dp else size * 0.2f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val tint = spec.tint.color() ?: LocalContentColor.current
                 when (spec.icon) {

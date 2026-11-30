@@ -144,6 +144,7 @@ fun HeaderScaffold(
     fitted: (@Composable (padding: PaddingValues) -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    preferFitted: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dimens = LocalPlezyDimens.current
@@ -151,7 +152,7 @@ fun HeaderScaffold(
     val edge = remember(toTop) { ScrollEdge(toTop) }
     val end = if (actions == null) 0.dp else dimens.screenPadding
     val padding = PaddingValues(start = if (onBack == null) dimens.screenPadding else 0.dp, end = dimens.screenPadding - end)
-    val compact = compactFilterRow()
+    val compact = compactFilterRow() || preferFitted
     val side = LocalSideNavigation.current != null
     // Beside the rail or the TV column, Up and Down stay in the screen (the navigation is reached sideways): Down from
     // Search's field, with nothing under it yet, went to the column's item below it.

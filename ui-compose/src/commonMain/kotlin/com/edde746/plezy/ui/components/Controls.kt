@@ -520,18 +520,19 @@ fun PlezyIconButton(
     }
     PlezySurface(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = size),
+        modifier = modifier.onFocusChanged { focused = it.hasFocus }.height(size).widthIn(min = size),
         shape = CircleShape,
         color = if (expands) Color.Transparent else color,
         contentColor = content,
         enabled = enabled,
         selected = selected,
+        grows = !expands,
         focusInset = focusInset,
         drawnFocused = drawnFocused,
         contentAlignment = Alignment.Center,
         hitTarget = true,
     ) {
-        Row(Modifier.padding(horizontal = if (expands && focused) 14.dp else (size - iconSize) / 2),
+        Row(Modifier.then(if (expands) Modifier.animateContentSize() else Modifier).padding(horizontal = if (expands && focused) 14.dp else (size - iconSize) / 2),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = contentDescription, Modifier.size(iconSize))
             if (expands && focused) Text(contentDescription, style = MaterialTheme.typography.labelLarge, maxLines = 1)

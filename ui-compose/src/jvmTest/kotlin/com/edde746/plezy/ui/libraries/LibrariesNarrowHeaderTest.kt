@@ -85,6 +85,20 @@ class LibrariesNarrowHeaderTest {
      * header's forms; only the library's name is cut short, only once every chip is round, and its chip keeps its arrow.
      */
     @Test
+    fun tvBrowseKeepsTheViewDropdownWhileItsOptionsLoad() = runComposeUiTest {
+        var optionsReady by mutableStateOf(false)
+        setContent { Header(960.dp, { LibraryTab.BROWSE }, FormFactor.TV, optionsReady = { optionsReady }) }
+        val view = hasContentDescription("${T.libraries.content}: ${LibraryTab.BROWSE.label}")
+        val before = onNode(view).fetchSemanticsNode().boundsInRoot
+        optionsReady = true
+        waitForIdle()
+        val after = onNode(view).fetchSemanticsNode().boundsInRoot
+        assertEquals(before.top, after.top)
+        assertEquals(before.bottom, after.bottom)
+        assertTrue(form(LibraryTab.BROWSE).viewChip)
+    }
+
+    @Test
     fun everyTabAndSortKeepTheHeadersForms() = runComposeUiTest {
         var device by mutableStateOf(DEVICES.first())
         var shown by mutableStateOf(LibraryTab.BROWSE)
@@ -223,7 +237,7 @@ class LibrariesNarrowHeaderTest {
      * sort chip of [sort] and the grouping chip), Shuffle and the ⋮.
      */
     @Composable
-    private fun Header(width: Dp, tab: () -> LibraryTab, formFactor: FormFactor, sort: () -> String = { SORTS.first() }) {
+    private fun Header(width: Dp, tab: () -> LibraryTab, formFactor: FormFactor, sort: () -> String = { SORTS.first() }, optionsReady: () -> Boolean = { true }) {
         PlezyTheme {
             Box(Modifier.size(width, 300.dp)) {
                 AdaptiveLayout(formFactor) {
@@ -241,7 +255,7 @@ class LibrariesNarrowHeaderTest {
                                 PlezyChip(NAME, selected = false, onClick = {}, leadingIcon = PlezyIcons.Movie.takeIf { icon }, dropdown = true, modifier = Modifier.testTag(if (icon) PICKER_ICON else PICKER))
                             },
                             options = when {
-                                shown != LibraryTab.BROWSE -> null
+                                shown != LibraryTab.BROWSE || !optionsReady() -> null
                                 compact -> { _ ->
                                     PlezyChip("", selected = false, onClick = {}, leadingIcon = PlezyIcons.Tune, dropdown = true, modifier = Modifier.semantics { contentDescription = OPTIONS })
                                     PlezyChip("", selected = false, onClick = {}, leadingIcon = PlezyIcons.Category, dropdown = true, modifier = Modifier.semantics { contentDescription = GROUPING })
@@ -258,7 +272,7 @@ class LibrariesNarrowHeaderTest {
                                 SideEffect { shuffleInMore = shuffle != null }
                                 HeaderAction(PlezyIcons.MoreVert, MORE, {}, "more")
                             },
-                            optionsRoom = browseOptionsRoom(compact, filtersLabel = FILTERS.takeIf { !compact }, sorts = if (compact) emptyList() else SORTS),
+                            optionsRoom = if (!optionsReady()) OptionsRoom() else browseOptionsRoom(compact, filtersLabel = FILTERS.takeIf { !compact }, sorts = if (compact) emptyList() else SORTS),
                         ) {}
                     }
                 }

@@ -1,11 +1,8 @@
 package com.edde746.plezy.ui.libraries
 
 import com.edde746.plezy.ui.components.ArtworkPlaceholder
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -450,6 +447,8 @@ internal fun LibrariesBar(
         nameRoom = maxOf(nameLeast, row - (if (next.shuffleInMenu) 0 else shuffle) - widest(next))
     }
     HeaderScaffold(
+        // Browse reserves its compact form before asynchronous options arrive; avoid the full-tabs/fitted flip.
+        preferFitted = LocalAppearance.current.tv && (tab == LibraryTab.BROWSE || optionsRoom.narrow > 0),
         filters = { padding, measuring ->
             Row(
                 Modifier.padding(padding).then(if (measuring) Modifier else Modifier.focusGroup()),
@@ -810,9 +809,6 @@ private fun PagedTab(tab: LibraryPagedTabStore<*>, libraryTab: LibraryTab, store
     }
 }
 
-/** How long an alphabet jump scrolls (Plex). */
-private const val ALPHA_JUMP_MS = 300
-
 /**
  * [total] cells, [card] each (a blank card until it loads, which asks for its page through [onMissing]) as the
  * [MediaGrid] (the grid or the list of the view mode setting, at the density), at the screen's edges; with no cells,
@@ -824,7 +820,7 @@ private const val ALPHA_JUMP_MS = 300
  * [onLayout] has the columns and the rows a screen holds once laid out, and again when they change (never as it
  * scrolls).
  *
- * A letter whose items are in the list ([onLetter] gives their index: Plex) scrolls there over 300 ms; that letter stays
+ * A letter whose items are in the list ([onLetter] gives their index: Plex) jumps directly there; that letter stays
  * the bar's until the user scrolls, a newer jump taking over from one still running. A letter that reloads the list
  * (Jellyfin, Emby: no index) hands focus back to the bar once the grid shows again.
  */
@@ -985,10 +981,10 @@ private fun LazyGridLayoutInfo.screenGeometry(reach: Int): Pair<Int, Int>? {
 }
 
 /**
- * Alphabet jumps of one grid: each scrolls to its letter's row over [ALPHA_JUMP_MS], easing in and out; a newer one
+ * Alphabet jumps of one grid: each goes directly to its letter's row without laying out intervening rows; a newer one
  * cancels one still running. [pinned]: the letter jumped to, until the user scrolls.
  */
-private class AlphaJumper(private val grid: LazyGridState) {
+internal class AlphaJumper(private val grid: LazyGridState) {
     var pinned: String? = null
     var animating = false
         private set
@@ -998,18 +994,13 @@ private class AlphaJumper(private val grid: LazyGridState) {
     fun jump(scope: CoroutineScope, letter: String, index: Int) {
         val info = grid.layoutInfo
         val columns = info.maxSpan.coerceAtLeast(1)
-        val rowPx = (info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0) + info.mainAxisItemSpacing
         val current = ++generation
         pinned = letter
         animating = true
         running?.cancel()
         running = scope.launch {
             try {
-                val row = index / columns
-                val firstRow = grid.firstVisibleItemIndex / columns
-                val distance = (row - firstRow) * rowPx.toFloat() - grid.firstVisibleItemScrollOffset
-                grid.animateScrollBy(distance, tween(ALPHA_JUMP_MS, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)))
-                if (current == generation) grid.scrollToItem(row * columns)
+                if (current == generation) grid.scrollToItem(index / columns * columns)
             } finally {
                 if (current == generation) animating = false
             }

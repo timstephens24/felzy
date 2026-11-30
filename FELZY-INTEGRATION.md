@@ -321,3 +321,11 @@ Settings on Back and the full-screen loading view. No APK or release was created
 - Sidebar expansion now requires deliberate navigation. Selecting a library immediately closes it and transfers focus toward content; temporary focus during loading does not reopen it. Added regression coverage for this transition and one-row TV image prefetch.
 - TV banner now spells Felzy with the orange F mark replacing the text F. Primary Android legacy/adaptive and iOS icons use black-backed branding; updated all Android banner densities. New banner master: assets/branding/felzy-tv-banner.png. Transparent foreground masks remain transparent over the black adaptive-icon backing.
 - Android compilation and focused grid/sidebar/poster tests pass. No APK/release built. Onn device retest is required to establish whether its ANRs are resolved.
+
+
+### Direct alphabet jumps and stable detail pills
+
+- Found alphabet navigation animating a potentially library-sized pixel distance over 300 ms, composing/requesting intermediate rows. Replaced it with a direct scrollToItem at the letter's row; newer jumps cancel pending ones. Added 10,000-item tests for skipping intermediate compositions and latest-letter precedence.
+- TV Browse opts into its fitted dropdown header from the start instead of composing the full tab row and switching as options load. Other headers retain their existing adaptive behavior. Added a regression test for the options-loading transition.
+- Moved detail action width animations into the pill's contents so the outer white background follows the current animated size instead of being clipped at a rectangular animation boundary. Expanding TV icon/download buttons no longer add focus scaling. Added a mid-animation pixel check for the rounded edge.
+- Android compilation and focused alphabet/header/grid/detail tests passed. No APK or release built. Device retest of rapid A-to-R jumping remains necessary.

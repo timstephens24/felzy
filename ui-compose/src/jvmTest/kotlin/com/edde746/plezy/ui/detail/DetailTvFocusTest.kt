@@ -101,6 +101,21 @@ class DetailTvFocusTest {
     }
 
     @Test
+    fun expandingVersionButtonKeepsItsRoundedWhiteEdge() = runComposeUiTest {
+        detail(DetailFixture.movie(tv = true))
+        mainClock.autoAdvance = false
+        press(Key.DirectionRight)
+        mainClock.advanceTimeBy(80)
+        val pixels = onNode(hasContentDescription(T.mediaMenu.playVersion) and hasClickAction())
+            .captureToImage().toPixelMap()
+        val edge = pixels[pixels.width - 3, pixels.height / 3]
+        val corner = pixels[pixels.width - 2, 2]
+        assertTrue(edge.red > 0.5f, "the white pill reaches its rounded right edge: $edge, ${pixels.width}x${pixels.height}")
+        assertTrue(corner.red < 0.4f, "the expanding pill's right corner stays rounded instead of clipping flat")
+        mainClock.autoAdvance = true
+    }
+
+    @Test
     fun versionSelectionIsSeparatedFromPlayByAGap() = runComposeUiTest {
         detail(DetailFixture.movie(tv = true))
         val play = onNode(hasText(T.common.play) and hasClickAction()).getBoundsInRoot()

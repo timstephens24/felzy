@@ -248,7 +248,7 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
         onClick = store::play,
         onLongClick = if (actions.resume) store::playFromStart else null,
         onLongClickLabel = if (actions.resume) T.mediaMenu.playFromBeginning else null,
-        modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = if (tv) size else PlayMinWidth).layoutProbe("detail.play"),
+        modifier = modifier.onFocusChanged { focused = it.hasFocus }.height(size).widthIn(min = if (tv) size else PlayMinWidth).layoutProbe("detail.play"),
         shape = shape,
         color = if (tv) Color.Transparent else PlezyColors.Primary,
         contentColor = if (tv) PlezyColors.Text else PlezyColors.OnPrimary,
@@ -257,7 +257,7 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
         grows = false,
         hitTarget = true,
     ) {
-        Row(Modifier.padding(horizontal = if (tv && !focused) size * 0.25f else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.then(if (tv) Modifier.animateContentSize() else Modifier).padding(horizontal = if (tv && !focused) size * 0.25f else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(PlezyIcons.PlayArrow, contentDescription = label, Modifier.size(size * 0.5f))
             if (!tv || focused) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
