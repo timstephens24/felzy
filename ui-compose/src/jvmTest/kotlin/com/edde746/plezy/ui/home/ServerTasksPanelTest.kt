@@ -24,12 +24,17 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.plex.PlexActivity
 import com.edde746.plezy.presentation.home.ServerTasksGroup
 import com.edde746.plezy.presentation.home.ServerTasksLoad
 import com.edde746.plezy.presentation.home.ServerTasksUiState
 import com.edde746.plezy.strings.T
+import com.edde746.plezy.ui.components.OverlayHostBox
 import com.edde746.plezy.ui.adaptive.AdaptiveLayout
 import com.edde746.plezy.ui.probe.LayoutProbe
 import com.edde746.plezy.ui.probe.LocalLayoutProbe
@@ -39,11 +44,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The Server Tasks panel under a 40 dp button at the end of an 800 × 600 dp window (1 px per dp): its states, its
+ * The Server Tasks modal in an 800 × 600 dp window (1 px per dp): its states, its
  * place, its cancel buttons and how it closes.
  */
 @OptIn(ExperimentalTestApi::class)
 class ServerTasksPanelTest {
+    private val dispatcher = NavigationEventDispatcher()
+    private val back = DirectNavigationEventInput().also(dispatcher::addInput)
+    private val owner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = dispatcher
+    }
     private val bounds = HashMap<String, Rect>()
     private val probe = object : LayoutProbe {
         override fun place(name: String, bounds: Rect?) {
@@ -91,14 +101,14 @@ class ServerTasksPanelTest {
     }
 
     @Test
-    fun thePanelHangsUnderItsButtonAtItsEnd() = panel {
+    fun thePanelUsesTheSettingsModalAndHasACloseAction() = panel {
         state = tasks
         waitForIdle()
-        val button = bounds.getValue("button")
         val panel = bounds.getValue("home.serverTasks.panel")
-        assertEquals(320f, panel.width, 1f)
-        assertEquals(button.right, panel.right, 1f)
-        assertEquals(button.bottom + 4f, panel.top, 1f)
+        assertEquals(560f, panel.width, 1f)
+        assertEquals(400f, panel.center.x, 1f)
+        onNodeWithText(T.common.close).performClick()
+        assertEquals(1, closed)
     }
 
     @Test
@@ -113,21 +123,21 @@ class ServerTasksPanelTest {
     }
 
     @Test
-    fun escapeClosesThePanel() = panel {
+    fun backClosesThePanel() = panel {
         state = tasks
         waitForIdle()
-        onNodeWithContentDescription(T.common.cancel).performKeyInput { pressKey(Key.Escape) }
+        runOnIdle { back.backCompleted() }
         waitForIdle()
         assertEquals(1, closed)
     }
 
     private fun panel(block: ComposeUiTest.() -> Unit) = runSkikoComposeUiTest(size = Size(800f, 600f), density = Density(1f)) {
         setContent {
-            CompositionLocalProvider(LocalLayoutProbe provides probe) {
+            CompositionLocalProvider(LocalLayoutProbe provides probe, LocalNavigationEventDispatcherOwner provides owner) {
                 PlezyTheme {
                     AdaptiveLayout(FormFactor.DESKTOP) {
-                        Box(Modifier.fillMaxSize()) {
-                            Box(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 30.dp).size(40.dp).layoutProbe("button", reportsFocus = false)) {
+                        OverlayHostBox {
+                            Box(Modifier.fillMaxSize()) {
                                 ServerTasksPanel(state, onCancel = { server, uuid -> cancelled += server to uuid }, onClose = { closed++ })
                             }
                         }

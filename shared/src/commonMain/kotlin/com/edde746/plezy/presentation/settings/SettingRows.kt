@@ -199,7 +199,7 @@ data class SettingSlotRow(override val id: String, val slot: SettingSlot) : Sett
  * The slots: SUPPORTER (hub top: the Supporter or donation tile), APP_ICON (Appearance, below Theme), DOWNLOAD_LOCATION
  * and BACKGROUND_DOWNLOADS (the hub's Downloads group). The provider draws nothing where its row is hidden.
  */
-enum class SettingSlot { SUPPORTER, APP_ICON, DOWNLOAD_LOCATION, BACKGROUND_DOWNLOADS }
+enum class SettingSlot { SUPPORTER, APP_ICON, DOWNLOAD_LOCATION, BACKGROUND_DOWNLOADS, SERVER_TASKS }
 
 /**
  * The icon a row leads with, named after the Material icon the UI draws (an SF Symbol on Apple); each UI maps every

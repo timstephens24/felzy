@@ -26,6 +26,7 @@ enum SettingsSlots {
             #else
             return false
             #endif
+        case .serverTasks: return false
         case .backgroundDownloads:
             // Android's background-run warning (the hub lists it on Android phones only).
             return false
@@ -50,6 +51,7 @@ enum SettingsSlots {
             #else
             EmptyView()
             #endif
+        case .serverTasks: EmptyView()
         case .backgroundDownloads: EmptyView() // never listed on Apple (`shown`)
         }
     }

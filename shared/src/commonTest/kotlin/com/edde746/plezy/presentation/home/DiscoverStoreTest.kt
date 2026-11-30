@@ -1097,6 +1097,34 @@ class HomeStoreTest {
     }
 
     @Test
+    fun focusedHomeRatingsFetchDetailsAndCommunityScoresWithoutLosingShelfScores() = runTest {
+        val f = Fixture(this)
+        val episode = item("episode").copy(grandparentId = "series", ratings = listOf(com.edde746.plezy.model.MediaRatingSource("rottenTomatoesCritic", 80.0)))
+        f.server.onDeck = { listOf(episode) }
+        f.store.load().await()
+        val requests = mutableListOf<String>()
+        val backend = FakeMediaBackend("server_1").apply {
+            items = { id ->
+                requests += id
+                item(id, kind = MediaKind.SHOW).copy(ratings = listOf(com.edde746.plezy.model.MediaRatingSource("imdb", 7.5)))
+            }
+        }
+        val home = home(f, ratingClient = backend, communityRatings = { _, _ ->
+            flowOf(listOf(com.edde746.plezy.model.MediaRatingSource("tmdb", 72.0)))
+        })
+        runCurrent()
+        home.focus(episode.globalKey)
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(listOf("series"), requests)
+        assertEquals(listOf("rottenTomatoesCritic", "imdb", "tmdb"), home.state.value.continueWatching!!.items.single().spotlightRatings.map { it.source })
+        home.focus(episode.globalKey)
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(1, requests.size, "recomposition does not reload the highlighted item")
+    }
+
+    @Test
     fun libraryShortcutsFollowTheLibrariesAndOpenTheOneShown() = runTest {
         val f = Fixture(this)
         val libraries = MutableStateFlow(listOf(LibraryShortcutUi("server_1:movies", "Movies", null, MediaKind.MOVIE)))
@@ -1148,6 +1176,8 @@ class HomeStoreTest {
         libraries: Flow<List<LibraryShortcutUi>> = flowOf(emptyList()),
         selectLibrary: (String) -> Unit = {},
         watchState: WatchStateStore? = null,
+        ratingClient: com.edde746.plezy.backend.MediaBackend? = null,
+        communityRatings: ((MediaItem, com.edde746.plezy.backend.MediaBackend) -> Flow<List<com.edde746.plezy.model.MediaRatingSource>>)? = null,
     ): HomeStore {
         val navigator = PlezyNavigator(Route.Home)
         val clients = FakeWatchClients()
@@ -1197,8 +1227,8 @@ class HomeStoreTest {
             menu = menu,
         )
         return HomeStore(
-            MutableStateFlow(f.store), { null }, MutableStateFlow(CardOptions()), MutableStateFlow(false), watchState, actions, navigator,
-            libraries, flowOf(true), selectLibrary, f.scope,
+            MutableStateFlow(f.store), { ratingClient }, MutableStateFlow(CardOptions()), MutableStateFlow(false), watchState, actions, navigator,
+            libraries, flowOf(true), selectLibrary, f.scope, communityRatings,
         )
     }
 }

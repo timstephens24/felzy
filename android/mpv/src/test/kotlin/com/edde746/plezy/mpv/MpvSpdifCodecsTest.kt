@@ -14,6 +14,18 @@ import kotlin.test.assertTrue
  * HDMI sink itself lists DTS.
  */
 class MpvSpdifCodecsTest {
+    @Test
+    fun `user restrictions keep DTS core when DTS HD is disabled`() {
+        assertEquals("ac3,eac3,dts", mpvSpdifCodecs({ true }, { true }, allowedFormats = setOf("ac3", "eac3", "dts")))
+        assertEquals("", mpvSpdifCodecs({ true }, { true }, allowedFormats = emptySet()))
+    }
+
+    @Test
+    fun `selected formats never bypass route capability checks`() {
+        assertEquals("", mpvSpdifCodecs({ false }, { true }, allowedFormats = setOf("truehd", "dts-hd")))
+        assertEquals("", mpvSpdifCodecs({ true }, { false }, allowedFormats = setOf("truehd", "dts-hd")))
+    }
+
 
     @Test
     fun `spdif list names every codec a route with all shapes can carry`() {

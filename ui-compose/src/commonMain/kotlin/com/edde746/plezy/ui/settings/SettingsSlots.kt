@@ -19,6 +19,7 @@ import com.edde746.plezy.presentation.settings.SettingIcon
 import com.edde746.plezy.presentation.settings.SettingsEvent
 import com.edde746.plezy.presentation.settings.SettingSlot
 import com.edde746.plezy.strings.T
+import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.components.Chevron
 import com.edde746.plezy.ui.components.GroupRow
 import com.edde746.plezy.ui.supporter.AppIconPickerSheet
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun slotShown(slot: SettingSlot, app: AppSession): Boolean = when (slot) {
+    SettingSlot.SERVER_TASKS -> app.serverTasks.state.collectAsState().value.shown
     SettingSlot.SUPPORTER -> app.supporterSheet.canOpen || app.donationUrl != null
     SettingSlot.APP_ICON -> app.appIconPicker.state.collectAsState().value.shown
     SettingSlot.DOWNLOAD_LOCATION -> app.downloadLocation != null
@@ -49,6 +51,7 @@ internal fun slotShown(slot: SettingSlot, app: AppSession): Boolean = when (slot
 @Composable
 internal fun SettingSlotContent(slot: SettingSlot, app: AppSession, shape: Shape, toasts: SettingsToasts, modifier: Modifier = Modifier) {
     when (slot) {
+        SettingSlot.SERVER_TASKS -> SettingsLinkRow(T.serverTasks.title, null, null, app.serverTasks::toggle, shape, modifier, icon = PlezyIcons.MonitorHeart)
         SettingSlot.SUPPORTER ->
             if (app.supporterSheet.canOpen) SupporterTile(app, shape, { openSupporter {} }, modifier) else DonationTile(app, shape, modifier)
         SettingSlot.APP_ICON -> {

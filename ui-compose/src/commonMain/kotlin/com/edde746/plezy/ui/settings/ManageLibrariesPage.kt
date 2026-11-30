@@ -28,6 +28,8 @@ import com.edde746.plezy.strings.isolate
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.components.ConfirmDialog
 import com.edde746.plezy.ui.components.EmptyState
+import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.ui.components.GroupRow
 import com.edde746.plezy.ui.components.GroupGap
 import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.OrderedRow
@@ -53,7 +55,7 @@ internal fun ManageLibrariesPage(app: AppSession) {
     val toasts = remember { SettingsToasts() }
     val list = rememberLazyListState()
     SettingsPageFrame(T.libraries.manageLibraries, app, hub = false, toasts, scrolled = { list.canScrollBackward }) {
-        ManageLibrariesPane(state, store::adminActions, store::runAdminAction, store::moveLibrary, store::setHidden, list)
+        ManageLibrariesPane(state, store::adminActions, store::runAdminAction, store::moveLibrary, store::setHidden, list, onRefresh = { app.home(Route.Home)?.refresh() })
     }
 }
 
@@ -76,6 +78,7 @@ internal fun ManageLibrariesPane(
     onMove: (globalKey: String, toIndex: Int) -> Unit,
     onHidden: (globalKey: String, hide: Boolean) -> Unit,
     list: LazyListState = rememberLazyListState(),
+    onRefresh: (() -> Unit)? = null,
 ) {
     val libraries = state.libraries
     if (libraries.isEmpty()) return EmptyState(T.libraries.noLibrariesFound, icon = PlezyIcons.VideoLibrary)
@@ -85,6 +88,12 @@ internal fun ManageLibrariesPane(
     val memory = rememberFocusMemory()
     var asking by remember { mutableStateOf<Pair<MediaLibrary, LibraryAdminAction>?>(null) }
     SettingsList(state = list) {
+        if (onRefresh != null) settingsGroup("refresh", null, listOf(SettingsItem("refresh") { shape ->
+            GroupRow(
+                T.common.refresh, onClick = onRefresh, shape = shape, icon = PlezyIcons.Refresh,
+                modifier = Modifier.rememberFocus(memory, "refresh").layoutProbe("settings.libraries.refresh"),
+            )
+        }))
         // Keyed by library, so focus stays on a moved row and it can be moved again at once.
         settingsGroup(
             "libraries",
@@ -170,6 +179,7 @@ private fun LibraryRow(
         modifier = Modifier.reorderItem(reorder, key, index),
         surfaceModifier = Modifier.rememberFocus(memory, key).layoutProbe(probe),
         contentTitle = true,
+        trailingAfterMoves = true,
         trailing = {
             PlezyToggleSurface(
                 shown,

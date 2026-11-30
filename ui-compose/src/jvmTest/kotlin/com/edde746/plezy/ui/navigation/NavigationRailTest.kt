@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,9 +81,9 @@ class NavigationRailTest {
         for ((a, b) in items.zipWithNext()) assertTrue(a.right <= b.left, "destinations overlap: $a and $b")
     }
 
-    /** The desktop's rail and the TV column offer Downloads, between Libraries and Search. */
+    /** Downloads follows Libraries on desktop, Search on TV; TV Settings follows Watch Together. */
     @Test
-    fun theDesktopRailAndTheTvColumnOfferDownloadsAfterLibraries() {
+    fun theDesktopAndTvMenusKeepTheirPlatformOrderAndTvItemsAreCentered() {
         for ((formFactor, size) in listOf(FormFactor.DESKTOP to (1280 to 800), FormFactor.TV to (960 to 540))) runComposeUiTest {
             val placed = ConcurrentHashMap<String, Rect>()
             val probe = LayoutProbe { name, bounds -> if (bounds == null) placed.remove(name) else placed[name] = bounds }
@@ -91,7 +92,10 @@ class NavigationRailTest {
                     PlezyTheme {
                         Box(Modifier.size(size.first.dp, size.second.dp)) {
                             AdaptiveLayout(formFactor) {
-                                NavigationScaffold(destinations, TopLevelDestination.HOME, onSelect = {}, showNavigation = true) { Box(Modifier.fillMaxSize()) }
+                                NavigationScaffold(destinations, TopLevelDestination.HOME, onSelect = {}, showNavigation = true,
+                                    tvActions = listOf(RailExtra(CHIP, "nav.watchTogether", {}, {})),
+                                    footer = { Box(Modifier.height(36.dp).width(48.dp).layoutProbe("nav.footer")) },
+                                ) { Box(Modifier.fillMaxSize()) }
                             }
                         }
                     }
@@ -100,7 +104,15 @@ class NavigationRailTest {
             waitForIdle()
             val top = { destination: TopLevelDestination -> checkNotNull(placed["nav.${destination.probeName}"]) { "$formFactor: no ${destination.label} item" }.top }
             assertTrue(top(TopLevelDestination.LIBRARIES) < top(TopLevelDestination.DOWNLOADS), "$formFactor: Downloads isn't under Libraries")
-            assertTrue(top(TopLevelDestination.DOWNLOADS) < top(TopLevelDestination.SEARCH), "$formFactor: Downloads isn't above Search")
+            if (formFactor == FormFactor.TV) {
+                assertTrue(top(TopLevelDestination.SEARCH) < top(TopLevelDestination.DOWNLOADS))
+                assertTrue(top(TopLevelDestination.DOWNLOADS) < placed.getValue("nav.watchTogether").top)
+                assertTrue(placed.getValue("nav.watchTogether").top < top(TopLevelDestination.SETTINGS))
+                assertEquals(top(TopLevelDestination.HOME), 540f - placed.getValue("nav.footer").bottom, 1f,
+                    "TV menu leaves equal space above and below the items and profile")
+            } else {
+                assertTrue(top(TopLevelDestination.DOWNLOADS) < top(TopLevelDestination.SEARCH))
+            }
         }
     }
 

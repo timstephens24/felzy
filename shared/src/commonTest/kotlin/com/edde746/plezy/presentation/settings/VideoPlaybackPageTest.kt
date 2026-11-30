@@ -41,6 +41,20 @@ class VideoPlaybackPageTest {
     }
 
     @Test
+    fun androidPassthroughFormatsAllowLosslessToBeDisabledAndPersistEmptySelections() = runTest {
+        val (fixture, page) = playback(androidTv)
+        val id = Pb.AUDIO_PASSTHROUGH_FORMATS
+        assertEquals(listOf("ac3", "eac3", "truehd", "dts", "dts-hd"), page.rowOf<SettingChecklistRow>(id).options.map { it.id })
+        page.store.setChecked(id, listOf("ac3", "eac3", "dts"))
+        runCurrent()
+        assertEquals(listOf("ac3", "eac3", "dts"), fixture.data.deviceSettings.value(AppSettings.audioPassthroughFormats))
+        page.store.setChecked(id, emptyList())
+        runCurrent()
+        assertTrue(page.rowOf<SettingChecklistRow>(id).options.none { it.checked })
+        assertEquals(emptyList(), fixture.data.deviceSettings.value(AppSettings.audioPassthroughFormats))
+    }
+
+    @Test
     fun musicQualityShowsTheStoredBitrateAndStoresThePick() = runTest {
         val fixture = settingsFixture()
         fixture.store { set(AppSettings.musicQualityPreset, AudioQualityPreset.MEDIUM) }
@@ -247,6 +261,12 @@ class VideoPlaybackPageTest {
     @Test
     fun androidShowsTheSwitchDelayWithFrameRateOrResolutionMatching() = runTest {
         val (fixture, page) = playback(androidPhone)
+        assertTrue(page.has(Pb.DISPLAY_SWITCH_DELAY))
+        fixture.store {
+            set(AppSettings.matchContentResolution, false)
+            set(AppSettings.matchContentFrameRate, false)
+        }
+        runCurrent()
         assertFalse(page.has(Pb.DISPLAY_SWITCH_DELAY))
         fixture.store { set(AppSettings.matchContentResolution, true) }
         runCurrent()

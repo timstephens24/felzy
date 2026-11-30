@@ -44,12 +44,12 @@ class HomeDensityTest {
         }
         waitForIdle()
         val initial = onNode(card("Two")).getUnclippedBoundsInRoot()
-        assertEquals(118f, (initial.right - initial.left).value, 0.1f)
-        assertEquals(165.2f, (initial.bottom - initial.top).value, 0.51f)
+        assertEquals(98f, (initial.right - initial.left).value, 0.1f)
+        assertEquals(137.2f, (initial.bottom - initial.top).value, 0.51f)
         appearance = appearance.copy(libraryDensity = 5)
         waitForIdle()
         assertEquals(initial, onNode(card("Two")).getUnclippedBoundsInRoot())
-        for ((index, width) in listOf(98f, 118f, 144f, 184f, 252f).withIndex()) {
+        for ((index, width) in listOf(84f, 98f, 118f, 144f, 184f).withIndex()) {
             appearance = appearance.copy(homeDensity = index + 1)
             waitForIdle()
             val bounds = onNode(card("Two")).getUnclippedBoundsInRoot()

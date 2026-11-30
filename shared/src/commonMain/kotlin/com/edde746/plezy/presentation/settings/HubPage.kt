@@ -134,6 +134,7 @@ internal class HubPage(
             else -> T.profiles.summaryMultiple(profiles.size.toString())
         }
         return listOfNotNull(
+            rows.slot(SERVER_TASKS, SettingSlot.SERVER_TASKS),
             rows.link(ADD_CONNECTION, T.connections.addConnection, addSubtitle, SettingIcon.ADD_LINK) { emit(SettingsEvent.OpenExternal(ExternalTarget.ADD_CONNECTION)) },
             rows.link(PROFILES, T.profiles.manageProfiles, profilesSubtitle, SettingIcon.GROUP) { emit(SettingsEvent.OpenExternal(ExternalTarget.PROFILES)) },
             accounts.takeIf { it.isNotEmpty() }?.let { list ->
@@ -409,6 +410,7 @@ internal class HubPage(
         const val PLAYBACK = "playback"
         const val MANAGE_LIBRARIES = "manage_libraries"
         const val SERVICES = "services"
+        const val SERVER_TASKS = "server_tasks"
         const val ADD_CONNECTION = "add_connection"
         const val PROFILES = "profiles"
         const val ACCOUNT_PREFERENCES = "account_preferences"

@@ -164,6 +164,19 @@ internal class VideoPlaybackPage(
         val channels = value(AppSettings.audioChannelLimit)
         return listOfNotNull(
             if (facts.supportsAudioPassthrough) passthroughRow(rows, facts) else null,
+            if (facts.android && facts.supportsAudioPassthrough) {
+                val selected = value(AppSettings.audioPassthroughFormats)
+                val formats = listOf("ac3" to "AC3", "eac3" to "E-AC3", "truehd" to "TrueHD", "dts" to "DTS", "dts-hd" to "DTS-HD")
+                rows.checklist(
+                    AUDIO_PASSTHROUGH_FORMATS, T.settings.audioPassthroughFormats,
+                    formats.filter { it.first in selected }.joinToString { it.second }.ifEmpty { T.common.off },
+                    T.settings.audioPassthroughFormatsDescription,
+                    formats.map { (id, label) ->
+                        val coreRequired = id == "dts" && "dts-hd" in selected
+                        SettingCheckOption(id, label, id in selected || coreRequired, locked = coreRequired)
+                    }, SettingIcon.SURROUND,
+                ) { write(AppSettings.audioPassthroughFormats, it) }
+            } else null,
             rows.choice(
                 AUDIO_CHANNELS, T.settings.audioChannelLimit,
                 choices(AudioChannels.entries, ::channelsLabel) { channelsDescription(it, facts.supportsAudioPassthrough) }, channels,
@@ -334,6 +347,7 @@ internal class VideoPlaybackPage(
         const val DV_CONVERSION = "dv_conversion_mode"
         const val HDR_SDR_CONVERSION = "hdr_sdr_conversion"
         const val DEINTERLACE = "deinterlace_mode"
+        const val AUDIO_PASSTHROUGH_FORMATS = "audio_passthrough_formats"
         const val AUDIO_PASSTHROUGH = "audio_passthrough"
         const val AUDIO_CHANNELS = "audio_channel_limit"
         const val CENTER_BOOST = "downmix_center_boost"
@@ -386,7 +400,7 @@ internal class VideoPlaybackPage(
             AppSettings.enableHardwareDecoding, AppSettings.autoPip,
             AppSettings.matchContentFrameRate, AppSettings.matchContentResolution, AppSettings.matchRefreshRate, AppSettings.matchDynamicRange,
             AppSettings.displaySwitchDelay, AppSettings.enableHdr, AppSettings.hdrToneMapping, AppSettings.disableDolbyVision,
-            AppSettings.dvConversionMode, AppSettings.hdrSdrConversion, AppSettings.deinterlaceMode, AppSettings.audioPassthrough,
+            AppSettings.dvConversionMode, AppSettings.hdrSdrConversion, AppSettings.deinterlaceMode, AppSettings.audioPassthrough, AppSettings.audioPassthroughFormats,
             AppSettings.audioNormalization, AppSettings.audioChannelLimit, AppSettings.downmixCenterBoost, AppSettings.audioDownmixNormalize,
             AppSettings.maxVolume, AppSettings.defaultQualityPreset, AppSettings.cellularQualityPreset, AppSettings.directPlayCoveredQuality,
             AppSettings.refusedVideoCodecs, AppSettings.musicQualityPreset, AppSettings.seekTimeSmall, AppSettings.seekTimeLarge,

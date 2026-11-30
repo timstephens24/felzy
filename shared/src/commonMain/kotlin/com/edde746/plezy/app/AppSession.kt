@@ -1230,6 +1230,11 @@ class AppSession(
                 // As the sidebar's library rows.
                 selectLibrary = ::pickLibrary,
                 scope = scope,
+                communityRatings = { item, client ->
+                    profiles.active.value?.id?.let { profileId ->
+                        graph.trackers.ratings.forLibraryItem(profileId, item, client)
+                    } ?: emptyFlow()
+                },
             )
         }, { })
     }

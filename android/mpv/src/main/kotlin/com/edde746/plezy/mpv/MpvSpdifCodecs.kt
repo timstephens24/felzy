@@ -87,9 +87,10 @@ internal fun mpvSpdifCodecs(
     supportsShape: (MpvIecShape) -> Boolean,
     supportsRawTrack: (Int) -> Boolean = { false },
     sinkDecodes: (Int) -> Boolean = { true },
+    allowedFormats: Set<String>? = null,
 ): String {
     val carried = MPV_SPDIF_CODECS.filter {
-        supportsEncoding(it.encoding) &&
+        (allowedFormats == null || it.name in allowedFormats) && supportsEncoding(it.encoding) &&
             sinkDecodes(it.encoding) &&
             when (it.order) {
                 MpvTransportOrder.RAW_THEN_CARRIER -> supportsRawTrack(it.encoding) || supportsShape(it.shape)
@@ -121,7 +122,7 @@ internal fun mpvSpdifCodecs(
  *   decoded by mpv instead. Dolby codecs are not gated this way: the same HAL carries TrueHD as MAT to a sink whose
  *   profiles do not list it.
  */
-fun supportedMpvSpdifCodecs(context: Context): String {
+fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = null): String {
     val encodings = try {
         advertisedEncodings(context)
     } catch (error: Exception) {
@@ -137,6 +138,7 @@ fun supportedMpvSpdifCodecs(context: Context): String {
         { shape -> shapeProbed.getOrPut(shape) { routeTakesIecShape(context, shape) } },
         { encoding -> rawProbed.getOrPut(encoding) { supportsMpvRawTrack(context, encoding) } },
         { encoding -> !isDtsEncoding(encoding) || sinkDecodesDts },
+        allowedFormats,
     )
     if (codecs.isEmpty()) {
         Log.i(TAG, "Route takes no passthrough track mpv can fill; mpv will decode instead of bitstreaming")

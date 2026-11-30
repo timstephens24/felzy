@@ -85,6 +85,7 @@ fun OrderedRow(
     verticalPadding: Dp = 10.dp,
     contentTitle: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    trailingAfterMoves: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
@@ -109,7 +110,7 @@ fun OrderedRow(
                 .fillMaxWidth()
                 .focusRequester(row)
                 // The control sits inside the row's bounds, where a directional search from the row never looks.
-                .then(if (trailing != null) Modifier.focusProperties { end = control } else Modifier)
+                .then(if (trailing != null && !(tv && trailingAfterMoves)) Modifier.focusProperties { end = control } else Modifier)
                 .then(surfaceModifier)
                 .semantics { customActions = accessibility }
                 .menuGestures { if (entries.isNotEmpty()) menu = true },
@@ -123,7 +124,7 @@ fun OrderedRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 content()
-                if (trailing != null) {
+                if (trailing != null && !(tv && trailingAfterMoves)) {
                     Box(Modifier.focusRequester(control).focusProperties { start = row }) { trailing() }
                 }
                 if (more) {
@@ -133,7 +134,7 @@ fun OrderedRow(
         }
     }
     Box(modifier) {
-        if (tv) MovableRow(actions, probe, index, surface, row, control.takeIf { trailing != null }) else surface(Modifier)
+        if (tv) MovableRow(actions, probe, index, surface, row, control.takeIf { trailing != null && !trailingAfterMoves }, trailing.takeIf { trailingAfterMoves }) else surface(Modifier)
         ItemMenu(expanded = menu, onDismiss = { menu = false }, entries = entries, probe = "$probe.menu", title = title, contentTitle = contentTitle)
     }
 }
@@ -148,7 +149,7 @@ fun OrderedRow(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MovableRow(actions: OrderedRowActions, probe: String, index: Int, surface: @Composable (Modifier) -> Unit, row: FocusRequester, control: FocusRequester?) {
+private fun MovableRow(actions: OrderedRowActions, probe: String, index: Int, surface: @Composable (Modifier) -> Unit, row: FocusRequester, control: FocusRequester?, afterMoves: (@Composable () -> Unit)?) {
     val up = remember { FocusRequester() }
     val down = remember { FocusRequester() }
     val inView = remember { BringIntoViewRequester() }
@@ -198,5 +199,6 @@ private fun MovableRow(actions: OrderedRowActions, probe: String, index: Int, su
                 .layoutProbe("$probe.down"),
             enabled = actions.canMoveDown,
         )
+        afterMoves?.invoke()
     }
 }

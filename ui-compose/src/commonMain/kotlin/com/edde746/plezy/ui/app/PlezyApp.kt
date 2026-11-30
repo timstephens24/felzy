@@ -397,12 +397,6 @@ private fun ChromeContent(app: AppSession) {
             add(RailExtra(watchToolbar.label, "nav.watchTogether", { tint ->
                 Icon(if (watchToolbar.inSession) PlezyIcons.Group else PlezyIcons.GroupOutlined, null, Modifier.size(24.dp), tint = tint)
             }, { app.navigator.navigate(Route.WatchTogether) }, watchToolbar.badge?.toString()))
-            if (serverTasks.shown) add(RailExtra(T.serverTasks.title, "nav.serverTasks", { tint ->
-                Icon(PlezyIcons.MonitorHeart, null, Modifier.size(24.dp), tint = tint)
-            }, app.serverTasks::toggle))
-            add(RailExtra(T.common.refresh, "nav.refresh", { tint ->
-                Icon(PlezyIcons.Refresh, null, Modifier.size(24.dp), tint = tint)
-            }, { app.home(Route.Home)?.refresh() }))
         } else emptyList()
         NavigationScaffold(
             destinations = shell.destinations,
@@ -431,7 +425,7 @@ private fun ChromeContent(app: AppSession) {
             atRoot = backStack.size == 1,
             footer = { expanded -> ProfileButton(app, shell.offline, expanded) },
         ) {
-            if (tv && screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
+            if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
                 ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)
             }
             val lined = screen != Route.Player && screen != Route.NowPlaying

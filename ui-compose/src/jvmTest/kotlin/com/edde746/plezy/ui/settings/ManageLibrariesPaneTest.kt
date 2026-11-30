@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import kotlin.test.assertTrue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -141,6 +143,19 @@ class ManageLibrariesPaneTest {
         onNode(hasContentDescription(T.libraries.moveUpNamed(isolate("Movies")))).performClick()
         waitForIdle()
         assertEquals(listOf(OWNED, SHARED), state.libraries)
+    }
+
+    @Test
+    fun tvVisibilitySwitchFollowsTheMovementButtons() = runComposeUiTest {
+        setContent { TvFrame { pane() } }
+        val down = onNode(hasContentDescription(T.libraries.moveDownNamed(isolate("Movies"))))
+        assertTrue(switch("Movies").getUnclippedBoundsInRoot().left > down.getUnclippedBoundsInRoot().right)
+        onNode(hasText("Movies") and hasClickAction() and !isToggleable()).requestFocus()
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        down.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        switch("Movies").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(setOf(OWNED.globalKey), state.hiddenKeys)
     }
 
     @Composable

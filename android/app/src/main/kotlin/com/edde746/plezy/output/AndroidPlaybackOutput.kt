@@ -50,6 +50,7 @@ internal class AndroidPlaybackOutput(
     context: Context,
     private val engine: MpvPlayerEngine,
     private val window: () -> Window?,
+    private val allowedFormats: Set<String>? = null,
     private val switching: (Boolean) -> Unit,
 ) : PlaybackOutputHost {
     private val context = context.applicationContext
@@ -214,7 +215,7 @@ internal class AndroidPlaybackOutput(
     }
 
     private fun applyPassthrough() {
-        engine.setAudioPassthrough(if (passthrough) DeviceOutput.passthroughCodecs(context) else emptyList())
+        engine.setAudioPassthrough(if (passthrough) DeviceOutput.passthroughCodecs(context, allowedFormats) else emptyList())
     }
 
     private companion object {

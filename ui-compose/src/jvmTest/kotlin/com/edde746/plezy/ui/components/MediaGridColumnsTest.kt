@@ -29,7 +29,7 @@ import kotlin.test.assertEquals
 class MediaGridColumnsTest {
     @Test
     fun tvRowsFillTheMeasuredOnnViewportAtEveryLevel() {
-        for ((level, width) in listOf(98, 118, 144, 184, 252).withIndex()) {
+        for ((level, width) in listOf(84, 98, 118, 144, 184).withIndex()) {
             val state = LazyGridState()
             runComposeUiTest {
                 val appearance = Appearance.of(AppearanceSettings(libraryDensity = level + 1), FormFactor.TV, supporterUnlocked = false)
@@ -47,7 +47,7 @@ class MediaGridColumnsTest {
                 }
                 waitForIdle()
                 val firstRow = state.layoutInfo.visibleItemsInfo.filter { it.row == 0 }.sortedBy { it.offset.x }
-                assertEquals(7 - level, firstRow.size, "level ${level + 1} columns")
+                assertEquals(8 - level, firstRow.size, "level ${level + 1} columns")
                 assertEquals(0, firstRow.first().offset.x)
                 assertEquals(with(density) { 792.dp.roundToPx() }, firstRow.last().offset.x + firstRow.last().size.width,
                     "level ${level + 1} fills the row without a trailing poster-sized gap")
@@ -58,7 +58,7 @@ class MediaGridColumnsTest {
 
     @Test
     fun aTvGridAt960HoldsFivePostersAndFourThumbnails() {
-        assertEquals(5, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER))
+        assertEquals(6, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER))
         assertEquals(4, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE))
     }
 
@@ -70,7 +70,7 @@ class MediaGridColumnsTest {
 
     @Test
     fun theTvDensitySettingFitsSevenThroughThreeColumns() {
-        assertEquals(listOf(7, 6, 5, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
+        assertEquals(listOf(8, 7, 6, 5, 4), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
         assertEquals(listOf(6, 5, 4, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE, it) })
     }
 

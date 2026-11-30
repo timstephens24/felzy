@@ -158,6 +158,7 @@ fun HomeScreen(app: AppSession, modifier: Modifier = Modifier) {
             retry = store::retry,
             messageShown = store::messageShown,
             openLibrary = store::openLibrary,
+            focus = store::focus,
         )
     }
     Box(
@@ -270,6 +271,8 @@ internal fun HomeContent(
         // Horizontal rows retain their own platform scrolling; touch/desktop keep normal bring-into-view.
         Column(Modifier.fillMaxSize()) {
             if (appearance.tv) {
+                val highlighted = backdropCard(currentShelves, focusedCard)?.id
+                LaunchedEffect(highlighted) { highlighted?.let(actions.focus) }
                 HomeSpotlight(
                     { backdropCard(currentShelves, focusedCard) },
                     Modifier.fillMaxWidth().height(spotlightHeight),
@@ -370,6 +373,7 @@ internal class HomeActions(
     val retry: () -> Unit,
     val messageShown: () -> Unit,
     val openLibrary: (globalKey: String) -> Unit,
+    val focus: (cardId: String) -> Unit = {},
 )
 
 private fun cardKey(hub: HubUi, card: MediaCardUi) = "${hub.id}/${card.id}"

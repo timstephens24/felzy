@@ -17,13 +17,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,26 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.home.ServerTasksLoad
@@ -65,6 +50,9 @@ import com.edde746.plezy.presentation.home.UserMenuAction
 import com.edde746.plezy.presentation.home.UserMenuUiState
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.components.ModalOverlay
+import com.edde746.plezy.ui.components.OverlayActions
+import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.BusyOverlay
 import com.edde746.plezy.ui.components.ConfirmDialog
 import com.edde746.plezy.ui.components.EmptyState
@@ -170,46 +158,26 @@ internal fun ServerTasksAction(app: AppSession, modifier: Modifier = Modifier) {
     DisposableEffect(store) { onDispose { store.close() } }
     Box {
         PlezyChip(T.serverTasks.title, selected = false, onClick = store::toggle, modifier = modifier.layoutProbe("home.serverTasks"), leadingIcon = PlezyIcons.MonitorHeart)
-        if (state.open) ServerTasksPanel(state, onCancel = store::cancel, onClose = store::close)
     }
 }
 
 /**
- * The Server Tasks panel, opened under the button it belongs to (place it next to the button in a Box around both):
- * 320 dp wide, its end at the button's end, 4 dp below it; a card (radius 12, elevation 8) of the title over Loading…,
- * Failed to load tasks, No tasks running, or each server's tasks under its name and their count: a task's title,
- * subtitle and progress, and ✕ where it can be cancelled. The list scrolls past 360 dp. Back, Escape and a click
- * outside close it; the arrows reach the cancel buttons, the first of which takes focus. Harness names
- * `home.serverTasks.panel`, `home.serverTasks.cancel.<uuid>`.
+ * The Server Tasks modal, opened from Connections or the non-TV toolbar:
+ * uses the settings overlay with a scrollable task list and a Close action. Back and a click outside dismiss it.
+ * Harness names: `home.serverTasks.panel`, `home.serverTasks.cancel.<uuid>`.
  */
 @Composable
 internal fun ServerTasksPanel(state: ServerTasksUiState, onCancel: (serverId: String, uuid: String) -> Unit, onClose: () -> Unit) {
-    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-    val position = remember(gap) { BelowAtEnd(gap) }
-    Popup(popupPositionProvider = position, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
-        Surface(
-            Modifier
-                .width(320.dp)
-                .layoutProbe("home.serverTasks.panel", reportsFocus = false)
-                // Back and Escape close it wherever focus is in it, as the popup's own dismissal may not see them.
-                .onPreviewKeyEvent { event ->
-                    val back = event.key == Key.Back || event.key == Key.Escape
-                    if (back && event.type == KeyEventType.KeyUp) onClose()
-                    back
-                },
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 8.dp,
-        ) {
-            Column {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(PlezyIcons.MonitorHeart, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(8.dp))
-                    Text(T.serverTasks.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                }
-                HorizontalDivider(thickness = 1.dp, color = PlezyColors.Hairline)
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { ServerTasksBody(state, onCancel) }
-            }
+    ModalOverlay(
+        title = T.serverTasks.title,
+        onDismiss = onClose,
+        modifier = Modifier.layoutProbe("home.serverTasks.panel", reportsFocus = false),
+    ) {
+        Column(Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            ServerTasksBody(state, onCancel)
+        }
+        OverlayActions {
+            PlezyButton(T.common.close, onClose)
         }
     }
 }
@@ -271,16 +239,5 @@ private fun ServerTasksBody(state: ServerTasksUiState, onCancel: (String, String
             // The arrows walk the cancel buttons from the first, which takes focus once there is one.
             if (firstCancellable != null) LaunchedEffect(Unit) { first.requestFocus() }
         }
-    }
-}
-
-/** The panel's place: its end at the anchor's end (start in a right-to-left layout), [gap] below it, inside the window. */
-private class BelowAtEnd(private val gap: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
-        return IntOffset(
-            x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-            (anchorBounds.bottom + gap).coerceAtMost((windowSize.height - popupContentSize.height).coerceAtLeast(0)),
-        )
     }
 }

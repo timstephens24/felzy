@@ -178,8 +178,10 @@ Home aligns the whole focused shelf below its fixed spotlight when changing rows
 so returning to Continue Watching restores its heading and focus-growth space.
 Server-media spotlight facts use the detail header's metadata formatter, followed
 by the same rating badge renderer. This removes the repeated year and generic
-combined rating line; available facts and ratings still depend on the server's
-shelf response, without adding a detail request for every focus move.
+combined rating line; available facts come from the shelf response. Ratings are enriched for the
+highlighted title from its details and the configured community sources, after
+a short debounce so quick navigation does not fetch every title. Episodes use
+their series for the additional ratings.
 
 The TV playback controls no longer paint the dark edge overlay. TV control sizes
 are slightly smaller, and Skip Intro uses a shorter pill. A Stop button immediately
@@ -198,7 +200,7 @@ TV Home now uses one vertical shelf scroll before moving focus, with the poster'
 vertical bring-into-view disabled. It consumes top content padding at the target
 so the preceding section cannot peek through. Horizontal row scrolling is retained.
 The measured Onn library viewport is 792 dp wide. TV portrait targets are now
-98/118/144/184/252 dp for levels 1–5. An adaptive grid fits 7/6/5/4/3 columns in
+84/98/118/144/184 dp for levels 1–5. An adaptive grid fits 8/7/6/5/4 columns in
 that viewport and shares the remaining width across them, removing the unused
 right-hand area. The gap remains 16 dp and portrait frames stay 5:7. On other
 viewport widths, column counts and final widths can differ. Home uses the same
@@ -222,3 +224,21 @@ Rendered tests verify full-width library rows at all five levels, the Onn column
 counts, and all five Home artwork frames,
 and verify that changing Library Density leaves Home alone. Settings tests check
 that both sliders persist separately and export/import includes the new setting.
+
+
+## Audio formats and sidebar settings
+
+Video Playback → Audio → Passthrough Formats allows AC3, E-AC3, TrueHD,
+DTS and DTS-HD independently of the master passthrough switch. All are allowed
+by default, but every format must still pass the existing route capability
+checks. DTS-HD includes the DTS core, so its selection also requires DTS.
+Unchecked formats are decoded by mpv. Settings apply to the next video.
+For an Onn connected to equipment without lossless passthrough, disable TrueHD
+and DTS-HD and select only the remaining formats that equipment supports.
+Atmos travels in E-AC3/TrueHD and DTS:X in DTS-HD; neither is a separate switch.
+
+Home and Library Density both default to 2. Refresh is in Manage Libraries;
+TV visibility switches sit after each row's up/down arrows. Server Tasks is
+in Settings → Connections and uses a modal with a Close button. Downloads
+follows Search, Settings follows Watch Together, and the TV sidebar's contents
+are vertically centered when they fit, with scrolling when needed.

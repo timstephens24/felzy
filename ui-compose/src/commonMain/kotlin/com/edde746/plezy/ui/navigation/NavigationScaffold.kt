@@ -823,13 +823,23 @@ private fun TvSideNavigation(
                     } else false
                 }
                 .backToScreen(nav),
+            verticalArrangement = Arrangement.Center,
         ) {
             Column(
                 Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val entered = selected ?: destinations.first()
-                for ((index, destination) in destinations.withIndex()) {
+                for ((index, destination) in destinations.sortedBy {
+                    when (it) {
+                        TopLevelDestination.DOWNLOADS -> destinations.indexOf(TopLevelDestination.SEARCH) * 2 + 1
+                        TopLevelDestination.SETTINGS -> Int.MAX_VALUE
+                        else -> destinations.indexOf(it) * 2
+                    }
+                }.withIndex()) {
+                    if (destination == TopLevelDestination.SETTINGS) for (action in actions) {
+                        TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, onClick = action.onClick)
+                    }
                     if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, onClick = extra.onClick)
                     TvItem(
                         destination.label,
@@ -854,9 +864,6 @@ private fun TvSideNavigation(
                             Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                }
-                for (action in actions) {
-                    TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, onClick = action.onClick)
                 }
             }
             footer?.invoke(open)

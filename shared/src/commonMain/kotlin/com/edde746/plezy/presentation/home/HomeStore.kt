@@ -21,6 +21,12 @@ import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.servers.WatchStateStore
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.model.EpisodePosterMode
+import com.edde746.plezy.model.MediaRatingSource
+import com.edde746.plezy.model.MediaKind
+import com.edde746.plezy.trackers.ratings.withCommunityRatings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -86,6 +93,7 @@ class HomeStore(
     shortcutsSettled: Flow<Boolean>,
     private val selectLibrary: (globalKey: String) -> Unit,
     private val scope: CoroutineScope,
+    private val communityRatings: ((MediaItem, MediaBackend) -> Flow<List<MediaRatingSource>>)? = null,
 ) {
     private val data: Flow<DiscoverState> = discover.flatMapLatest { store ->
         store.state.flatMapLatest { state ->
@@ -95,6 +103,39 @@ class HomeStore(
     }
     private val mutableMessage = MutableStateFlow<String?>(null)
     private val mutableRefreshing = MutableStateFlow(false)
+    private val focusedRatings = MutableStateFlow<Pair<String, List<MediaRatingSource>>?>(null)
+    private var ratingsJob: Job? = null
+    private var focusedId: String? = null
+
+    /** Load details only for the highlighted title, with the same community sources as Details. */
+    fun focus(cardId: String) {
+        if (focusedId == cardId) return
+        focusedId = cardId
+        ratingsJob?.cancel()
+        focusedRatings.value = null
+        val item = item(cardId) ?: return
+        val backend = client(item) ?: return
+        ratingsJob = scope.launch {
+            delay(250) // Moving quickly through a shelf should not fetch every title.
+            try {
+                val titleId = when (item.kind) {
+                    MediaKind.EPISODE -> item.grandparentId ?: item.id
+                    MediaKind.SEASON -> item.seasonShowId ?: item.id
+                    else -> item.id
+                }
+                val detail = backend.fetchItem(titleId) ?: item
+                val own = withCommunityRatings(item.ratings.orEmpty(), detail.ratings.orEmpty())
+                focusedRatings.value = cardId to own
+                communityRatings?.invoke(detail, backend)?.collect { community ->
+                    focusedRatings.value = cardId to withCommunityRatings(own, community)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.i(TAG) { "Home ratings unavailable: ${error.message}" }
+            }
+        }
+    }
 
     /** The most recent [refresh] is still running; the rows keep showing meanwhile. */
     val refreshing: StateFlow<Boolean> = mutableRefreshing.asStateFlow()
@@ -107,12 +148,22 @@ class HomeStore(
         cardOptions,
         showServerName,
         mutableMessage,
-        combine(libraries, shortcutsSettled, ::Pair),
-    ) { data, options, serverName, message, (shortcuts, settled) ->
-        uiState(data, options, serverName).copy(message = message, libraries = shortcuts, shortcutsSettled = settled)
+        combine(libraries, shortcutsSettled, focusedRatings) { libraries, settled, ratings -> Triple(libraries, settled, ratings) },
+    ) { data, options, serverName, message, (shortcuts, settled, ratings) ->
+        val base = uiState(data, options, serverName)
+        fun enrich(hub: HubUi) = hub.copy(items = hub.items.map { card ->
+            if (card.id == ratings?.first) card.copy(spotlightRatings = ratings.second) else card
+        })
+        base.copy(continueWatching = base.continueWatching?.let(::enrich), hubs = base.hubs.map(::enrich),
+            message = message, libraries = shortcuts, shortcutsSettled = settled)
     }.stateIn(scope, SharingStarted.Eagerly, uiState(DiscoverState(), cardOptions.value, showServerName.value).copy(shortcutsSettled = false))
 
     init {
+        scope.launch { discover.drop(1).collect {
+            ratingsJob?.cancel()
+            focusedId = null
+            focusedRatings.value = null
+        } }
         // Home in view again (its tab, the player or a screen over it closing), or picked again while it shows: stale
         // hubs reload, else Continue Watching takes what was played.
         scope.launch { navigator.covered(Route.Home).filter { !it }.collect { discover.value.onShown() } }

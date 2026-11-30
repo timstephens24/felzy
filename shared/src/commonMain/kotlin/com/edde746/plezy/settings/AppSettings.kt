@@ -329,6 +329,9 @@ object AppSettings {
 
     // ---- Audio -------------------------------------------------------------------------------------------------------
 
+    /** Encoded formats the user permits; route support is checked separately. */
+    val audioPassthroughFormats = setting("audio_passthrough_formats", listOf("ac3", "eac3", "truehd", "dts", "dts-hd"), stringList, R_E)
+
     /** Passthrough; null for the device's default ([audioPassthroughOn]). */
     val audioPassthrough = AppSetting<Boolean?>("audio_passthrough", null, Boolean.serializer().nullable, policy = R_E)
     val audioNormalization = bool("audio_normalization", false, R_E)
@@ -526,7 +529,7 @@ object AppSettings {
             autoPip, exitFullscreenOnPlayerClose, ambientLighting, mpvConfigText, mpvConfigPresets, globalShaderPreset,
             customShaderPresets, mediaVersionPreferences, localLastPlayedAt, defaultPlaybackSpeed, defaultBoxFitMode,
             defaultVideoZoom, playbackSpeedScope, shaderPresetScope, boxFitScope, videoZoomScope, syncOffsetScope,
-            scopedPlayerPrefValues, playerScopeGlobalsReset, audioPassthrough, audioNormalization, audioChannelLimit,
+            scopedPlayerPrefValues, playerScopeGlobalsReset, audioPassthrough, audioPassthroughFormats, audioNormalization, audioChannelLimit,
             audioDownmixNormalize, audioOutputDevice, maxVolume, downmixCenterBoost, musicQualityPreset, musicVolume,
             resumeMusicOnLaunch, subtitleFontSize, subtitleTextColor, subtitleBorderSize, subtitleBorderColor,
             subtitleBackgroundColor, subtitleBackgroundOpacity, subAssOverride, subtitleRenderResolution, subtitleBold,

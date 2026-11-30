@@ -81,8 +81,8 @@ internal object DeviceOutput {
      * ([supportedMpvSpdifCodecs]: a codec the platform encodes, on a track shape mpv's audiotrack output opens, and for
      * DTS an HDMI sink that lists it). Empty decodes everything, as does a route the probe can't read.
      */
-    fun passthroughCodecs(context: Context): List<String> =
-        runCatching { supportedMpvSpdifCodecs(context) }.getOrDefault("").split(',').filter { it.isNotEmpty() }
+    fun passthroughCodecs(context: Context, allowedFormats: Set<String>? = null): List<String> =
+        runCatching { supportedMpvSpdifCodecs(context, allowedFormats) }.getOrDefault("").split(',').filter { it.isNotEmpty() }
 
     private fun defaultDisplay(context: Context): Display? =
         context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)

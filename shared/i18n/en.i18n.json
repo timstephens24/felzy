@@ -399,6 +399,8 @@
     "matchDynamicRange": "Match Dynamic Range",
     "matchDynamicRangeDescription": "Switch HDR on for HDR content, then back to SDR",
     "displaySwitchDelay": "Display Switch Delay",
+    "audioPassthroughFormats": "Passthrough Formats",
+    "audioPassthroughFormatsDescription": "Allow only formats your TV or receiver supports. Unsupported or unchecked formats are decoded. Atmos uses E-AC3 or TrueHD; DTS:X uses DTS-HD. Changes apply to the next video.",
     "audioPassthrough": "Audio Passthrough",
     "audioPassthroughDescription": "Send Dolby and DTS to your receiver as is. No sound? Turn off.",
     "audioPassthroughDescriptionApple": "Use Apple's Dolby decoder, including Atmos. No sound? Turn off.",
