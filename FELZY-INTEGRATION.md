@@ -97,3 +97,23 @@ timstephens24. Fresh appearance settings default to library density 2 and season
 posters; existing saved choices are preserved. The Android development package
 ID is retained so current local beta installs can update in place. This is not
 a completed public-release identity/services migration.
+
+## TV layout restoration
+
+The beta now uses a 0.4.2-style TV welcome screen (Felzy branding beside Plex,
+Jellyfin and Emby choices), a branded startup screen, and a fixed Home information
+area above Continue Watching and the server shelves. The information and backdrop
+follow the highlighted item with a short settling delay; metadata and summaries
+use the existing server response. The beta profile picker and sign-in flows remain.
+
+Selecting Libraries on the TV sidebar expands its choices without opening a
+default library. The shared library-shortcut policy excludes hidden libraries
+and adds a server name only for ambiguous titles. Choices wait for hidden-library
+preferences to initialize. Left or Back collapses the group; Right returns to
+content. Opening the sidebar slides Home aside without resizing its posters.
+
+Compose tests cover focus, expanding/picking/collapsing libraries, live removal,
+Home information updates and shelf traversal, server-choice layout, and the
+existing profile picker and Plex PIN/QR flows. An on-Cube visual/remote check of
+these layouts is still required. These UI changes do not rebuild native playback
+libraries or publish an APK/release.

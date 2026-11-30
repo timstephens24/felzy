@@ -92,27 +92,15 @@ class HomeFocusTest {
         onNode(card("Alpha")).assertIsFocused()
     }
 
-    /**
-     * Focus the platform gave a shortcut as the window opened, before content (a launch with Home's data kept), goes to
-     * the first card once content arrives; a shortcut a key moved to keeps it as Home loads again.
-     */
+    /** TV keeps the middle shortcut row out of Home. */
     @Test
-    fun focusTheWindowGaveAShortcutGoesToTheFirstCardOnceContentArrives() = runComposeUiTest {
-        load = LoadState.LOADING
+    fun onTvTheMiddleShortcutRowIsAbsent() = runComposeUiTest {
         home()
-        onNodeWithText(LIVE_TV).requestFocus()
-        onNodeWithText(LIVE_TV).assertIsFocused()
-        load = LoadState.CONTENT
         onNode(card("Alpha")).assertIsFocused()
-        key(Key.DirectionUp)
-        onNodeWithText(LIVE_TV).assertIsFocused()
-        load = LoadState.LOADING
-        waitForIdle()
-        load = LoadState.CONTENT
-        waitForIdle()
-        onNodeWithText(LIVE_TV).assertIsFocused()
+        onNodeWithText(LIVE_TV).assertDoesNotExist()
+        onNodeWithText("Movies · Server A").assertDoesNotExist()
+        onNodeWithText(USER_MENU).assertDoesNotExist()
     }
-
     /** Continue Watching arriving after the hubs takes the first place, and the focus Home placed follows it. */
     @Test
     fun continueWatchingArrivingAfterTheHubsTakesTheFocusHomePlaced() = runComposeUiTest {
@@ -152,44 +140,29 @@ class HomeFocusTest {
         onNode(card("Alpha")).assertIsFocused()
     }
 
-    /** Up from the first hub goes to the shortcuts' first chip; Down from any chip goes back to the hub's first card. */
+    /** The information above the shelves follows remote focus. */
     @Test
-    fun upFromTheFirstHubReachesTheShortcutsAndDownComesBack() = runComposeUiTest {
+    fun theInformationPanelFollowsTheFocusedCard() = runComposeUiTest {
+        recent = recent.copy(items = recent.items.map { it.copy(summary = "Summary for ${it.title}", metadata = "2026 · PG-13") })
         home()
-        onNode(card("Alpha")).assertIsFocused()
+        mainClock.advanceTimeBy(BACKDROP_SETTLE_MS + 100)
+        onNodeWithText("Summary for Alpha").assertIsDisplayed()
+        onNodeWithText("2026 · PG-13").assertIsDisplayed()
         key(Key.DirectionRight)
-        key(Key.DirectionUp)
-        onNodeWithText(LIVE_TV).assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText("Movies · Server A").assertIsFocused()
+        mainClock.advanceTimeBy(BACKDROP_SETTLE_MS + 100)
+        onNodeWithText("Summary for Bravo").assertIsDisplayed()
+        onNodeWithText("Summary for Alpha").assertDoesNotExist()
+    }
+    /** Continue Watching and Recently Added are adjacent shelves on TV. */
+    @Test
+    fun downFromContinueWatchingReachesRecentlyAddedWithoutAButtonRow() = runComposeUiTest {
+        continueWatching = hub(CONTINUE_WATCHING, "Continue Watching", "Resume")
+        home()
+        onNode(card("Resume")).assertIsFocused()
         key(Key.DirectionDown)
         onNode(card("Alpha")).assertIsFocused()
+        onNodeWithText(LIVE_TV).assertDoesNotExist()
     }
-
-    /**
-     * The libraries follow Live TV in the state's order, a namesake's server named after its title, then Home's other
-     * shortcuts, and the user menu still ends the row; a click on a library opens it.
-     */
-    @Test
-    fun theLibrariesFollowLiveTvAndOpenOnClick() = runComposeUiTest {
-        home()
-        onNode(card("Alpha")).assertIsFocused()
-        key(Key.DirectionUp)
-        onNodeWithText(LIVE_TV).assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText("Movies · Server A").assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText("Shows").assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText("Movies · Server B").assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText(DOWNLOADS).assertIsFocused()
-        key(Key.DirectionRight)
-        onNodeWithText(USER_MENU).assertIsFocused()
-        onNodeWithText("Movies · Server B").performClick()
-        assertEquals(listOf("b/movies"), opened)
-    }
-
     /** A hub with more ends in View All, which the remote reaches as the row's last card and which opens the hub. */
     @Test
     fun theViewAllCardEndsAHubWithMoreAndOpensIt() = runComposeUiTest {
@@ -369,8 +342,8 @@ class HomeFocusTest {
         onNode(card("Alpha")).assertIsFocused()
         mainClock.advanceTimeBy(BACKDROP_SETTLE_MS + 100)
         assertBackdrop("Alpha")
-        key(Key.DirectionUp)
-        onNodeWithText(LIVE_TV).assertIsFocused()
+        key(Key.DirectionLeft)
+        onNodeWithText(NAVIGATION).assertIsFocused()
 
         continueWatching = continueWatchingOf()
         recent = recent.copy(items = recent.items.filter { it.title != "Alpha" })

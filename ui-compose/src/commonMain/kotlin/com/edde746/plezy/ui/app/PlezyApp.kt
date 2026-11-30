@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.navigation.RailExtra
 import com.edde746.plezy.ui.home.ServerTasksPanel
+import com.edde746.plezy.presentation.home.libraryShortcuts
+import com.edde746.plezy.ui.libraries.libraryIcon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -369,6 +371,10 @@ private fun ChromeContent(app: AppSession) {
     val highlighted = TopLevelDestination.highlightedIn(layout.screens, shell.destinations) ?: shell.selected
     val serverLibraries by remember(app) { app.servers.libraries.state.map { it.libraries }.distinctUntilChanged() }
         .collectAsState(app.servers.libraries.libraries)
+    val hiddenLibraries by app.servers.hiddenLibraries.state.collectAsState()
+    val sidebarLibraries = remember(serverLibraries, hiddenLibraries) {
+        if (hiddenLibraries.isInitialized) libraryShortcuts(serverLibraries, hiddenLibraries.hiddenLibraryKeys) else emptyList()
+    }
     val librariesStore = if (TopLevelDestination.LIBRARIES in stacks.stacks) remember(app) { app.libraries() } else null
     val librariesState = librariesStore?.state?.collectAsState()
     val selectedLibrary by remember(librariesState) { derivedStateOf { librariesState?.value?.selected } }
@@ -408,6 +414,12 @@ private fun ChromeContent(app: AppSession) {
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
             tvActions = sidebarActions,
+            tvLibraries = sidebarLibraries.map { library ->
+                RailExtra(library.title, "nav.library.${library.globalKey}", { tint ->
+                    Icon(libraryIcon(library.kind), null, Modifier.size(24.dp), tint = tint)
+                }, { app.pickLibrary(library.globalKey) }, library.serverName)
+            },
+            tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
             bottomAccessory = {
                 Column {

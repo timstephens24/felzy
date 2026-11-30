@@ -47,6 +47,7 @@ import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -207,6 +208,8 @@ fun NavigationScaffold(
     barLabels: Boolean = true,
     railExtra: RailExtra? = null,
     tvActions: List<RailExtra> = emptyList(),
+    tvLibraries: List<RailExtra> = emptyList(),
+    tvSelectedLibrary: String? = null,
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -240,6 +243,12 @@ fun NavigationScaffold(
     val nav = remember { SideFocus() }
     val entry = nav.entry
     val tv = side != null && kind == NavigationKind.TV_SIDE
+    var tvExpanded by remember { mutableStateOf(false) }
+    val slide = animateDpAsState(
+        if (tv && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
+        tween(effectMillis(180)), label = "homeSidebarSlide",
+    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Back on the desktop's rail and the TV column (a screen's own Back, a stack's pop, comes first): from the screen it
     // focuses the navigation, on the item focused there last while it is still shown, else the selected one; from the
     // navigation, a destination other than the first shows the first and focuses its item; at the first, the app's Back
@@ -290,7 +299,9 @@ fun NavigationScaffold(
     ) {
         // Beside the screen's place, under the navigation: the background, where no backdrop runs.
         if (start > 0.dp) Box(Modifier.width(start).fillMaxHeight().background(PlezyColors.Background))
-        Column(Modifier.fillMaxSize().padding(start = start)) {
+        Column(Modifier.fillMaxSize().padding(start = start).graphicsLayer {
+            translationX = slide.value.toPx() * if (rtl) -1f else 1f
+        }) {
             Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(entry) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
                 CompositionLocalProvider(LocalStatusBarOverlap provides overlap, LocalSideNavigation provides side) { content() }
             }
@@ -303,7 +314,7 @@ fun NavigationScaffold(
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
-                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, tvActions)
+                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     NavigationKind.BAR -> Unit
                 }
             }
@@ -764,8 +775,21 @@ private fun TvSideNavigation(
     footer: (@Composable (expanded: Boolean) -> Unit)?,
     nav: SideFocus,
     actions: List<RailExtra>,
+    libraries: List<RailExtra>,
+    selectedLibrary: String?,
+    onExpandedChanged: (Boolean) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    var librariesExpanded by remember { mutableStateOf(false) }
+    val collapseKey = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionRight else Key.DirectionLeft
+    LaunchedEffect(open) {
+        onExpandedChanged(open)
+        if (!open) librariesExpanded = false
+    }
+    SystemBackHandler(enabled = open && librariesExpanded) {
+        librariesExpanded = false
+        nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+    }
     // Read while measuring: the widening re-lays the column out on each frame without composing it again.
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvNav")
     // Read while drawing: the fade redraws the column without composing it again.
@@ -789,6 +813,13 @@ private fun TvSideNavigation(
                     nav.focused = it.hasFocus
                 }
                 .focusEntry(nav.entry.takeIf { selected != null })
+                .onPreviewKeyEvent {
+                    if (librariesExpanded && it.type == KeyEventType.KeyDown && it.key == collapseKey) {
+                        librariesExpanded = false
+                        nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+                        true
+                    } else false
+                }
                 .backToScreen(nav),
         ) {
             Spacer(Modifier.height(if (footer != null) FooterHeight else 0.dp))
@@ -798,7 +829,7 @@ private fun TvSideNavigation(
             ) {
                 val entered = selected ?: destinations.first()
                 for ((index, destination) in destinations.withIndex()) {
-                    if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, extra.onClick)
+                    if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, onClick = extra.onClick)
                     TvItem(
                         destination.label,
                         "nav.${destination.probeName}",
@@ -806,10 +837,25 @@ private fun TvSideNavigation(
                         destination == selected,
                         open,
                         nav.itemModifier(destination, entered),
-                    ) { onSelect(destination) }
+                        expanded = if (destination == TopLevelDestination.LIBRARIES) librariesExpanded else null,
+                    ) {
+                        if (destination == TopLevelDestination.LIBRARIES) librariesExpanded = !librariesExpanded
+                        else onSelect(destination)
+                    }
+                    if (destination == TopLevelDestination.LIBRARIES && open && librariesExpanded) {
+                        for (library in libraries) key(library.probe) {
+                            TvItem(library.label, library.probe, library.icon,
+                                selected = library.probe == selectedLibrary, open = true,
+                                modifier = Modifier.padding(start = 16.dp), subtitle = library.subtitle,
+                            ) { library.onClick() }
+                        }
+                        if (libraries.isEmpty()) {
+                            Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 for (action in actions) {
-                    TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, action.onClick)
+                    TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, onClick = action.onClick)
                 }
             }
             footer?.invoke(open)
@@ -863,6 +909,7 @@ private fun TvItem(
     open: Boolean,
     modifier: Modifier,
     subtitle: String? = null,
+    expanded: Boolean? = null,
     onClick: () -> Unit,
 ) {
     PlezySurface(
@@ -881,12 +928,14 @@ private fun TvItem(
             // The icon keeps its place (the middle of the collapsed column) as the column widens.
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { icon(LocalContentColor.current) }
             if (open) {
-                Column(Modifier.padding(start = 8.dp, end = 16.dp)) {
+                Column(Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
                     Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Clip)
                     if (subtitle != null) {
                         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = PlezyColors.MutedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (expanded != null) Icon(if (expanded) PlezyIcons.KeyboardArrowDown else PlezyIcons.ChevronRight,
+                    null, Modifier.size(20.dp), tint = LocalContentColor.current)
             }
         }
     }

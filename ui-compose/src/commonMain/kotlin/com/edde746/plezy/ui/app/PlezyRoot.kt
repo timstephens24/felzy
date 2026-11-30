@@ -8,6 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.CircularProgressIndicator
+import com.edde746.plezy.model.FormFactor
+import com.edde746.plezy.strings.T
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.onboarding.PlezyLogo
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -91,6 +98,20 @@ private val LoaderSize = 56.dp
 @Composable
 fun StartingScreen(status: String?, transparent: Boolean = false) {
     val background = if (transparent) Color.Transparent else MaterialTheme.colorScheme.background
+    if (LocalWindowLayout.current.formFactor == FormFactor.TV) {
+        Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                PlezyLogo(120.dp)
+                Text(T.app.title, style = MaterialTheme.typography.headlineMedium)
+                CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
+                Box(Modifier.height(40.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    if (status != null) Text(status, Modifier.layoutProbe("startup.status"), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
         LoadingIndicator(Modifier.size(LoaderSize))
         if (status != null) {

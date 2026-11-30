@@ -78,6 +78,17 @@ import com.edde746.plezy.ui.theme.PlezyColors
 fun SignInScreen(store: SignInStore, modifier: Modifier = Modifier) {
     val pin by store.plex.state.collectAsState()
     val notice by store.notice.collectAsState()
+    if (store.tv && pin.phase == PlexPinPhase.IDLE) {
+        FelzyWelcome(modifier.layoutProbe("signin", reportsFocus = false)) {
+            PlexButtons(pin, store.plex, tv = true, focusFirst = store.opened == null)
+            HorizontalDivider(Modifier.fillMaxWidth(), color = PlezyColors.Hairline)
+            ConnectButton(MediaBrowserDialect.JELLYFIN, store.opened == MediaBrowserDialect.JELLYFIN) { store.connect(MediaBrowserDialect.JELLYFIN) }
+            ConnectButton(MediaBrowserDialect.EMBY, store.opened == MediaBrowserDialect.EMBY) { store.connect(MediaBrowserDialect.EMBY) }
+            notice?.let { InlineError(it, Modifier.layoutProbe("signin.notice")) }
+            pin.error?.let { InlineError(it, Modifier.layoutProbe("signin.error")) }
+        }
+        return
+    }
     PlexPinPage(T.app.title, pin, store.plex, modifier.layoutProbe("signin", reportsFocus = false), header = { PlezyLogo(72.dp) }) {
         // Back from a server form: focus on the button that opened it, not on the first.
         val opened = store.opened
@@ -86,6 +97,21 @@ fun SignInScreen(store: SignInStore, modifier: Modifier = Modifier) {
         ConnectButton(MediaBrowserDialect.JELLYFIN, focused = opened == MediaBrowserDialect.JELLYFIN) { store.connect(MediaBrowserDialect.JELLYFIN) }
         ConnectButton(MediaBrowserDialect.EMBY, focused = opened == MediaBrowserDialect.EMBY) { store.connect(MediaBrowserDialect.EMBY) }
         notice?.let { InlineError(it, Modifier.layoutProbe("signin.notice")) }
+    }
+}
+
+/** TV welcome: the Felzy mark on the left and server sign-in choices on the right. */
+@Composable
+internal fun FelzyWelcome(modifier: Modifier, actions: @Composable ColumnScope.() -> Unit) {
+    Box(modifier.fillMaxSize().background(PlezyColors.Background), contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 848.dp).fillMaxWidth().padding(24.dp).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                PlezyLogo(120.dp)
+                Text(T.app.title, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+            }
+            Column(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp), content = actions)
+        }
     }
 }
 

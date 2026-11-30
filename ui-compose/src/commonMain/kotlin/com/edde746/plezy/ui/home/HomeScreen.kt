@@ -5,6 +5,10 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +24,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.edde746.plezy.ui.image.RemoteImage
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +130,7 @@ import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.probe.perfMark
 import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
+import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.watch.WatchTogetherShortcut
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -212,7 +221,7 @@ internal fun HomeContent(
     val currentShelves by rememberUpdatedState(shelves)
     val firstCard = shelves.firstOrNull()?.let(::firstKey)
     val loading = state.load == LoadState.LOADING
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .perfMark(HOME_CONTENT_MARK, "", ready = state.load != LoadState.LOADING)
@@ -221,6 +230,7 @@ internal fun HomeContent(
                 false
             },
     ) {
+        val spotlightHeight = (maxHeight * 0.43f).coerceIn(180.dp, 300.dp)
         if (showsBackdrop) Backdrop { backdropCard(currentShelves, focusedCard) }
         val navigation = rememberShelfNavigation(list)
         val platformScroll = LocalBringIntoViewSpec.current
@@ -254,36 +264,44 @@ internal fun HomeContent(
         // Focus moving to a shelf or the shortcuts wholly in view scrolls the list nowhere (a TV's pivot would push
         // Continue Watching half off the top for the chips under it); one partly out of view comes in as the platform
         // scrolls it. The rows inside keep the platform's own scrolling.
-        CompositionLocalProvider(LocalBringIntoViewSpec provides stayInView) {
-            TouchPullToRefresh(refreshing, actions.refresh, Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
-                    contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing),
-                    verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
-                ) {
-                    when {
-                        continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                        loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) }
-                    }
-                    if (!appearance.tv) item(key = SHORTCUTS, contentType = SHORTCUTS) {
-                        // Down from the row: the first hub's first card, not the card under the chip.
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
-                            shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))
+        Column(Modifier.fillMaxSize()) {
+            if (appearance.tv) {
+                HomeSpotlight(
+                    { backdropCard(currentShelves, focusedCard) },
+                    Modifier.fillMaxWidth().height(spotlightHeight),
+                )
+            }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides stayInView) {
+                TouchPullToRefresh(refreshing, actions.refresh, Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
+                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing),
+                        verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
+                    ) {
+                        when {
+                            continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
+                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) }
                         }
-                    }
-                    when (state.load) {
-                        LoadState.ERROR -> item(key = STATE) {
-                            ErrorState(state.error.orEmpty(), Modifier.fillParentMaxHeight(0.7f), onRetry = actions.retry)
-                        }
-                        LoadState.EMPTY -> item(key = STATE) {
-                            EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
-                        }
-                        else -> {
-                            itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
-                                shelf(hub, keys.size - hubs.size + index)
+                        if (!appearance.tv) item(key = SHORTCUTS, contentType = SHORTCUTS) {
+                            // Down from the row: the first hub's first card, not the card under the chip.
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
+                                shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))
                             }
-                            if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { LoadingShelf("") }
+                        }
+                        when (state.load) {
+                            LoadState.ERROR -> item(key = STATE) {
+                                ErrorState(state.error.orEmpty(), Modifier.fillParentMaxHeight(0.7f), onRetry = actions.retry)
+                            }
+                            LoadState.EMPTY -> item(key = STATE) {
+                                EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
+                            }
+                            else -> {
+                                itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
+                                    shelf(hub, keys.size - hubs.size + index)
+                                }
+                                if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { LoadingShelf("") }
+                            }
                         }
                     }
                 }
@@ -298,6 +316,41 @@ internal fun HomeContent(
     val touch = LocalInputModeManager.current.inputMode == InputMode.Touch
     val fallback = firstCard?.takeIf { appearance.tv || !touch }
     RestoreFocus(memory, ready = fallback != null, fallback = fallback, remembered = { !appearance.tv || keyed })
+}
+
+/** The 0.4.x TV information area stays above the shelves as remote focus moves. */
+@Composable
+internal fun HomeSpotlight(card: () -> MediaCardUi?, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf<MediaCardUi?>(null) }
+    LaunchedEffect(Unit) {
+        snapshotFlow(card).collectLatest {
+            if (shown != null) delay(BACKDROP_SETTLE_MS)
+            shown = it
+        }
+    }
+    val item = shown
+    val title: @Composable () -> Unit = {
+        Text(item?.title.orEmpty(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            color = PlezyColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    BoxWithConstraints(modifier.padding(horizontal = LocalPlezyDimens.current.screenPadding, vertical = 16.dp)
+        .layoutProbe("home.spotlight", reportsFocus = false)) {
+        val logoHeight = (maxHeight * 0.32f).coerceIn(40.dp, 72.dp)
+        val summaryLines = if (maxHeight < 190.dp) 2 else 3
+        Column(Modifier.fillMaxWidth(0.7f).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (item?.logo != null) {
+                RemoteImage(item.logo, null, Modifier.fillMaxWidth(0.65f).height(logoHeight),
+                    contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, fallback = title)
+            } else title()
+            val metadata = listOfNotNull(item?.caption?.takeIf { it.isNotBlank() }, item?.metadata?.takeIf { it.isNotBlank() }).distinct().joinToString(" · ")
+            if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
+                color = PlezyColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            item?.summary?.takeIf { !item.blurred && it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, color = PlezyColors.TextMuted,
+                    maxLines = summaryLines, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 /** What Home's cards, rows and shortcuts do. */
