@@ -20,7 +20,7 @@ class RedactorTest {
         )
         assertEquals("see https://example.com/… and http://127.x.x.1:11470/…", Redactor.redact("see https://user:pass@example.com and http://127.0.0.1:11470/x?token=1"))
         assertEquals("(https://download.example.com/…)", Redactor.redact("(https://download.example.com/d/ABC/file.mkv#t=1)"))
-        assertEquals("plezy://addon.example/…", Redactor.redact("plezy://addon.example/token=$uuidKey/manifest.json"))
+        assertEquals("felzy://addon.example/…", Redactor.redact("felzy://addon.example/token=$uuidKey/manifest.json"))
         assertEquals("https://v3-cinemeta.strem.io and https://v3-cinemeta.strem.io/", Redactor.redact("https://v3-cinemeta.strem.io and https://v3-cinemeta.strem.io/"))
         assertEquals("magnet:…", Redactor.redact("magnet:?xt=example"))
     }

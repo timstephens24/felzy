@@ -685,7 +685,7 @@ class WatchTogetherStoreTest {
 
     // The match section, from the party's state
 
-    private val me = Participant("p2", "Ben", "Plezy/1.0", host = false, connected = true, player = PlayerState.IDLE, match = null, offsetMs = 0)
+    private val me = Participant("p2", "Ben", "Felzy/1.0", host = false, connected = true, player = PlayerState.IDLE, match = null, offsetMs = 0)
     private val longer = alien("g-5", "guest-nas", durationMs = ALIEN_MS + 300_000, version = "g-5")
     private val longest = alien("g-10", "guest-nas", durationMs = ALIEN_MS + 600_000, version = "g-10")
 

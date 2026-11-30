@@ -109,8 +109,8 @@ class SystemShelfTest {
         assertTrue(shelf.sync("owner-a", listOf(movie()), client))
 
         val item = home.published.single().items.single()
-        assertEquals("plezy_server-a_item-a", item.contentId)
-        assertEquals("plezy://play?content_id=plezy_server-a_item-a", item.playUrl)
+        assertEquals("felzy_server-a_item-a", item.contentId)
+        assertEquals("felzy://play?content_id=felzy_server-a_item-a", item.playUrl)
         assertEquals("Private title", item.title)
         assertNull(item.episodeTitle)
         assertEquals("Private summary", item.description)
@@ -188,7 +188,7 @@ class SystemShelfTest {
         shelf.sync("owner-a", items, ShelfClient())
         val published = home.published.single().items
         assertEquals(HOME_SCREEN_LIMIT, published.size)
-        assertEquals((1..20).map { "plezy_server-a_m$it" }, published.map { it.contentId })
+        assertEquals((1..20).map { "felzy_server-a_m$it" }, published.map { it.contentId })
     }
 
     private fun movie() = MediaItem(

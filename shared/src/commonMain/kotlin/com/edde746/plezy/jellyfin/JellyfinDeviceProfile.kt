@@ -30,7 +30,7 @@ object JellyfinDeviceProfile {
         audioProfile: Boolean,
         burnSubtitles: Boolean,
     ): JsonObject = buildJsonObject {
-        put("Name", "Plezy")
+        put("Name", "Felzy")
         maxStreamingBitrate?.let { put("MaxStreamingBitrate", it) }
         put("CodecProfiles", JsonArray(emptyList()))
         put("TranscodingProfiles", buildJsonArray {

@@ -42,7 +42,7 @@ class CrashReportsTest {
             StartupFailureRecord.of(StartupPhaseException(StartupPhase.DATABASE, IllegalStateException("boom")), "1.0.0", "test"),
         )
         val failures = StartupFailures(directory)
-        CrashReports(data().deviceSettings, dsn, "plezy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow(), failures)
+        CrashReports(data().deviceSettings, dsn, "felzy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow(), failures)
         runCurrent()
         assertNull(failures.pending, "the record waits for the reporter to start")
         val sent = mutableListOf<CrashReport>()
@@ -87,7 +87,7 @@ class CrashReportsTest {
     @Test
     fun reportsGoToTheDsnWhileTheDeviceSettingIsOn() = runTest {
         val data = data()
-        val reports = CrashReports(data.deviceSettings, dsn, "plezy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow())
+        val reports = CrashReports(data.deviceSettings, dsn, "felzy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow())
         runCurrent()
         assertEquals(dsn, reports.active.value, "on while the setting is unset")
 
@@ -105,7 +105,7 @@ class CrashReportsTest {
     fun aBuildWithoutADsnNeverReports() = runTest {
         val data = data()
         data.deviceSettings.set(AppSettings.crashReporting, true)
-        val reports = CrashReports(data.deviceSettings, " ", "plezy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow())
+        val reports = CrashReports(data.deviceSettings, " ", "felzy@1.0.0", ReleaseChannel.DEVELOPMENT, backgroundScope, emptyFlow())
         runCurrent()
         assertNull(reports.active.value)
         data.close()
@@ -116,7 +116,7 @@ class CrashReportsTest {
         val data = data()
         val boundary = FailureBoundary(crash = false)
         val app = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]) + boundary)
-        val reports = CrashReports(data.deviceSettings, dsn, "plezy@1.0.0", ReleaseChannel.DEVELOPMENT, app, boundary.failures)
+        val reports = CrashReports(data.deviceSettings, dsn, "felzy@1.0.0", ReleaseChannel.DEVELOPMENT, app, boundary.failures)
         val sent = mutableListOf<String?>()
         backgroundScope.launch { reports.failures.collect { sent += it.message } }
         // A store's scope, as every store builds it from the app's.
@@ -151,10 +151,10 @@ class CrashReportsTest {
 
     @Test
     fun `the release is the builds commit cut to 7 characters or unknown without one`() {
-        assertEquals("plezy@6cc283a", CrashReports.releaseNameOf("6cc283a7d4f0e1b2c3d4e5f60718293a4b5c6d7e"))
-        assertEquals("plezy@abc", CrashReports.releaseNameOf("abc"))
-        assertEquals("plezy@unknown", CrashReports.releaseNameOf(""))
-        assertEquals("plezy@unknown", CrashReports.releaseNameOf("  \n"))
+        assertEquals("felzy@6cc283a", CrashReports.releaseNameOf("6cc283a7d4f0e1b2c3d4e5f60718293a4b5c6d7e"))
+        assertEquals("felzy@abc", CrashReports.releaseNameOf("abc"))
+        assertEquals("felzy@unknown", CrashReports.releaseNameOf(""))
+        assertEquals("felzy@unknown", CrashReports.releaseNameOf("  \n"))
     }
 
     @Test

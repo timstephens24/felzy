@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
  * between its poster downloads, so a newer shelf (a sign-out's clear) never waits behind an older one's. An item the user
  * removed from the home screen stays off it until it is watched again: the launcher hides its row
  * ([WatchNextPrograms.COLUMN_BROWSABLE]) or tells this app ([WatchNextRemovedReceiver]), and the removal is kept in
- * this app's preferences. A row opens [PlezyActivity] with `plezy://play?content_id=…` (an explicit intent: the test
+ * this app's preferences. A row opens [PlezyActivity] with `felzy://play?content_id=…` (an explicit intent: the test
  * builds' manifest has no link filters).
  *
  * Posters: the app downloads them ([ShelfArtwork]) and the rows point at its own copies, which the launchers read from

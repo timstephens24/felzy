@@ -76,28 +76,28 @@ class ItemLinkTest {
 
     @Test
     fun `a server link names server and item`() {
-        assertEquals("plezy://play?server=srv&id=42", serverItemLink(movie).toString())
+        assertEquals("felzy://play?server=srv&id=42", serverItemLink(movie).toString())
         assertNull(serverItemLink(movie.copy(kind = MediaKind.SEASON)))
     }
 
     @Test
     fun `a movie links by tmdb and its plex hash`() = runTest {
         val client = FakeMediaBackend("srv").apply { externalIds = { ExternalIds(imdb = "tt0133093", tmdb = 603) } }
-        assertEquals("plezy://play?type=movie&tmdb=603&plex=5d776b59ad5437001f79c6f8", linkForItem(client, movie).toString())
+        assertEquals("felzy://play?type=movie&tmdb=603&plex=5d776b59ad5437001f79c6f8", linkForItem(client, movie).toString())
     }
 
     @Test
     fun `a show prefers tvdb and names a profile when asked`() = runTest {
         val client = FakeMediaBackend("srv").apply { externalIds = { ExternalIds(tmdb = 1, tvdb = 81189) } }
         val link = linkForItem(client, movie.copy(kind = MediaKind.SHOW, guid = null))!!
-        assertEquals("plezy://play?type=show&tvdb=81189&profile=Kids", link.asProfile("Kids"))
+        assertEquals("felzy://play?type=show&tvdb=81189&profile=Kids", link.asProfile("Kids"))
     }
 
     @Test
     fun `failed ids and episodes keep the server link`() = runTest {
         val client = FakeMediaBackend("srv").apply { externalIds = { error("down") } }
-        assertEquals("plezy://play?server=srv&id=42", linkForItem(client, movie.copy(guid = null)).toString())
-        assertEquals("plezy://play?server=srv&id=42", linkForItem(client, movie.copy(kind = MediaKind.EPISODE)).toString())
+        assertEquals("felzy://play?server=srv&id=42", linkForItem(client, movie.copy(guid = null)).toString())
+        assertEquals("felzy://play?server=srv&id=42", linkForItem(client, movie.copy(kind = MediaKind.EPISODE)).toString())
     }
 }
 

@@ -139,7 +139,7 @@ internal object WatchLabels {
         return if (deltaMs > 0) T.watchTogether.lengthLonger(duration) else T.watchTogether.lengthShorter(duration)
     }
 
-    /** The app part of a participant's `client` ("Plezy/2.23.0" → "Plezy"). */
+    /** The app part of a participant's `client` ("Felzy/2.23.0" → "Plezy"). */
     fun clientApp(client: String): String = client.substringBefore('/')
 
     fun playerStateText(state: PlayerState): String = when (state) {

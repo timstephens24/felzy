@@ -111,7 +111,7 @@ class SimklCatalogSourceTest {
         assertEquals("data.simkl.in", request.url.host)
         assertEquals("/discover/trending/movies/week_100.json", request.path)
         assertEquals("client-id", request.url.parameters["client_id"])
-        assertEquals("plezy", request.url.parameters["app-name"])
+        assertEquals("felzy", request.url.parameters["app-name"])
         assertNull(request.headers["Authorization"])
 
         assertTrue(first.hasMore)

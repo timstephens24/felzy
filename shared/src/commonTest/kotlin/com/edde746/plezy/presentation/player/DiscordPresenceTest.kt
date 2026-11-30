@@ -298,16 +298,16 @@ class DiscordPresenceTest {
 
         nowPlaying.value = playing(second)
         runCurrent()
-        uploads.getValue(first.id).complete("https://ice.plezy.app/posters/heat.jpg")
+        uploads.getValue(first.id).complete("https://api.stephens.cc/posters/heat.jpg")
         runCurrent()
         assertEquals("Ronin", host.published.last()?.details)
-        assertTrue(host.published.none { it?.imageUrl == "https://ice.plezy.app/posters/heat.jpg" }, "the first item's late poster")
+        assertTrue(host.published.none { it?.imageUrl == "https://api.stephens.cc/posters/heat.jpg" }, "the first item's late poster")
 
         nowPlaying.value = null
         runCurrent()
         assertNull(host.published.last(), "stopping takes the card down")
         val count = host.published.size
-        uploads.getValue(second.id).complete("https://ice.plezy.app/posters/ronin.jpg")
+        uploads.getValue(second.id).complete("https://api.stephens.cc/posters/ronin.jpg")
         runCurrent()
         presence.release()
         assertEquals(count, host.published.size, "the stopped item's late poster publishes nothing")

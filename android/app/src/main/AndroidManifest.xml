@@ -104,13 +104,13 @@
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:windowSoftInputMode="adjustResize">
-            <!-- Every plezy:// link, whatever its host (PlezyActivity hands it to the app). The test builds drop this
+            <!-- Every felzy:// link, whatever its host (PlezyActivity hands it to the app). All Felzy builds handle this
                  filter (src/debug/AndroidManifest.xml). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="plezy" />
+                <data android:scheme="felzy" />
             </intent-filter>
         </activity>
         <!-- The default icon's launcher entry. Its component name must never change: it has been the launcher's since the
@@ -450,7 +450,7 @@
             android:exported="false" />
         <!-- A download's file and its saved subtitles, read-only for the player app they are handed to
              (AndroidPlayerApps). The release build's authority is com.edde746.plezy.fileprovider, as the earlier
-             releases'; the test builds (com.edde746.plezy.dev) get their own, so both install side by side. -->
+             releases'; the test builds (com.timstephens24.felzy.dev) get their own, so both install side by side. -->
         <provider
             android:name=".players.PlayerFiles"
             android:authorities="${applicationId}.fileprovider"

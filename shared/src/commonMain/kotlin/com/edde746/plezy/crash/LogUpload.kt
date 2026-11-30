@@ -17,7 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * report. What is sent must already be redacted; nothing here sanitises it.
  */
 object LogUpload {
-    const val ENDPOINT = "https://ice.plezy.app/logs"
+    const val ENDPOINT = "https://api.stephens.cc/logs"
     const val MAX_BYTES = 1024 * 1024
 
     /** Uploads [text] on a client of its own (the startup failure screen has no app to borrow one from). */

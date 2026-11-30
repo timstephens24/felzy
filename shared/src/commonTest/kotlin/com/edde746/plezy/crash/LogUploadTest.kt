@@ -34,7 +34,7 @@ class LogUploadTest {
         assertEquals("ab12cd", LogUpload.upload("Plezy could not start\nphase: database", http))
 
         assertEquals(HttpMethod.Post, method)
-        assertEquals("https://ice.plezy.app/logs", url)
+        assertEquals("https://api.stephens.cc/logs", url)
         assertEquals(ContentType.Text.Plain, type?.withoutParameters())
         assertEquals("Plezy could not start\nphase: database", sent)
     }

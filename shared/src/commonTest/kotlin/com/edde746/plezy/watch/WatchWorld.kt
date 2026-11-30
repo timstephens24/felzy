@@ -330,7 +330,7 @@ internal class WatchWorld(val test: TestScope) {
     }
 
     companion object {
-        const val CLIENT = "Plezy/9.9.9"
+        const val CLIENT = "Felzy/9.9.9"
         const val RELAY = "http://relay.test"
         private const val STEPS = 500
         private const val STEP_MS = 20L

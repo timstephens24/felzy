@@ -17,23 +17,23 @@ import kotlin.test.assertTrue
  * row's title, each item's label, progress, poster file and link, and never a poster's source URL.
  */
 class TopShelfPayloadTest {
-    private val episode = item("plezy_srv_ep1", MediaKind.EPISODE, "Lost", episodeTitle = "The Long Con", season = 2, episode = 5, position = 600_000, duration = 2_400_000)
-    private val movie = item("plezy_srv_m1", MediaKind.MOVIE, "Heat")
+    private val episode = item("felzy_srv_ep1", MediaKind.EPISODE, "Lost", episodeTitle = "The Long Con", season = 2, episode = 5, position = 600_000, duration = 2_400_000)
+    private val movie = item("felzy_srv_m1", MediaKind.MOVIE, "Heat")
 
     private fun parse(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
 
     @Test
     fun theOwnersItemsCarryLabelProgressPosterFileAndLink() {
-        val payload = parse(TopShelfPayload.json(HomeScreenShelf("owner-a", 3, "Continue Watching", listOf(episode, movie)), mapOf("plezy_srv_ep1" to "0123abcd.art")))
+        val payload = parse(TopShelfPayload.json(HomeScreenShelf("owner-a", 3, "Continue Watching", listOf(episode, movie)), mapOf("felzy_srv_ep1" to "0123abcd.art")))
         assertEquals(TopShelfPayload.SCHEMA_VERSION, payload["schemaVersion"]!!.jsonPrimitive.content.toInt())
         assertEquals("owner-a", payload["ownerId"]!!.jsonPrimitive.content)
         assertEquals("Continue Watching", payload["sectionTitle"]!!.jsonPrimitive.content)
         val (first, second) = payload["items"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("plezy_srv_ep1", first["id"]!!.jsonPrimitive.content)
+        assertEquals("felzy_srv_ep1", first["id"]!!.jsonPrimitive.content)
         assertEquals("S2 E5 - The Long Con", first["title"]!!.jsonPrimitive.content)
         assertEquals(0.25, first["progress"]!!.jsonPrimitive.content.toDouble())
         assertEquals("0123abcd.art", first["imageFile"]!!.jsonPrimitive.content)
-        assertEquals("plezy://play?content_id=plezy_srv_ep1", first["playUrl"]!!.jsonPrimitive.content)
+        assertEquals("felzy://play?content_id=felzy_srv_ep1", first["playUrl"]!!.jsonPrimitive.content)
         assertEquals("Heat", second["title"]!!.jsonPrimitive.content)
         assertNull(second["progress"])
         assertNull(second["imageFile"])

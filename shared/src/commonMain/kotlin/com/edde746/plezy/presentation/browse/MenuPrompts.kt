@@ -55,7 +55,7 @@ sealed interface MenuPrompt {
     data class Busy(val title: String? = null, val cancellable: Boolean = false) : MenuPrompt
 
     /**
-     * An item's `plezy://` [link] to share, as a QR code and text with Copy; [kind] picks the hint ([MediaMenu.closePrompt]
+     * An item's `felzy://` [link] to share, as a QR code and text with Copy; [kind] picks the hint ([MediaMenu.closePrompt]
      * closes it). [asProfile] is the "Open as {profile}" switch where the account has several profiles: on, the dialog
      * shows its link, which names the active profile.
      */

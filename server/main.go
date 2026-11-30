@@ -2645,6 +2645,7 @@ func main() {
 	addr := flag.String("addr", ":8080", "Listen address")
 	logDir := flag.String("log-dir", "/data/logs", "Directory for log file storage")
 	posterDir := flag.String("poster-dir", "/data/posters", "Directory for Discord poster storage")
+	mappingsDir := flag.String("mappings-dir", "/data/mappings", "Directory for cached anime mappings")
 	stateFile := flag.String("state-file", "/data/rooms.json", "Path to room snapshot file")
 	flag.Parse()
 
@@ -2665,6 +2666,7 @@ func main() {
 	mux.HandleFunc("/logs/", srv.handleGetLogs)
 	mux.HandleFunc("/posters", srv.handlePostPosters)
 	mux.HandleFunc("/posters/", srv.handleGetPosters)
+	registerMappingsRoutes(mux, *mappingsDir)
 	registerOAuthRoutes(mux, srv.oauth)
 
 	httpSrv := newHTTPServer(*addr, mux)

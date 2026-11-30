@@ -275,7 +275,7 @@ class RootSession(
     }
 
     /**
-     * A link the OS handed the app (`plezy://`), from any platform: the running app's one link queue takes it
+     * A link the OS handed the app (`felzy://`), from any platform: the running app's one link queue takes it
      * ([AppSession.links]); one that arrives while the app starts waits for it, and is read before the profiles start.
      */
     fun openUrl(url: String) {

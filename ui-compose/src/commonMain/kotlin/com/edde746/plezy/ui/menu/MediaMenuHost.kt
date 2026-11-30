@@ -348,7 +348,7 @@ private fun FileInfoPrompt(prompt: MenuPrompt.FileInfo, menu: MediaMenu) {
 }
 
 /**
- * Show link: the item's `plezy://` link ([LinkDialog]) with its kind's hint, and, where the account has several
+ * Show link: the item's `felzy://` link ([LinkDialog]) with its kind's hint, and, where the account has several
  * profiles, the "Open as {profile}" switch that shows the link naming the active profile; Copy says so in the menu's
  * message.
  */

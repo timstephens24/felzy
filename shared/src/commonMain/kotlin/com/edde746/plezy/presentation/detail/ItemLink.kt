@@ -10,13 +10,13 @@ import com.edde746.plezy.net.UriComponent
 import kotlinx.coroutines.CancellationException
 
 /**
- * A `plezy://play` link to an item: by its server and id ([serverItemLink]), or by catalogue identity for a movie or
+ * A `felzy://play` link to an item: by its server and id ([serverItemLink]), or by catalogue identity for a movie or
  * show ([linkForItem]), which any server holding the title opens.
  */
 data class ItemLink(val params: List<Pair<String, String>>) {
     /** The link naming [profile] (a profile id, Plex Home UUID or name), which the app switches to first. */
     fun asProfile(profile: String?): String =
-        "plezy://play?" + UriComponent.encodeQuery(if (profile == null) params else params + ("profile" to profile))
+        "felzy://play?" + UriComponent.encodeQuery(if (profile == null) params else params + ("profile" to profile))
 
     override fun toString(): String = asProfile(null)
 }

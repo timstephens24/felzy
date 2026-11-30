@@ -170,7 +170,7 @@ class ProfileServices(
      * that first bind asks for none. Runs once, before any other change of the profiles or connections; [bootRoute]
      * waits for it.
      *
-     * [startupProfile] picks, among the profiles read, one that a launch link names (a `plezy://` link the app was
+     * [startupProfile] picks, among the profiles read, one that a launch link names (a `felzy://` link the app was
      * opened with): the start activates it before the first bind, in place of the profile active before and of the
      * picker, and tells [settleStartupProfile] whether it did. A PIN-protected profile is never picked here: its PIN is
      * asked once the app shows.

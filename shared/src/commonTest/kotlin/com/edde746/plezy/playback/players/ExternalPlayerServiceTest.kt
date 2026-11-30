@@ -80,7 +80,7 @@ class ExternalPlayerServiceTest {
     private val stacked = listOf(MediaPart(id = "11", durationMs = 3_000_000), MediaPart(id = "12", durationMs = 2_400_000))
 
     private fun link(result: String, session: String, query: String = "") =
-        "plezy://external-player/$result/$session" + if (query.isEmpty()) "" else "?$query"
+        "felzy://external-player/$result/$session" + if (query.isEmpty()) "" else "?$query"
 
     /** Every result [service] reports from now on, as it reports it. */
     private fun TestScope.ended(service: ExternalPlayerService): MutableList<ExternalPlaybackEnded> {
@@ -341,16 +341,16 @@ class ExternalPlayerServiceTest {
     fun otherLinksAndLinksWithoutASessionAreNotCallbacks() = runTest {
         val service = service(FakeLauncher(ExternalPlayerPlatform.IOS))
         service.beginCallbackSession("outplayer", movie(), null)
-        assertFalse(ExternalPlayerService.isReturnLink("plezy://live?channel=4.1"))
-        assertFalse(service.handleCallbackUrl("plezy://live?channel=4.1"))
-        assertFalse(service.handleCallbackUrl("plezy://external-player/cancel"))
+        assertFalse(ExternalPlayerService.isReturnLink("felzy://live?channel=4.1"))
+        assertFalse(service.handleCallbackUrl("felzy://live?channel=4.1"))
+        assertFalse(service.handleCallbackUrl("felzy://external-player/cancel"))
         assertFalse(service.handleCallbackUrl("other://external-player/cancel/x"))
     }
 
     @Test
     fun returnLinksCarryTheResultAndTheSessionInThePath() {
         val links = ExternalPlayerService.returnLinks("s1")
-        assertEquals(ExternalPlayerReturnLinks("plezy://external-player/success/s1", "plezy://external-player/cancel/s1", "plezy://external-player/error/s1"), links)
+        assertEquals(ExternalPlayerReturnLinks("felzy://external-player/success/s1", "felzy://external-player/cancel/s1", "felzy://external-player/error/s1"), links)
         for (link in listOf(links.success, links.cancel, links.error)) assertTrue(ExternalPlayerService.isReturnLink(link))
     }
 

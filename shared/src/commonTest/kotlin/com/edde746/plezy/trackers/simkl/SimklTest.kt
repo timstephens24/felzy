@@ -90,7 +90,7 @@ class SimklTest {
         )
         val start = service.requests[0]
         assertEquals("client-id", start.url.parameters["client_id"])
-        assertEquals("plezy", start.url.parameters["app-name"])
+        assertEquals("felzy", start.url.parameters["app-name"])
         assertEquals("1.0", start.url.parameters["app-version"])
         assertEquals("client-id", start.headers["simkl-api-key"])
         assertEquals("Bearer simkl_at_1", start.headers["Authorization"])
@@ -276,6 +276,6 @@ class SimklTest {
         val record = service.requests[2]
         assertEquals(null, record.headers["Authorization"])
         assertEquals("client-id", record.url.parameters["client_id"])
-        assertEquals("plezy", record.url.parameters["app-name"])
+        assertEquals("felzy", record.url.parameters["app-name"])
     }
 }

@@ -311,7 +311,7 @@ class AppSession(
         if (platformDownloads == null) NothingDownloaded else DownloadOfflineWatchItems(graph.data.downloadLibrary) { checkNotNull(downloads).controller }
 
     /**
-     * The `plezy://` links the app is handed ([AppLinks]); one handed over before the profiles start (those it was opened
+     * The `felzy://` links the app is handed ([AppLinks]); one handed over before the profiles start (those it was opened
      * with, which [RootSession] hands over once it's built) can name the profile the app starts on.
      */
     val links = AppLinks(scope)
@@ -611,7 +611,7 @@ class AppSession(
         }, ShowScheduleStore::release)
     }
 
-    /** Opens the player on a Live TV channel (a tab's tune, a `plezy://live` link). */
+    /** Opens the player on a Live TV channel (a tab's tune, a `felzy://live` link). */
     fun playLive(launch: LiveTvLaunch) {
         play(PlayRequest.Live(launch, servers.store.liveTvServers()))
     }

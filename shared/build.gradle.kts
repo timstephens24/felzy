@@ -190,29 +190,29 @@ val generateTrackerConfig = registrations(
     visibility = "public",
     configType = "TrackerConfig",
     doc = "This build's tracker registrations; blank values leave their services out.",
-    prefix = "plezy.trackers",
+    prefix = "felzy.trackers",
     fields = mapOf(
-        "traktClientId" to "PLEZY_TRAKT_CLIENT_ID",
-        "traktClientSecret" to "PLEZY_TRAKT_CLIENT_SECRET",
-        "simklClientId" to "PLEZY_SIMKL_CLIENT_ID",
-        "simklLegacyClientId" to "PLEZY_SIMKL_LEGACY_CLIENT_ID",
-        "mdblistClientId" to "PLEZY_MDBLIST_CLIENT_ID",
-        "malClientId" to "PLEZY_MAL_CLIENT_ID",
-        "relayBaseUrl" to "PLEZY_TRACKER_RELAY_URL",
+        "traktClientId" to "FELZY_TRAKT_CLIENT_ID",
+        "traktClientSecret" to "FELZY_TRAKT_CLIENT_SECRET",
+        "simklClientId" to "FELZY_SIMKL_CLIENT_ID",
+        "simklLegacyClientId" to "FELZY_SIMKL_LEGACY_CLIENT_ID",
+        "mdblistClientId" to "FELZY_MDBLIST_CLIENT_ID",
+        "malClientId" to "FELZY_MAL_CLIENT_ID",
+        "relayBaseUrl" to "FELZY_TRACKER_RELAY_URL",
     ),
     defaults = mapOf(
-        "traktClientId" to "9861e686e95c13409dd321736f903973cb9b8e5c6abd0634bec8962f52ea30f4",
-        "traktClientSecret" to "acfa17b9d77fabd7e51175b7da6631aea69423530a6d49b3b3c38cd107cbd207",
-        "simklClientId" to "ec68bc6a9d04b3c50af8cc495f9c9bf478c2371b979aed7e3385bdb771b9b18d",
-        "simklLegacyClientId" to "ac97718a469c33eab948b63f92226106157e58fdcdd70c1b5857f1779b1d3a6a",
-        "mdblistClientId" to "xOUwKUPdGEbHif6aKwW2gCxCAvFx7m0Q3jX0ZxXZ",
-        "malClientId" to "463b1c92992505e4bdfcef6aab3aedbe",
-        "relayBaseUrl" to "https://ice.plezy.app",
+        "traktClientId" to "fEURl9YgsooIDTBw2gmo4e6uYCktXXm58ZbdsP25kAs",
+        "traktClientSecret" to "",
+        "simklClientId" to "f746cc55232de6456a8d739cb067f79b5e33a7e3d418304c6e57efc4b864f0d1",
+        "simklLegacyClientId" to "",
+        "mdblistClientId" to "TO8gy64Lh9RpjxHkH0zKtDMXwF7ZFNlvdy7mlUCN",
+        "malClientId" to "e537b0b714bed0a44721dd07f7135c09",
+        "relayBaseUrl" to "https://api.stephens.cc",
     ),
 )
 
-// Plezy's application on Discord, which Rich Presence's handshake names and Discord shows the activity as ("Watching
-// Plezy"). The ID is public (every client sends it) and defaults to Plezy's; a fork can point at its own, and a
+// Felzy's application on Discord, which Rich Presence's handshake names and Discord shows the activity as ("Watching
+// Felzy"). The ID is public (every client sends it) and defaults to Felzy's; a fork can point at its own, and a
 // blank one leaves Rich Presence out: no Discord switch, nothing connects (DiscordConfig).
 val generateDiscordConfig = registrations(
     task = "generateDiscordConfig",
@@ -220,23 +220,24 @@ val generateDiscordConfig = registrations(
     visibility = "public",
     configType = "DiscordConfig",
     doc = "This build's Discord application; a blank one leaves Rich Presence out.",
-    prefix = "plezy.discord",
-    fields = mapOf("applicationId" to "PLEZY_DISCORD_APPLICATION_ID"),
-    defaults = mapOf("applicationId" to "1453773470306402439"),
+    prefix = "felzy.discord",
+    fields = mapOf("applicationId" to "FELZY_DISCORD_APPLICATION_ID"),
+    defaults = mapOf("applicationId" to "1576028551466061937"),
 )
 
-// Crash reports' Sentry DSN: blank by default, so only a build given one sends reports. The release workflow passes
-// its secret as PLEZY_SENTRY_DSN; development, CI and harness builds have none. The commit names Sentry's release
-// (`plezy@<commit7>`): -Pplezy.crashReports.commit, else GitHub Actions' GITHUB_SHA, else the checkout's HEAD, else
-// blank (`plezy@unknown`) where the sources aren't a git checkout.
+// Felzy crash reports use the self-hosted DSN. An explicitly blank FELZY_SENTRY_DSN disables reporting.
+// Reports still follow the device setting. The commit names Sentry's release
+// (`felzy@<commit7>`): -Pfelzy.crashReports.commit, else GitHub Actions' GITHUB_SHA, else the checkout's HEAD, else
+// blank (`felzy@unknown`) where the sources aren't a git checkout.
 val generateCrashReportConfig = registrations(
     task = "generateCrashReportConfig",
     objectName = "com.edde746.plezy.crash.BuildCrashReportConfig",
     visibility = "public",
     configType = "CrashReportConfig",
     doc = "This build's crash-report endpoint; blank sends none.",
-    prefix = "plezy.crashReports",
-    fields = mapOf("dsn" to "PLEZY_SENTRY_DSN"),
+    prefix = "felzy.crashReports",
+    fields = mapOf("dsn" to "FELZY_SENTRY_DSN"),
+    defaults = mapOf("dsn" to "https://ac2effdb7fb34122b663de21d3bc4dee@bugs.stephens.cc/1"),
 )
 generateCrashReportConfig.configure {
     val head = providers.exec {
@@ -246,7 +247,7 @@ generateCrashReportConfig.configure {
     }.standardOutput.asText.map { it.trim() }
     values.put(
         "commit",
-        providers.gradleProperty("plezy.crashReports.commit").orElse(providers.environmentVariable("GITHUB_SHA")).orElse(head),
+        providers.gradleProperty("felzy.crashReports.commit").orElse(providers.environmentVariable("GITHUB_SHA")).orElse(head),
     )
 }
 kotlin.sourceSets.commonMain {

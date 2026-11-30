@@ -516,7 +516,7 @@ private fun ChromeContent(app: AppSession) {
         ExitPrompt(shell.exitPrompt, Modifier.align(Alignment.BottomCenter))
         reconnect.message?.let { TimedToast(it, "offline.message", app.reconnect::messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp)) }
         app.downloads?.let { DownloadOverlays(it.dialogs, it.deletion, it.warning, menuAnchor) }
-        // What a plezy:// link couldn't do.
+        // What a felzy:// link couldn't do.
         val linkMessage by app.links.message.collectAsState()
         linkMessage?.let { message ->
             TimedToast(message, "app.linkMessage", { app.links.dismissMessage(message) }, Modifier.align(Alignment.BottomCenter))

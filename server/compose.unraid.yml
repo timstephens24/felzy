@@ -1,0 +1,29 @@
+# Run from server/: docker compose --env-file .env.unraid -f compose.unraid.yml up -d --build
+services:
+  felzy-api:
+    build: .
+    image: felzy-api:local
+    restart: unless-stopped
+    mem_limit: 128m
+    stop_grace_period: 15s
+    volumes:
+      - /mnt/user/appdata/felzy-api:/data
+    environment:
+      OAUTH_BASE_URL: https://api.stephens.cc
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:?Set the cloudflared proxy address or Docker subnet}
+      MAL_CLIENT_ID: ${MAL_CLIENT_ID:-}
+      ANILIST_CLIENT_ID: ${ANILIST_CLIENT_ID:-}
+      ANILIST_CLIENT_SECRET: ${ANILIST_CLIENT_SECRET:-}
+    networks:
+      - tunnel
+    # No host ports: cloudflared reaches http://felzy-api:8080 on this network.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  tunnel:
+    external: true
+    name: stephens.cc

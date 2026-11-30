@@ -10,16 +10,16 @@ import com.edde746.plezy.profiles.PlexHomeProfile
 import com.edde746.plezy.profiles.Profile
 
 /**
- * A `plezy://` link. The one grammar for every platform: the platforms hand the URL over unchanged
+ * A `felzy://` link. The one grammar for every platform: the platforms hand the URL over unchanged
  * ([com.edde746.plezy.app.RootSession.openUrl]) and only this file reads it.
  *
  * ```text
- * plezy://open
- * plezy://play?server=<serverId>&id=<itemId>[&mode=next|shuffle]
- * plezy://play?type=movie|show&tmdb=<n>|tvdb=<n>|imdb=tt<n>|plex=<hash>[&mode=next|shuffle]
- * plezy://play?content_id=plezy_<serverId>_<itemId>      (launcher shelf rows)
- * plezy://live?channel=<channel>[&server=<serverId>][&start=beginning|live]
- * plezy://external-player/<result>/<session>?...           (external player return links)
+ * felzy://open
+ * felzy://play?server=<serverId>&id=<itemId>[&mode=next|shuffle]
+ * felzy://play?type=movie|show&tmdb=<n>|tvdb=<n>|imdb=tt<n>|plex=<hash>[&mode=next|shuffle]
+ * felzy://play?content_id=felzy_<serverId>_<itemId>      (launcher shelf rows)
+ * felzy://live?channel=<channel>[&server=<serverId>][&start=beginning|live]
+ * felzy://external-player/<result>/<session>?...           (external player return links)
  * ```
  *
  * Every link except the external-player return link may add `profile=<profile>`, matched by [resolveLinkProfile]. The
@@ -35,13 +35,13 @@ sealed interface DeepLink {
     /** This link as a URL. Parsing the result yields an equal link. */
     fun toUrl(): String
 
-    /** `plezy://open`: bring the app forward, as [profile] when the link names one. */
+    /** `felzy://open`: bring the app forward, as [profile] when the link names one. */
     data class Open(override val profile: String? = null) : DeepLink {
         override fun toUrl(): String = url(OPEN, profileParam(profile))
     }
 
     /**
-     * `plezy://play`: play one title. [mode] is used when the target is a show or season; movies and episodes ignore
+     * `felzy://play`: play one title. [mode] is used when the target is a show or season; movies and episodes ignore
      * it.
      */
     data class Play(val target: PlayTarget, val mode: PlayMode = PlayMode.NEXT, override val profile: String? = null) : DeepLink {
@@ -52,7 +52,7 @@ sealed interface DeepLink {
     }
 
     /**
-     * `plezy://live`: tune a live TV channel. [channel] is matched against the channel key, identifier, number and call
+     * `felzy://live`: tune a live TV channel. [channel] is matched against the channel key, identifier, number and call
      * sign; [serverId] restricts the lookup to one server; [start] answers the "watch from start" prompt.
      */
     data class Live(
@@ -80,7 +80,7 @@ sealed interface DeepLink {
     }
 
     /**
-     * `plezy://external-player/<result>/<session>`: an external player handing control back (x-callback-url). The
+     * `felzy://external-player/<result>/<session>`: an external player handing control back (x-callback-url). The
      * player appends its own query parameters, so the whole [url] is kept. It never names a profile.
      */
     data class ExternalPlayerReturn(val url: String) : DeepLink {
@@ -90,7 +90,7 @@ sealed interface DeepLink {
     }
 
     companion object {
-        const val SCHEME = "plezy"
+        const val SCHEME = "felzy"
         private const val OPEN = "open"
         private const val PLAY = "play"
         private const val LIVE = "live"
@@ -225,10 +225,10 @@ sealed interface PlayTarget {
 
 /**
  * The id a launcher shelf row carries for an item (Android TV's Watch Next, the Apple TV's Top Shelf):
- * `plezy_<serverId>_<itemId>`, opened as `plezy://play?content_id=<id>`.
+ * `felzy_<serverId>_<itemId>`, opened as `felzy://play?content_id=<id>`.
  */
 object ShelfContentId {
-    private const val PREFIX = "plezy_"
+    private const val PREFIX = "felzy_"
 
     fun build(serverId: ServerId, itemId: String): String = "$PREFIX${serverId.value}_$itemId"
 

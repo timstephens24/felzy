@@ -44,7 +44,7 @@ class HomeScreenSyncTest {
 
         continueWatching.value = ContinueWatchingShelf("a", listOf(episode("e1"), episode("gone", serverId = "server-b")))
         runCurrent()
-        assertEquals(listOf("a" to listOf("plezy_server-a_e1")), home.published.map { it.ownerId to it.items.map { item -> item.contentId } })
+        assertEquals(listOf("a" to listOf("felzy_server-a_e1")), home.published.map { it.ownerId to it.items.map { item -> item.contentId } })
         assertEquals("https://media.invalid/series", home.published.last().items.single().posterSource)
 
         data.deviceSettings.set(AppSettings.episodePosterMode, EpisodePosterMode.SEASON_POSTER)
@@ -88,7 +88,7 @@ class HomeScreenSyncTest {
         data.deviceSettings.set(AppSettings.requireProfileSelectionOnOpen, false)
         runCurrent()
         assertEquals("owner", home.published.last().ownerId, "allowed again it publishes the list Home has")
-        assertEquals(listOf("plezy_server-a_e1"), home.published.last().items.map { it.contentId })
+        assertEquals(listOf("felzy_server-a_e1"), home.published.last().items.map { it.contentId })
 
         data.deviceSettings.set(AppSettings.requireProfileSelectionOnOpen, true)
         runCurrent()

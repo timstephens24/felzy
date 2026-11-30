@@ -60,7 +60,7 @@ class SimklAuthTest {
         val request = service.requests.single()
         assertEquals("https://api.simkl.com/oauth2/device", request.url.toString())
         assertEquals(mapOf("client_id" to "v2-client", "scope" to "media:read media:write"), request.form())
-        assertEquals("plezy/2.26.0", request.headers["User-Agent"])
+        assertEquals("felzy/2.26.0", request.headers["User-Agent"])
         assertEquals(DeviceCodeGrant("dev-code", "BDWP-HQPK", "https://simkl.com/pin", "https://simkl.com/pin?user_code=BDWP-HQPK", 900, 5), grant)
 
         val bare = ScriptedService(this) { json("""{"device_code":"dev-code","user_code":"BDWP-HQPK","verification_uri":"https://simkl.com/pin"}""") }

@@ -2,7 +2,7 @@ package com.edde746.plezy.net
 
 /**
  * Percent-encoding as JavaScript's `encodeURIComponent` does it: every UTF-8 byte except ASCII letters, digits and
- * `- _ . ! ~ * ' ( )` becomes `%XX` with uppercase hex. The app's own links (`plezy://`) use it.
+ * `- _ . ! ~ * ' ( )` becomes `%XX` with uppercase hex. The app's own links (`felzy://`) use it.
  */
 object UriComponent {
     private const val HEX = "0123456789ABCDEF"

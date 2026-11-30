@@ -402,7 +402,7 @@ class MediaMenuTest {
         menu.select(SHOW_LINK)
         advanceUntilIdle()
         val link = assertIs<MenuPrompt.Link>(menu.prompt.value)
-        assertEquals("plezy://play?type=movie&plex=5d776825880197001ec967c2", link.link)
+        assertEquals("felzy://play?type=movie&plex=5d776825880197001ec967c2", link.link)
         assertEquals(MediaKind.MOVIE, link.kind)
         assertNull(link.asProfile, "one profile: no Open as switch")
 
@@ -420,7 +420,7 @@ class MediaMenuTest {
 
         menu.select(SHOW_LINK)
         advanceUntilIdle()
-        assertEquals("plezy://play?server=plex&id=e-9", assertIs<MenuPrompt.Link>(menu.prompt.value).link)
+        assertEquals("felzy://play?server=plex&id=e-9", assertIs<MenuPrompt.Link>(menu.prompt.value).link)
     }
 
     @Test
@@ -435,8 +435,8 @@ class MediaMenuTest {
         menu.select(SHOW_LINK)
         advanceUntilIdle()
         val link = assertIs<MenuPrompt.Link>(menu.prompt.value)
-        assertEquals("plezy://play?server=plex&id=e-9", link.link)
-        assertEquals(LinkAsProfile("Open as Kid", "plezy://play?server=plex&id=e-9&profile=p-2"), link.asProfile)
+        assertEquals("felzy://play?server=plex&id=e-9", link.link)
+        assertEquals(LinkAsProfile("Open as Kid", "felzy://play?server=plex&id=e-9&profile=p-2"), link.asProfile)
     }
 
     @Test

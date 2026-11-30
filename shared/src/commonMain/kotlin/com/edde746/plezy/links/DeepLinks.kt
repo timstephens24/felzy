@@ -38,7 +38,7 @@ interface LinkProfiles {
 class LinkSession(val profileId: String?, val launch: suspend (DeepLink) -> Unit)
 
 /**
- * Receives `plezy://` links from every platform ([receive]) and hands each to its owner: one queue for all of them.
+ * Receives `felzy://` links from every platform ([receive]) and hands each to its owner: one queue for all of them.
  *
  * The same URL again within [DUPLICATE_WINDOW] is the same delivery (a platform that hands the launch link over twice).
  * One link is pending at a time; a newer link replaces it. A link that names a profile is applied first: at startup by

@@ -91,7 +91,7 @@ class DiscordPosters(private val http: HttpClient, private val clock: Clock, pri
     }
 
     companion object {
-        const val UPLOAD_URL = "https://ice.plezy.app/posters"
+        const val UPLOAD_URL = "https://api.stephens.cc/posters"
         const val MAX_BYTES = 5 * 1024 * 1024
         private const val TAG = "discord"
         private val FETCH_TIMEOUT = 10.seconds

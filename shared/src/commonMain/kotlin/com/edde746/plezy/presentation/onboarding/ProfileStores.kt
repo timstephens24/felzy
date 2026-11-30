@@ -99,7 +99,7 @@ data class ProfilePickerUiState(
         }
 }
 
-/** A profile's `plezy://open` link and what opening it does ([com.edde746.plezy.strings.T]'s `deepLinks.profileHint`). */
+/** A profile's `felzy://open` link and what opening it does ([com.edde746.plezy.strings.T]'s `deepLinks.profileHint`). */
 data class ProfileLinkUi(val url: String, val hint: String = T.deepLinks.profileHint)
 
 /**

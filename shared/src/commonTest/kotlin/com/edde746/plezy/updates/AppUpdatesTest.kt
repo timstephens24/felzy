@@ -160,19 +160,19 @@ class AppUpdatesTest {
         lateinit var seen: HttpRequestData
         val updates = updates { request ->
             seen = request
-            release("""{"tag_name":"v1.2.0","html_url":"https://github.com/edde746/plezy/releases/tag/1.2.0","name":"Plezy 1.2","body":"- fixes","published_at":"2026-10-01T10:00:00Z"}""")
+            release("""{"tag_name":"v1.2.0","html_url":"https://github.com/timstephens24/felzy/releases/tag/1.2.0","name":"Felzy 1.2","body":"- fixes","published_at":"2026-10-01T10:00:00Z"}""")
         }
 
         val update = updates.checkNow()
 
-        assertEquals("https://api.github.com/repos/edde746/plezy/releases/latest", seen.url.toString())
+        assertEquals("https://api.github.com/repos/timstephens24/felzy/releases/latest", seen.url.toString())
         assertEquals("application/vnd.github+json", seen.headers[HttpHeaders.Accept])
         assertEquals(
             ReleaseUpdate(
                 currentVersion = "1.0.0",
                 latestVersion = "1.2.0",
-                releaseUrl = "https://github.com/edde746/plezy/releases/tag/1.2.0",
-                releaseName = "Plezy 1.2",
+                releaseUrl = "https://github.com/timstephens24/felzy/releases/tag/1.2.0",
+                releaseName = "Felzy 1.2",
                 releaseNotes = "- fixes",
                 publishedAt = "2026-10-01T10:00:00Z",
             ),

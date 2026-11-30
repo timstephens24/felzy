@@ -1,0 +1,32 @@
+# Independent stack: docker compose -p felzy-bugs --env-file .env.bugs -f compose.bugs.unraid.yml up -d
+services:
+  felzy-bugs:
+    # Same reviewed pin as server/docker-compose.yml; not a service upgrade.
+    # Platforms: linux/amd64, linux/arm64
+    image: ghcr.io/edde746/bugs:sha-1ed1ad6@sha256:47156e6c0d48eb669788f07098a161857e5cad74d1ff98f96b107bc2ffc823cb
+    restart: unless-stopped
+    mem_limit: 1536m
+    stop_grace_period: 30s
+    volumes:
+      - /mnt/user/appdata/felzy-bugs:/data
+    environment:
+      BUGS_AUTH__ADMIN_TOKEN: ${BUGS_AUTH__ADMIN_TOKEN:?Generate an admin token in .env.bugs}
+      BUGS_PUBLIC_URL: https://bugs.stephens.cc
+      BUGS_RETENTION_DAYS: 90
+      BUGS_SYMBOLICATION__NATIVE_SYMCACHE_CACHE_BYTES_MB: 128
+      BUGS_INGEST__MAX_RAW_REQUEST_BYTES: 536870912
+      BUGS_SQLITE__READER_CONNECTIONS: 4
+      BUGS_SQLITE__CACHE_SIZE_MB: 16
+      BUGS_SQLITE__MMAP_SIZE_MB: 64
+    networks:
+      - tunnel
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  tunnel:
+    external: true
+    name: stephens.cc

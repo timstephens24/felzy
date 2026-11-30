@@ -85,8 +85,8 @@ class CrashReports internal constructor(
         /** How long an earlier start's failure waits for the reporter to start before it is kept for the next start. */
         private val REPORTER_WAIT = 10.seconds
 
-        /** `plezy@` and the first 7 characters of [commit], or `plezy@unknown` for a build without one. */
-        fun releaseNameOf(commit: String): String = "plezy@" + commit.trim().take(7).ifEmpty { "unknown" }
+        /** `felzy@` and the first 7 characters of [commit], or `felzy@unknown` for a build without one. */
+        fun releaseNameOf(commit: String): String = "felzy@" + commit.trim().take(7).ifEmpty { "unknown" }
 
         /**
          * A crash report's free text (exception messages, breadcrumbs, thread names, file paths): the user's [home]

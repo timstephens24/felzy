@@ -241,7 +241,7 @@ internal class AnimeMappings(
     }
 
     companion object {
-        const val URL: String = "https://github.com/edde746/anime-mappings/releases/latest/download/anime-mappings.bin.gz"
+        const val URL: String = "https://api.stephens.cc/mappings/anime-mappings.bin.gz"
         const val FILE_NAME: String = "anime-mappings.bin.gz"
 
         internal val REFRESH_INTERVAL: Duration = 1.days

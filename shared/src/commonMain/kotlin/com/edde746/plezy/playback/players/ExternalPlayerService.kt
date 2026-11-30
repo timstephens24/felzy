@@ -109,7 +109,7 @@ sealed interface ExternalLaunchOutcome {
  * platform's [launcher], and reports where each launch's player stopped on [ended]. One per running app.
  *
  * Off Android, players launched through x-callback-url ([KnownPlayers.launchesWithCallback]) get return links
- * `plezy://external-player/{success|cancel|error}/<session>`; the app hands every link it is opened with to
+ * `felzy://external-player/{success|cancel|error}/<session>`; the app hands every link it is opened with to
  * [handleCallbackUrl]. Only the latest launch can call back: a new launch replaces it, and each link is used once.
  */
 class ExternalPlayerService(
@@ -239,7 +239,7 @@ class ExternalPlayerService(
     }
 
     /**
-     * Handles `plezy://external-player/<result>/<session>?position=&duration=`, the return link an x-callback-url player
+     * Handles `felzy://external-player/<result>/<session>?position=&duration=`, the return link an x-callback-url player
      * opens when playback ends, and reports what it says on [ended]. Returns whether the link belonged to the pending
      * launch; anything else is ignored.
      */
@@ -293,9 +293,9 @@ class ExternalPlayerService(
 
     companion object {
         /** The app's link scheme. */
-        const val SCHEME: String = "plezy"
+        const val SCHEME: String = "felzy"
 
-        /** The host of the return links: `plezy://external-player/…`. */
+        /** The host of the return links: `felzy://external-player/…`. */
         const val RETURN_HOST: String = "external-player"
 
         private const val SUCCESS = "success"

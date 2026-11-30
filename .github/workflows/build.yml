@@ -34,13 +34,12 @@ run-name: ${{ inputs.release_tag != '' && format('Release {0}', inputs.release_t
 #     notarytool notarizes with them)
 #   SPARKLE_PRIVATE_KEY (base64 EdDSA seed of Plezy's update key, whose public key is SPARKLE_PUBLIC_KEY below; signs
 #     the DMG and the Windows installer, tools/sparkle_sign.py)
-#   PLEZY_SENTRY_DSN (the DSN of the Plezy project on bugs.plezy.app, where crash reports go)
-#   BUGS_ADMIN_TOKEN (bugs.plezy.app's admin token: the Android, Windows and Linux jobs upload their native libraries'
+#   FELZY_SENTRY_DSN (the DSN of the Felzy project on bugs.stephens.cc, where crash reports go)
+#   BUGS_ADMIN_TOKEN (bugs.stephens.cc's admin token: the Android, Windows and Linux jobs upload their native libraries'
 #     symbols with it, the Apple jobs their dSYMs; the server takes no R8 mapping, so the Android job keeps those as an
 #     artifact)
 # Without them a build still runs: the APKs and the AAB are debug-signed, the macOS app keeps Xcode's ad-hoc signature
-# and is not notarized, the DMG and the installer have no Sparkle signature (and no appcast enclosure), no build sends
-# crash reports and no symbols are uploaded. A release tag requires the signing ones.
+# and is not notarized, the DMG and the installer have no Sparkle signature (and no appcast enclosure), no symbols are uploaded. Crash reporting uses the Felzy DSN default unless disabled. A release tag requires the signing ones.
 
 on:
   workflow_dispatch:
@@ -72,16 +71,15 @@ on:
 
 permissions: {}
 
-# The crash reports' DSN, read by shared/build.gradle.kts's generateCrashReportConfig: only these builds send crash
-# reports, so development, CI and harness builds, which never have it, send none. The symbol uploads
-# (tools/upload_symbols.sh) go to the Plezy project on bugs.plezy.app, which runs edde746/bugs. SPARKLE_PUBLIC_KEY is
+# Felzy crash-report configuration, read by shared/build.gradle.kts. Reporting also respects the app setting.
+# Symbol-upload jobs remain upstream-gated until their release migration is completed. SPARKLE_PUBLIC_KEY is
 # the update key the apps check signatures with (the macOS app's SUPublicEDKey); the signing steps refuse a
 # SPARKLE_PRIVATE_KEY of another key.
 env:
-  PLEZY_SENTRY_DSN: ${{ secrets.PLEZY_SENTRY_DSN }}
-  SENTRY_URL: https://bugs.plezy.app
-  SENTRY_ORG: plezy
-  SENTRY_PROJECT: plezy
+  FELZY_SENTRY_DSN: ${{ secrets.FELZY_SENTRY_DSN || 'https://ac2effdb7fb34122b663de21d3bc4dee@bugs.stephens.cc/1' }}
+  SENTRY_URL: https://bugs.stephens.cc
+  SENTRY_ORG: felzy
+  SENTRY_PROJECT: felzy
   SPARKLE_PUBLIC_KEY: q7t6eu1txRrqv1PeWDCRV95rFxnmD/D3GZWbUPMwUyU=
 
 jobs:

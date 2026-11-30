@@ -1,13 +1,13 @@
 // Phone, tablet and Android TV in one APK.
 //
 // src/debug holds the test-only launch extras (dev sessions, the test report) that the device test harness drives, and
-// the test builds' manifest (profileable, without the link filters, which stay the release build's); src/release has
+// the test builds' manifest (profileable, with Felzy link handling); src/release has
 // the same entry point without them, so release builds contain none of that code. The `harness` build type is the
 // release build (R8, the same rules) with src/debug's extras and manifest: what the harness runs on to check
 // minified code.
 //
-// The test builds (debug, harness) install as com.edde746.plezy.dev, "Plezy Dev" in the launcher, beside the
-// release build's com.edde746.plezy: a device keeps its owner's release app and its data through every harness run.
+// The test builds (debug, harness) install as com.timstephens24.felzy.dev, "Felzy Beta" in the launcher, beside the
+// release build's com.timstephens24.felzy: a device keeps its owner's release app and its data through every harness run.
 // The device test harness installs, stops, clears and uninstalls only that package.
 //
 // The Baseline Profile (src/main/generated/baselineProfiles: baseline-prof.txt, which ART compiles ahead of time, and
@@ -61,7 +61,7 @@ android {
     // against its stub; at runtime only Automotive images have it (the manifest's uses-library is optional).
     useLibrary("android.car")
     defaultConfig {
-        applicationId = "com.edde746.plezy"
+        applicationId = "com.timstephens24.felzy"
         // Fire OS 6 (Android 7.1).
         minSdk = 25
         targetSdk = 36

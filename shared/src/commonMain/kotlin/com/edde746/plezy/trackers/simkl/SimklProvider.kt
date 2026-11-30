@@ -189,7 +189,7 @@ class SimklProvider internal constructor(
         const val SCOPE = "media:read media:write"
         const val WRITE_SCOPE = "media:write"
         const val VERIFICATION_URL = "https://simkl.com/pin"
-        const val APP_NAME = "plezy"
+        const val APP_NAME = "felzy"
 
         /** The app version sent when the platform reports none. */
         const val UNKNOWN_VERSION = "unknown"

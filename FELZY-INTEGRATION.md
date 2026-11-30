@@ -94,9 +94,9 @@ and HDMI restoration. Hardware stop/restart validation remains outstanding.
 Android beta display branding is now Felzy Beta with the approved orange
 launcher icon, splash and TV banner. Donation UI opens GitHub Sponsors for
 timstephens24. Fresh appearance settings default to library density 2 and season
-posters; existing saved choices are preserved. The Android development package
-ID is retained so current local beta installs can update in place. This is not
-a completed public-release identity/services migration.
+posters; existing saved choices are preserved. The Android beta package is `com.timstephens24.felzy.dev`, separate from stable
+Felzy and the earlier upstream-ID beta. Accounts and settings do not migrate
+automatically between those packages. Links use `felzy://`.
 
 ## TV layout restoration
 
@@ -142,3 +142,18 @@ TV root Back now opens a centered exit confirmation over the dimmed app, with
 The exit button starts focused, matching the reference. Back or cancel dismisses
 without exiting. The timed double-Back prompt is disarmed when the dialog opens;
 the dialog does not expire. Non-TV behavior is unchanged.
+
+
+## Felzy service configuration
+
+Android beta now uses Felzy's tracker registrations, Discord application,
+`api.stephens.cc` OAuth/log/poster/mapping services and `bugs.stephens.cc` crash
+reporting. Watch Together keeps Open Watch Party's public relays, matching 0.4.2.
+The existing backend supports these requests without a deployment change.
+See README.md and PRIVACY.md for configuration and data handling.
+
+Update checks now read timstephens24/felzy releases. Porting the full Android APK
+download/install updater and preparing beta release packaging remain separate
+work. Other platforms' bundle IDs, signing and release pipelines still need a
+platform-specific migration before distribution. Internal Kotlin/JNI namespaces
+remain unchanged for native compatibility; they are not the installed app ID.

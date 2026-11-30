@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
 /**
- * The running app's `plezy://` links ([com.edde746.plezy.app.AppSession.links]): every platform hands each link it is
+ * The running app's `felzy://` links ([com.edde746.plezy.app.AppSession.links]): every platform hands each link it is
  * opened with to [open], and one queue ([DeepLinks]) delivers it.
  *
  * A link waits for a profile session: the active profile, once it is read and bound. A link naming a profile is

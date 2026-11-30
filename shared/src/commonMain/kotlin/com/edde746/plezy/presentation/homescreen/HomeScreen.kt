@@ -69,7 +69,7 @@ data class HomeScreenItem(
     val seasonNumber: Int?,
     val episodeNumber: Int?,
 ) {
-    /** What selecting the item opens: `plezy://play?content_id=<contentId>`. */
+    /** What selecting the item opens: `felzy://play?content_id=<contentId>`. */
     val playUrl: String get() = ShelfContentId.playUrl(contentId)
 
     val isEpisode: Boolean get() = kind == MediaKind.EPISODE

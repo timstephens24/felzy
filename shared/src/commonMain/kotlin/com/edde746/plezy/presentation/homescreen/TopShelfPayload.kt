@@ -14,7 +14,7 @@ import kotlinx.serialization.json.putJsonArray
  *
  * `{schemaVersion, ownerId, sectionTitle, items: [{id, title, progress?, imageFile?, playUrl}]}`: `id` the content id,
  * `title` the shelf's label ([label]), `progress` 0 to 1 (absent without a position and a duration), `imageFile` the
- * poster's file name in the owner's artwork folder, `playUrl` `plezy://play?content_id=…` (Play and Select alike). No
+ * poster's file name in the owner's artwork folder, `playUrl` `felzy://play?content_id=…` (Play and Select alike). No
  * owner or no items: the extension shows the app's static image.
  */
 object TopShelfPayload {

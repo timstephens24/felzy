@@ -10,12 +10,12 @@ class ShelfArtworkLedgerTest {
     @Test
     fun `a failed replacement keeps the last committed artwork of that item and owner`() {
         val ledger = ShelfArtworkLedger()
-        ledger.commit("p1", mapOf("plezy_s_1" to "a/old.art"), nowMillis = 0)
-        assertEquals("a/old.art", ledger.fallback("p1", "plezy_s_1"))
-        assertNull(ledger.fallback("p1", "plezy_s_2"))
-        assertNull(ledger.fallback("p2", "plezy_s_1"), "another owner's poster is never borrowed")
+        ledger.commit("p1", mapOf("felzy_s_1" to "a/old.art"), nowMillis = 0)
+        assertEquals("a/old.art", ledger.fallback("p1", "felzy_s_1"))
+        assertNull(ledger.fallback("p1", "felzy_s_2"))
+        assertNull(ledger.fallback("p2", "felzy_s_1"), "another owner's poster is never borrowed")
         // The new source failed: the shelf keeps the old file, which stays in use and is never pruned.
-        ledger.commit("p1", mapOf("plezy_s_1" to "a/old.art"), nowMillis = 1_000)
+        ledger.commit("p1", mapOf("felzy_s_1" to "a/old.art"), nowMillis = 1_000)
         assertEquals(emptyList(), ledger.prunable(listOf("a/old.art"), nowMillis = 1_000_000))
     }
 

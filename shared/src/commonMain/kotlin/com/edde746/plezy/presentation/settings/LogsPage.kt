@@ -157,7 +157,7 @@ internal class LogsPage(
     )
 
     companion object {
-        const val UPLOAD_URL = "https://ice.plezy.app/logs"
+        const val UPLOAD_URL = "https://api.stephens.cc/logs"
 
         /** What the log relay takes: 1 MiB. */
         const val MAX_UPLOAD_BYTES = 1024 * 1024

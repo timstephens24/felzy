@@ -157,7 +157,7 @@ class JellyfinPlaybackTest {
         assertEquals(1, body["AudioStreamIndex"]!!.jsonPrimitive.intOrNull)
         assertFalse("AutoOpenLiveStream" in body)
         val profile = body.profile()
-        assertEquals("Plezy", profile["Name"]!!.jsonPrimitive.content)
+        assertEquals("Felzy", profile["Name"]!!.jsonPrimitive.content)
         assertEquals(5_000_000, profile["MaxStreamingBitrate"]!!.jsonPrimitive.intOrNull)
         assertEquals(JsonArray(emptyList()), profile["CodecProfiles"])
         val directPlay = profile["DirectPlayProfiles"]!!.jsonArray.first().jsonObject

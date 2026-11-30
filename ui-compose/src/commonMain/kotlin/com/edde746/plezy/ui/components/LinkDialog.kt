@@ -25,7 +25,7 @@ import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.PlezyColors
 
 /**
- * A `plezy://` link (an item's Show link, a profile's Show profile link) as a QR code and as text, with what opening it
+ * A `felzy://` link (an item's Show link, a profile's Show profile link) as a QR code and as text, with what opening it
  * does ([hint]), Copy (the link to the clipboard; [onCopied] says so) and Close ([onDismiss]). Harness names [probe] and
  * `<probe>.qr`. [option] goes under the hint (Show link's "Open as {profile}" switch).
  */

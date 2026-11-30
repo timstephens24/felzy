@@ -66,9 +66,9 @@ class SimklClientTest {
             val request = service.requests.single()
             assertEquals(clientId, request.url.parameters["client_id"])
             assertEquals(clientId, request.headers["simkl-api-key"])
-            assertEquals("plezy", request.url.parameters["app-name"])
+            assertEquals("felzy", request.url.parameters["app-name"])
             assertEquals("2.26.0", request.url.parameters["app-version"])
-            assertEquals("plezy/2.26.0", request.headers["User-Agent"])
+            assertEquals("felzy/2.26.0", request.headers["User-Agent"])
             assertEquals("Bearer $token", request.headers["Authorization"])
         }
     }

@@ -55,7 +55,7 @@ class KtorTransportTest {
         assertNull(sent.headers[HttpHeaders.Range])
         assertEquals("no-store", sent.headers[HttpHeaders.CacheControl])
         assertEquals("identity", sent.headers[HttpHeaders.AcceptEncoding])
-        assertEquals("Plezy/test", sent.headers[HttpHeaders.UserAgent])
+        assertEquals("Felzy/test", sent.headers[HttpHeaders.UserAgent])
     }
 
     @Test
@@ -150,7 +150,7 @@ class KtorTransportTest {
                 else -> redirect("https://mirror.example/video.mkv")
             }
         }
-        val signedIn = request(offset = 0).copy(headers = credentials + ("User-Agent" to "Plezy/test"))
+        val signedIn = request(offset = 0).copy(headers = credentials + ("User-Agent" to "Felzy/test"))
 
         val result = transport(http).transfer(signedIn, RecordingListener())
 
@@ -162,7 +162,7 @@ class KtorTransportTest {
         }
         val moved = mirror.single()
         for (name in credentials.keys) assertNull(moved.headers[name], "$name to ${moved.url}")
-        assertEquals("Plezy/test", moved.headers[HttpHeaders.UserAgent])
+        assertEquals("Felzy/test", moved.headers[HttpHeaders.UserAgent])
     }
 
     @Test
@@ -320,7 +320,7 @@ class KtorTransportTest {
     private fun request(offset: Long, validator: String? = null) = TransferRequest(
         id = "1",
         url = "https://cdn.example/video.mkv",
-        headers = mapOf("User-Agent" to "Plezy/test"),
+        headers = mapOf("User-Agent" to "Felzy/test"),
         partPath = part.toString(),
         offset = offset,
         expectedSize = file.size.toLong(),

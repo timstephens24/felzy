@@ -12,7 +12,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The channel a `plezy://live` link names ([com.edde746.plezy.links.DeepLink.Live], which reads and writes the link)
+ * The channel a `felzy://live` link names ([com.edde746.plezy.links.DeepLink.Live], which reads and writes the link)
  * and how it starts: what Live TV tunes from a link.
  *
  * @param channel matched against the channel key, identifier, number and call sign ([selectChannel]).

@@ -47,7 +47,7 @@ class WatchTogetherRelayTest {
             items = { null }
         }
         fun member(name: String, clientFor: (String) -> FakeMediaBackend?, copies: List<com.edde746.plezy.model.MediaItem>) = WatchTogether(
-            client = "Plezy/9.9.9",
+            client = "Felzy/9.9.9",
             displayName = { name },
             profileScope = null,
             relayBaseUrl = MutableStateFlow(url),

@@ -85,7 +85,7 @@ class DiscordRulesTest {
     @Test
     fun `a server item shows only its hosted poster never the servers artwork`() {
         assertNull(DiscordActivity.of(playing(item(MediaKind.MOVIE)), now)!!.imageUrl)
-        assertEquals("https://ice.plezy.app/posters/a.jpg", DiscordActivity.of(playing(item(MediaKind.MOVIE)), now, "https://ice.plezy.app/posters/a.jpg")!!.imageUrl)
+        assertEquals("https://api.stephens.cc/posters/a.jpg", DiscordActivity.of(playing(item(MediaKind.MOVIE)), now, "https://api.stephens.cc/posters/a.jpg")!!.imageUrl)
     }
 
     @Test
@@ -124,7 +124,7 @@ class DiscordRulesTest {
     fun `hosted poster URLs are absolute http or a posters path`() {
         val upload = DiscordPosters.UPLOAD_URL
         assertEquals("https://cdn.example/p.jpg", DiscordPosters.hostedUrl("https://cdn.example/p.jpg", upload))
-        assertEquals("https://ice.plezy.app/posters/abc.jpg", DiscordPosters.hostedUrl("/posters/abc.jpg", upload))
+        assertEquals("https://api.stephens.cc/posters/abc.jpg", DiscordPosters.hostedUrl("/posters/abc.jpg", upload))
         assertNull(DiscordPosters.hostedUrl("/other/abc.jpg", upload))
         assertNull(DiscordPosters.hostedUrl("ftp://x/p.jpg", upload))
         assertNull(DiscordPosters.hostedUrl("", upload))
@@ -161,15 +161,15 @@ class DiscordRulesTest {
         }.apply { streamHeaders = mapOf("X-Plex-Token" to "tok") }
         val posters = DiscordPosters(http, Clock.System)
         val movie = item(MediaKind.MOVIE) { copy(thumbPath = "/thumb") }
-        assertEquals("https://ice.plezy.app/posters/abc.jpg", posters.posterFor(movie, backend))
-        assertEquals("https://ice.plezy.app/posters/abc.jpg", posters.posterFor(movie, backend))
+        assertEquals("https://api.stephens.cc/posters/abc.jpg", posters.posterFor(movie, backend))
+        assertEquals("https://api.stephens.cc/posters/abc.jpg", posters.posterFor(movie, backend))
         posters.posterFor(item(MediaKind.MOVIE) { copy(thumbPath = "https://image.example/poster.jpg") }, backend)
         assertEquals(
             listOf<Pair<String, String?>>(
                 "GET https://server.example/thumb" to "tok",
-                "POST https://ice.plezy.app/posters" to "application/octet-stream",
+                "POST https://api.stephens.cc/posters" to "application/octet-stream",
                 "GET https://image.example/poster.jpg" to null,
-                "POST https://ice.plezy.app/posters" to "application/octet-stream",
+                "POST https://api.stephens.cc/posters" to "application/octet-stream",
             ),
             requests,
         )
@@ -205,7 +205,7 @@ class DiscordRulesTest {
 
     @Test
     fun `the status line names the details and the tooltip rides with the image`() {
-        val activity = DiscordActivity("Heat (1995)", null, "https://ice.plezy.app/posters/a.jpg", "Heat", 1, 2)
+        val activity = DiscordActivity("Heat (1995)", null, "https://api.stephens.cc/posters/a.jpg", "Heat", 1, 2)
         val sent = Json.parseToJsonElement(DiscordRpc.setActivity(activity, 1, "n")).jsonObject.getValue("args").jsonObject.getValue("activity").jsonObject
         assertEquals(2, sent.getValue("status_display_type").jsonPrimitive.int)
         assertEquals(3, sent.getValue("type").jsonPrimitive.int)
@@ -248,7 +248,7 @@ class DiscordRulesTest {
         assertNull(posters.posterFor(item(MediaKind.MOVIE) { copy(thumbPath = "/huge") }, backend))
         assertEquals(listOf<Pair<String, Long?>>("GET" to 10_000, "GET" to 10_000), requests, "nothing posted")
         image = ByteArray(DiscordPosters.MAX_BYTES)
-        assertEquals("https://ice.plezy.app/posters/abc.jpg", posters.posterFor(item(MediaKind.MOVIE) { copy(thumbPath = "/max") }, backend))
+        assertEquals("https://api.stephens.cc/posters/abc.jpg", posters.posterFor(item(MediaKind.MOVIE) { copy(thumbPath = "/max") }, backend))
         assertEquals(listOf<Pair<String, Long?>>("GET" to 10_000, "POST" to 15_000), requests.drop(2))
     }
 
@@ -271,24 +271,24 @@ class DiscordRulesTest {
         val posters = DiscordPosters(HttpClient(engine) { install(HttpTimeout) }, clock)
         val movie = item(MediaKind.MOVIE) { copy(thumbPath = "https://server.example/thumb") }
         val backend = FakeMediaBackend("srv")
-        assertEquals("https://ice.plezy.app/posters/1.jpg", posters.posterFor(movie, backend))
+        assertEquals("https://api.stephens.cc/posters/1.jpg", posters.posterFor(movie, backend))
         nowAt += 599.seconds
-        assertEquals("https://ice.plezy.app/posters/1.jpg", posters.posterFor(movie, backend), "a hit within the expiry")
-        assertEquals("https://ice.plezy.app/posters/2.jpg", posters.posterFor(movie.copy(serverId = "other"), backend), "another server's same path")
+        assertEquals("https://api.stephens.cc/posters/1.jpg", posters.posterFor(movie, backend), "a hit within the expiry")
+        assertEquals("https://api.stephens.cc/posters/2.jpg", posters.posterFor(movie.copy(serverId = "other"), backend), "another server's same path")
         nowAt += 1.seconds
-        assertEquals("https://ice.plezy.app/posters/3.jpg", posters.posterFor(movie, backend), "evicted at its expiry")
+        assertEquals("https://api.stephens.cc/posters/3.jpg", posters.posterFor(movie, backend), "evicted at its expiry")
 
         expiresIn = "0"
         val episode = item(MediaKind.EPISODE) { copy(thumbPath = "https://server.example/ep") }
-        assertEquals("https://ice.plezy.app/posters/4.jpg", posters.posterFor(episode, backend))
-        assertEquals("https://ice.plezy.app/posters/5.jpg", posters.posterFor(episode, backend), "not cached")
+        assertEquals("https://api.stephens.cc/posters/4.jpg", posters.posterFor(episode, backend))
+        assertEquals("https://api.stephens.cc/posters/5.jpg", posters.posterFor(episode, backend), "not cached")
 
         expiresIn = "null"
         val track = item(MediaKind.TRACK) { copy(thumbPath = "https://server.example/album") }
-        assertEquals("https://ice.plezy.app/posters/6.jpg", posters.posterFor(track, backend))
+        assertEquals("https://api.stephens.cc/posters/6.jpg", posters.posterFor(track, backend))
         nowAt += 3.hours - 1.seconds
-        assertEquals("https://ice.plezy.app/posters/6.jpg", posters.posterFor(track, backend), "a missing expiry keeps it three hours")
+        assertEquals("https://api.stephens.cc/posters/6.jpg", posters.posterFor(track, backend), "a missing expiry keeps it three hours")
         nowAt += 1.seconds
-        assertEquals("https://ice.plezy.app/posters/7.jpg", posters.posterFor(track, backend))
+        assertEquals("https://api.stephens.cc/posters/7.jpg", posters.posterFor(track, backend))
     }
 }

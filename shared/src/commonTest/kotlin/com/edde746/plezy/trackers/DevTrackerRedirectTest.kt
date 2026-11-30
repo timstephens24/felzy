@@ -32,7 +32,7 @@ class DevTrackerRedirectTest {
             "https://myanimelist.net/v1/oauth2/token" to "http://10.0.2.2:28100/mal/v1/oauth2/token",
             "https://graphql.anilist.co" to "http://10.0.2.2:28100/anilist",
             "https://anilist.co/api/v2/oauth/token" to "http://10.0.2.2:28100/anilist/api/v2/oauth/token",
-            "https://ice.plezy.app/auth/result?session=s" to "http://10.0.2.2:28100/relay/auth/result?session=s",
+            "https://api.stephens.cc/auth/result?session=s" to "http://10.0.2.2:28100/relay/auth/result?session=s",
         )
         for ((url, expected) in cases) assertEquals(expected, sent(url), url)
     }
@@ -45,7 +45,7 @@ class DevTrackerRedirectTest {
 
     @Test
     fun aServiceUrlMapsToTheFake() {
-        assertEquals("http://h:1/base/relay/auth/start", devTrackerUrl("http://h:1/base/", "https://ice.plezy.app/auth/start"))
+        assertEquals("http://h:1/base/relay/auth/start", devTrackerUrl("http://h:1/base/", "https://api.stephens.cc/auth/start"))
         assertFailsWith<IllegalArgumentException> { devTrackerUrl("http://h:1", "https://example.com/x") }
     }
 }
