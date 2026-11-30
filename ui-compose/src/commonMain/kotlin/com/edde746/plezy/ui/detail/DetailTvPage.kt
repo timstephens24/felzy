@@ -300,14 +300,16 @@ private fun TvActionRow(state: MediaDetailUiState, focus: FocusMemory, intents: 
     val actions = state.actions
     val offered = offeredActions(state, intents)
     com.edde746.plezy.ui.components.CompactTvPanelStyle {
-        ActionRow("detail.actions", Modifier.tvRow { focus.focus(PLAY_KEY) }) {
-            PlaySplitButton(actions, intents.store, focus)
-            if (actions.hasVersionMenu) VersionsButton(actions, intents.store, Modifier.rememberFocus(focus, "versions"))
-            CastButton(Modifier.rememberFocus(focus, "cast"), overPicture = false)
-            for (action in offered) {
-                ActionButton(action, state, intents, Modifier.rememberFocus(focus, "action/${action.name}"))
+        androidx.compose.runtime.CompositionLocalProvider(com.edde746.plezy.ui.components.LocalExpandingActionLabels provides true) {
+            ActionRow("detail.actions", Modifier.tvRow { focus.focus(PLAY_KEY) }) {
+                PlaySplitButton(actions, intents.store, focus)
+                if (actions.hasVersionMenu) VersionsButton(actions, intents.store, Modifier.rememberFocus(focus, "versions"))
+                CastButton(Modifier.rememberFocus(focus, "cast"), overPicture = false)
+                for (action in offered) {
+                    ActionButton(action, state, intents, Modifier.rememberFocus(focus, "action/${action.name}"))
+                }
+                if (actions.more) MoreButton(intents, actions.onRow(offered), Modifier.rememberFocus(focus, "more"))
             }
-            if (actions.more) MoreButton(intents, actions.onRow(offered), Modifier.rememberFocus(focus, "more"))
         }
     }
 }

@@ -495,7 +495,9 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
     /** Leaves the app and its task: it goes from Recents too. On the next turn of the main thread, after the caller. */
     override fun exit() {
         val activity = activity ?: return
-        activity.window.decorView.post { activity.finishAndRemoveTask() }
+        activity.window.decorView.post {
+            if (activity is FelzyActivity) activity.exitApp() else activity.finishAndRemoveTask()
+        }
     }
 
     /**

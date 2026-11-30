@@ -303,3 +303,11 @@ Settings on Back and the full-screen loading view. No APK or release was created
 - GitHub funding, issue links, exported settings filenames, Jellyfin download/session labels and diagnostic labels use Felzy. Tracker relay, anime mappings, uploads, Discord, crash reporting and Android updates point to Felzy services. Server compose defaults now use api.stephens.cc and bugs.stephens.cc.
 - Apple application identities use com.timstephens24.felzy.dev. Removed upstream macOS Sparkle feed/key; Sparkle stays disabled until Felzy has its own signed feed. Removed the upstream-only Homebrew cask; inherited package publication is restricted to the upstream repository.
 - Retained upstream credit/license/dependency URLs, source package namespaces, generated framework/project names, Gradle property names, database/import formats, PIN salt and native/JNI identifiers for compatibility. The inherited website and desktop/tvOS artwork/packaging remain upstream scaffolding, not Felzy release targets; they need their own platform pass before distribution.
+
+
+### Detail action focus and Android exit
+
+- TV detail actions animate between icon-only at rest and icon plus label on focus; the focused action keeps the white highlight. Choose Version no longer has a grey resting fill. Play/Resume, version, trailer/shuffle, download, watched/watchlist, casting and More participate.
+- Confirmed Android Exit gracefully shuts down the session and removes the task, then terminates the process after activity destruction. Playing/loading music instead backgrounds the task. Paused/idle/error sessions fully exit.
+- Reopening through the launcher resets navigation to Home and creates fresh UI focus state, collapsing the sidebar and choosing the first Continue Watching card (or the first available shelf). Screensaver wakes do not trigger this launcher reset. Android incoming links use felzy://.
+- Verified Android compilation, 46 focused Compose tests (details, Home and sidebar), and 2 music exit policy tests. No APK assembled and no release published. Actual device exit/reopen and animation behavior still need local installation testing.

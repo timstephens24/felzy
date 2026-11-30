@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +37,9 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -44,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -83,6 +89,9 @@ import com.edde746.plezy.ui.theme.LocalPlezyColors
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.image.effectMillis
 import com.edde746.plezy.ui.theme.contentDirection
+
+/** Detail actions reveal their label while focused on TV. */
+internal val LocalExpandingActionLabels = staticCompositionLocalOf { false }
 
 /**
  * The colours a [PlezySurface] draws with in its current state. [fill] is read while drawing ([surfaceFill]), so its
@@ -499,6 +508,8 @@ fun PlezyIconButton(
     drawnFocused: Boolean = false,
     iconSize: Dp = size * 0.5f,
 ) {
+    val expands = LocalExpandingActionLabels.current
+    var focused by remember { mutableStateOf(false) }
     val (color, content) = when (style) {
         IconButtonStyle.FILLED -> PlezyColors.SurfaceHigh to MaterialTheme.colorScheme.onSurface
         IconButtonStyle.PRIMARY -> MaterialTheme.colorScheme.primary to PlezyColors.OnPrimary
@@ -509,9 +520,9 @@ fun PlezyIconButton(
     }
     PlezySurface(
         onClick = onClick,
-        modifier = modifier.size(size),
+        modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = size),
         shape = CircleShape,
-        color = color,
+        color = if (expands) Color.Transparent else color,
         contentColor = content,
         enabled = enabled,
         selected = selected,
@@ -520,7 +531,11 @@ fun PlezyIconButton(
         contentAlignment = Alignment.Center,
         hitTarget = true,
     ) {
-        Icon(icon, contentDescription = contentDescription, Modifier.size(iconSize))
+        Row(Modifier.padding(horizontal = if (expands && focused) 14.dp else (size - iconSize) / 2),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = contentDescription, Modifier.size(iconSize))
+            if (expands && focused) Text(contentDescription, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     }
 }
 

@@ -83,6 +83,24 @@ class DetailTvFocusTest {
     }
 
     @Test
+    fun focusedActionsExpandWithLabelsAndCollapseAfterMovingAway() = runComposeUiTest {
+        detail(DetailFixture.movie(tv = true))
+        val play = hasContentDescription(T.common.play) and hasClickAction()
+        val versions = hasContentDescription(T.mediaMenu.playVersion) and hasClickAction()
+        fun width(matcher: SemanticsMatcher) = onNode(matcher).getBoundsInRoot().let { it.right - it.left }
+        val playExpanded = width(play)
+        val versionsCollapsed = width(versions)
+        press(Key.DirectionRight)
+        waitForIdle()
+        assertTrue(width(play) < playExpanded)
+        assertTrue(width(versions) > versionsCollapsed)
+        onNodeWithText(T.mediaMenu.playVersion).assertExists()
+        press(Key.DirectionLeft)
+        waitForIdle()
+        assertEquals(versionsCollapsed, width(versions))
+    }
+
+    @Test
     fun versionSelectionIsSeparatedFromPlayByAGap() = runComposeUiTest {
         detail(DetailFixture.movie(tv = true))
         val play = onNode(hasText(T.common.play) and hasClickAction()).getBoundsInRoot()

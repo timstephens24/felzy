@@ -11,9 +11,20 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -68,22 +79,28 @@ fun DetailDownloadButton(spec: DownloadButtonSpec, onPress: () -> Unit, modifier
     val label = spec.tooltip ?: T.downloads.downloadNow
     val dimens = LocalPlezyDimens.current
     val size = dimens.iconButtonSize
+    val expands = com.edde746.plezy.ui.components.LocalExpandingActionLabels.current
+    var focused by remember { mutableStateOf(false) }
     val button: @Composable () -> Unit = {
         PlezySurface(
             onClick = { if (spec.interactive) onPress() },
-            modifier = modifier.size(size).semantics { contentDescription = label },
+            modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = size).semantics { contentDescription = label },
             shape = CircleShape,
             color = if (com.edde746.plezy.ui.components.LocalCompactGroupRows.current) androidx.compose.ui.graphics.Color.Transparent else if (overPicture) PlezyColors.PictureButton else LocalPlezyColors.current.surfaceHigh,
             contentAlignment = Alignment.Center,
             hitTarget = true,
         ) {
-            val tint = spec.tint.color() ?: LocalContentColor.current
-            when (spec.icon) {
-                DownloadButtonIcon.SPINNER -> CircularProgressIndicator(Modifier.size(size * 0.45f), color = tint, strokeWidth = 2.dp)
-                DownloadButtonIcon.PROGRESS -> CompositionLocalProvider(LocalContentColor provides tint) {
-                    DownloadMark(PlezyIcons.Download, (spec.progress ?: 0f).coerceIn(0f, 1f), size = size * 0.6f)
+            Row(Modifier.padding(horizontal = if (expands && focused) 14.dp else size * 0.2f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val tint = spec.tint.color() ?: LocalContentColor.current
+                when (spec.icon) {
+                    DownloadButtonIcon.SPINNER -> CircularProgressIndicator(Modifier.size(size * 0.45f), color = tint, strokeWidth = 2.dp)
+                    DownloadButtonIcon.PROGRESS -> CompositionLocalProvider(LocalContentColor provides tint) {
+                        DownloadMark(PlezyIcons.Download, (spec.progress ?: 0f).coerceIn(0f, 1f), size = size * 0.6f)
+                    }
+                    else -> Icon(spec.icon.vector(), contentDescription = null, Modifier.size(size * 0.5f), tint = tint)
                 }
-                else -> Icon(spec.icon.vector(), contentDescription = null, Modifier.size(size * 0.5f), tint = tint)
+                if (expands && focused) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }

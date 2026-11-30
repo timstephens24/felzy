@@ -30,6 +30,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Icon
@@ -240,12 +242,13 @@ internal fun RatingSourcesRow(ratings: List<MediaRatingSource>, centred: Boolean
 internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     val size = LocalPlezyDimens.current.controlHeight
     val tv = LocalAppearance.current.tv
+    var focused by remember { mutableStateOf(false) }
     val label = if (actions.resume) T.common.resume else actions.playLabel ?: T.common.play
     PlezySurface(
         onClick = store::play,
         onLongClick = if (actions.resume) store::playFromStart else null,
         onLongClickLabel = if (actions.resume) T.mediaMenu.playFromBeginning else null,
-        modifier = modifier.height(size).widthIn(min = if (tv) 88.dp else PlayMinWidth).layoutProbe("detail.play"),
+        modifier = modifier.onFocusChanged { focused = it.hasFocus }.animateContentSize().height(size).widthIn(min = if (tv) size else PlayMinWidth).layoutProbe("detail.play"),
         shape = shape,
         color = if (tv) Color.Transparent else PlezyColors.Primary,
         contentColor = if (tv) PlezyColors.Text else PlezyColors.OnPrimary,
@@ -254,9 +257,9 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
         grows = false,
         hitTarget = true,
     ) {
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(PlezyIcons.PlayArrow, contentDescription = null, Modifier.size(size * 0.5f))
-            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(horizontal = if (tv && !focused) size * 0.25f else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(PlezyIcons.PlayArrow, contentDescription = label, Modifier.size(size * 0.5f))
+            if (!tv || focused) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -299,24 +302,17 @@ private fun ResumeOptionsButton(store: MediaDetailStore, enabled: Boolean, modif
 
 /** Independent version/quality button. Harness names: `detail.versions`, `detail.version.<i>`. */
 @Composable
-internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val size = LocalPlezyDimens.current.controlHeight
     val tv = LocalAppearance.current.tv
     Box {
-        PlezySurface(
-            onClick = { open = true },
-            modifier = modifier.size(size).layoutProbe("detail.versions"),
-            shape = shape,
-            color = PlezyColors.Primary,
-            contentColor = PlezyColors.OnPrimary,
-            enabled = actions.playEnabled,
-            contentAlignment = Alignment.Center,
-            grows = false,
-            hitTarget = true,
-        ) {
-            Icon(PlezyIcons.VideoLibrary, contentDescription = T.mediaMenu.playVersion, Modifier.size(size * 0.5f))
-        }
+        PlezyIconButton(
+            PlezyIcons.VideoLibrary, T.mediaMenu.playVersion, { open = true },
+            modifier.layoutProbe("detail.versions"),
+            style = if (tv) IconButtonStyle.PLAIN else IconButtonStyle.PRIMARY,
+            enabled = actions.playEnabled, size = size,
+        )
         val versions = actions.versions.mapIndexed { index, name ->
             ItemMenuEntry(name, selected = index == actions.version, contentLabel = true) { store.playVersion(index) }
         }

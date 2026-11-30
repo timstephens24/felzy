@@ -15,6 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.addCallback
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -65,6 +69,7 @@ class FelzyActivity : ComponentActivity() {
     private val plezy: FelzyApplication get() = application as FelzyApplication
     private var launch: TestLaunch? = null
     private var product: ProductApp? = null
+    private var launcherGeneration by mutableIntStateOf(0)
     private var pictureInPicture: PictureInPicture? = null
     private var playerOrientation: PlayerOrientation? = null
 
@@ -155,7 +160,9 @@ class FelzyActivity : ComponentActivity() {
                         PlezyTheme { StartupFailureScreen(failure, ::recreate, ::resetData) }
                     } else if (product != null) {
                         // The splash leaves the launch screen, in the colour restored above, on display.
-                        PlezyRoot(product.root, plezy.platform, modifier, transparentWhileLoading = true, onResetData = ::resetData)
+                        key(launcherGeneration) {
+                            PlezyRoot(product.root, plezy.platform, modifier, transparentWhileLoading = true, onResetData = ::resetData)
+                        }
                     } else {
                         launch?.devApp?.let { PlezyApp(it, plezy.platform, modifier) }
                     }
@@ -187,6 +194,11 @@ class FelzyActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            val app = (product?.root?.screen?.value as? com.edde746.plezy.app.RootScreen.Main)?.app
+            app?.navigator?.select(com.edde746.plezy.presentation.navigation.TopLevelDestination.HOME)
+            launcherGeneration++
+        }
         openLink(intent)
     }
 
@@ -197,7 +209,7 @@ class FelzyActivity : ComponentActivity() {
     private fun openLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val url = intent.dataString ?: return
-        if (!url.startsWith("plezy:", ignoreCase = true)) return
+        if (!url.startsWith("felzy:", ignoreCase = true)) return
         val product = product
         if (product != null) product.root.openUrl(url) else launch?.devApp?.links?.open(url)
     }
@@ -276,6 +288,28 @@ class FelzyActivity : ComponentActivity() {
         )
     }
 
+    private var exiting = false
+    private var exitProcessWhenDestroyed = false
+
+    /** Confirmed Exit keeps only actively playing music alive in the background. */
+    internal fun exitApp() {
+        if (exiting) return
+        val app = (product?.root?.screen?.value as? com.edde746.plezy.app.RootScreen.Main)?.app
+        if (keepMusicOnExit(app?.music?.state?.value?.status)) {
+            moveTaskToBack(true)
+            return
+        }
+        exiting = true
+        lifecycleScope.launch {
+            try {
+                product?.root?.shutdown()
+            } finally {
+                exitProcessWhenDestroyed = true
+                finishAndRemoveTask()
+            }
+        }
+    }
+
     override fun onDestroy() {
         val plezy = plezy
         pictureInPicture?.detach()
@@ -291,5 +325,12 @@ class FelzyActivity : ComponentActivity() {
             if (plezy.testLaunch === launch) plezy.testLaunch = null
         }
         super.onDestroy()
+        if (exitProcessWhenDestroyed) {
+            try {
+                boot?.close()
+            } finally {
+                kotlin.system.exitProcess(0)
+            }
+        }
     }
 }
