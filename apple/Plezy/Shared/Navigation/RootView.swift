@@ -49,14 +49,17 @@ private struct ShellIdentity: Hashable {
     let profileSession: Int
 }
 
-/// The splash, while the app starts: the loader in the middle of the screen, whatever its safe areas, and, under it,
+/// The branded splash while the app starts: the Felzy mark, name and circular spinner, followed by
 /// the step the start is on (`StartupUiState.status`: none until the start has taken half a second). `startup` is nil
 /// before the launch has read its options, and for a `--dev` session.
 struct StartingView: View {
     let startup: StoreObserver<StartupUiState>?
 
     var body: some View {
-        LoadingStateView {
+        VStack(spacing: 20) {
+            PlezyLogo(size: 120)
+            Text("Felzy Beta").font(.title.bold())
+            ProgressView()
             if let status = startup?.state.status {
                 Text(status)
                     .foregroundStyle(Palette.onSurfaceVariant)
@@ -64,6 +67,7 @@ struct StartingView: View {
                     .accessibilityIdentifier("startup.status")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .background(Palette.background)
         .task { await startup?.observe() }

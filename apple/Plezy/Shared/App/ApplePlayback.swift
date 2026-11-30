@@ -9,7 +9,7 @@ import IOKit.pwr_mgt
 import UIKit
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// The Apple side of one playback (the shared `PlatformPlayback`), made by `AppleAppPlatform` for each one: mpv's
 /// surface and the engine on it, the OS media controls (`nowPlaying`), the display following the shared output policy

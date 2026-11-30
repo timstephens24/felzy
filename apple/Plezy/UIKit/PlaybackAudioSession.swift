@@ -2,7 +2,7 @@ import AVFoundation
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// The audio session (audio session and focus are native, not shared): movie playback audio for the app's whole life
 /// (`setUpForTheApp`), and for one playback active while it lasts, so the video's sound takes the route and other apps'

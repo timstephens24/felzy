@@ -356,7 +356,9 @@ jobs:
       - name: Create IPA
         run: |
           mkdir -p Payload
-          cp -R "apple/build/dd/Build/Products/$PRODUCTS/Plezy.app" Payload/
+          app_name=Plezy
+          if [ "$PLATFORM" = "iOS" ]; then app_name="Felzy Beta"; fi
+          cp -R "apple/build/dd/Build/Products/$PRODUCTS/$app_name.app" Payload/
           zip -qry "$IPA" Payload
 
       - name: Attest IPA

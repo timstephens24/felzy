@@ -5,7 +5,7 @@ import CoreMedia
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "display")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "display")
 
 /// What `DisplayCriteria` asks of the display: the window's `AVDisplayManager`, or in debug builds the simulated one
 /// (`SimulatedMatchContent`), since AVKit lets an app neither make nor subclass a display manager.

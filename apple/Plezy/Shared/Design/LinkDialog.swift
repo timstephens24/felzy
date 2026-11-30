@@ -1,7 +1,7 @@
 import SwiftUI
 import PlezyKit
 
-/// A `plezy://` link (an item's Show link, a profile's Show profile link) as a `SheetPage` for an `appSheet`: a QR
+/// A `felzy://` link (an item's Show link, a profile's Show profile link) as a `SheetPage` for an `appSheet`: a QR
 /// code and the text, what opening it does (`hint`) and, where there is a clipboard, Copy (`onCopied` says so); Close
 /// in the bar (on Apple TV a button under the text, and the remote's Menu). Identifiers: `id`, with `<id>.qr`,
 /// `<id>.text`, `<id>.copy` and `<id>.close` (Close). `toggle`, where given, is a switch under the hint (Show link's

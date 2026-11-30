@@ -6,7 +6,7 @@ import StoreKit
 import UIKit
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "supporter")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "supporter")
 
 /// The Supporter perks on Apple platforms (`AppPlatform.supporter`): the build flavor's (`SupporterPlatform.of`: the App
 /// Store's builds sell them, the Mac's DMG gives them, the GitHub IPA leaves them out), the App Store through StoreKit 2,
@@ -14,6 +14,13 @@ private let log = Logger(subsystem: "com.edde746.plezy", category: "supporter")
 @MainActor
 enum AppleSupporter {
     static func platform() -> SupporterPlatform {
+        #if os(iOS)
+        // Felzy Beta ships its own primary icon and no upstream alternate icons.
+        return SupporterPlatform.companion.of(
+            flavor: ApplePlatform.flavor, platform: ApplePlatform.devicePlatform,
+            packagedInstall: false, billing: nil, appIcons: nil
+        )
+        #else
         #if os(macOS)
         let icons: (any AppIconSwitch)? = nil
         #else
@@ -26,6 +33,7 @@ enum AppleSupporter {
             billing: AppleStoreBilling(),
             appIcons: icons
         )
+        #endif
     }
 }
 

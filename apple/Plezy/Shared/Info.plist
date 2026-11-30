@@ -28,11 +28,10 @@ strings from the shared core, not from .lproj folders: the app reads the system'
 (AppLaunch). The system's own prompts read the purpose strings (NSLocalNetworkUsageDescription, set in
 apple/project.yml) from <locale>.lproj/InfoPlist.strings, which the build writes from the same i18n files.
 
-Links: the `plezy` URL type, on iPhone, iPad, Apple TV and the Mac alike, opens `plezy://` links in the app
+Links: the `felzy` URL type, on iPhone, iPad, Apple TV and the Mac alike, opens `felzy://` links in the app
 (PlezyApp's onOpenURL, RootSession.openUrl: the shared link queue), and in a DEBUG build's dev session
-`plezy://dev-setting?<key>=<value>` changes a device setting while it runs (AppLaunch, for the UI tests); a dev
-session hands every other link to its app's link queue. Its name is com.edde746.plezy, com.edde746.plezy.play on
-Apple TV.
+`felzy://dev-setting?<key>=<value>` changes a device setting while it runs (AppLaunch, for the UI tests); a dev
+session hands every other link to its app's link queue. Its name follows the installed bundle identifier.
 
 Casting: NSBonjourServices lists the DNS-SD service type the app browses for and advertises (_plezy-cast._tcp, the
 shared core's CastDiscovery.SERVICE_TYPE) on iPhone, iPad, Apple TV and the Mac; iOS and tvOS refuse to browse for a
@@ -105,14 +104,10 @@ when to check.
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-#if PLEZY_TVOS
-			<string>com.edde746.plezy.play</string>
-#else
-			<string>com.edde746.plezy</string>
-#endif
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>plezy</string>
+				<string>felzy</string>
 			</array>
 		</dict>
 	</array>

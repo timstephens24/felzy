@@ -23,7 +23,7 @@ final class AppModel {
     let menu: MediaMenuModel
     /// The current playback (`AppSession.player`) as `observePlayer()` last mirrored it.
     private var active: ActivePlayback?
-    /// What a `plezy://` link couldn't do (`AppLinks.message`), shown as a toast until dismissed.
+    /// What a `felzy://` link couldn't do (`AppLinks.message`), shown as a toast until dismissed.
     private(set) var linkMessage: String?
 
     @ObservationIgnored private var player: PlayerModel?

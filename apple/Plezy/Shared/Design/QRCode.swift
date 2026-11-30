@@ -10,7 +10,7 @@ import AppKit
 import UIKit
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "qr")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "qr")
 
 /// `payload` as a QR code (CoreImage's generator, medium error correction), black modules on a white square
 /// (phone cameras read that reliably, so Smart Invert leaves it so), with CoreImage's quiet zone, `size` wide and drawn

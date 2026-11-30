@@ -5,7 +5,7 @@ import os
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// iOS's picture in picture over mpv's avfoundation VO (PiP is native, not shared): an `AVPictureInPictureController`
 /// over the surface's `AVSampleBufferDisplayLayer`, the layer mpv's avfoundation VO enqueues into. The VO presents on

@@ -181,10 +181,8 @@ targets:
       - Plezy/UIKit
       # Debug builds only: the UI tests' probes and the `--dev` start (the template's Release excludes it).
       - Plezy/Debug
-      # The app icon: an Icon Composer document (edited in Icon Composer), shared with the Mac.
-      - AppIcon.icon
-      # The alternate app icons, AppIcon-<id>, one app icon set each (Plezy/Shared/Info.plist's comment).
-      - AlternateAppIcons-iOS.xcassets
+      # The approved Felzy icon, shared by iPhone and iPad.
+      - Felzy-iOS/AppIcon.icon
       # The app icon picker's thumbnails, shared with Android (AppIconPreview in Settings/SupporterViews.swift).
       - path: ../android/app/src/main/assets/app_icons
         type: folder
@@ -199,10 +197,15 @@ targets:
         type: folder
     settings:
       base:
+        PRODUCT_NAME: Felzy Beta
+        PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev
+        INFOPLIST_KEY_CFBundleDisplayName: Felzy Beta
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Felzy connects to your media servers on your local network.
+        # Local beta builds use GitHub Sponsors, without upstream StoreKit products.
+        PLEZY_APPLE_FLAVOR: SIDELOADED
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Every other app icon set (AlternateAppIcons-iOS.xcassets) compiles as an alternate icon, and actool declares
-        # it in CFBundleIcons.
-        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        # Felzy Beta ships only the approved primary icon.
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait
@@ -210,7 +213,7 @@ targets:
         # Background audio for picture in picture, Files app access (Plezy/Shared/Info.plist's `#if PLEZY_IOS`).
         INFOPLIST_PREPROCESSOR_DEFINITIONS: PLEZY_IOS
         # Team signing for real devices: Xcode makes the development profile; simulators still sign to run locally.
-        DEVELOPMENT_TEAM: G88U5B5783
+        DEVELOPMENT_TEAM: "" # Set your Apple Developer team in Xcode or the build settings.
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: Apple Development
     scheme:
@@ -331,6 +334,7 @@ targets:
       - target: Plezy-iOS
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev.uitests
         TARGETED_DEVICE_FAMILY: "1,2"
 
   Plezy-tvOS-UITests:

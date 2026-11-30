@@ -48,7 +48,7 @@ final class ProfileLinkTests: PlezyUITestCase {
         let text = require("picker.link.text", "the link as text")
         // A selectable text reads as its value on the Mac, as its label elsewhere.
         let link = text.label.isEmpty ? ((text.value as? String) ?? "") : text.label
-        if !link.hasPrefix("plezy://") { fail("the sheet's link is '\(link)', not a plezy:// link") }
+        if !link.hasPrefix("felzy://") { fail("the sheet's link is '\(link)', not a felzy:// link") }
         let hint = app.staticTexts["Opening this link switches to this profile."]
         if !hint.exists(within: 5) { fail("the sheet doesn't say what opening the link does") }
         shot("profile link")

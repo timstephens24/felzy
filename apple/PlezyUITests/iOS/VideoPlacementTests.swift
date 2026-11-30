@@ -10,13 +10,13 @@ final class VideoPlacementTests: PlezyUITestCase {
             ?? "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
     }
 
-    /// iPad: a second window of the app (`plezy://dev-new-window`) shows the app, while the video and its engine stay
+    /// iPad: a second window of the app (`felzy://dev-new-window`) shows the app, while the video and its engine stay
     /// in the window that plays it.
     func testSecondWindowLeavesTheVideoWhereItPlays() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "a second window needs an iPad")
         play()
         let before = position()
-        openFromOutside(URL(string: "plezy://dev-new-window")!)
+        openFromOutside(URL(string: "felzy://dev-new-window")!)
         // The new window opens and draws before the shot; nothing on this side signals it.
         sleep(6)
         shot("two windows")

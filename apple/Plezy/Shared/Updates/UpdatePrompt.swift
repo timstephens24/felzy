@@ -3,7 +3,7 @@ import os
 import PlezyKit
 import SwiftUI
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "updates")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "updates")
 
 /// The product's updates (`AppUpdates`) and the dialog of the GitHub release its launch check finds: the launch's check
 /// runs once per process (`checkAtLaunch`), on the Mac Sparkle's background check where Sparkle is this install's

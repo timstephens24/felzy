@@ -154,6 +154,20 @@ See README.md and PRIVACY.md for configuration and data handling.
 
 Update checks now read timstephens24/felzy releases. Porting the full Android APK
 download/install updater and preparing beta release packaging remain separate
-work. Other platforms' bundle IDs, signing and release pipelines still need a
+work. macOS/tvOS bundle IDs, signing and release pipelines still need a
 platform-specific migration before distribution. Internal Kotlin/JNI namespaces
 remain unchanged for native compatibility; they are not the installed app ID.
+
+
+## iOS and iPadOS identity
+
+The `Plezy-iOS` target now installs as `com.timstephens24.felzy.dev` and displays
+Felzy Beta. Its own primary Icon Composer document reuses the approved Felzy
+artwork. Startup, sign-in and About use Felzy branding. Shared link handling and
+Apple external-player callbacks use `felzy://`; services and defaults come from
+the same shared configuration as Android. iOS defaults to SIDELOADED, without
+upstream StoreKit purchases or alternate icon assets, and links to GitHub Sponsors.
+The developer team is intentionally unset for the owner to supply in Xcode.
+Native Apple target/framework names remain unchanged. iOS compilation, signing
+and device checks have not been run from this Windows checkout. The Android TV
+Compose interface and rooted Cube playback path are not SwiftUI/iOS ports.

@@ -3,7 +3,7 @@ import Nuke
 import os
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "artwork")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "artwork")
 
 /// Nuke's shared pipeline, caching artwork as the shared core's `ArtworkCache` says:
 ///

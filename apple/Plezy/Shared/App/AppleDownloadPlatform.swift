@@ -4,7 +4,7 @@ import OSLog
 import PlezyKit
 import UserNotifications
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "downloads")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "downloads")
 
 /// The shared `TaskDownloader`'s `DownloadPlatform` on iPhone, iPad and the Mac (Apple TV has none: its storage is a
 /// cache the system purges). The base directories are the earlier releases' (Documents and Application Support; on the

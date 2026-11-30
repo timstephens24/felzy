@@ -2,7 +2,7 @@ import XCTest
 
 /// Apple TV's remote and a game controller against the server `PLEZY_DEV_SERVER` names (the default seeded Jellyfin). The
 /// focus engine moves for a controller's D-pad, stick, A and B; the app takes its X and shoulder buttons, pressed here
-/// through the controller bridge's own entry (`plezy://dev-gamepad`, DEBUG builds), since the test machines have no
+/// through the controller bridge's own entry (`felzy://dev-gamepad`, DEBUG builds), since the test machines have no
 /// controller:
 ///
 /// - A held Select opens the focused card's menu (the system's), which the remote's Menu closes, focus back on the card.

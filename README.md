@@ -48,3 +48,17 @@ Thanks to **edde746** for Plezy and the new playback foundation, and **signde**
 for Fire TV AV, libdvfelplay and the native FEL work this integration uses.
 See [native provenance](android/mpv/src/main/cpp/PROVENANCE.md),
 [LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md).
+## iPhone and iPad beta
+
+The iOS target uses **Felzy Beta**, bundle ID `com.timstephens24.felzy.dev`,
+`felzy://` links and the approved orange Felzy icon. It shares Felzy's tracker,
+OAuth, diagnostic, crash-report and mapping configuration with Android.
+It is configured for sideloading and GitHub Sponsors, without upstream purchases
+or alternate icons. Select your own Apple Developer team in Xcode before installing
+on a device. Generate `apple/Plezy.xcodeproj` with XcodeGen and use the `Plezy-iOS`
+scheme; internal target/framework names are retained for build compatibility.
+Both iPhone and iPad are supported by that target.
+
+Rooted Fire TV FEL and Fire TV AV audio are Android hardware features. The Apple
+app uses MPVKit and native SwiftUI, so the Compose TV layout changes are not an
+iOS interface port. Apple compilation and device testing require macOS/Xcode.

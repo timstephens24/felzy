@@ -4,7 +4,7 @@ import PlezyKit
 import SwiftUI
 import UIKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// The player's orientation on an iPhone or iPad, by the shared rule (`PlayerOrientationRules`): while the rotation lock
 /// (`rotation_locked`) is on, the player turns to landscape as it opens (either side, as the device is held, and it

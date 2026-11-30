@@ -4,7 +4,7 @@ import os
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "downloads")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "downloads")
 
 /// The shared core's `DownloadTransport` on iPhone, iPad and the Mac: background `URLSession` download tasks, which go
 /// on while the app is suspended or killed (the system moves the bytes) and relaunch it in the background when they end

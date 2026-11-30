@@ -16,7 +16,7 @@ extension LaunchOptions {
     /// The development options a Debug build reads (`parse`), the same on every platform (the dev module's
     /// `DevLaunch.parse`, which lists them): `--dev` and the session options that need it, and `--dev-slow-start` for
     /// the product's start. Here `--dev-data <name>` keeps the dev session's database under the app's caches,
-    /// `--dev-discord` shows on the Mac, and while a session runs the link `plezy://dev-setting?<key>=<value>` (the spec
+    /// `--dev-discord` shows on the Mac, and while a session runs the link `felzy://dev-setting?<key>=<value>` (the spec
     /// percent-encoded as the query) applies a `--dev-setting` at once (`AppModel.followDevLink`).
     ///
     /// Pass them after the app on the command line (`xcrun simctl launch booted com.edde746.plezy --dev …`, the Mac
@@ -81,10 +81,10 @@ extension AppLaunch {
 
 extension AppModel {
     /// A dev session's app takes the links the system hands it (`AppLaunch.openLink`): an external player's return link
-    /// (`ExternalPlayerService.handleCallbackUrl`), `plezy://dev-setting?<key>=<value>` (`followDevSettingLink`),
-    /// `plezy://dev-gamepad?…` (`followDevGamepadLink`),
-    /// `plezy://dev-crash` (`followDevCrashLink`), on iOS and tvOS `plezy://dev-route-change?reason=<n>`
-    /// (`PlaybackAudioSession.followDevRouteChangeLink`) and on tvOS `plezy://dev-increase-contrast?on=<true|false>`
+    /// (`ExternalPlayerService.handleCallbackUrl`), `felzy://dev-setting?<key>=<value>` (`followDevSettingLink`),
+    /// `felzy://dev-gamepad?…` (`followDevGamepadLink`),
+    /// `felzy://dev-crash` (`followDevCrashLink`), on iOS and tvOS `felzy://dev-route-change?reason=<n>`
+    /// (`PlaybackAudioSession.followDevRouteChangeLink`) and on tvOS `felzy://dev-increase-contrast?on=<true|false>`
     /// (`followDevIncreaseContrastLink`); any other link goes to the session's link queue (`AppLinks.open`), as the
     /// product's do.
     func followDevLink(_ url: String) {
@@ -108,10 +108,10 @@ extension AppModel {
     }
 
     #if os(iOS)
-    /// The surface ownership test's second window: the link `plezy://dev-new-window` asks iPadOS for another window of
+    /// The surface ownership test's second window: the link `felzy://dev-new-window` asks iPadOS for another window of
     /// the app, as its app menu's New Window does. False when `url` is another link.
     private func followDevNewWindowLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-new-window" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-new-window" else {
             return false
         }
         log.notice("dev new window link: asking for another window")
@@ -122,12 +122,12 @@ extension AppModel {
     }
     #endif
 
-    /// The crash reporting tests' crash: the link `plezy://dev-crash` throws the dev module's crash probe (a Kotlin
+    /// The crash reporting tests' crash: the link `felzy://dev-crash` throws the dev module's crash probe (a Kotlin
     /// exception whose message holds a URL with a token) into this call, which nothing catches, so the
-    /// process ends as it does on a Kotlin crash; `plezy://dev-crash?kind=hang` instead blocks the main thread for 10 s,
+    /// process ends as it does on a Kotlin crash; `felzy://dev-crash?kind=hang` instead blocks the main thread for 10 s,
     /// long enough for the crash reporter's app hang detection. False when `url` is another link.
     private func followDevCrashLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-crash" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-crash" else {
             return false
         }
         if components.queryItems?.first(where: { $0.name == "kind" })?.value == "hang" {
@@ -140,7 +140,7 @@ extension AppModel {
         return true
     }
 
-    /// A UI test's game controller, which a test machine has none of: the link `plezy://dev-gamepad?press=<button>`
+    /// A UI test's game controller, which a test machine has none of: the link `felzy://dev-gamepad?press=<button>`
     /// presses and releases a button (`hold=<ms>` later, default 80; with `after=<ms>`, that much later, on run loop
     /// timers, which an open menu's tracking runs while it holds back the next link), `down=<button>` or `up=<button>` one
     /// half of it,
@@ -149,7 +149,7 @@ extension AppModel {
     /// bridge where the GameController handlers' presses do (`GamepadInput.button`). Buttons: `dpadUp`, `dpadDown`,
     /// `dpadLeft`, `dpadRight`, `a`, `b`, `x`, `leftShoulder`, `rightShoulder`. False when `url` is another link.
     private func followDevGamepadLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-gamepad" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-gamepad" else {
             return false
         }
         let buttons: [String: GamepadButton] = [
@@ -203,12 +203,12 @@ extension AppModel {
 
     #if os(tvOS)
     /// A UI test's Increase Contrast on Apple TV, which its simulator can't turn on (`simctl ui … increase_contrast`
-    /// answers that the tvOS runtime doesn't support it): the link `plezy://dev-increase-contrast?on=<true|false>`
+    /// answers that the tvOS runtime doesn't support it): the link `felzy://dev-increase-contrast?on=<true|false>`
     /// sets or clears the contrast trait of every window of the app (`traitOverrides.accessibilityContrast`), the trait
     /// the setting changes, from which SwiftUI's `colorSchemeContrast` and the app's colours (`Color(_:increased:)`)
     /// resolve. False when `url` is another link.
     private func followDevIncreaseContrastLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-increase-contrast" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-increase-contrast" else {
             return false
         }
         let on = components.queryItems?.first(where: { $0.name == "on" })?.value == "true"
@@ -227,12 +227,12 @@ extension AppModel {
     #endif
 
     /// A dev session's device setting changed while it runs, as `--dev-setting` sets one at the start: the link
-    /// `plezy://dev-setting?<key>=<value>` carries the setting's spec, percent-encoded, as its query (a UI test
+    /// `felzy://dev-setting?<key>=<value>` carries the setting's spec, percent-encoded, as its query (a UI test
     /// opens it in the app under test: the subtitle style changed over the paused player). The dev module's
     /// `DevSetting.parse` reads it and `applyDevSettings` applies it at once; a spec it refuses is logged. False when
     /// `url` is another link.
     private func followDevSettingLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-setting" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-setting" else {
             return false
         }
         let spec = components.query ?? ""
@@ -266,11 +266,11 @@ private let playerLog = Logger(subsystem: "com.edde746.plezy", category: "player
 
 extension PlaybackAudioSession {
     /// A UI test's audio route change, which a simulator can't make (it has no headphones to plug in or out): the link
-    /// `plezy://dev-route-change?reason=<AVAudioSession.RouteChangeReason raw value>`, which a dev session follows
+    /// `felzy://dev-route-change?reason=<AVAudioSession.RouteChangeReason raw value>`, which a dev session follows
     /// (`AppModel.followDevLink`), posts the session's `routeChangeNotification` with that reason, as the system does.
     /// False when `url` is another link.
     static func followDevRouteChangeLink(_ url: String) -> Bool {
-        guard let components = URLComponents(string: url), components.scheme == "plezy", components.host == "dev-route-change" else {
+        guard let components = URLComponents(string: url), components.scheme == "felzy", components.host == "dev-route-change" else {
             return false
         }
         guard let reason = components.queryItems?.first(where: { $0.name == "reason" })?.value.flatMap(UInt.init) else {

@@ -96,11 +96,11 @@ class PlezyUITestCase: XCTestCase {
     }
 
     /// Changes a device setting of the running `--dev` session, as `--dev-setting` sets one at the launch (`spec`,
-    /// `<key>=<value>`: `offline=true`): opens `plezy://dev-setting?<spec>` in the app under test (`openFromOutside`),
+    /// `<key>=<value>`: `offline=true`): opens `felzy://dev-setting?<spec>` in the app under test (`openFromOutside`),
     /// which applies it at once (DEBUG builds' `AppModel.followDevLink`).
     func changeDevSetting(_ spec: String) {
         guard let query = spec.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "plezy://dev-setting?\(query)") else {
+              let url = URL(string: "felzy://dev-setting?\(query)") else {
             return fail("no dev-setting link for '\(spec)'")
         }
         openFromOutside(url)

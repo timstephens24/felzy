@@ -16,12 +16,12 @@ struct BackendMark: View {
     }
 }
 
-/// Plezy's logo, `size` points square.
+/// Felzy's logo, `size` points square.
 struct PlezyLogo: View {
     var size: CGFloat = 120
 
     var body: some View {
-        Image("logo.plezy")
+        Image("logo.felzy")
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)

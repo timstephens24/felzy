@@ -36,7 +36,7 @@ extension AVSampleBufferDisplayLayer {
         clip(zoomed)
         transform = identity ? CATransform3DIdentity : CATransform3DMakeScale(scaleX, scaleY, 1)
         CATransaction.commit()
-        Logger(subsystem: "com.edde746.plezy", category: "display")
+        Logger(subsystem: "com.timstephens24.felzy", category: "display")
             .notice("video layer gravity=\(gravity.rawValue, privacy: .public) scale=\(scaleX)x\(scaleY)")
     }
 
@@ -51,7 +51,7 @@ extension AVSampleBufferDisplayLayer {
             wantsExtendedDynamicRangeContent = enabled
         }
         CATransaction.commit()
-        Logger(subsystem: "com.edde746.plezy", category: "display")
+        Logger(subsystem: "com.timstephens24.felzy", category: "display")
             .notice("display layer EDR \(enabled ? "on" : "off", privacy: .public)")
     }
     #endif

@@ -10,7 +10,7 @@ import AppKit
 import UIKit
 #endif
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// The OS media controls for one playback (Now Playing is native, what it shows is shared): the shared
 /// `MediaControls` publishes `NowPlaying` here, which goes to `MPNowPlayingInfoCenter` (Control Center, the lock screen,

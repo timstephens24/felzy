@@ -4,7 +4,7 @@ import XCTest
 /// The Mac's keyboard and game-controller input against the server `PLEZY_DEV_SERVER` names (the default seeded Jellyfin):
 ///
 /// - A game controller, which the test Macs lack, pressed through the controller bridge's own entry
-///   (`plezy://dev-gamepad`, DEBUG builds): B goes back from a detail, and at Home's root arms the exit;
+///   (`felzy://dev-gamepad`, DEBUG builds): B goes back from a detail, and at Home's root arms the exit;
 ///   the shoulder buttons step through Libraries' tabs, stopping at the ends, and not under an overlay. With the
 ///   system's keyboard navigation on (System Settings → Keyboard, which AppKit reads from the system's settings alone:
 ///   a launch argument doesn't reach it), the D-pad and the stick move the keyboard's focus, A opens the focused card,

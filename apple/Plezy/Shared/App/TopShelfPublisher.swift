@@ -30,7 +30,7 @@ import UIKit
 /// Downloads and the files' clean-up run off the main actor, one after the other with the writes.
 @MainActor
 final class TopShelfPublisher: @preconcurrency HomeScreen {
-    nonisolated private static let log = Logger(subsystem: "com.edde746.plezy", category: "topshelf")
+    nonisolated private static let log = Logger(subsystem: "com.timstephens24.felzy", category: "topshelf")
 
     let artwork: HomeScreenArtwork = .poster
 

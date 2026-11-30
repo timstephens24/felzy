@@ -14,7 +14,7 @@ import UIKit
 /// - iPhone, iPad and Apple TV: a URL opens in the app that handles its scheme. The open isn't gated on `canOpenURL`,
 ///   which answers false for any scheme the Info.plist's `LSApplicationQueriesSchemes` doesn't list (every custom
 ///   player's); the open itself reports a missing handler. On iPhone and iPad, VLC, Infuse and Outplayer get
-///   x-callback-url return links (`plezy://external-player/…`) that bring the result back through the app's link
+///   x-callback-url return links (`felzy://external-player/…`) that bring the result back through the app's link
 ///   handling.
 /// - Mac: a program on `PATH` starts with the URL as its argument (`open -a VLC`, `mpv`); a URL opens in its handler
 ///   once Launch Services says there is one.
@@ -32,7 +32,7 @@ final class ApplePlayerApps: @preconcurrency ExternalPlayerLauncher {
 
     let probe: any PlayerInstallProbe = ApplePlayerInstallProbe()
 
-    private let log = Logger(subsystem: "com.edde746.plezy", category: "external-players")
+    private let log = Logger(subsystem: "com.timstephens24.felzy", category: "external-players")
 
     /// Starts `launch` (SKIE exposes the Kotlin `suspend fun launch` as this async requirement). Nothing reports back
     /// here: an x-callback player's result comes as a link.

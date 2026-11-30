@@ -81,7 +81,7 @@ final class GamepadInput {
     }
 
     /// A button of a controller went `down` or up: the GameController handlers' entry, and a UI test's (DEBUG builds'
-    /// `plezy://dev-gamepad` link), which has no controller to press.
+    /// `felzy://dev-gamepad` link), which has no controller to press.
     func button(_ button: GamepadButton, down: Bool) {
         navigator.button(button: button, down: down)
     }

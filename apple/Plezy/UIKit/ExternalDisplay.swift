@@ -4,7 +4,7 @@ import OSLog
 import SwiftUI
 import UIKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "display")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "display")
 
 /// An external screen (a cable to a TV or monitor, AirPlay to an Apple TV) the app shows the video on rather than
 /// mirroring the device: the system gives the app a scene for the screen (`ExternalDisplaySceneDelegate`: before iOS 27

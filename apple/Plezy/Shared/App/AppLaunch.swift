@@ -6,7 +6,7 @@ import os
 import OSLog
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "app")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "app")
 
 /// The process's start (the composition root): builds the shared core off the main thread, then the product's root
 /// session, or in DEBUG builds a `--dev` session (`LaunchOptions`).
@@ -154,7 +154,7 @@ final class AppLaunch {
     }
     #endif
 
-    /// Follows a link the system handed the app (`plezy://`): the product's root session takes it
+    /// Follows a link the system handed the app (`felzy://`): the product's root session takes it
     /// (`RootSession.openUrl`); while the core starts, it waits. In DEBUG builds a dev session's app follows it at once
     /// (`AppModel.followDevLink`).
     func openLink(_ url: String) {
@@ -314,7 +314,7 @@ private final class UnifiedLogSink: NSObject, LogSink {
     func write(level: Log.Level, tag: String, message: String, error: String?) {
         let logger = loggers.withLock { loggers in
             if let logger = loggers[tag] { return logger }
-            let logger = Logger(subsystem: "com.edde746.plezy", category: tag)
+            let logger = Logger(subsystem: "com.timstephens24.felzy", category: tag)
             loggers[tag] = logger
             return logger
         }

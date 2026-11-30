@@ -118,7 +118,7 @@ final class VideoSurface: UIView {
         content.frame = host.bounds
         host.insertSubview(content, at: 0)
         CATransaction.commit()
-        Logger(subsystem: "com.edde746.plezy", category: "display")
+        Logger(subsystem: "com.timstephens24.felzy", category: "display")
             .notice("video \(host === self ? "on the device" : "on the external screen", privacy: .public)")
     }
     #endif
@@ -168,7 +168,7 @@ final class VideoSurface: UIView {
         let renderer = displayLayer.sampleBufferRenderer
         guard renderer.status == .failed || renderer.requiresFlushToResumeDecoding else { return }
         renderer.flush()
-        Logger(subsystem: "com.edde746.plezy", category: "display").notice("display layer flushed on return to the foreground")
+        Logger(subsystem: "com.timstephens24.felzy", category: "display").notice("display layer flushed on return to the foreground")
     }
 
     #if os(tvOS)
@@ -365,7 +365,7 @@ final class VideoSurfaceSlot: UIView {
         super.didMoveToWindow()
         guard let window else { return }
         if let owner = surface.owner, owner !== window {
-            Logger(subsystem: "com.edde746.plezy", category: "display").notice("video stays in the window that shows it")
+            Logger(subsystem: "com.timstephens24.felzy", category: "display").notice("video stays in the window that shows it")
         } else {
             surface.owner = window
             surface.frame = bounds

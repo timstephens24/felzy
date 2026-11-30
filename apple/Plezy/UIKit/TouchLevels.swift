@@ -5,7 +5,7 @@ import OSLog
 import SwiftUI
 import PlezyKit
 
-private let log = Logger(subsystem: "com.edde746.plezy", category: "player")
+private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 
 /// The screen's brightness and the system's volume, which swipes up and down the video's edges set (the shared
 /// player's `DeviceLevels`): one for the process, the platform's `deviceLevels`. Main thread; both read at once.
