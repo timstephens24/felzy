@@ -1,5 +1,13 @@
 package com.edde746.plezy.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
+import com.edde746.plezy.presentation.settings.SettingSliderRow
+import com.edde746.plezy.presentation.settings.SettingToggleRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,6 +30,37 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TvSettingsPanelTest {
+    @Test
+    fun switchesAndSlidersAreClearAtRestAndWhiteWhenFocused() = runComposeUiTest {
+        setContent {
+            TvFrame {
+                SettingsContainer {
+                    Column {
+                        GroupRow("Normal", {})
+                        Box(Modifier.testTag("toggle")) {
+                            SettingToggleItem(SettingToggleRow("toggle", "Toggle", null, false), {}, RoundedCornerShape(12.dp))
+                        }
+                        Box(Modifier.testTag("slider")) {
+                            SliderItem(SettingSliderRow("density", "Density", 2.0, 1.0, 5.0, 5, "2", "Compact", "Comfortable"), {}, RoundedCornerShape(12.dp), Modifier, "density")
+                        }
+                    }
+                }
+            }
+        }
+        fun shade(tag: String): Float {
+            val pixels = onNode(hasTestTag(tag)).captureToImage().toPixelMap()
+            return pixels[4, pixels.height / 2].red
+        }
+        onNodeWithText("Normal").requestFocus()
+        assertTrue(shade("toggle") < 0.02f)
+        assertTrue(shade("slider") < 0.02f)
+        onNodeWithText("Toggle").requestFocus()
+        assertTrue(shade("toggle") > 0.8f)
+        onNode(hasContentDescription("Density")).requestFocus()
+        assertTrue(shade("slider") > 0.8f)
+        assertTrue(shade("toggle") < 0.02f)
+    }
+
     @Test
     fun tvSettingsLeaveRoomBesideThePanelAndKeepCompactRowsNavigable() = runComposeUiTest {
         var opened = false

@@ -12,6 +12,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
@@ -38,9 +41,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -717,6 +720,7 @@ fun PlezySheet(
     contentTitle: Boolean = false,
     header: (@Composable RowScope.() -> Unit)? = null,
     dockInLandscape: Boolean = false,
+    compactTv: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shown = remember { MutableTransitionState(false) }
@@ -732,7 +736,11 @@ fun PlezySheet(
     if (closing && focus.held && host != null) SideEffect { host.closed(focus.opener, held = true) }
     if (!visible && !shown.currentState && shown.isIdle) return
     HostedOverlay { isTop, pass ->
-        SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, content)
+        if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
+            CompactTvPanelStyle {
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, content)
+            }
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, content)
     }
     DisposableEffect(host) {
         onDispose {
@@ -761,13 +769,16 @@ private fun SheetFrame(
     bottom: Boolean,
     isTop: () -> Boolean,
     pass: OverlayPass,
+    compact: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layout = LocalWindowLayout.current
     val back by rememberUpdatedState(onBack)
     val press = LocalBackPress.current
     val tv = layout.formFactor == FormFactor.TV
-    val (start, end) = layout.sheetSides(bottom)
+    val (sideStart, sideEnd) = layout.sheetSides(bottom)
+    val start = if (compact) 16.dp else sideStart
+    val end = if (compact) 16.dp else sideEnd
     if (shown.targetState) SystemBackHandler { back() }
     // One transition for the scrim and the sheet, so the sheet counts as gone once both are.
     val transition = rememberTransition(shown, label = "sheet")
@@ -819,10 +830,14 @@ private fun SheetFrame(
                 // past the insets the window keeps the app clear of (a phone's camera cutout, its navigation bar):
                 // its content keeps clear of them.
                 val close = if (layout.formFactor == FormFactor.DESKTOP || handheldDock) LocalPlezyDimens.current.iconButtonSize else null
-                val top = if (tv) 32.dp else 16.dp
+                val top = if (tv && !compact) 32.dp else 16.dp
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
-                Box(modifier.sidePanel().then(trap).background(PlezyColors.Surface)) {
+                val shape = RoundedCornerShape(12.dp)
+                val panel = if (compact) modifier.padding(16.dp).width(400.dp).fillMaxHeight()
+                    .clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                else modifier.sidePanel()
+                Box(panel.then(trap).background(if (compact) Color.Black else PlezyColors.Surface)) {
                     Column(
                         Modifier.fillMaxSize().padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),

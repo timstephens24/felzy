@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.settings
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,7 +159,8 @@ internal fun SettingToggleItem(
 ) {
     val compact = com.edde746.plezy.ui.components.LocalCompactGroupRows.current
     PlezyToggleSurface(
-        row.checked, onChange, modifier.fillMaxWidth(), shape = shape, enabled = row.enabled,
+        row.checked, onChange, modifier.fillMaxWidth(), shape = if (compact) RoundedCornerShape(20.dp) else shape, enabled = row.enabled,
+        color = if (compact) androidx.compose.ui.graphics.Color.Transparent else PlezyColors.SurfaceHigh,
         role = if (tickBox) Role.Checkbox else Role.Switch,
     ) {
         Row(

@@ -20,7 +20,7 @@ class MediaMenuPanelTest {
             }
         }
         val title = onNode(hasText("Two Versions")).getBoundsInRoot()
-        // The 960 dp frame's panel is 480 dp wide, at its end.
+        // The 960 dp frame's panel is 400 dp wide, inset 16 dp from its end.
         assertTrue(title.left >= 480.dp, "the menu's title starts at ${title.left}, not in the right edge's panel")
         assertTrue(title.top <= 64.dp, "the menu's title is at ${title.top}, not at the top of a full-height panel")
     }

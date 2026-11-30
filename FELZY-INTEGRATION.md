@@ -253,3 +253,10 @@ settings retain their help and values. Other form factors keep their layouts.
 Video Playback is labeled Video & Audio, and Subtitles is a separate entry in
 the main settings menu. Manage Libraries uses eye / crossed-out eye buttons
 for visibility, after the movement arrows on TV, with Show/Hide action labels.
+
+
+TV settings rows, including switches, library rows and density sliders, are
+transparent at rest and white with focus. Focused sliders invert their labels
+and track for contrast. TV item menus and their submenus share the settings
+panel's 400 dp width, 16 dp outer margin, rounded black surface, border and
+compact typography. Menus keep their existing focus, actions and Back behavior.

@@ -371,6 +371,7 @@ fun SectionedItemMenu(
             probe = "$probe.sheet",
             onBack = if (page.parent != null) back else onDismiss,
             contentTitle = if (page.parent != null) page.parent.contentLabel else contentTitle,
+            compactTv = true,
         ) {
             // A long menu (a series' download choices) scrolls; focus brings the entry it moves to into view.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -810,9 +811,10 @@ fun SheetOption(
     badge: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val compact = LocalCompactGroupRows.current
     PlezySurface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = sheetOptionMinHeight(LocalAppearance.current.automotive, LocalPlezyDimens.current.controlHeight)),
+        modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else sheetOptionMinHeight(LocalAppearance.current.automotive, LocalPlezyDimens.current.controlHeight)),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         contentColor = if (destructive) PlezyColors.Error else MaterialTheme.colorScheme.onSurface,
@@ -824,11 +826,11 @@ fun SheetOption(
         grows = false,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (leading != null) leading() else if (icon != null) Icon(icon, contentDescription = null, Modifier.size(24.dp))
+            if (leading != null) leading() else if (icon != null) Icon(icon, contentDescription = null, Modifier.size(if (compact) 20.dp else 24.dp))
             Column(Modifier.weight(1f)) {
                 val labelStyle = MaterialTheme.typography.bodyLarge
                 Text(label, style = if (contentLabel) labelStyle.contentDirection() else labelStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)

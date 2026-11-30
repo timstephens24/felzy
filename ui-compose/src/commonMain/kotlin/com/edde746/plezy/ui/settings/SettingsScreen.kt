@@ -3,7 +3,7 @@ package com.edde746.plezy.ui.settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.sp
+import com.edde746.plezy.ui.components.CompactTvPanelStyle
 import com.edde746.plezy.ui.components.LocalCompactGroupRows
 import com.edde746.plezy.ui.home.Backdrop
 import androidx.compose.foundation.background
@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -164,30 +165,15 @@ internal fun SettingsContainer(
         Box(modifier.fillMaxSize()) { content() }
         return
     }
-    val typography = MaterialTheme.typography
-    val compactType = typography.copy(
-        headlineLarge = typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
-        headlineMedium = typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 26.sp),
-        headlineSmall = typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 24.sp),
-        titleLarge = typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
-        titleMedium = typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        titleSmall = typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
-        bodyLarge = typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
-        bodyMedium = typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
-        bodySmall = typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
-    )
-    val dimens = LocalPlezyDimens.current.copy(screenPadding = 16.dp, sectionSpacing = 16.dp, iconButtonSize = 32.dp, controlHeight = 36.dp)
     BoxWithConstraints(modifier.fillMaxSize()) {
         background()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
         val panelWidth = (maxWidth - 32.dp).coerceAtMost(400.dp)
         val shape = RoundedCornerShape(12.dp)
-        MaterialTheme(typography = compactType) {
-            CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true) {
-                Box(Modifier.padding(16.dp).width(panelWidth).fillMaxHeight().clip(shape)
-                    .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-                    .layoutProbe("settings.tvPanel", reportsFocus = false)) { content() }
-            }
+        CompactTvPanelStyle {
+            Box(Modifier.padding(16.dp).width(panelWidth).fillMaxHeight().clip(shape)
+                .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .layoutProbe("settings.tvPanel", reportsFocus = false)) { content() }
         }
     }
 }
@@ -807,13 +793,17 @@ private val Warning = Color(0xFFFFB300)
  * under it. Every move writes. Harness name: `[probe]` on the slider.
  */
 @Composable
-private fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape: Shape, focus: Modifier, probe: String) {
+internal fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape: Shape, focus: Modifier, probe: String) {
     // The slider follows the finger at once; the store's value, once written, replaces it.
     var value by remember(row.value) { mutableFloatStateOf(row.value.toFloat()) }
-    RowSurface(shape) {
+    val compact = LocalCompactGroupRows.current
+    var focused by remember { mutableStateOf(false) }
+    val highlighted = compact && focused
+    RowSurface(shape, Modifier.onFocusChanged { focused = it.hasFocus }, highlighted) {
+        val muted = if (highlighted) LocalContentColor.current else PlezyColors.MutedContent
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RowHeading(row.title, null, row.icon?.vector, Modifier.weight(1f))
-            row.valueLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.MutedContent) }
+            RowHeading(row.title, null, row.icon?.vector, Modifier.weight(1f), highlighted)
+            row.valueLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
         }
         PlezySlider(
             value,
@@ -825,11 +815,12 @@ private fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape:
             steps = (row.steps - 1).coerceAtLeast(0),
             label = row.title,
             modifier = focus.layoutProbe(probe),
+            onLightBackground = highlighted,
         )
         if (row.startLabel != null || row.endLabel != null) {
             Row {
-                Text(row.startLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent, modifier = Modifier.weight(1f))
-                Text(row.endLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent)
+                Text(row.startLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
+                Text(row.endLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
     }
@@ -837,15 +828,20 @@ private fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape:
 
 /** A row that isn't one control: the grouped row's fill in [shape], [content] inside its padding. */
 @Composable
-private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(PlezyColors.SurfaceHigh, shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, focused: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val compact = LocalCompactGroupRows.current
+    val fill = if (focused) PlezyColors.Text else if (compact) Color.Transparent else PlezyColors.SurfaceHigh
+    val foreground = if (focused) PlezyColors.Background else LocalContentColor.current
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Column(modifier.fillMaxWidth().background(fill, if (compact) RoundedCornerShape(20.dp) else shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+    }
 }
 
 /** A row's icon, title and subtitle, as [GroupRow] lays them out. */
 @Composable
-private fun RowHeading(title: String, subtitle: String?, icon: androidx.compose.ui.graphics.vector.ImageVector?, modifier: Modifier = Modifier) {
+private fun RowHeading(title: String, subtitle: String?, icon: androidx.compose.ui.graphics.vector.ImageVector?, modifier: Modifier = Modifier, focused: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        icon?.let { Icon(it, contentDescription = null, Modifier.size(22.dp), tint = PlezyColors.MutedContent) }
+        icon?.let { Icon(it, contentDescription = null, Modifier.size(22.dp), tint = if (focused) LocalContentColor.current else PlezyColors.MutedContent) }
         RowText(title, subtitle)
     }
 }

@@ -324,6 +324,7 @@ internal fun PlezySlider(
     label: String,
     modifier: Modifier = Modifier,
     onChangeFinished: (() -> Unit)? = null,
+    onLightBackground: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     val interactions = remember { MutableInteractionSource() }
@@ -334,7 +335,11 @@ internal fun PlezySlider(
         valueRange = range,
         steps = steps,
         interactionSource = interactions,
-        colors = SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest),
+        colors = if (onLightBackground) SliderDefaults.colors(
+            thumbColor = PlezyColors.Background, activeTrackColor = PlezyColors.Background,
+            inactiveTrackColor = PlezyColors.Background.copy(alpha = 0.25f),
+            activeTickColor = PlezyColors.Text, inactiveTickColor = PlezyColors.Background,
+        ) else SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest),
         modifier = modifier
             .fillMaxWidth()
             .focusGrowth(CircleShape, grows = false)

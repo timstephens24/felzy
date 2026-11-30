@@ -24,6 +24,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.PlezyColors
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -115,6 +117,7 @@ fun OrderedRow(
                 .semantics { customActions = accessibility }
                 .menuGestures { if (entries.isNotEmpty()) menu = true },
             shape = shape,
+            color = if (LocalCompactGroupRows.current) Color.Transparent else PlezyColors.SurfaceHigh,
             onLongClick = if (tv && entries.isNotEmpty()) ({ menu = true }) else null,
             grows = false,
         ) {
