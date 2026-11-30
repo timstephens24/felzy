@@ -61,7 +61,7 @@ data class PlezyDimens(
         CardShape.WIDE -> posterWidth * 1.9f
     }
 
-    /** Exact TV portrait poster widths, shared by shelves and library grids. */
+    /** TV portrait targets, shared by shelves and adaptive library grids. */
     fun shelfCardWidth(shape: CardShape, density: Int): Dp =
         if (focusGrows && shape == CardShape.POSTER) tvPosterWidth(density) else cardWidth(shape)
 
@@ -84,13 +84,13 @@ data class PlezyDimens(
         if (shape == CardShape.WIDE) width * 1.9f else width
     }
 
-    /** A gradual scale around the tested 120 dp level 2, shared by shelves and grids. */
+    /** Targets chosen to fit 7/6/5/4/3 columns in the measured 792 dp TV library viewport. */
     private fun tvPosterWidth(density: Int): Dp = when (density.coerceIn(1, 5)) {
-        1 -> 100.dp
-        2 -> 120.dp
-        3 -> 140.dp
-        4 -> 160.dp
-        else -> 180.dp
+        1 -> 98.dp
+        2 -> 118.dp
+        3 -> 144.dp
+        4 -> 184.dp
+        else -> 252.dp
     }
 
     /** TV portrait artwork uses the requested 5:7 frame; other shapes retain their aspect. */

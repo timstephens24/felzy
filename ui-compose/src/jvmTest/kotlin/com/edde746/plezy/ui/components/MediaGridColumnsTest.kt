@@ -28,8 +28,8 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class MediaGridColumnsTest {
     @Test
-    fun tvPosterWidthsAreExactEvenWhenColumnCountsMatch() {
-        for ((level, width) in listOf(100, 120, 140, 160, 180).withIndex()) {
+    fun tvRowsFillTheMeasuredOnnViewportAtEveryLevel() {
+        for ((level, width) in listOf(98, 118, 144, 184, 252).withIndex()) {
             val state = LazyGridState()
             runComposeUiTest {
                 val appearance = Appearance.of(AppearanceSettings(libraryDensity = level + 1), FormFactor.TV, supporterUnlocked = false)
@@ -46,8 +46,12 @@ class MediaGridColumnsTest {
                     }
                 }
                 waitForIdle()
-                val actual = state.layoutInfo.visibleItemsInfo.first().size.width
-                assertEquals(with(density) { width.dp.roundToPx() }, actual, "level ${level + 1}")
+                val firstRow = state.layoutInfo.visibleItemsInfo.filter { it.row == 0 }.sortedBy { it.offset.x }
+                assertEquals(7 - level, firstRow.size, "level ${level + 1} columns")
+                assertEquals(0, firstRow.first().offset.x)
+                assertEquals(with(density) { 792.dp.roundToPx() }, firstRow.last().offset.x + firstRow.last().size.width,
+                    "level ${level + 1} fills the row without a trailing poster-sized gap")
+                kotlin.test.assertTrue(firstRow.all { it.size.width >= with(density) { width.dp.roundToPx() } })
             }
         }
     }
@@ -65,8 +69,8 @@ class MediaGridColumnsTest {
     }
 
     @Test
-    fun theTvDensitySettingUsesFixedWidthsAtEveryLevel() {
-        assertEquals(listOf(7, 6, 5, 4, 4), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
+    fun theTvDensitySettingFitsSevenThroughThreeColumns() {
+        assertEquals(listOf(7, 6, 5, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
         assertEquals(listOf(6, 5, 4, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE, it) })
     }
 

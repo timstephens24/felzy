@@ -203,7 +203,7 @@ fun MoreFooter(error: String?, onRetry: () -> Unit, modifier: Modifier = Modifie
 fun mediaGridCells(shape: CardShape, appearance: Appearance): GridCells {
     val dimens = LocalPlezyDimens.current
     val density = appearance.libraryDensity
-    if (appearance.tv && shape == CardShape.POSTER) return GridCells.FixedSize(dimens.shelfCardWidth(shape, density))
+    if (appearance.tv && shape == CardShape.POSTER) return GridCells.Adaptive(dimens.shelfCardWidth(shape, density))
     return dimens.gridCardMaxWidth(shape, density)?.let(::AtMostCells) ?: GridCells.Adaptive(dimens.gridCardWidth(shape, density))
 }
 

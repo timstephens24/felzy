@@ -235,7 +235,7 @@ internal fun HomeContent(
         val preferredSpotlight = (maxHeight * 0.43f).coerceIn(180.dp, 300.dp)
         // Larger poster densities need enough viewport for a complete shelf and its captions.
         val shelfRoom = dimens.shelfCardWidth(com.edde746.plezy.presentation.layout.CardShape.POSTER, homeAppearance.libraryDensity) / dimens.artworkAspectRatio(com.edde746.plezy.presentation.layout.CardShape.POSTER) + 112.dp
-        val spotlightHeight = if (appearance.tv) preferredSpotlight.coerceAtMost((maxHeight - shelfRoom).coerceAtLeast(140.dp)) else preferredSpotlight
+        val spotlightHeight = if (appearance.tv) preferredSpotlight.coerceAtMost((maxHeight - shelfRoom).coerceAtLeast(64.dp)) else preferredSpotlight
         if (showsBackdrop) Backdrop { backdropCard(currentShelves, focusedCard) }
         val navigation = rememberShelfNavigation(list, alignToHeading = appearance.tv)
         val platformScroll = LocalBringIntoViewSpec.current
@@ -333,24 +333,27 @@ internal fun HomeSpotlight(card: () -> MediaCardUi?, modifier: Modifier = Modifi
         }
     }
     val item = shown
-    val title: @Composable () -> Unit = {
-        Text(item?.title.orEmpty(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            color = PlezyColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
     BoxWithConstraints(modifier.padding(horizontal = LocalPlezyDimens.current.screenPadding, vertical = 16.dp)
         .layoutProbe("home.spotlight", reportsFocus = false)) {
-        val logoHeight = (maxHeight * 0.28f).coerceIn(40.dp, 64.dp)
+        val compact = maxHeight < 70.dp
+        val showMetadata = maxHeight >= 40.dp
+        val showSummary = maxHeight >= 120.dp
+        val logoHeight = if (compact) 20.dp else (maxHeight * 0.28f).coerceIn(40.dp, 64.dp)
         val summaryLines = if (maxHeight < 190.dp) 1 else 2
-        Column(Modifier.fillMaxWidth(0.7f).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val title: @Composable () -> Unit = {
+            Text(item?.title.orEmpty(), style = (if (compact) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.headlineMedium).copy(fontWeight = FontWeight.Bold),
+                color = PlezyColors.Text, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.fillMaxWidth(0.7f).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             if (item?.logo != null) {
                 RemoteImage(item.logo, null, Modifier.fillMaxWidth(0.65f).height(logoHeight),
                     contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, fallback = title)
             } else title()
             val metadata = item?.spotlightMetadata?.joinToString(" · ") ?: item?.metadata.orEmpty()
-            if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
+            if (metadata.isNotEmpty() && showMetadata) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = PlezyColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item?.let { RatingSourcesRow(it.spotlightRatings, centred = false) }
-            item?.summary?.takeIf { !item.blurred && it.isNotBlank() }?.let {
+            if (!compact) item?.let { RatingSourcesRow(it.spotlightRatings, centred = false) }
+            item?.summary?.takeIf { showSummary && !item.blurred && it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = PlezyColors.TextMuted,
                     maxLines = summaryLines, overflow = TextOverflow.Ellipsis)
             }

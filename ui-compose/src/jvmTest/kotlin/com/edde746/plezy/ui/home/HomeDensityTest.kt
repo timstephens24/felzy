@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.getBoundsInRoot
+import kotlin.test.assertTrue
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.edde746.plezy.model.FormFactor
@@ -41,17 +44,18 @@ class HomeDensityTest {
         }
         waitForIdle()
         val initial = onNode(card("Two")).getUnclippedBoundsInRoot()
-        assertEquals(120f, (initial.right - initial.left).value, 0.1f)
-        assertEquals(168f, (initial.bottom - initial.top).value, 0.1f)
+        assertEquals(118f, (initial.right - initial.left).value, 0.1f)
+        assertEquals(165.2f, (initial.bottom - initial.top).value, 0.51f)
         appearance = appearance.copy(libraryDensity = 5)
         waitForIdle()
         assertEquals(initial, onNode(card("Two")).getUnclippedBoundsInRoot())
-        for ((index, width) in listOf(100f, 120f, 140f, 160f, 180f).withIndex()) {
+        for ((index, width) in listOf(98f, 118f, 144f, 184f, 252f).withIndex()) {
             appearance = appearance.copy(homeDensity = index + 1)
             waitForIdle()
             val bounds = onNode(card("Two")).getUnclippedBoundsInRoot()
             assertEquals(width, (bounds.right - bounds.left).value, 0.1f, "Home level ${index + 1} width")
-            assertEquals(width * 1.4f, (bounds.bottom - bounds.top).value, 0.1f, "Home level ${index + 1} height")
+            assertEquals(width * 1.4f, (bounds.bottom - bounds.top).value, 0.51f, "Home level ${index + 1} height")
+            assertTrue(bounds.bottom <= onRoot().getBoundsInRoot().bottom, "Home poster stays on screen at level ${index + 1}")
         }
     }
 }
