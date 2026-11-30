@@ -26,9 +26,11 @@ class AdaptiveDensityTest {
     fun tvPosterDensitiesScaleGraduallyAroundLevelTwo() {
         val dimens = com.edde746.plezy.ui.theme.PlezyDimens.of(WindowLayout(FormFactor.TV, WidthClass.EXPANDED))
         val poster = com.edde746.plezy.presentation.layout.CardShape.POSTER
-        val expected = listOf(104.dp, 120.dp, 136.dp, 152.dp, 168.dp)
+        val expected = listOf(100.dp, 120.dp, 140.dp, 160.dp, 180.dp)
         assertEquals(expected, (1..5).map { dimens.shelfCardWidth(poster, it) })
-        assertEquals(expected.map { it + 8.dp }, (1..5).map { dimens.gridCardMaxWidth(poster, it) })
+        for ((index, height) in listOf(140f, 168f, 196f, 224f, 252f).withIndex()) {
+            assertEquals(height, dimens.shelfCardWidth(poster, index + 1).value / dimens.artworkAspectRatio(poster), 0.01f)
+        }
     }
 
     @Test

@@ -385,7 +385,7 @@ fun SeeAllCard(shape: CardShape, onClick: () -> Unit, modifier: Modifier = Modif
     Box(
         modifier
             .width(width)
-            .aspectRatio(shape.aspectRatio)
+            .aspectRatio(LocalPlezyDimens.current.artworkAspectRatio(shape))
             .focusRing(corner)
             .clip(corner)
             .background(PlezyColors.SurfaceHigh)

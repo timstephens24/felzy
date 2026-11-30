@@ -137,7 +137,7 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .then(if (tv) Modifier.onFocusChanged { focused = it.hasFocus } else Modifier)
-                .aspectRatio(shape.aspectRatio)
+                .aspectRatio(LocalPlezyDimens.current.artworkAspectRatio(shape))
                 .focusRing(corner)
                 .clip(corner)
                 .semantics {
@@ -446,7 +446,7 @@ fun BlankCard(shape: CardShape, modifier: Modifier = Modifier, width: Dp = Local
     val tv = LocalPlezyDimens.current.focusGrows
     val lines = if (largeFontScale()) 2 else 1
     Column(modifier.width(width)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(shape.aspectRatio).background(fill, MaterialTheme.shapes.medium))
+        Box(Modifier.fillMaxWidth().aspectRatio(LocalPlezyDimens.current.artworkAspectRatio(shape)).background(fill, MaterialTheme.shapes.medium))
         Spacer(Modifier.height(if (tv) 10.dp else 6.dp))
         BlankLine(MaterialTheme.typography.titleSmall, lines, 0.7f, 12.dp)
         BlankLine(MaterialTheme.typography.bodySmall, lines, 0.4f, 10.dp)

@@ -205,6 +205,7 @@ internal fun HomeContent(
     shortcuts: @Composable (memory: FocusMemory, below: String?, modifier: Modifier) -> Unit = { _, _, _ -> },
 ) {
     val appearance = LocalAppearance.current
+    val homeAppearance = if (appearance.tv) appearance.copy(libraryDensity = appearance.homeDensity) else appearance
     val dimens = LocalPlezyDimens.current
     val layout = LocalWindowLayout.current
     val memory = rememberFocusMemory()
@@ -233,7 +234,7 @@ internal fun HomeContent(
     ) {
         val preferredSpotlight = (maxHeight * 0.43f).coerceIn(180.dp, 300.dp)
         // Larger poster densities need enough viewport for a complete shelf and its captions.
-        val shelfRoom = dimens.shelfCardWidth(com.edde746.plezy.presentation.layout.CardShape.POSTER, appearance.libraryDensity) * 1.5f + 112.dp
+        val shelfRoom = dimens.shelfCardWidth(com.edde746.plezy.presentation.layout.CardShape.POSTER, homeAppearance.libraryDensity) / dimens.artworkAspectRatio(com.edde746.plezy.presentation.layout.CardShape.POSTER) + 112.dp
         val spotlightHeight = if (appearance.tv) preferredSpotlight.coerceAtMost((maxHeight - shelfRoom).coerceAtLeast(140.dp)) else preferredSpotlight
         if (showsBackdrop) Backdrop { backdropCard(currentShelves, focusedCard) }
         val navigation = rememberShelfNavigation(list, alignToHeading = appearance.tv)
@@ -252,10 +253,10 @@ internal fun HomeContent(
                 .then(if (hub.continueWatching) Modifier.playKey { actions.open(hub, card) } else Modifier)
         }
         val shelf = @Composable { hub: HubUi, index: Int ->
-            CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
+            CompositionLocalProvider(LocalAppearance provides homeAppearance, LocalBringIntoViewSpec provides platformScroll) {
                 HubRow(
                     hub,
-                    appearance,
+                    homeAppearance,
                     navigation.item(index),
                     cardModifier = { cardModifier(hub, it) },
                     seeAllModifier = Modifier.rememberFocus(memory, "seeAll:${hub.id}"),
@@ -284,7 +285,7 @@ internal fun HomeContent(
                     ) {
                         when {
                             continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) }
+                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) } }
                         }
                         if (!appearance.tv) item(key = SHORTCUTS, contentType = SHORTCUTS) {
                             // Down from the row: the first hub's first card, not the card under the chip.
@@ -303,7 +304,7 @@ internal fun HomeContent(
                                 itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
                                     shelf(hub, keys.size - hubs.size + index)
                                 }
-                                if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { LoadingShelf("") }
+                                if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf("") } }
                             }
                         }
                     }

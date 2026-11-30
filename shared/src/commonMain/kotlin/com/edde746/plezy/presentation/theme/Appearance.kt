@@ -39,13 +39,14 @@ data class AppearanceSettings(
     val visualEffects: VisualEffects = VisualEffects.AUTO,
     /** Null: never chosen, the car's default ([AppSettings.automotiveUiScale]). */
     val automotiveUiScale: Double? = null,
+    val homeDensity: Int = AppSettings.homeDensity.default,
 ) {
     companion object {
         private val SETTINGS = listOf(
             AppSettings.themeMode, AppSettings.customThemePalette, AppSettings.forceTvMode, AppSettings.showNavBarLabels,
             AppSettings.alwaysKeepSidebarOpen, AppSettings.showExploreTab, AppSettings.startupSection, AppSettings.gridSpacing,
             AppSettings.libraryDensity, AppSettings.viewMode, AppSettings.episodePosterMode, AppSettings.tvFullCardLayout,
-            AppSettings.focusGlow, AppSettings.showHeroSection, AppSettings.visualEffects, AppSettings.automotiveUiScale,
+            AppSettings.focusGlow, AppSettings.showHeroSection, AppSettings.visualEffects, AppSettings.automotiveUiScale, AppSettings.homeDensity,
         )
 
         /** The stored settings now and after every change. */
@@ -72,6 +73,7 @@ data class AppearanceSettings(
             showHeroSection = values[13] as Boolean,
             visualEffects = values[14] as VisualEffects,
             automotiveUiScale = values[15] as Double?,
+            homeDensity = values[16] as Int,
         )
     }
 }
@@ -102,6 +104,7 @@ data class Appearance(
      * the user picked one, 1.0 to 2.0) on a head unit, 1 everywhere else whatever is stored.
      */
     val uiScale: Double,
+    val homeDensity: Int = AppSettings.homeDensity.default,
 ) {
     val tv: Boolean get() = formFactor == FormFactor.TV
 
@@ -118,6 +121,7 @@ data class Appearance(
                 formFactor = formFactor,
                 gridSpacing = settings.gridSpacing ?: AppSettings.defaultGridSpacing(tv),
                 libraryDensity = settings.libraryDensity.coerceIn(1, 5),
+                homeDensity = settings.homeDensity.coerceIn(1, 5),
                 viewMode = settings.viewMode,
                 episodeThumbnails = settings.episodePosterMode == EpisodePosterMode.EPISODE_THUMBNAIL,
                 tvFullCardLayout = settings.tvFullCardLayout,

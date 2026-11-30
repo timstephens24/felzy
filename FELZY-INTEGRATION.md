@@ -197,7 +197,26 @@ is checked without assembling an APK. On-Cube visual checks remain necessary.
 TV Home now uses one vertical shelf scroll before moving focus, with the poster's
 vertical bring-into-view disabled. It consumes top content padding at the target
 so the preceding section cannot peek through. Horizontal row scrolling is retained.
-TV portrait shelf widths for density 1–5 are 104/120/136/152/168 dp, with grid caps
-8 dp above each target to allow column rounding. Level 2 is unchanged. Larger
-posters get extra vertical room by shortening the Home spotlight as needed.
+TV portrait artwork now uses exact fixed sizes: 100×140, 120×168, 140×196,
+160×224 and 180×252 dp for levels 1–5. Grids keep those widths rather than
+stretching columns, so levels stay distinct even with the same column count.
+Unused trailing room is possible. The gap stays 16 dp; focused artwork keeps
+its existing focus growth. Larger posters get extra vertical room by shortening
+the Home spotlight as needed.
 The reported opening crash has not recurred; memory remains an unconfirmed cause.
+
+
+## Independent Home poster sizing
+
+Settings → Appearance now has a Home Density slider in the Home Screen group
+on Compose TV layouts. It uses the same five poster sizes as Library Density,
+but saves `home_density` independently, defaulting to level 2. Library Density
+continues to control library grids; Home Density controls Home shelves and their
+loading placeholders. Existing library preferences are retained. Non-TV and Apple
+native layouts keep their existing sizing controls. Portrait TV artwork uses a
+5:7 frame to match the requested 100×140 dp base; source art is cropped to fit,
+not distorted. Landscape and square shapes retain their aspect ratios.
+
+Rendered tests measure all five library widths and all five Home artwork frames,
+and verify that changing Library Density leaves Home alone. Settings tests check
+that both sliders persist separately and export/import includes the new setting.

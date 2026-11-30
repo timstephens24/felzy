@@ -34,7 +34,7 @@ internal class AppearancePage(
         start(
             listOf(
                 AppSettings.themeMode, AppSettings.customThemePalette, AppSettings.visualEffects, AppSettings.viewMode,
-                AppSettings.libraryDensity, AppSettings.gridSpacing, AppSettings.episodePosterMode, AppSettings.showEpisodeNumberOnCards,
+                AppSettings.libraryDensity, AppSettings.homeDensity, AppSettings.gridSpacing, AppSettings.episodePosterMode, AppSettings.showEpisodeNumberOnCards,
                 AppSettings.showSeasonPostersOnTabs, AppSettings.hideSpoilers, AppSettings.showWatchedIndicators, AppSettings.tvFullCardLayout,
                 AppSettings.focusGlow, AppSettings.continueWatchingAction,
                 AppSettings.episodeAction, AppSettings.useGlobalHubs, AppSettings.showServerNameOnHubs, AppSettings.showExploreTab,
@@ -106,6 +106,11 @@ internal class AppearancePage(
             if (tv) rows.toggle(TV_FULL_CARDS, AppSettings.tvFullCardLayout, T.settings.tvFullCardLayout, T.settings.tvFullCardLayoutDescription, SettingIcon.GRID) else null,
         )
         val home = listOfNotNull(
+            if (tv && posterCards) rows.slider(
+                HOME_DENSITY, T.settings.homeDensity, value(AppSettings.homeDensity).toDouble(),
+                1.0, 5.0, steps = 4, valueLabel = value(AppSettings.homeDensity).toString(),
+                startLabel = T.settings.compact, endLabel = T.settings.comfortable, icon = SettingIcon.HOME,
+            ) { write(AppSettings.homeDensity, kotlin.math.round(it).toInt()) } else null,
             rows.choice(
                 CONTINUE_WATCHING_ACTION, AppSettings.continueWatchingAction, T.settings.continueWatchingAction,
                 choices(ContinueWatchingAction.entries, { if (it == ContinueWatchingAction.PLAY) T.settings.continueWatchingPlay else T.settings.continueWatchingDetails }),
@@ -145,6 +150,7 @@ internal class AppearancePage(
         const val VISUAL_EFFECTS = "visual_effects"
         const val VIEW_MODE = "view_mode"
         const val LIBRARY_DENSITY = "library_density"
+        const val HOME_DENSITY = "home_density"
         const val GRID_SPACING = "grid_spacing"
         const val EPISODE_POSTER_MODE = "episode_poster_mode"
         const val SHOW_EPISODE_NUMBER = "show_episode_number_on_cards"

@@ -28,20 +28,45 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class MediaGridColumnsTest {
     @Test
-    fun aTvGridAt960HoldsSevenPostersAndFourThumbnails() {
-        assertEquals(7, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER))
+    fun tvPosterWidthsAreExactEvenWhenColumnCountsMatch() {
+        for ((level, width) in listOf(100, 120, 140, 160, 180).withIndex()) {
+            val state = LazyGridState()
+            runComposeUiTest {
+                val appearance = Appearance.of(AppearanceSettings(libraryDensity = level + 1), FormFactor.TV, supporterUnlocked = false)
+                val items = (0..11).map { MediaCardUi(id = "$it", title = "$it", caption = null, shape = CardShape.POSTER, placeholder = PlaceholderKind.MOVIE, artwork = null) }
+                setContent {
+                    PlezyTheme {
+                        Box(Modifier.size(960.dp, 540.dp)) {
+                            AdaptiveLayout(FormFactor.TV) {
+                                Box(Modifier.size(792.dp, 500.dp)) {
+                                    MediaGrid(items.size, items::getOrNull, CardShape.POSTER, PaddingValues(0.dp), onClick = {}, state = state, appearance = appearance)
+                                }
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
+                val actual = state.layoutInfo.visibleItemsInfo.first().size.width
+                assertEquals(with(density) { width.dp.roundToPx() }, actual, "level ${level + 1}")
+            }
+        }
+    }
+
+    @Test
+    fun aTvGridAt960HoldsFivePostersAndFourThumbnails() {
+        assertEquals(5, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER))
         assertEquals(4, columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE))
     }
 
     @Test
-    fun aTvGridAt640HoldsFivePostersAndThreeThumbnails() {
-        assertEquals(5, columns(FormFactor.TV, 640.dp, 506.dp, CardShape.POSTER))
+    fun aTvGridAt640HoldsThreePostersAndThreeThumbnails() {
+        assertEquals(3, columns(FormFactor.TV, 640.dp, 506.dp, CardShape.POSTER))
         assertEquals(3, columns(FormFactor.TV, 640.dp, 506.dp, CardShape.WIDE))
     }
 
     @Test
-    fun theTvDensitySettingSpansTenToSixPosters() {
-        assertEquals(listOf(10, 6, 7, 6, 6), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
+    fun theTvDensitySettingUsesFixedWidthsAtEveryLevel() {
+        assertEquals(listOf(7, 6, 5, 4, 4), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.POSTER, it) })
         assertEquals(listOf(6, 5, 4, 4, 3), (1..5).map { columns(FormFactor.TV, 960.dp, 826.dp, CardShape.WIDE, it) })
     }
 

@@ -17,6 +17,25 @@ import kotlin.test.assertTrue
 /** Settings → Appearance. */
 class AppearancePageTest {
     @Test
+    fun homeAndLibrarySlidersPersistIndependently() = runTest {
+        val fixture = settingsFixture(SettingsPlatform(os = "Android", isTv = true, formFactor = FormFactor.TV))
+        val page = fixture.page(SettingsPageId.APPEARANCE)
+        runCurrent()
+        assertTrue(page.has(Appearance.HOME_DENSITY))
+        page.store.setSlider(Appearance.HOME_DENSITY, 5.0)
+        runCurrent()
+        assertEquals(5, fixture.data.deviceSettings.value(AppSettings.homeDensity))
+        assertEquals(2, fixture.data.deviceSettings.value(AppSettings.libraryDensity))
+        page.store.setSlider(Appearance.LIBRARY_DENSITY, 1.0)
+        runCurrent()
+        assertEquals(5, fixture.data.deviceSettings.value(AppSettings.homeDensity))
+        assertEquals(1, fixture.data.deviceSettings.value(AppSettings.libraryDensity))
+        val appearance = com.edde746.plezy.presentation.theme.AppearanceSettings.read(fixture.data.deviceSettings)
+        assertEquals(5, appearance.homeDensity)
+        assertEquals(1, appearance.libraryDensity)
+    }
+
+    @Test
     fun rendersEveryGroupAndNothingThatMovedAway() = runTest {
         val page = settingsFixture().page(SettingsPageId.APPEARANCE)
         runCurrent()

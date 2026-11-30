@@ -125,6 +125,7 @@ object AppSettings {
 
     /** Library card density, 1 (most compact) to 5 (most comfortable). */
     val libraryDensity = int("library_density", 2, R_E, LIBRARY_DENSITY_RANGE)
+    val homeDensity = int("home_density", 2, R_E, LIBRARY_DENSITY_RANGE)
 
     /** The gap between grid cards; null while unset ([defaultGridSpacing]). */
     val gridSpacing = AppSetting<GridSpacing?>("grid_spacing", null, GridSpacing.serializer().nullable, policy = R_E)
@@ -505,7 +506,7 @@ object AppSettings {
         listOf(
             enableDebugLogging, crashReporting, startupSection, appLocale, requireProfileSelectionOnOpen, forceTvMode,
             visualEffects, autoCheckUpdatesOnStartup, startInFullscreen, enableDiscordRpc, allowCasting,
-            watchPartyRelayUrl, themeMode, customThemePalette, viewMode, libraryDensity,
+            watchPartyRelayUrl, themeMode, customThemePalette, viewMode, libraryDensity, homeDensity,
             gridSpacing, automotiveUiScale, showHeroSection, tvFullCardLayout, focusGlow, useGlobalHubs,
             showServerNameOnHubs, groupLibrariesByServer, showExploreTab, alwaysKeepSidebarOpen,
             showUnwatchedCount, showWatchedIndicators, showEpisodeNumberOnCards,
@@ -572,7 +573,7 @@ object AppSettings {
         "default_playback_speed" -> PLAYBACK_SPEED_RANGE
         "default_box_fit_mode" -> 0.0..2.0
         "default_video_zoom" -> VIDEO_ZOOM_RANGE
-        "library_density" -> LIBRARY_DENSITY_RANGE.first.toDouble()..LIBRARY_DENSITY_RANGE.last.toDouble()
+        "library_density", "home_density" -> LIBRARY_DENSITY_RANGE.first.toDouble()..LIBRARY_DENSITY_RANGE.last.toDouble()
         "automotive_ui_scale" -> AUTOMOTIVE_UI_SCALE_RANGE
         "remembered_brightness_level" -> -1.0..1.0
         else -> null

@@ -203,6 +203,7 @@ fun MoreFooter(error: String?, onRetry: () -> Unit, modifier: Modifier = Modifie
 fun mediaGridCells(shape: CardShape, appearance: Appearance): GridCells {
     val dimens = LocalPlezyDimens.current
     val density = appearance.libraryDensity
+    if (appearance.tv && shape == CardShape.POSTER) return GridCells.FixedSize(dimens.shelfCardWidth(shape, density))
     return dimens.gridCardMaxWidth(shape, density)?.let(::AtMostCells) ?: GridCells.Adaptive(dimens.gridCardWidth(shape, density))
 }
 
@@ -241,8 +242,9 @@ private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, sh
     val context = LocalPlatformContext.current
     val display = LocalArtworkDisplay.current
     val density = LocalDensity.current.density
+    val aspect = LocalPlezyDimens.current.artworkAspectRatio(shape)
     val cards by rememberUpdatedState(card)
-    LaunchedEffect(grid, shape) {
+    LaunchedEffect(grid, shape, aspect) {
         // The rows ahead's posters asked for, by key, done or not.
         val asked = HashMap<String, Disposable>()
         try {
@@ -254,7 +256,7 @@ private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, sh
                 val sized = cells.firstOrNull { it.contentType == CARD } ?: return@snapshotFlow null
                 val last = cells.last().cell() ?: return@snapshotFlow null
                 // The cards too: a page that loads brings posters to fetch without a move.
-                Shown(last + 1..last + 2 * info.maxSpan, sized.size.width, (sized.size.width / shape.aspectRatio).toInt(), cards)
+                Shown(last + 1..last + 2 * info.maxSpan, sized.size.width, (sized.size.width / aspect).toInt(), cards)
             }.collect { shown ->
                 if (shown == null || shown.width <= 0 || shown.height <= 0) return@collect
                 val ahead = shown.range.mapNotNull { shown.cards(it)?.artwork }.associateBy { it.key }
