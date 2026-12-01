@@ -63,9 +63,13 @@ class VideoPlaybackPageTest {
         runCurrent()
         val id = Pb.AUDIO_PASSTHROUGH_FORMATS
         assertEquals(listOf("ac3", "eac3", "truehd", "dts", "dts-hd"), page.rowOf<SettingChecklistRow>(id).options.map { it.id })
+        assertTrue(page.rowOf<SettingChecklistRow>(id).options.none { it.locked }, "DTS stays editable even when DTS-HD was saved on")
         page.store.setChecked(id, listOf("ac3", "eac3", "dts"))
         runCurrent()
         assertEquals(listOf("ac3", "eac3", "dts"), fixture.data.deviceSettings.value(AppSettings.audioPassthroughFormats))
+        page.store.setChecked(id, listOf("ac3", "eac3"))
+        runCurrent()
+        assertFalse(page.rowOf<SettingChecklistRow>(id).options.single { it.id == "dts" }.checked)
         page.store.setChecked(id, emptyList())
         runCurrent()
         assertTrue(page.rowOf<SettingChecklistRow>(id).options.none { it.checked })

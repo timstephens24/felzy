@@ -110,6 +110,13 @@ class FelzyActivity : ComponentActivity() {
             it.attach()
         }
         playerOrientation = PlayerOrientation(this, plezy.platform.isTelevision).also { plezy.platform.playerOrientation = it }
+        if (plezy.platform.isTelevision && savedInstanceState == null) {
+            showTvLaunchScreen { initializeContent(savedInstanceState) }
+        } else initializeContent(savedInstanceState)
+    }
+
+    private fun initializeContent(savedInstanceState: Bundle?) {
+        val plezy = plezy
         // A fresh launch starts over; a recreated activity goes on with the launch it showed.
         if (savedInstanceState == null) {
             plezy.testLaunch?.close()
@@ -130,6 +137,7 @@ class FelzyActivity : ComponentActivity() {
             }
         }
         this.product = product
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) boot?.onForeground()
         val failure = failed
         // Auto picture-in-picture follows the `auto_pip` setting while the activity lives.
         val autoPip = boot?.graph?.data?.deviceSettings?.observe(AppSettings.autoPip)

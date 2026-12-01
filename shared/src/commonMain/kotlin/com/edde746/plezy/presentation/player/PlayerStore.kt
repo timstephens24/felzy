@@ -357,7 +357,8 @@ class PlayerStore(
      */
     val playbackInfo = PlaybackInfoReader(scope, { memory, uiFps ->
         PlaybackInfo.sections(engineState, info.local, info.transcoding.takeUnless { info.live || info.local }, memory, uiFps, T.locale)
-    })
+    }, memory = { if (config.profile == InputProfile.TV) null else residentMemoryBytes() },
+        intervalMillis = if (config.profile == InputProfile.TV) 1000L else PlaybackInfoReader.POLL_INTERVAL_MS)
 
     /** The zoom a pinch started from, while one lasts; it zooms once it has clearly moved ([onPinch]). */
     private var pinchStart: Double? = null

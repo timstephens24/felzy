@@ -20,10 +20,11 @@ class SplashThemeTest {
     fun `Android 14 TVs keep the branded launch background and system splash icon`() {
         val activity = Robolectric.buildActivity(Activity::class.java).get()
         activity.setTheme(R.style.Theme_Plezy)
-        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground, android.R.attr.windowSplashScreenAnimatedIcon))
+        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground, android.R.attr.windowSplashScreenAnimatedIcon, android.R.attr.windowSplashScreenBehavior))
         try {
             assertEquals(R.drawable.felzy_launch_background, attributes.getResourceId(0, 0))
             assertEquals(R.drawable.splash_icon, attributes.getResourceId(1, 0))
+            assertEquals(1, attributes.getInt(2, 0), "prefer the icon instead of an empty launcher-selected splash")
         } finally { attributes.recycle() }
     }
     private fun mode(stored: ThemeMode, tv: Boolean = false) =

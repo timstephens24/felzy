@@ -630,7 +630,7 @@ private fun BoxScope.PlayerOverlays(
 
     // The playback info's readings come while it shows.
     val info = state.playbackInfo
-    if (info?.visible == true && playbackInfo != null) {
+    if (info?.visible == true && playbackInfo != null && LocalWindowLayout.current.formFactor != FormFactor.TV) {
         val frame by rememberUpdatedState(onPlaybackInfoFrame)
         LaunchedEffect(Unit) { while (true) withFrameNanos { frame(it) } }
     }

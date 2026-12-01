@@ -534,3 +534,52 @@ regression checks passed; focused playback/controls/settings checks cover the
 removed global visibility row. No replacement APK was built or installed by
 the agent. Onn/Homatics speed comparisons and Homatics TrueHD output remain
 hardware follow-ups after installing a genuinely current build.
+
+## Startup, diagnostics cost, seeks and Homatics TrueHD follow-up (2026-12-01)
+
+The user confirmed the current dashboard/native FEL status works on Cube and
+Onn. Onn FEL/audio works; Cube playback without diagnostics was in sync, but
+showing diagnostics increased drops/desync. FEL time/chapter seeks exposed
+transient green/boxed frames. Repeated playback/build cycles degraded Cube
+responsiveness until reboot; memory accumulation is not yet demonstrated.
+
+DTS was locked from the saved DTS-HD state for the lifetime of the open
+checklist. Formats are now individually editable, and unchecked DTS persists
+when DTS-HD is off. mpv's dts-hd transport still includes the DTS core by design.
+
+Android 13+ TV themes request windowSplashScreenBehavior=icon_preferred,
+following developer.android.com/develop/ui/views/launch/splash-screen. Cold TV
+activities draw a real branded frame before constructing the product, rather
+than depending only on the launcher preview/window background. Initialization
+continues after that first traversal and restores foreground state if onStart
+already ran. No artificial minimum splash delay was introduced. Initial app/
+framework initialization before the activity can draw remains platform-owned.
+
+TV diagnostics no longer run a continuous UI frame-clock loop or read /proc
+RSS on the main thread. TV UI and Android native stats sample once per second;
+file/colour/route properties cache for five seconds (including unsupported
+values), live counters/buffer/output format stay live, and Android system RAM
+queries run at most once per five seconds. File loads clear property caches.
+These reduce diagnostic overhead; device verification of drops/sync is pending.
+
+FEL seeks cover the picture before issuing the command, wait for PlaybackRestart
+and a 250ms compositor settling interval, then uncover. Rapid seeks/new loads/
+engine changes cancel stale cover callbacks; final teardown keeps its sticky
+black cover. Ordinary non-FEL seeks are unchanged. This masks reinitialization
+frames, and does not claim a repair to the decoder's transient output itself.
+Actual Cube 10-second/chapter seeks still require testing with this APK.
+
+The Homatics user confirmed manual TrueHD produced audible Dolby Atmos on the
+receiver. Its current manual route logged truehd among the bitstreams; audio
+flinger reported Dolby TrueHD on spdif_b. Automatic mode had excluded it solely
+because the HDMI descriptor omitted TrueHD despite an explicit Android direct
+TrueHD profile and working 192kHz/8ch IEC bitstream transport. Automatic now
+accepts this combination on an active API33+ HDMI TV route. No override is made
+without that direct profile/carrier proof, and Fire API28 behavior/DTS gates are
+unchanged. Route cache v4 invalidates the old incomplete automatic result.
+
+Focused settings, reader/dashboard, native cache/SPDIF and Android launch tests
+passed, including TV no-frame-loop, editable DTS, direct-route TrueHD guards,
+first branded frame before construction, and API34 icon preference. No APK or
+native companion was built/installed; the existing companion needs no refresh.
+Run scripts/build-local-android.ps1 for the next local test APK.

@@ -38,6 +38,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
     private val videoView = SurfaceView(context)
     private val osdView = SurfaceView(context)
     private var stopping = false
+    private var seekCoverGeneration = 0
     private val stopCover = View(context).apply {
         setBackgroundColor(Color.BLACK)
         visibility = GONE
@@ -157,13 +158,36 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
     }
 
     internal fun uncoverForPlayback() {
-        post { if (!stopping) stopCover.visibility = GONE }
+        post { seekCoverGeneration++; if (!stopping) stopCover.visibility = GONE }
+    }
+
+    internal fun coverForSeek(onCovered: () -> Unit) {
+        post {
+            val generation = ++seekCoverGeneration
+            stopCover.visibility = VISIBLE
+            if (!isShown) {
+                if (!stopping) onCovered()
+                return@post
+            }
+            postOnAnimation { postOnAnimation {
+                if (generation == seekCoverGeneration && !stopping) onCovered()
+            } }
+        }
+    }
+
+    internal fun uncoverAfterSeek() {
+        post {
+            val generation = seekCoverGeneration
+            // PlaybackRestart is the BL's first frame; let the FEL core settle before revealing it.
+            postDelayed({ if (generation == seekCoverGeneration && !stopping) stopCover.visibility = GONE }, 250)
+        }
     }
 
     /** Binds [engine], handing it the Surfaces that already exist; the previous engine lets go of them first. */
     fun setEngine(engine: MpvPlayerEngine?) {
         val previous = this.engine
         if (previous === engine) return
+        seekCoverGeneration++
         if (previous != null) {
             previous.bindHost(null)
             if (osdSurfaceReady) previous.detachOsdSurface()

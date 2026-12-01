@@ -178,8 +178,7 @@ internal class VideoPlaybackPage(
                     formats.filter { it.first in selected }.joinToString { it.second }.ifEmpty { T.common.off },
                     T.settings.audioPassthroughFormatsDescription,
                     formats.map { (id, label) ->
-                        val coreRequired = id == "dts" && "dts-hd" in selected
-                        SettingCheckOption(id, label, id in selected || coreRequired, locked = coreRequired)
+                        SettingCheckOption(id, label, id in selected)
                     }, SettingIcon.SURROUND,
                 ) { write(AppSettings.audioPassthroughFormats, it) }
             } else null,

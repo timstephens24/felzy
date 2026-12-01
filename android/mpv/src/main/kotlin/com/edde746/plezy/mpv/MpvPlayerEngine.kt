@@ -43,7 +43,6 @@ import com.edde746.plezy.playback.LoadRequest
 import com.edde746.plezy.playback.PlaybackOptions
 import com.edde746.plezy.playback.PlayerEngine
 import com.edde746.plezy.playback.PlayerEngineListener
-import com.edde746.plezy.playback.STATS_INTERVAL_MS
 import com.edde746.plezy.playback.SubtitleFrame
 import com.edde746.plezy.playback.SubtitleStyle
 import com.edde746.plezy.playback.TrackKind
@@ -460,6 +459,10 @@ class MpvPlayerEngine(
     /** A stats reading waits on the executor: a busy executor gets one, not a backlog. */
     private val statsReadQueued = AtomicBoolean()
     private val nativeFelPlayback = NativeFelPlayback()
+    @Volatile private var felSeekCovered = false
+    private val statsProperties = StatsPropertyCache()
+    private var systemMemory: android.app.ActivityManager.MemoryInfo? = null
+    private var systemMemoryAt = 0L
     private var lastStatsTime = 0L
     private var lastStatsCpu = 0L
 
@@ -508,6 +511,8 @@ class MpvPlayerEngine(
      * refused playback default is only logged.
      */
     private fun loadFile(request: LoadRequest) {
+        felSeekCovered = false
+        statsProperties.reset()
         nativeFelExit = false
         host?.uncoverForPlayback()
         val p = player ?: return
@@ -740,9 +745,18 @@ class MpvPlayerEngine(
     }
 
     override fun seek(seconds: Double, exact: Boolean) {
-        submit("seek") {
-            player?.command("seek", String.format(Locale.ROOT, "%.3f", seconds), if (exact) "absolute+exact" else "absolute+keyframes")
+        if (!seconds.isFinite()) return
+        val seek = {
+            submit("seek") {
+                player?.command("seek", String.format(Locale.ROOT, "%.3f", seconds), if (exact) "absolute+exact" else "absolute+keyframes")
+            }
+            Unit
         }
+        val view = host
+        if (view != null && (nativeFelPlayback.active || felSeekCovered)) {
+            felSeekCovered = true
+            view.coverForSeek(seek)
+        } else seek()
     }
 
     /** Passthrough leaves before any speed but 1 and comes back after 1 ([audio]). */
@@ -888,7 +902,7 @@ class MpvPlayerEngine(
     override fun setAudioDevice(name: String) = Unit
 
     /**
-     * Reads the stats at once and then every [STATS_INTERVAL_MS] while [wanted] ([MpvState.stats]): a [statsClock]
+     * Reads the stats at once and then once a second while [wanted] ([MpvState.stats]): a [statsClock]
      * tick queues each reading on the executor. The display's mode comes from the platform.
      */
     override fun setStatsWanted(wanted: Boolean) {
@@ -898,7 +912,7 @@ class MpvPlayerEngine(
                 // None after the teardown (a call racing release) or without a player.
                 if (player == null) return@submit
                 readStats()
-                statsTick = statsClock.scheduleWithFixedDelay({ queueStatsReading() }, STATS_INTERVAL_MS, STATS_INTERVAL_MS, TimeUnit.MILLISECONDS)
+                statsTick = statsClock.scheduleWithFixedDelay({ queueStatsReading() }, 1000L, 1000L, TimeUnit.MILLISECONDS)
             } else {
                 statsTick?.cancel(false)
                 statsTick = null
@@ -929,10 +943,15 @@ class MpvPlayerEngine(
         lastStatsTime = now
         lastStatsCpu = cpu
         val heap = Runtime.getRuntime()
-        val memory = android.app.ActivityManager.MemoryInfo().also {
-            appContext.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it)
+        if (systemMemory == null || now - systemMemoryAt >= 5_000) {
+            systemMemory = android.app.ActivityManager.MemoryInfo().also {
+                appContext.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it)
+            }
+            systemMemoryAt = now
         }
-        val reading = MpvState.stats(p::getString, p::getDouble, displayMode()).copy(
+        val memory = systemMemory!!
+        statsProperties.begin(now)
+        val reading = MpvState.stats({ statsProperties.text(it, p::getString) }, { statsProperties.number(it, p::getDouble) }, displayMode()).copy(
             dolbyVision = dolbyVisionStats(p), appCpuPercent = percent,
             appHeapBytes = heap.totalMemory() - heap.freeMemory(), appHeapLimitBytes = heap.maxMemory(),
             systemAvailableBytes = memory.availMem, systemTotalBytes = memory.totalMem,
@@ -2082,6 +2101,10 @@ class MpvPlayerEngine(
                     submit("decode stall watch") { watchDecodeStall() }
                 }
                 is MpvEvent.PlaybackRestart -> {
+                    if (felSeekCovered) {
+                        felSeekCovered = false
+                        host?.uncoverAfterSeek()
+                    }
                     var first = false
                     publish { first = playbackRestart() }
                     if (first) events?.invoke("playing")

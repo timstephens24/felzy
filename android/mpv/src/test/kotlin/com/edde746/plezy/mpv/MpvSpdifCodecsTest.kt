@@ -14,6 +14,13 @@ import kotlin.test.assertTrue
  * HDMI sink itself lists DTS.
  */
 class MpvSpdifCodecsTest {
+    @Test fun `TrueHD can use an explicit direct profile with an HDMI bitstream carrier despite incomplete sink descriptors`() {
+        assertTrue(trueHdDirectRouteOverridesSink(34, true, true, true))
+        assertFalse(trueHdDirectRouteOverridesSink(34, false, true, true))
+        assertFalse(trueHdDirectRouteOverridesSink(34, true, false, true))
+        assertFalse(trueHdDirectRouteOverridesSink(34, true, true, false))
+        assertFalse(trueHdDirectRouteOverridesSink(28, true, true, true))
+    }
     @Test
     fun `HD MA MAT and JOC advertisements qualify their corresponding source codecs`() {
         val formats = normalizePassthroughEncodings(setOf(29, AudioFormat.ENCODING_DOLBY_MAT, AudioFormat.ENCODING_E_AC3_JOC))

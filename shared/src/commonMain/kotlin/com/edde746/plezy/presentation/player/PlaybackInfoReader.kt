@@ -26,6 +26,7 @@ class PlaybackInfoReader internal constructor(
     private val scope: CoroutineScope,
     private val read: (memoryBytes: Long?, uiFps: Double?) -> List<InfoSection>,
     private val memory: () -> Long? = ::residentMemoryBytes,
+    private val intervalMillis: Long = POLL_INTERVAL_MS,
 ) {
     private val mutableSections = MutableStateFlow(emptyList<InfoSection>())
 
@@ -58,7 +59,7 @@ class PlaybackInfoReader internal constructor(
                 while (true) {
                     measure()
                     mutableSections.value = read(memory(), uiFps)
-                    delay(POLL_INTERVAL_MS)
+                    delay(intervalMillis)
                 }
             }
         } else {

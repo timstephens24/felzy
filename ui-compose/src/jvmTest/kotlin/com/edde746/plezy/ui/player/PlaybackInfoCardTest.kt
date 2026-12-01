@@ -53,6 +53,15 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class PlaybackInfoCardTest {
+    @Test fun tvDiagnosticsDoNotKeepAFrameClockRunning() = test {
+        var frames = 0
+        player(FormFactor.TV, playbackInfo = MutableStateFlow(remux), onPlaybackInfoFrame = { frames++ }) {
+            testPlayerState(episodes = null).copy(controlsVisible = false, playbackInfo = on)
+        }
+        settle()
+        mainClock.advanceTimeBy(2_000)
+        assertEquals(0, frames, "TV diagnostics update on samples, not a continuous UI frame loop")
+    }
     @Test fun nativeFelDashboardShowsTheReferenceGroupsAndMetadata() = test {
         val t = T.player.info
         val shown = remux.map { section -> when (section.id) {

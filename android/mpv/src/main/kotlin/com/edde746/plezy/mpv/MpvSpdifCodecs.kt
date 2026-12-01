@@ -123,13 +123,16 @@ internal fun mpvSpdifCodecs(
  *   profiles do not list it.
  */
 fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = null): String {
-    val encodings = try {
-        normalizePassthroughEncodings(advertisedEncodings(context))
+    val rawEncodings = try {
+        advertisedEncodings(context)
     } catch (error: Exception) {
         Log.w(TAG, "Audio route capabilities unavailable; mpv will decode instead of bitstreaming", error)
         return ""
     }
+    val encodings = normalizePassthroughEncodings(rawEncodings)
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val directTrueHd = Build.VERSION.SDK_INT >= 33 && AudioFormat.ENCODING_DOLBY_TRUEHD in rawEncodings &&
+        (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val sinks = movieHdmiSinkEncodings(manager)
     val route = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { device ->
         listOf(device.type.toString(), if (Build.VERSION.SDK_INT >= 28) device.address else "", device.encodings.sorted().toString(),
@@ -137,7 +140,7 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
     }.sorted().joinToString("|")
     // A connection or firmware/capability change gets a different record. The raw INFO arrays are cheap;
     // the transport probes below involve AudioTrack and must not repeat during every settings redraw.
-    val signature = "v3|${Build.FINGERPRINT}|$route|${encodings.sorted()}|${sinks.map { it.sorted() }}|${allowedFormats?.sorted()}"
+    val signature = "v4|${Build.FINGERPRINT}|$route|${encodings.sorted()}|$directTrueHd|${sinks.map { it.sorted() }}|${allowedFormats?.sorted()}"
     val key = java.security.MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
         .joinToString("") { "%02x".format(it) }
     val cache = context.getSharedPreferences("felzy_audio_routes", Context.MODE_PRIVATE)
@@ -149,14 +152,18 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
     val shapeProbed = HashMap<MpvIecShape, Boolean>(3)
     val rawProbed = HashMap<Int, Boolean>(3)
     val activeAudio = if (Build.VERSION.SDK_INT >= 33) manager.getAudioDevicesForAttributes(movieAudioAttributes()) else emptyList()
-    val manualHdmi = allowedFormats != null && manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isHdmiOutputType(it.type) } &&
+    val hdmiRoute = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isHdmiOutputType(it.type) } &&
         (activeAudio.isEmpty() || activeAudio.any { isHdmiOutputType(it.type) })
+    val manualHdmi = allowedFormats != null && hdmiRoute
     Log.i(TAG, "Audio route: device=${encodings.sorted()} HDMI=${sinks.map { it.sorted() }} mode=${if (allowedFormats == null) "automatic" else "manual"} selected=$allowedFormats")
     val codecs = mpvSpdifCodecs(
         { encoding -> encoding in encodings || manualHdmi },
         { shape -> shapeProbed.getOrPut(shape) { routeTakesIecShape(context, shape) } },
         { encoding -> rawProbed.getOrPut(encoding) { supportsMpvRawTrack(context, encoding) } },
-        { encoding -> manualHdmi || sinkDecodesEncoding(encoding, sinks) },
+        { encoding -> manualHdmi || sinkDecodesEncoding(encoding, sinks) ||
+            (encoding == AudioFormat.ENCODING_DOLBY_TRUEHD && directTrueHd &&
+                trueHdDirectRouteOverridesSink(Build.VERSION.SDK_INT, hdmiRoute, directTrueHd,
+                    shapeProbed.getOrPut(MpvIecShape.SURROUND_192K) { routeTakesIecShape(context, MpvIecShape.SURROUND_192K) })) },
         allowedFormats,
     )
     Log.i(TAG, "Audio transport probes: IEC=$shapeProbed raw=$rawProbed result=$codecs")
@@ -171,6 +178,10 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
     }
     return codecs
 }
+
+/** Some eARC TVs omit TrueHD in their HDMI descriptor while Android exposes its direct profile and MAT carrier. */
+internal fun trueHdDirectRouteOverridesSink(sdk: Int, hdmi: Boolean, directTrueHd: Boolean, iecBitstream: Boolean): Boolean =
+    sdk >= 33 && hdmi && directTrueHd && iecBitstream
 
 /** A described HDMI sink must support the particular codec, including the HD extension. */
 internal fun sinkDecodesEncoding(encoding: Int, sinks: List<IntArray>): Boolean {
