@@ -1,0 +1,67 @@
+name: Experimental mpv FEL native library
+
+# Native dependency only. No APK, tag, release, or stable-branch change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths:
+      - 'native/fel/*.c'
+      - 'native/fel/*.cpp'
+      - 'native/fel/*.h'
+      - 'native/fel/*.patch'
+      - 'native/fel/build-aar.sh'
+      - 'native/fel/licenses/**'
+      - 'android/mpv/src/main/cpp/**'
+      - '.github/workflows/mpv-native-fel.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mpv-native-fel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: felzy
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: edde746/mpv-build
+          ref: b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
+          path: native-build
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned native toolchain
+        working-directory: native-build
+        run: bash platforms/android/include/download-sdk.sh
+      - name: Fetch and patch pinned dependencies
+        working-directory: native-build
+        run: bash platforms/android/download.sh
+      - name: Build ARMv7 FEL dependency and run native tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash felzy/native/fel/build-aar.sh "$GITHUB_WORKSPACE/native-build"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mpv-android-fel-experimental
+          path: |
+            native-build/dist/release/mpv-android-fel.aar*
+            native-build/dist/release/*-symbols.zip
+            native-build/dist/release/*-source.txt
+            native-build/dist/release/inspect-mp4
+            native-build/dist/release/mov-fel-test
+            native-build/dist/release/fel-lifetime-test
+            native-build/dist/fel-companion/libfelzy_dvfel.so
+            native-build/dist/fel-companion/libfelzy_mpv_control.so
+          if-no-files-found: error
