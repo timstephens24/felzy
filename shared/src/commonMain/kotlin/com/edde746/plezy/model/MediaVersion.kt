@@ -71,6 +71,12 @@ data class MediaVersion(
     private val codecPart get() = (videoCodec ?: "").lowercase()
 
     companion object {
+        /** Prefer resolution, then bitrate and file size. Ignore unavailable versions; ties keep server order. */
+        fun highestQualityIndex(versions: List<MediaVersion>): Int? = versions.indices
+            .filter { versions[it].isPlayable }
+            .maxWithOrNull(compareBy<Int> { versions[it].resolutionHeight ?: 0 }
+                .thenBy { versions[it].bitrate ?: 0 }.thenBy { versions[it].sizeBytes ?: 0 })
+
         /**
          * The index of the version best matching any of [acceptedSignatures]. Tiers apply across every accepted signature
          * before the next: exact signature, then resolution and codec, then resolution. Within a tier the accepted set's

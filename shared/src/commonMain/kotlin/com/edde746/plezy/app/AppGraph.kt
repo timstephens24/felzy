@@ -317,7 +317,10 @@ class AppGraph internal constructor(
 
         override fun setSubtitleSearchLanguage(language: String) = save(AppSettings.subtitleSearchLanguage, language)
 
-        override fun setShowPlaybackInfo(enabled: Boolean) = save(AppSettings.showPlaybackInfo, enabled)
+        override fun setShowPlaybackInfo(enabled: Boolean) {
+            if (enabled) save(AppSettings.autoHidePlaybackInfo, false)
+            save(AppSettings.showPlaybackInfo, enabled)
+        }
 
         override fun setAmbientLighting(enabled: Boolean) = save(AppSettings.ambientLighting, enabled)
 

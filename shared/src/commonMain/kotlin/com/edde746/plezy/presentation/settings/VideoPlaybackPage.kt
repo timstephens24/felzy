@@ -167,6 +167,10 @@ internal class VideoPlaybackPage(
         return listOfNotNull(
             if (facts.supportsAudioPassthrough) passthroughRow(rows, facts) else null,
             if (facts.android && facts.supportsAudioPassthrough) {
+                rows.toggle("automatic_audio_passthrough", AppSettings.automaticAudioPassthrough,
+                    T.settings.automaticAudioPassthrough, T.settings.automaticAudioPassthroughDescription, SettingIcon.SURROUND)
+            } else null,
+            if (facts.android && facts.supportsAudioPassthrough && !value(AppSettings.automaticAudioPassthrough)) {
                 val selected = value(AppSettings.audioPassthroughFormats)
                 val formats = listOf("ac3" to "AC3", "eac3" to "E-AC3", "truehd" to "TrueHD", "dts" to "DTS", "dts-hd" to "DTS-HD")
                 rows.checklist(
@@ -402,7 +406,7 @@ internal class VideoPlaybackPage(
             AppSettings.enableHardwareDecoding, AppSettings.autoPip,
             AppSettings.matchContentFrameRate, AppSettings.matchContentResolution, AppSettings.matchRefreshRate, AppSettings.matchDynamicRange,
             AppSettings.displaySwitchDelay, AppSettings.enableHdr, AppSettings.hdrToneMapping, AppSettings.disableDolbyVision,
-            AppSettings.dvConversionMode, AppSettings.hdrSdrConversion, AppSettings.deinterlaceMode, AppSettings.audioPassthrough, AppSettings.audioPassthroughFormats,
+            AppSettings.dvConversionMode, AppSettings.hdrSdrConversion, AppSettings.deinterlaceMode, AppSettings.audioPassthrough, AppSettings.audioPassthroughFormats, AppSettings.automaticAudioPassthrough,
             AppSettings.audioNormalization, AppSettings.audioChannelLimit, AppSettings.downmixCenterBoost, AppSettings.audioDownmixNormalize,
             AppSettings.maxVolume, AppSettings.defaultQualityPreset, AppSettings.cellularQualityPreset, AppSettings.directPlayCoveredQuality,
             AppSettings.refusedVideoCodecs, AppSettings.musicQualityPreset, AppSettings.seekTimeSmall, AppSettings.seekTimeLarge,

@@ -62,9 +62,9 @@ class StartupChoicesTest {
     }
 
     @Test
-    fun theSavedDefaultIsNotExplicitSoADownloadOutranksIt() {
+    fun wifiAndEthernetStartAtOriginalWithoutAnExplicitCap() {
         val choice = startup()
-        assertEquals(TranscodeQualityPreset.P720_2MBPS, choice.preset)
+        assertEquals(TranscodeQualityPreset.ORIGINAL, choice.preset)
         assertTrue(choice.downloadOutranksQuality)
     }
 
@@ -79,8 +79,8 @@ class StartupChoicesTest {
     }
 
     @Test
-    fun liveTvHonoursTheSavedDefaultWhateverTheServerReports() {
-        assertEquals(TranscodeQualityPreset.P720_2MBPS, startup(live = true, serverSupportsTranscoding = false).preset)
+    fun liveTvUsesOriginalOnWifiAndEthernet() {
+        assertEquals(TranscodeQualityPreset.ORIGINAL, startup(live = true, serverSupportsTranscoding = false).preset)
     }
 
     @Test

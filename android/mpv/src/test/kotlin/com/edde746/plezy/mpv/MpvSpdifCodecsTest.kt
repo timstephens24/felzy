@@ -15,6 +15,23 @@ import kotlin.test.assertTrue
  */
 class MpvSpdifCodecsTest {
     @Test
+    fun `a Dolby only TV never receives DTS or TrueHD`() {
+        val sink = listOf(intArrayOf(AudioFormat.ENCODING_AC3, AudioFormat.ENCODING_E_AC3))
+        assertTrue(sinkDecodesEncoding(AudioFormat.ENCODING_E_AC3, sink))
+        assertFalse(sinkDecodesEncoding(AudioFormat.ENCODING_DOLBY_TRUEHD, sink))
+        assertFalse(sinkDecodesEncoding(AudioFormat.ENCODING_DTS_HD, sink))
+        assertFalse(sinkDecodesEncoding(AudioFormat.ENCODING_DTS, sink))
+    }
+
+    @Test
+    fun `core DTS support does not authorize DTS HD and MAT authorizes TrueHD`() {
+        val sink = listOf(intArrayOf(AudioFormat.ENCODING_DTS, AudioFormat.ENCODING_DOLBY_MAT))
+        assertTrue(sinkDecodesEncoding(AudioFormat.ENCODING_DTS, sink))
+        assertFalse(sinkDecodesEncoding(AudioFormat.ENCODING_DTS_HD, sink))
+        assertTrue(sinkDecodesEncoding(AudioFormat.ENCODING_DOLBY_TRUEHD, sink))
+    }
+
+    @Test
     fun `user restrictions keep DTS core when DTS HD is disabled`() {
         assertEquals("ac3,eac3,dts", mpvSpdifCodecs({ true }, { true }, allowedFormats = setOf("ac3", "eac3", "dts")))
         assertEquals("", mpvSpdifCodecs({ true }, { true }, allowedFormats = emptySet()))

@@ -106,8 +106,8 @@ class MediaGridPrefetchTest {
     }
 
     @Test
-    fun `TV prefetches only one row beyond the visible posters`() = runComposeUiTest {
-        checkPrefetchRows(Appearance.of(AppearanceSettings(), FormFactor.TV, supporterUnlocked = false), 1)
+    fun `TV requests only the visible posters without speculative rows`() = runComposeUiTest {
+        checkPrefetchRows(Appearance.of(AppearanceSettings(), FormFactor.TV, supporterUnlocked = false), 0)
     }
 
     private fun ComposeUiTest.checkPrefetchRows(appearance: Appearance, rows: Int) {

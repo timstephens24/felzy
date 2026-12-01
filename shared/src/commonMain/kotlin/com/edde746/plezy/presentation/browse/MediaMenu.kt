@@ -22,7 +22,6 @@ import com.edde746.plezy.playback.session.PlayRequest
 import com.edde746.plezy.presentation.detail.linkForItem
 import com.edde746.plezy.presentation.detail.serverItemLink
 import com.edde746.plezy.presentation.navigation.PlezyNavigator
-import com.edde746.plezy.presentation.player.PlayerStates
 import com.edde746.plezy.profiles.Profile
 import com.edde746.plezy.servers.DeleteImpact
 import com.edde746.plezy.servers.DeleteImpactUnverifiedReason
@@ -587,10 +586,10 @@ class MediaMenu(
     }
 
     private suspend fun playVersion(item: MediaItem) {
-        val serverId = serverIdOf(item.serverId)
         val client = clientOf(item.serverId)
         val versions = item.mediaVersions?.takeIf { it.isNotEmpty() }
             ?: whileBusy { client.fetchItem(item.id)?.mediaVersions }.orEmpty()
+        if (versions.size < 2) return
         val saved = if (versions.size > 1) savedVersion?.invoke(item.copy(mediaVersions = versions)) ?: 0 else 0
         val index = if (versions.size > 1) {
             val options = versions.mapIndexed { index, version -> MenuOption(version.displayLabel, selected = index == saved) }
@@ -598,15 +597,7 @@ class MediaMenu(
         } else {
             0
         }
-        val picked = if (isOnline(serverId) && client.capabilities.videoTranscoding) {
-            val version = versions.getOrNull(index)
-            val rows = PlayerStates.offeredQualities(version?.bitrate, version?.resolutionHeight, quality)
-            val options = rows.map { MenuOption(it.label, selected = it.selected) }
-            rows[ask<Int>(MenuPrompt.Options(T.videoControls.qualityColumnHeader, options)) ?: return].preset
-        } else {
-            null
-        }
-        playVersion(item, versions, index, picked)
+        playVersion(item, versions, index, null)
     }
 
     /**

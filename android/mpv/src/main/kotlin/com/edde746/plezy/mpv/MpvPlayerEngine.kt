@@ -459,6 +459,8 @@ class MpvPlayerEngine(
 
     /** A stats reading waits on the executor: a busy executor gets one, not a backlog. */
     private val statsReadQueued = AtomicBoolean()
+    private var lastStatsTime = 0L
+    private var lastStatsCpu = 0L
 
     /** The [statsClock] tick while a file is loaded ([watchDecodeStall]); written on the executor. */
     @Volatile private var stallTick: ScheduledFuture<*>? = null
@@ -919,7 +921,20 @@ class MpvPlayerEngine(
      */
     private fun readStats() {
         val p = player ?: return
-        val reading = MpvState.stats(p::getString, p::getDouble, displayMode()).copy(dolbyVision = dolbyVisionStats(p))
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cpu = android.os.Process.getElapsedCpuTime()
+        val percent = if (lastStatsTime > 0 && now > lastStatsTime) 100.0 * (cpu - lastStatsCpu) / (now - lastStatsTime) else null
+        lastStatsTime = now
+        lastStatsCpu = cpu
+        val heap = Runtime.getRuntime()
+        val memory = android.app.ActivityManager.MemoryInfo().also {
+            appContext.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it)
+        }
+        val reading = MpvState.stats(p::getString, p::getDouble, displayMode()).copy(
+            dolbyVision = dolbyVisionStats(p), appCpuPercent = percent,
+            appHeapBytes = heap.totalMemory() - heap.freeMemory(), appHeapLimitBytes = heap.maxMemory(),
+            systemAvailableBytes = memory.availMem, systemTotalBytes = memory.totalMem,
+        )
         publish { stats(reading) }
     }
 

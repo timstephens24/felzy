@@ -59,17 +59,18 @@ internal class ProcessNetwork(context: Context, private val boots: () -> List<Ap
 
     /** [boot] was just built: it learns the network as it is. */
     fun tell(boot: AppBootstrap) {
-        boot.onNetworkChanged(state.online, state.metered)
+        boot.onNetworkChanged(state.online, state.metered, state.cellularOnly)
     }
 
     private fun report(state: NetworkState) {
         if (state == this.state) return
         this.state = state
-        boots().forEach { it.onNetworkChanged(state.online, state.metered) }
+        boots().forEach { it.onNetworkChanged(state.online, state.metered, state.cellularOnly) }
     }
 
     private fun NetworkCapabilities.state() = NetworkState(
         online = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        cellularOnly = cellularOnly(link(), if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) others() else emptyList()),
         metered = metered(link(), if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) others() else emptyList()),
     )
 
@@ -108,4 +109,13 @@ internal fun metered(default: NetworkLink, others: List<NetworkLink>): Boolean {
     if (vpn !in default.transports) return true
     val under = others.filter { vpn !in it.transports && it.transports.any { t -> t in default.transports } }
     return under.isEmpty() || under.any { !it.unmetered }
+}
+
+/** Wi-Fi and Ethernet always use original quality, independently of download metering. */
+internal fun cellularOnly(default: NetworkLink, others: List<NetworkLink>): Boolean {
+    fun NetworkLink.local() = NetworkCapabilities.TRANSPORT_WIFI in transports || NetworkCapabilities.TRANSPORT_ETHERNET in transports
+    if (default.local()) return false
+    if (NetworkCapabilities.TRANSPORT_VPN !in default.transports) return true
+    val underlying = others.filter { NetworkCapabilities.TRANSPORT_VPN !in it.transports && it.transports.any { type -> type in default.transports } }
+    return underlying.none { it.local() }
 }

@@ -6,7 +6,6 @@ import com.edde746.plezy.model.MediaItem
 import com.edde746.plezy.model.MediaKind
 import com.edde746.plezy.model.MediaPlaylist
 import com.edde746.plezy.presentation.detail.serverItemLink
-import com.edde746.plezy.presentation.player.PlayerStates
 import com.edde746.plezy.profiles.PlexHomeProfile
 import com.edde746.plezy.profiles.Profile
 import com.edde746.plezy.strings.T
@@ -172,7 +171,7 @@ private val musicRowEntries = mapOf(RowAction.PLAY to "music_play", RowAction.IN
  * A single item's entries, in order: [provided] music actions; Play from beginning, Mark as Watched / Unwatched
  * (Played / Unplayed for music), Rate, watchlist, Remove from Continue Watching; Go to series, View details, Shuffle
  * Play, Play trailer (only with [trailer]: the detail screen passes it); downloads, Add to… (a submenu of Playlist and
- * Collection where both may be added to), Remove from collection; Play Version (a submenu of the versions and qualities
+ * Collection where both may be added to), Remove from collection; Play Version (a submenu of the versions
  * where the item's versions are known: [playVersionChoices]), Play in External Player, File Info, Show link; metadata
  * edits; Delete from server. The entries of the buttons in [onRow] are left out: the detail's row shows them. Its
  * watched toggle does one of the two (Mark as Unwatched once the item is watched, else Mark as Watched): a partly
@@ -237,7 +236,7 @@ internal fun itemMenuEntries(
         if (place.collectionId != null && canManageCollections) {
             add(MenuEntry(REMOVE_FROM_COLLECTION, T.collections.removeFromCollection, MenuIcon.REMOVE))
         }
-        if (movieOrEpisode && (hasVersionChoice || gates.canTranscode) && gates.serverOnline && RowAction.VERSIONS !in onRow) {
+        if (movieOrEpisode && hasVersionChoice && gates.serverOnline && RowAction.VERSIONS !in onRow) {
             add(MenuEntry(PLAY_VERSION, menu.playVersion, MenuIcon.VIDEO_FILE, children = playVersionChoices(item, gates)))
         }
         if (gates.externalPlayers && movieOrEpisode) add(MenuEntry(PLAY_EXTERNAL, T.externalPlayer.playInExternalPlayer, MenuIcon.OPEN_IN_NEW))
@@ -248,30 +247,11 @@ internal fun itemMenuEntries(
     }
 }
 
-/**
- * Play Version's submenu, as its prompts ask the choice: with several versions each version (`play_version_<v>`), a
- * submenu of the qualities where the server transcodes (`play_version_<v>_<preset>`, [PlayerStates.offeredQualities]); with
- * one version its qualities; [gates]' version checked, and its quality under every version (the quality is the app's,
- * whichever version plays). Empty while the item's versions aren't known: the entry fetches and asks them.
- */
-private fun playVersionChoices(item: MediaItem, gates: MenuGates): List<MenuEntry> {
-    val versions = item.mediaVersions.orEmpty()
-    fun qualities(index: Int): List<MenuEntry> = if (!gates.canTranscode) {
-        emptyList()
-    } else {
-        val version = versions[index]
-        PlayerStates.offeredQualities(version.bitrate, version.resolutionHeight, gates.quality).map { row ->
-            MenuEntry("${PLAY_VERSION}_${index}_${row.preset.name}", row.label, icon = null, selected = row.selected)
-        }
+/** Versions only; transcoding quality is chosen separately in the player's options. */
+private fun playVersionChoices(item: MediaItem, gates: MenuGates): List<MenuEntry> =
+    item.mediaVersions.orEmpty().takeIf { it.size > 1 }.orEmpty().mapIndexed { index, version ->
+        MenuEntry("${PLAY_VERSION}_$index", version.displayLabel, icon = null, selected = index == gates.version)
     }
-    return when (versions.size) {
-        0 -> emptyList()
-        1 -> qualities(0)
-        else -> versions.mapIndexed { index, version ->
-            MenuEntry("${PLAY_VERSION}_$index", version.displayLabel, icon = null, children = qualities(index), selected = index == gates.version)
-        }
-    }
-}
 
 /** The version and quality (null: the original) a Play Version submenu entry's [id] picks; null for any other id. */
 internal fun playVersionChoice(id: String): Pair<Int, TranscodeQualityPreset?>? {

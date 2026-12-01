@@ -191,11 +191,10 @@ confirmed 2,441 paired base/enhancement frames, zero missing EL/CRC and zero
 wait timeouts. After stop, active/provider/queued/on-display counts were zero.
 The receiver reported Dolby Atmos with the TrueHD/MAT HDMI bypass output.
 A second track used DTS-HD bypass (IEC61937, 192 kHz, eight-channel carrier),
-and the receiver reported DTS:X MSTR. DTS listening sync remains unconfirmed.
+and the receiver reported DTS:X MSTR. The user confirmed DTS audio sync.
 
 The ARMv7 companion and local APK built successfully; backend/SPDIF unit tests,
 mock bridge tests, and two directly invoked on-device instrumentation tests
 passed. The Gradle connected-test wrapper reported failure despite passing test
 XML; the direct instrumentation run returned OK (2 tests). Fire routing is
-preserved and unit-tested, but this Onn build has not been retested on Fire
-hardware. No release was published.
+preserved and unit-tested, and the user subsequently confirmed Fire Cube playback still works. No release was published.

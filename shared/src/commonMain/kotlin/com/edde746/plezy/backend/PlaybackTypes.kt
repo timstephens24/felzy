@@ -52,6 +52,7 @@ enum class TranscodeQualityPreset(val videoBitrateKbps: Int?, val videoResolutio
             generalDefault: TranscodeQualityPreset,
         ): TranscodeQualityPreset = when {
             !serverSupportsTranscoding -> ORIGINAL
+            !onCellularOnly -> ORIGINAL
             onCellularOnly && cellularDefault != null -> cellularDefault
             else -> generalDefault
         }

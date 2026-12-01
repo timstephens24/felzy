@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.image.LocalArtworkDisplay
+import com.edde746.plezy.ui.image.LocalArtworkLoadingAllowed
 import com.edde746.plezy.ui.image.prefetchImage
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalAppearance
@@ -57,6 +59,7 @@ import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.PlezyDimens
 import coil3.request.Disposable
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -96,6 +99,19 @@ fun MediaGrid(
     header: LazyGridScope.() -> Unit = {},
 ) {
     val dimens = LocalPlezyDimens.current
+    var artworkReady by remember(state) { mutableStateOf(true) }
+    LaunchedEffect(state, appearance.tv) {
+        if (!appearance.tv) return@LaunchedEffect
+        snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
+            .drop(1)
+            .collectLatest { (moving, _, _) ->
+                artworkReady = false
+                if (!moving) {
+                    delay(1_000)
+                    artworkReady = true
+                }
+            }
+    }
     // A plain state set only when the count changes: the items read it, and a read of layoutInfo (or a state derived
     // from it) would schedule every card's composition on each frame the grid scrolls.
     var columns by remember(state) { mutableIntStateOf(1) }
@@ -107,7 +123,10 @@ fun MediaGrid(
     val reachDp = with(LocalDensity.current) { reach.toDp() }
     val gutter = with(LocalDensity.current) { dimens.gutter.toPx() }
     val direction = LocalLayoutDirection.current
-    CompositionLocalProvider(LocalBringIntoViewSpec provides if (motion != null) StaysPut else platformScroll) {
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides if (motion != null) StaysPut else platformScroll,
+        LocalArtworkLoadingAllowed provides artworkReady,
+    ) {
         LazyVerticalGrid(
             columns = if (list) GridCells.Fixed(1) else mediaGridCells(shape, appearance),
             state = state,
@@ -176,7 +195,8 @@ fun MediaGrid(
             }.collect { if (it) nearEnd() }
         }
     }
-    if (!list) PrefetchPosters(state, card, shape, rowsAhead = if (appearance.tv) 1 else 2)
+    // TV loads only artwork actually on screen; pointer devices retain speculative prefetch.
+    if (!list && !appearance.tv) PrefetchPosters(state, card, shape, rowsAhead = 2)
 }
 
 /** Under a paged grid: the loading indicator while its next page comes, or why it failed ([error]) with Retry. */

@@ -73,6 +73,10 @@ import com.edde746.plezy.ui.adaptive.largeFontScale
 import com.edde746.plezy.ui.focus.focusRing
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.image.RemoteImage
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.contentDirection
@@ -222,12 +226,21 @@ fun PosterCard(
 @Composable
 fun CardArtwork(item: MediaCardUi, modifier: Modifier, shape: Shape = MaterialTheme.shapes.medium, clip: Boolean = true) {
     val fill = PlezyColors.SurfaceHigh
+    val tv = LocalAppearance.current.tv
+    val window = LocalWindowInfo.current.containerSize
+    var inView by remember(item.id, tv) { mutableStateOf(!tv) }
+    val visibility = if (!tv) Modifier else Modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        inView = bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.bottom > 0 &&
+            bounds.left < window.width && bounds.top < window.height
+    }
     // The fill is the image's blank: under an opaque poster it would be drawn for nothing on every frame.
-    Box(if (clip) modifier.clip(shape) else modifier) {
+    Box((if (clip) modifier.clip(shape) else modifier).then(visibility)) {
         val primary = item.primaryArtwork
         val retry = item.retryArtwork
         RemoteImage(
             artwork = primary,
+            loadAllowed = inView,
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
             blank = fill,

@@ -68,7 +68,7 @@ internal object PlaybackInfo {
             section(InfoSectionId.AUDIO, info.audio, audio(state, locale)),
             section(InfoSectionId.SUBTITLES, info.subtitles, subtitles(state, locale)),
             section(InfoSectionId.PERFORMANCE, info.performance, performance(state.stats, uiFps)),
-            section(InfoSectionId.APP, info.app, app(transcoding, memoryBytes)),
+            section(InfoSectionId.APP, info.app, app(state.stats, transcoding, memoryBytes)),
             section(InfoSectionId.BUFFER, info.buffer, buffer(state, local)),
         )
     }
@@ -179,11 +179,14 @@ internal object PlaybackInfo {
         }
     }
 
-    private fun app(transcoding: Boolean?, memoryBytes: Long?): List<InfoRow> {
+    private fun app(stats: PlaybackStats?, transcoding: Boolean?, memoryBytes: Long?): List<InfoRow> {
         val info = T.player.info
         return listOfNotNull(
             transcoding?.let { InfoRow(info.playMethod, if (it) T.fileInfo.transcoding else T.fileInfo.directPlay) },
             memoryBytes?.let { InfoRow(info.memory, formatByteSize(it)) },
+            stats?.appCpuPercent?.let { InfoRow(info.appCpu, info.percent(PlayerText.decimal(it, 1, 1))) },
+            stats?.appHeapBytes?.let { used -> InfoRow(info.appHeap, listOfNotNull(formatByteSize(used), stats.appHeapLimitBytes?.let { formatByteSize(it) }).joinToString(" / ")) },
+            stats?.systemAvailableBytes?.let { free -> InfoRow(info.systemRam, listOfNotNull(formatByteSize(free), stats.systemTotalBytes?.let { formatByteSize(it) }).joinToString(" / ")) },
         )
     }
 

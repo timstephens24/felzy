@@ -129,23 +129,56 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
         Log.w(TAG, "Audio route capabilities unavailable; mpv will decode instead of bitstreaming", error)
         return ""
     }
+    val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val sinks = movieHdmiSinkEncodings(manager)
+    val route = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { device ->
+        listOf(device.type.toString(), if (Build.VERSION.SDK_INT >= 28) device.address else "", device.encodings.sorted().toString(),
+            device.sampleRates.sorted().toString(), device.channelCounts.sorted().toString()).joinToString(":")
+    }.sorted().joinToString("|")
+    // A connection or firmware/capability change gets a different record. The raw INFO arrays are cheap;
+    // the transport probes below involve AudioTrack and must not repeat during every settings redraw.
+    val signature = "v2|${Build.FINGERPRINT}|$route|${encodings.sorted()}|${sinks.map { it.sorted() }}|${allowedFormats?.sorted()}"
+    val key = java.security.MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    val cache = context.getSharedPreferences("felzy_audio_routes", Context.MODE_PRIVATE)
+    cache.getString(key, null)?.let {
+        Log.i(TAG, "Remembered audio route: $it")
+        return it
+    }
     // Every probe costs real route calls and may be shared by more than one codec, so probe once.
     val shapeProbed = HashMap<MpvIecShape, Boolean>(3)
     val rawProbed = HashMap<Int, Boolean>(3)
-    val sinkDecodesDts by lazy { hdmiSinkDecodesDts(context) }
     val codecs = mpvSpdifCodecs(
         { it in encodings },
         { shape -> shapeProbed.getOrPut(shape) { routeTakesIecShape(context, shape) } },
         { encoding -> rawProbed.getOrPut(encoding) { supportsMpvRawTrack(context, encoding) } },
-        { encoding -> !isDtsEncoding(encoding) || sinkDecodesDts },
+        { encoding -> sinkDecodesEncoding(encoding, sinks) },
         allowedFormats,
     )
     if (codecs.isEmpty()) {
         Log.i(TAG, "Route takes no passthrough track mpv can fill; mpv will decode instead of bitstreaming")
     } else {
         Log.i(TAG, "mpv will bitstream: $codecs")
+        // Do not remember an empty/transient route during HDMI renegotiation.
+        val editor = cache.edit()
+        if (cache.all.size >= 12) editor.clear()
+        editor.putString(key, codecs).apply()
     }
     return codecs
+}
+
+/** A described HDMI sink must support the particular codec, including the HD extension. */
+internal fun sinkDecodesEncoding(encoding: Int, sinks: List<IntArray>): Boolean {
+    if (sinks.isEmpty() || sinks.any { values -> values.none { !isPcmEncoding(it) && it != AudioFormat.ENCODING_IEC61937 } }) return true
+    return sinks.any { values -> values.any { value ->
+        when (encoding) {
+            AudioFormat.ENCODING_DTS -> isDtsSinkEncoding(value)
+            AudioFormat.ENCODING_DTS_HD -> value in setOf(AudioFormat.ENCODING_DTS_HD, ENCODING_DTS_HD_MA, ENCODING_DTS_UHD_P1, ENCODING_DTS_UHD_P2)
+            AudioFormat.ENCODING_DOLBY_TRUEHD -> value == encoding || value == AudioFormat.ENCODING_DOLBY_MAT
+            AudioFormat.ENCODING_E_AC3 -> value == encoding || value == AudioFormat.ENCODING_E_AC3_JOC
+            else -> value == encoding
+        }
+    } }
 }
 
 /** Encodings an Amazon or Xiaomi device's `external_surround_sound_enabled` setting vouches for. */

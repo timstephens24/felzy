@@ -81,9 +81,11 @@ class AppBootstrap private constructor(
      * The device's network changed ([AppGraph.network]): [online] when some network is up, [metered] when it costs per
      * byte. The idle connections close, since they went out on the old network.
      */
-    fun onNetworkChanged(online: Boolean, metered: Boolean) {
+    fun onNetworkChanged(online: Boolean, metered: Boolean) = onNetworkChanged(online, metered, metered)
+
+    fun onNetworkChanged(online: Boolean, metered: Boolean, cellularOnly: Boolean) {
         graph.http.closeIdleConnections()
-        graph.setNetwork(NetworkState(online, metered))
+        graph.setNetwork(NetworkState(online, metered, cellularOnly))
     }
 
     /** Closes the graph (its HTTP client and database). */

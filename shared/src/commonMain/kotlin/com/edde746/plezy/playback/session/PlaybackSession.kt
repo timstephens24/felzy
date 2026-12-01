@@ -1992,12 +1992,18 @@ class PlaybackSession(
                 generalDefault = env.settings.value(AppSettings.defaultQualityPreset),
             )
             val shuffleFromStart = found.shuffleActive && env.settings.value(AppSettings.shuffleStartsFromBeginning)
+            val versions = if (!found.metered && !request.offline && !request.strictMediaSelection && !request.roomStart && backend != null) {
+                com.edde746.plezy.model.resolveMediaVersions(item, backend)
+            } else item.mediaVersions.orEmpty()
+            val best = if (!found.metered && !request.offline && !request.strictMediaSelection && !request.roomStart) {
+                com.edde746.plezy.model.MediaVersion.highestQualityIndex(versions)
+            } else null
             val target = Target(
-                item = item,
+                item = if (best != null) item.copy(mediaVersions = versions) else item,
                 backend = backend,
-                mediaIndex = request.mediaIndex,
-                mediaSourceId = request.mediaSourceId,
-                versionSignature = request.preferredVersionSignature,
+                mediaIndex = best ?: request.mediaIndex,
+                mediaSourceId = if (best != null) versions.getOrNull(best)?.id?.takeIf { item.backend != BackendKind.PLEX } else request.mediaSourceId,
+                versionSignature = if (best != null) null else request.preferredVersionSignature,
                 quality = startup.preset,
                 audioStreamId = request.audioStreamId,
                 startPosition = resolveOpenResumePosition(request.startPosition, shuffleFromStart, viewOffsetMs = item.viewOffsetMs),

@@ -19,6 +19,7 @@ import com.edde746.plezy.importer.android
 import com.edde746.plezy.secrets.AndroidSecretStore
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 
 /**
  * The product in this process: the shared core ([AppBootstrap.product]) on the device's database and the Android
@@ -55,7 +56,8 @@ internal class ProductApp(
         // The APK is the same on phones and TVs, and so is its channel.
         boot.graph.followCrashReports(context, boot.crashReports(ReleaseChannel.of(flavor, DevicePlatform.ANDROID)))
     }
-    val root = RootSession(boot.graph, platform, startup)
+    // Database preparation and session construction must not delay the first Compose frame.
+    val root = RootSession(boot.graph, platform, startup, Dispatchers.Default)
 
     init {
         val appContext = context.applicationContext

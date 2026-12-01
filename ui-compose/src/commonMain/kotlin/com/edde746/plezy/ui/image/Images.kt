@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -39,6 +40,9 @@ import com.edde746.plezy.ui.probe.perfImage
 import io.ktor.client.HttpClient
 import coil3.request.Disposable
 import java.io.File
+
+/** Browsing containers pause new artwork requests while remote navigation is moving. */
+val LocalArtworkLoadingAllowed = compositionLocalOf { true }
 
 /**
  * Makes Coil load images as [artworkImageLoader] does: through the app's [http] client, cached without their tokens on
@@ -116,6 +120,7 @@ fun RemoteImage(
     blankUnderAlpha: Boolean = false,
     onAspect: ((Float) -> Unit)? = null,
     onResult: ((Artwork, Boolean) -> Unit)? = null,
+    loadAllowed: Boolean = true,
     error: (@Composable () -> Unit)? = null,
     fallback: (@Composable () -> Unit)? = null,
 ) {
@@ -133,7 +138,7 @@ fun RemoteImage(
             error != null && gone -> error()
             fallback != null && !loaded -> fallback()
         }
-        if (shown != null) {
+        if (shown != null && (loaded || loadAllowed && LocalArtworkLoadingAllowed.current)) {
             // The loader crossfades by default (for its other images); this one shows at once.
             val context = LocalPlatformContext.current
             val display = LocalArtworkDisplay.current

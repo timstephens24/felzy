@@ -343,3 +343,41 @@ TrueHD/Atmos output, and DTS-HD bypass with receiver confirmation of DTS:X MSTR.
 DTS listening sync remains unconfirmed. See native/fel/README.md for versions
 and validation limits. Fire hardware was not retested. Local APK built and
 installed; no public release published.
+
+
+### Startup, navigation and playback settings
+
+- Android startup prepares the database and app session off the UI thread. The
+  earlier Onn log measured approximately 3.46 seconds to the first frame and
+  6.30 seconds to the main screen. New device timings remain to be measured.
+- TV grids stop speculative poster prefetch. New artwork requests wait for one
+  second after scrolling settles, and card artwork outside the window does not
+  start a request. Already loaded images stay visible during navigation. TV
+  shelves use the same settling delay; alphabet selection still uses its
+  existing one-second debounce and direct jump.
+- Enabling playback info keeps it visible after controls hide. The card has a
+  translucent black backing, a wider bottom layout on TV and live Android CPU,
+  Java heap and system RAM readings. Existing source, decoder, display, audio,
+  color, HDR, buffering and frame-drop readings remain. Unavailable metadata is
+  omitted rather than guessed.
+- Automatic audio format selection is on by default. It intersects the device's
+  bitstream transports with the described HDMI sink's codec support, including
+  DTS versus DTS-HD and TrueHD/MAT. Successful probes are remembered by firmware,
+  output devices and capabilities; changing connections triggers a fresh probe.
+  Turning Automatic off exposes the retained manual format checklist.
+- Play Version appears only when multiple versions are known and contains only
+  versions. Transcoding remains in playback options. Wi-Fi and Ethernet use
+  Original quality and prefer the highest-resolution playable version, then
+  bitrate and size. Explicit per-play choices and offline selections remain
+  authoritative. Cellular fallback quality and download metering remain separate.
+
+User validation: the Stop button is present, Onn DTS:X audio sync is good, and
+Fire Cube native FEL playback still works with the combined Onn/Fire native
+build. The subsequent interface/settings changes need device testing.
+
+Validation: 222 shared, 31 Compose and 6 Android network tests passed in the
+final build; 39 audio route tests also passed. ARMv7, ARM64 and x86-64 APK
+assembly and bundled-license checks passed with the combined native AAR.
+ARMv7 and ARM64 test APKs were copied to Downloads, without installation or a
+public release. Startup responsiveness, fast navigation and the new overlay
+still need testing on actual devices.

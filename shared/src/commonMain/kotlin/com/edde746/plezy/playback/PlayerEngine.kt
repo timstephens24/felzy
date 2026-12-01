@@ -392,6 +392,11 @@ data class PlaybackStats(
     val demuxerMaxBytes: Long? = null,
     val demuxerMaxBackBytes: Long? = null,
     val dolbyVision: DolbyVisionStats? = null,
+    val appCpuPercent: Double? = null,
+    val appHeapBytes: Long? = null,
+    val appHeapLimitBytes: Long? = null,
+    val systemAvailableBytes: Long? = null,
+    val systemTotalBytes: Long? = null,
 )
 
 /**

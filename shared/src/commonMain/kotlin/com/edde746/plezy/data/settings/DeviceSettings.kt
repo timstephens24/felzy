@@ -121,6 +121,7 @@ data class DeviceSettings(
     /** [AppSettings.mpvConfigText]: the user's mpv.conf, which a video engine applies after its own options (`MpvUserConfig`). */
     val mpvConfigText: String = AppSettings.mpvConfigText.default,
     val audioPassthroughFormats: List<String> = AppSettings.audioPassthroughFormats.default,
+    val automaticAudioPassthrough: Boolean = AppSettings.automaticAudioPassthrough.default,
 ) {
     /**
      * Whether passthrough is on for a [formFactor] device: the stored choice, else on for a TV (Android TV, Apple TV),
@@ -140,6 +141,7 @@ data class DeviceSettings(
                 matchFrameRate = AppSettings.matchContentFrameRate.value(),
                 audioPassthrough = AppSettings.audioPassthrough.value(),
                 audioPassthroughFormats = AppSettings.audioPassthroughFormats.value(),
+                automaticAudioPassthrough = AppSettings.automaticAudioPassthrough.value(),
                 cacheSizeMegabytes = DeviceSetting.CacheSizeMegabytes.value(),
                 subtitles = SubtitleAppearance(
                     fontSize = AppSettings.subtitleFontSize.value(),

@@ -230,7 +230,7 @@ object AppSettings {
      * performance overlay's, which the playback info took in): kept so settings saved and exported earlier still apply.
      */
     val showPlaybackInfo = bool("show_performance_overlay", false, R_E)
-    val autoHidePlaybackInfo = bool("auto_hide_performance_overlay", true, R_E)
+    val autoHidePlaybackInfo = bool("auto_hide_performance_overlay", false, R_E)
 
     val matchContentFrameRate = bool("match_content_frame_rate", true, R_E)
     val matchContentResolution = bool("match_content_resolution", true, R_E)
@@ -331,6 +331,7 @@ object AppSettings {
 
     /** Encoded formats the user permits; route support is checked separately. */
     val audioPassthroughFormats = setting("audio_passthrough_formats", listOf("ac3", "eac3", "truehd", "dts", "dts-hd"), stringList, R_E)
+    val automaticAudioPassthrough = bool("automatic_audio_passthrough", true, R_E)
 
     /** Passthrough; null for the device's default ([audioPassthroughOn]). */
     val audioPassthrough = AppSetting<Boolean?>("audio_passthrough", null, Boolean.serializer().nullable, policy = R_E)
@@ -529,7 +530,7 @@ object AppSettings {
             autoPip, exitFullscreenOnPlayerClose, ambientLighting, mpvConfigText, mpvConfigPresets, globalShaderPreset,
             customShaderPresets, mediaVersionPreferences, localLastPlayedAt, defaultPlaybackSpeed, defaultBoxFitMode,
             defaultVideoZoom, playbackSpeedScope, shaderPresetScope, boxFitScope, videoZoomScope, syncOffsetScope,
-            scopedPlayerPrefValues, playerScopeGlobalsReset, audioPassthrough, audioPassthroughFormats, audioNormalization, audioChannelLimit,
+            scopedPlayerPrefValues, playerScopeGlobalsReset, audioPassthrough, audioPassthroughFormats, automaticAudioPassthrough, audioNormalization, audioChannelLimit,
             audioDownmixNormalize, audioOutputDevice, maxVolume, downmixCenterBoost, musicQualityPreset, musicVolume,
             resumeMusicOnLaunch, subtitleFontSize, subtitleTextColor, subtitleBorderSize, subtitleBorderColor,
             subtitleBackgroundColor, subtitleBackgroundOpacity, subAssOverride, subtitleRenderResolution, subtitleBold,

@@ -110,7 +110,7 @@ data class PlayerChoices(
     /** The playback info shows over the video. */
     val showPlaybackInfo: Boolean = false,
     /** The playback info fades out with the controls. */
-    val autoHidePlaybackInfo: Boolean = true,
+    val autoHidePlaybackInfo: Boolean = false,
     val ambientLighting: Boolean = false,
     /** Playback opens at [rememberedBrightness] while brightness swipes are on. */
     val rememberBrightness: Boolean = false,

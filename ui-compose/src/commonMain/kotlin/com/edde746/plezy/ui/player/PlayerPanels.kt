@@ -170,6 +170,7 @@ internal fun BoxScope.PlaybackInfoCard(sections: List<InfoSection>, rooms: List<
         rooms.map { InfoRoom((it.right - it.left).value, (it.bottom - it.top).value) },
         picture.width.value * picture.height.value,
         measures,
+        preferWide = tv,
     ) { widths.getValue(it.id) }
     // The last card stays while it fades out. A column's labels as wide as its longest.
     val last = remember { arrayOfNulls<Triple<InfoCardLayout, DpRect, List<Dp>>>(1) }
@@ -177,7 +178,7 @@ internal fun BoxScope.PlaybackInfoCard(sections: List<InfoSection>, rooms: List<
     val (card, room, labels) = last[0] ?: return
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val x by animateDpAsState(if (ltr) room.right - card.width.dp else room.left, tween(200), label = "infoX")
-    val y by animateDpAsState(room.top, tween(200), label = "infoY")
+    val y by animateDpAsState(if (tv) room.bottom - card.height.dp else room.top, tween(200), label = "infoY")
     AnimatedVisibility(
         visible && arranged != null,
         Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x, y),
@@ -195,7 +196,7 @@ private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, met
             Modifier.layoutProbe("player.playbackInfo")
                 .clearAndSetSemantics { }
                 .requiredWidth(card.width.dp)
-                .background(PlezyColors.Surface, PanelShape)
+                .background(Color.Black.copy(alpha = 0.62f), PanelShape)
                 .padding(metrics.padding),
             verticalArrangement = Arrangement.spacedBy(metrics.sectionGap),
         ) {
@@ -270,7 +271,7 @@ private class InfoMetrics(
         val MaxLabel = 140.dp
 
         val Default = InfoMetrics(padding = 10.dp, column = 260.dp, gap = 16.dp, labelGap = 12.dp, rowGap = 2.dp, sectionGap = 8.dp, maxColumns = 2)
-        val Tv = InfoMetrics(padding = 16.dp, column = 300.dp, gap = 24.dp, labelGap = 10.dp, rowGap = 2.dp, sectionGap = 12.dp, maxColumns = 3)
+        val Tv = InfoMetrics(padding = 12.dp, column = 245.dp, gap = 18.dp, labelGap = 10.dp, rowGap = 1.dp, sectionGap = 8.dp, maxColumns = 3)
     }
 }
 

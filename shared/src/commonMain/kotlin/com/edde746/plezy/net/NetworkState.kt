@@ -7,7 +7,7 @@ package com.edde746.plezy.net
  * @param online some network is up that may reach the internet.
  * @param metered the network costs per byte (cellular, a hotspot, a constrained or expensive path).
  */
-data class NetworkState(val online: Boolean, val metered: Boolean) {
+data class NetworkState(val online: Boolean, val metered: Boolean, val cellularOnly: Boolean = metered) {
     companion object {
         /** Until the platform reports otherwise (and on desktop, which assumes an unmetered network). */
         val ONLINE: NetworkState = NetworkState(online = true, metered = false)

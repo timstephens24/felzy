@@ -1359,6 +1359,7 @@ class PlayerStore(
             }
             PlayerCommand.ToggleInfo -> update {
                 infoShown = !infoShown
+                if (infoShown) infoAutoHide = false
                 preferences.setShowPlaybackInfo(infoShown)
             }
             is PlayerCommand.SetAudioChannels -> update {

@@ -303,7 +303,7 @@ private fun ResumeOptionsButton(store: MediaDetailStore, enabled: Boolean, modif
     }
 }
 
-/** Independent version/quality button. Harness names: `detail.versions`, `detail.version.<i>`. */
+/** Independent version button. Quality remains available in playback options. */
 @Composable
 internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
@@ -319,17 +319,10 @@ internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, m
         val versions = actions.versions.mapIndexed { index, name ->
             ItemMenuEntry(name, selected = index == actions.version, contentLabel = true) { store.playVersion(index) }
         }
-        val qualities = actions.qualities.mapIndexed { index, name -> ItemMenuEntry(name, selected = index == actions.quality) { store.playQuality(index) } }
-        val quality = ItemMenuEntry(T.videoControls.qualityColumnHeader, probe = "quality", icon = PlezyIcons.Tune, children = qualities)
         SectionedItemMenu(
             expanded = open,
             onDismiss = { open = false },
-            // With one version, its qualities are the menu.
-            sections = if (versions.isEmpty()) {
-                listOf(ItemMenuSection(null, qualities))
-            } else {
-                listOfNotNull(ItemMenuSection(null, versions), ItemMenuSection(null, listOf(quality)).takeIf { qualities.isNotEmpty() })
-            },
+            sections = listOf(ItemMenuSection(null, versions)),
             probe = "detail.version",
             title = T.mediaMenu.playVersion,
         )
@@ -338,7 +331,7 @@ internal fun VersionsButton(actions: DetailActionsUi, store: MediaDetailStore, m
 
 /** Whether Play has its chevron ([VersionsButton]). */
 internal val DetailActionsUi.hasVersionMenu: Boolean
-    get() = versions.isNotEmpty() || qualities.isNotEmpty()
+    get() = versions.size > 1
 
 /** The action row's optional buttons, in the row's order; [row] the same button as the ⋮ menu knows it. */
 internal enum class DetailAction(val row: RowAction) {

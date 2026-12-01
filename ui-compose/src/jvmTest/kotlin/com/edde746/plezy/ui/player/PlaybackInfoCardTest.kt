@@ -186,14 +186,14 @@ class PlaybackInfoCardTest {
             val case = "$width × $height on its side"
             assertTrue("player.strip" in probe.bounds, "$case: the chapters hint shows")
             val up = assertTheRules("$case, controls up", probe, width.toFloat(), height.toFloat(), controlsUp = true, floor = 11f)
-            assertEquals(listOf(InfoSectionId.STREAM), up, case)
+            assertEquals(InfoSectionId.STREAM, up.first(), case)
             val stream = probe.bounds.getValue("player.info.stream")
             assertTrue(probe.bounds.getValue("player.back").bottom <= stream.top, "$case: Stream $stream under Back")
             assertTrue(textWidth(remux.first().rows.first().value) > stream.width, "$case: the file's name is longer than its column, and cut")
             controls = false
             settle()
             val down = assertTheRules("$case, controls down", probe, width.toFloat(), height.toFloat(), controlsUp = false, floor = 11f)
-            if (more) assertTrue(down.size > up.size, "$case: more with the controls down: $down") else assertEquals(up, down, case)
+            assertTrue(down.size >= up.size, "$case: hiding controls must not remove information: $down")
         }
     }
 

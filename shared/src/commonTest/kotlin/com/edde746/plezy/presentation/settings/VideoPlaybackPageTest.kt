@@ -58,6 +58,9 @@ class VideoPlaybackPageTest {
     @Test
     fun androidPassthroughFormatsAllowLosslessToBeDisabledAndPersistEmptySelections() = runTest {
         val (fixture, page) = playback(androidTv)
+        assertTrue(fixture.data.deviceSettings.value(AppSettings.automaticAudioPassthrough))
+        fixture.store { set(AppSettings.automaticAudioPassthrough, false) }
+        runCurrent()
         val id = Pb.AUDIO_PASSTHROUGH_FORMATS
         assertEquals(listOf("ac3", "eac3", "truehd", "dts", "dts-hd"), page.rowOf<SettingChecklistRow>(id).options.map { it.id })
         page.store.setChecked(id, listOf("ac3", "eac3", "dts"))

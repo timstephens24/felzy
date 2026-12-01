@@ -41,6 +41,7 @@ object PlaybackInfoLayout {
         rooms: List<InfoRoom>,
         picture: Float,
         metrics: InfoCardMetrics,
+        preferWide: Boolean,
         widths: (InfoSection) -> InfoWidth,
     ): InfoCardLayout? {
         val measured = sections.map(widths)
@@ -51,7 +52,8 @@ object PlaybackInfoLayout {
             val shown = sections.filterIndexed { index, _ -> index in kept }
             // The narrowest column the kept sections' data reads whole in: their widest label beside their widest value.
             val need = kept.maxOf { measured[it].label } + metrics.labelGap + kept.maxOf { measured[it].data }
-            for (columns in 1..minOf(metrics.maxColumns, shown.size)) {
+            val columnCounts = (1..minOf(metrics.maxColumns, shown.size)).toList()
+            for (columns in if (preferWide) columnCounts.reversed() else columnCounts) {
                 val split = InfoColumns.split(shown, columns)
                 val height = metrics.padding * 2 + metrics.title + split.maxOf { metrics.height(it) }
                 rooms.forEachIndexed { index, room ->
@@ -65,6 +67,9 @@ object PlaybackInfoLayout {
         }
         return null
     }
+
+    fun arrange(sections: List<InfoSection>, rooms: List<InfoRoom>, picture: Float, metrics: InfoCardMetrics,
+        widths: (InfoSection) -> InfoWidth): InfoCardLayout? = arrange(sections, rooms, picture, metrics, false, widths)
 }
 
 /** A free rectangle the card may take, as wide and as tall as given; where it is, is the UI's. */

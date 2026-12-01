@@ -74,13 +74,13 @@ internal class DownloadsOfflineDetail(
  * choice, that version's cached source and the player's own ladder over it. Never starts a playback session or a
  * transcode. Null when neither picture labels nor tracks are known.
  */
-internal suspend fun previewDetailTracks(item: MediaItem, client: MediaBackend, preferences: MediaVersionPreferences): TrackStatusUi? {
+internal suspend fun previewDetailTracks(item: MediaItem, client: MediaBackend, preferences: MediaVersionPreferences, preferHighest: Boolean = false): TrackStatusUi? {
     val full = client.fetchItem(item.id) ?: item
     val versions = full.mediaVersions.orEmpty()
     val preference = preferences.saved(full)
-    val index = preference?.resolveIndex(versions) ?: 0
+    val index = (if (preferHighest) com.edde746.plezy.model.MediaVersion.highestQualityIndex(versions) else preference?.resolveIndex(versions)) ?: 0
     val sourceId = versions.getOrNull(index)?.id?.takeIf { full.backend != BackendKind.PLEX }
-    val source = client.fetchCachedMediaSourceInfo(full.id, index, sourceId, preference?.signature)
+    val source = client.fetchCachedMediaSourceInfo(full.id, index, sourceId, preference?.signature.takeUnless { preferHighest })
     val preview = source?.let { previewPlaybackTracks(full, it) }
     val video = mediaVideoLabels(full, index)
     if (preview == null && video.isEmpty()) return null

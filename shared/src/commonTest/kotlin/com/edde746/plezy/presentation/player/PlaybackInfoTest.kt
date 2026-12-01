@@ -15,6 +15,7 @@ import com.edde746.plezy.playback.Track
 import com.edde746.plezy.playback.TrackKind
 import com.edde746.plezy.playback.VideoInfo
 import com.edde746.plezy.playback.mpv.MpvState
+import com.edde746.plezy.strings.T
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +24,17 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 class PlaybackInfoTest {
+    @Test
+    fun androidSystemReadingsAppearOnlyWhenReported() {
+        val stats = PlaybackStats(appCpuPercent = 6.2, appHeapBytes = 50_000_000, appHeapLimitBytes = 384_000_000,
+            systemAvailableBytes = 600_000_000, systemTotalBytes = 2_000_000_000)
+        val rows = sections(EngineState(stats = stats)).flatMap { it.rows }
+        assertTrue(rows.any { it.label == T.player.info.appCpu && "6.2" in it.value })
+        assertTrue(rows.any { it.label == T.player.info.appHeap && "/" in it.value })
+        assertTrue(rows.any { it.label == T.player.info.systemRam && "/" in it.value })
+        assertFalse(sections(EngineState()).flatMap { it.rows }.any { it.label == T.player.info.appCpu })
+    }
+
     private fun sections(
         state: EngineState,
         local: Boolean = false,
@@ -622,19 +634,19 @@ class PlaybackInfoTest {
 
         dispatch(PlayerCommand.CloseMenu)
         dispatch(PlayerCommand.HideControls)
-        assertEquals(PlaybackInfoState(visible = false), state.playbackInfo)
-        assertEquals(listOf(true, false), engine.statsWanted)
+        assertEquals(PlaybackInfoState(visible = true), state.playbackInfo)
+        assertEquals(listOf(true), engine.statsWanted)
         dispatch(PlayerCommand.ShowControls)
-        assertEquals(listOf(true, false, true), engine.statsWanted)
+        assertEquals(listOf(true), engine.statsWanted)
 
         choices { it.copy(autoHidePlaybackInfo = false) }
         dispatch(PlayerCommand.HideControls)
         assertEquals(PlaybackInfoState(visible = true), state.playbackInfo, "without auto-hide it stays with the controls down")
-        assertEquals(listOf(true, false, true), engine.statsWanted)
+        assertEquals(listOf(true), engine.statsWanted)
 
         store.onPictureInPictureChanged(true)
         assertNull(state.playbackInfo, "none in picture in picture")
-        assertEquals(listOf(true, false, true, false), engine.statsWanted)
+        assertEquals(listOf(true, false), engine.statsWanted)
         store.onPictureInPictureChanged(false)
 
         press(InputKey.INFO)

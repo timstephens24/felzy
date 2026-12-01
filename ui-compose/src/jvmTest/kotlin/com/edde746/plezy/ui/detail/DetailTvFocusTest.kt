@@ -60,6 +60,13 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class DetailTvFocusTest {
+    @Test
+    fun singleVersionHasNoVersionButton() = runComposeUiTest {
+        val movie = DetailFixture.movie(tv = true).item
+        detail(DetailFixture(movie.copy(mediaVersions = movie.mediaVersions?.take(1)), tv = true))
+        onNode(hasContentDescription(T.mediaMenu.playVersion) and hasClickAction()).assertDoesNotExist()
+    }
+
     private val probe = FocusedProbe()
 
     @Test
