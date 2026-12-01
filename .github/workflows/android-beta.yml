@@ -1,7 +1,10 @@
 name: Android FEL beta
-run-name: Felzy ${{ inputs.version }} (build ${{ inputs.build_number }})
+run-name: Felzy ${{ inputs.version || '1.0.0-beta.1' }} (build ${{ inputs.build_number || '205' }})
 
 on:
+  push:
+    branches: [beta]
+    paths: ['.github/workflows/android-beta.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -32,8 +35,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
-      BETA_VERSION: ${{ inputs.version }}
-      BETA_BUILD: ${{ inputs.build_number }}
+      BETA_VERSION: ${{ inputs.version || '1.0.0-beta.1' }}
+      BETA_BUILD: ${{ inputs.build_number || '205' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
