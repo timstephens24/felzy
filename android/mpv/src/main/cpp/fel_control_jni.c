@@ -16,3 +16,17 @@ Java_com_edde746_plezy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobjec
     dlclose(library);
     return result;
 }
+
+/* Capability query only. dvfp_available validates the versioned INFO ioctl for the detected board. */
+JNIEXPORT jboolean JNICALL
+Java_com_edde746_plezy_mpv_NativeFelControl_availableNative(JNIEnv *env, jobject self)
+{
+    (void)env; (void)self;
+    void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+    if (!library) return JNI_FALSE;
+    int (*available)(void) = NULL;
+    *(void **)(&available) = dlsym(library, "dvfp_available");
+    const int result = available ? available() : 0;
+    dlclose(library);
+    return result ? JNI_TRUE : JNI_FALSE;
+}

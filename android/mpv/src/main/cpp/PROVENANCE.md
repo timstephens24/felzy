@@ -18,3 +18,18 @@ The parent CMake target links source-built libdovi from the pinned mpv-build
 dependency graph and the Android NDK. The vendored implementation is unchanged
 from Felzy's tested 0.4.x native source; the mpv input bridge is new and experimental.
 Reference interface: https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
+
+
+## Onn S7D extension
+
+Adapted from kushmint's GPL-2.0-or-later player patch at
+https://github.com/kushmint/ONN4k-FEL-Players/blob/94578cd8117fc5a6f161e06f58a1c38dea6e2ce8/patches/onn-libdvfelplay.patch .
+The Onn companion recognizes S7D, selects c2.amlogic.hevc.decoder, uses two reader images, accepts up to eleven
+module-configured buffers, and matches Codec2-rounded PTS to the committed timestamp. These changes are conditional
+on S7D; Gazelle retains its decoder, buffer limits and exact timestamp lookup. No module installer is linked.
+
+Interface reviewed against ONN4k-Dolby-Vision-FEL c63a2094bcd14a25eaa2c8e88b7cf0114974b3f9,
+src/fel/onn/dvfel_s7d_uapi.h: SC2 INFO/START/EL_QUEUE/WAIT_DONE/FLUSH/STOP/BL_HINT use the same ioctl numbers and layouts.
+The Onn availability check requires interface version 2026.11.26.10 or newer, queried without claiming ownership.
+Audio policy reviewed against ONN4k-Lossless-Audio 9d0575f79ad41c9f1e76a5a4e9bde06e47b3b2e2 (v2.2).
+Felzy neither installs nor modifies the system modules and never requests an su grant.

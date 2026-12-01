@@ -14,9 +14,10 @@ and [libdvfelplay](https://github.com/signde/vlc-fel-android/tree/9eb756ddb8e758
 ## Behavior
 
 - Disabled unless a custom AAR and the native-FEL build flag are supplied.
-- App routing enables it only for Gazelle/AFTGAZL, P7, hardware playback,
-  Dolby Vision output support and Auto conversion. The native bridge additionally
-  checks the available Fire TV AV interface before opening a compositor.
+- App routing selects Fire TV AV on Gazelle/AFTGAZL or the Onn dvfel interface
+  on jarvis2/jarvis2_row. Both require P7, 32-bit hardware playback and Auto
+  conversion. A versioned INFO probe checks module access before enabling FEL.
+  Onn module output can also supply LLDV when the sink does not advertise DV.
 - Probes the original, unconverted RPU. MEL and FEL without paired EL stay on
   the existing P8.1 conversion path. Failed availability/open checks also use it.
 - Filters each access unit once. MediaCodec retries retain pending EL, and
@@ -61,9 +62,9 @@ Use a verified native artifact with these Gradle properties:
 -Pfelzy.nativeFel=true
 ```
 
-Without them the app uses the upstream lockfile unchanged. Do not distribute
-the integration APK until Felzy identity, signing, services and license catalog
-have also been ported. The current upstream baseline retains Plezy identity.
+Without them the app uses the upstream lockfile unchanged. Felzy identity,
+services and license catalog have since been ported. Native artifacts still
+require checksum verification and platform playback testing before release.
 
 ## Validation status
 
@@ -168,3 +169,33 @@ Android playback tests and 145 focused shared settings, appearance, display
 policy and Plex identity tests passed. Packaged FFmpeg bytes match the AAR;
 both helper build IDs match after Android symbol stripping. Actual playback
 stop/restart remains unverified with this build. No public release was made.
+
+
+### Onn S905X5M validation (2026-11-30)
+
+The companion now also supports the S7D SC2-compatible interface documented by
+[kushmint](https://github.com/kushmint/ONN4k-FEL-Players). It selects the Codec2
+HEVC enhancement decoder, two ImageReader images, and the Onn buffer range.
+It matches rounded Codec2 output timestamps to committed timestamps; Fire
+retains its existing exact timestamp lookup, codec and buffer defaults.
+See `android/mpv/src/main/cpp/PROVENANCE.md` for source pins and attribution.
+
+Felzy probes INFO as its ordinary untrusted app UID under SELinux enforcing.
+It never installs a module or requests root. Missing/inaccessible/old interfaces
+leave playback on the existing compatibility path. Midstream hardware failure
+recovery remains subject to the limitation documented above.
+
+On firmware URO3.260203.035.A1.15640252 with FEL module 2026.11.26.11 and
+Lossless Audio v2.2, The Dark Tower used the native FEL core. Driver counters
+confirmed 2,441 paired base/enhancement frames, zero missing EL/CRC and zero
+wait timeouts. After stop, active/provider/queued/on-display counts were zero.
+The receiver reported Dolby Atmos with the TrueHD/MAT HDMI bypass output.
+A second track used DTS-HD bypass (IEC61937, 192 kHz, eight-channel carrier),
+and the receiver reported DTS:X MSTR. DTS listening sync remains unconfirmed.
+
+The ARMv7 companion and local APK built successfully; backend/SPDIF unit tests,
+mock bridge tests, and two directly invoked on-device instrumentation tests
+passed. The Gradle connected-test wrapper reported failure despite passing test
+XML; the direct instrumentation run returned OK (2 tests). Fire routing is
+preserved and unit-tested, but this Onn build has not been retested on Fire
+hardware. No release was published.

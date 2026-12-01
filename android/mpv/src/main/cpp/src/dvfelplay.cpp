@@ -256,9 +256,19 @@ bool UsesHardwareComposer()
   static const bool sc2 = [] {
     char v[PROP_VALUE_MAX] = {};
     return __system_property_get("ro.board.platform", v) > 0 &&
-           (!strcmp(v, "sc2") || !strcmp(v, "gazelle"));
+           (!strcmp(v, "sc2") || !strcmp(v, "gazelle") || !strcmp(v, "s7d"));
   }();
   return sc2;
+}
+
+// Onn 4K Pro v2's Codec2 decoder and versioned SC2-compatible interface.
+bool IsS7dBoard()
+{
+  static const bool s7d = [] {
+    char board[PROP_VALUE_MAX] = {};
+    return __system_property_get("ro.board.platform", board) > 0 && !strcmp(board, "s7d");
+  }();
+  return s7d;
 }
 
 bool IsGazelleBoard()
@@ -279,6 +289,7 @@ const char* HardwareElCodec()
     if (name[0]) return std::string(name);
     char board[PROP_VALUE_MAX] = {};
     __system_property_get("ro.board.platform", board);
+    if (!strcmp(board, "s7d")) return std::string("c2.amlogic.hevc.decoder");
     return std::string(!strcmp(board, "gazelle") ?
                        "OMX.amlogic.hevc.decoder.awesome" : HW_EL_CODEC);
   }();
@@ -1248,8 +1259,8 @@ bool dvfp::Start(int width, int height)
     m_sc2 = true;
     m_sc2Held = 0;
     m_sc2HoldImages = IsGazelleBoard() && PropInt("debug.dvfp.hold_images",0);
-    m_sc2MaxImages = m_sc2HoldImages ? std::clamp(PropInt("debug.dvfp.hold_max",2),2,3) : std::clamp(PropInt(PROP_SC2_IMAGES, 1), 1, 2);
-    m_sc2Buffers = std::clamp(PropInt(PROP_SC2_BUFFERS, 6), 4, 7);
+    m_sc2MaxImages = m_sc2HoldImages ? std::clamp(PropInt("debug.dvfp.hold_max",2),2,3) : std::clamp(PropInt(PROP_SC2_IMAGES, IsS7dBoard() ? 2 : 1), 1, 2);
+    m_sc2Buffers = std::clamp(PropInt(PROP_SC2_BUFFERS, IsS7dBoard() ? 7 : 6), 4, IsS7dBoard() ? 11 : 7);
     if (!StartElDecoder())
     {
       m_sc2 = false;
@@ -1470,9 +1481,12 @@ bool dvfp::Sc2Queue(AImage* image, int64_t pts)
   uint32_t crc = 0;
   {
     std::lock_guard<std::mutex> lock(m_lock);
-    auto c = m_crcByPts.find(pts);
+    auto c = IsS7dBoard() ? FindPts(m_crcByPts, pts) : m_crcByPts.find(pts);
     if (c != m_crcByPts.end())
+    {
       crc = c->second;
+      if (IsS7dBoard()) pts = c->first; // Codec2 can round its output timestamp by 1 us.
+    }
   }
   AHardwareBuffer* hb = nullptr;
   const NdkImageApi::NativeHandle* h = nullptr;
@@ -2643,7 +2657,7 @@ int dvfp_available(void)
     const bool ok = ioctl(fd, DVFEL_IOC_SC2_INFO, &info) == 0;
     close(fd);
     info.version[sizeof(info.version) - 1] = '\0';
-    return ok && ModuleVersionAtLeast(info.version, MIN_MODULE_SC2);
+    return ok && ModuleVersionAtLeast(info.version, IsS7dBoard() ? "2026.11.26.10" : MIN_MODULE_SC2);
   }
   const std::string v = ReadLine("/sys/module/dvfel/version");
   // versions are dates with an optional numeric revision

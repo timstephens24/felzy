@@ -329,3 +329,17 @@ Settings on Back and the full-screen loading view. No APK or release was created
 - TV Browse opts into its fitted dropdown header from the start instead of composing the full tab row and switching as options load. Other headers retain their existing adaptive behavior. Added a regression test for the options-loading transition.
 - Moved detail action width animations into the pill's contents so the outer white background follows the current animated size instead of being clipped at a rectangular animation boundary. Expanding TV icon/download buttons no longer add focus scaling. Added a mid-animation pixel check for the rounded edge.
 - Android compilation and focused alphabet/header/grid/detail tests passed. No APK or release built. Device retest of rapid A-to-R jumping remains necessary.
+
+
+### Onn native FEL test build
+
+Runtime selection preserves Fire TV AV and adds the Onn S905X5M jarvis2 interface.
+The existing patched FFmpeg bridge is reused with Onn companion codec, buffer
+and timestamp handling. Felzy requests no root. Unavailable interfaces retain
+compatibility playback; midstream hardware-error retry remains unfinished.
+
+Onn testing confirmed native Profile 7 FEL pairing and clean teardown,
+TrueHD/Atmos output, and DTS-HD bypass with receiver confirmation of DTS:X MSTR.
+DTS listening sync remains unconfirmed. See native/fel/README.md for versions
+and validation limits. Fire hardware was not retested. Local APK built and
+installed; no public release published.

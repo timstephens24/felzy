@@ -1115,7 +1115,7 @@ class MpvPlayerEngine(
     /** Stop kernel RPU lookups before Android restores the HDMI mode. Never blocks the UI. */
     fun quiesceFelBeforeDisplayRestore(onReady: (Boolean) -> Unit) {
         host?.coverForStop()
-        if (!BuildConfig.NATIVE_FEL || !supportsNativeFelModule(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)) {
+        if (!BuildConfig.NATIVE_FEL || NativeFelControl.backend == NativeFelBackend.NONE) {
             onReady(true)
             return
         }
@@ -1711,7 +1711,10 @@ class MpvPlayerEngine(
         val candidates = MediaCodecQuery.dvDecoderCandidates
         val p5Decoder = GpuVoPolicy.nativeDvDecoder(candidates, 5)
         val routing = dvRouting()
-        val displayDv = routing.displaySupportsDv
+        // The Onn module can also provide LLDV on a sink that does not advertise Dolby Vision.
+        val onnModuleDv = BuildConfig.NATIVE_FEL && doviProfile == 7 &&
+            NativeFelControl.backend == NativeFelBackend.ONN_DVFEL && NativeFelControl.available()
+        val displayDv = routing.displaySupportsDv || onnModuleDv
         val options = GpuVoPolicy.dvDecoderOptions(routing.conversionMode, displayDv, doviProfile, nativeP5Decoder = p5Decoder != null)
         val nativeFelCandidate = writeDvDecoderOptions(p, options, doviProfile, softwareChosen)
         val reshape = GpuVoPolicy.needsDvReshaping(
@@ -1739,9 +1742,9 @@ class MpvPlayerEngine(
     private fun writeDvDecoderOptions(p: MpvPlayer, dv: GpuVoPolicy.DvDecoderOptions, profile: Int?, softwareChosen: Boolean): Boolean {
         val configuredVo = extraOptions["vo"] ?: userConfig["vo"]
         val eligible = BuildConfig.NATIVE_FEL && !nativeFelExit && !android.os.Process.is64Bit() &&
-            !softwareChosen && profile == 7 && dvRouting().displaySupportsDv &&
+            !softwareChosen && profile == 7 && (dvRouting().displaySupportsDv || NativeFelControl.backend == NativeFelBackend.ONN_DVFEL) &&
             dv.dolbyVision && dv.p7Mode == "auto" &&
-            supportsNativeFelModule(Build.MANUFACTURER, Build.MODEL, Build.DEVICE) &&
+            NativeFelControl.backend != NativeFelBackend.NONE &&
             GpuVoPolicy.targetFor(gpuVoReasons) == null &&
             (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
             // hwdec is a preference list, not the active decoder. The default
@@ -1751,7 +1754,7 @@ class MpvPlayerEngine(
             !nativeFelExit && NativeFelControl.setEnabled(true)
         }
         p.setProperty(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT, dv, nativeFel)))
-        if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL candidate=$nativeFel (mpv; requires paired FEL and Fire TV AV)")
+        if (BuildConfig.NATIVE_FEL && profile == 7) Log.i(TAG, "Native FEL backend=${NativeFelControl.backend} candidate=$nativeFel (mpv; paired FEL and accessible module required)")
         return nativeFel
     }
 
