@@ -37,6 +37,7 @@ import com.edde746.plezy.playback.VideoLayout
 class MpvVideoView(context: Context) : FrameLayout(context) {
     private val videoView = SurfaceView(context)
     private val osdView = SurfaceView(context)
+    private var stopping = false
     private val stopCover = View(context).apply {
         setBackgroundColor(Color.BLACK)
         visibility = GONE
@@ -146,16 +147,17 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         addView(stopCover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    internal fun coverForStop() {
+    internal fun coverForStop(sticky: Boolean = false) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            post { coverForStop() }
+            post { coverForStop(sticky) }
             return
         }
+        stopping = stopping || sticky
         stopCover.visibility = VISIBLE
     }
 
     internal fun uncoverForPlayback() {
-        post { stopCover.visibility = GONE }
+        post { if (!stopping) stopCover.visibility = GONE }
     }
 
     /** Binds [engine], handing it the Surfaces that already exist; the previous engine lets go of them first. */
@@ -169,6 +171,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         }
         this.engine = engine
         if (engine == null) return
+        stopping = false
         engine.bindHost(this)
         applyOsdRenderScale()
         if (width > 0 && height > 0) engine.setViewportSize(width, height)

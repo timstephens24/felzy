@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.metadata
 
+import androidx.compose.ui.graphics.Color
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.components.ArtworkPlaceholder
 import com.edde746.plezy.presentation.browse.PlaceholderKind
@@ -80,6 +81,9 @@ import com.edde746.plezy.ui.components.OverlayActions
 import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.PlezyIconButton
 import com.edde746.plezy.ui.components.PlezySurface
+import com.edde746.plezy.ui.settings.SettingsContainer
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.ui.components.RowGroup
 import com.edde746.plezy.ui.components.ScreenHeader
 import com.edde746.plezy.ui.components.SystemBackHandler
@@ -103,6 +107,12 @@ import com.edde746.plezy.ui.probe.layoutProbe
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MetadataEditScreen(app: AppSession, route: Route.MetadataEdit) {
+    SettingsContainer(app) { MetadataEditContent(app, route) }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MetadataEditContent(app: AppSession, route: Route.MetadataEdit) {
     val store = remember(route) { app.metadata.editor(route) } ?: return
     val state by store.state.collectAsState()
     val memory = rememberFocusMemory()
@@ -141,7 +151,7 @@ internal fun MetadataEditScreen(app: AppSession, route: Route.MetadataEdit) {
                             Modifier.padding(16.dp),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
-                        RowGroup {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             section.fields.forEachIndexed { index, field ->
                                 FieldTile(field, index, section.fields.size, !state.committing, Modifier.rememberFocus(memory, field.id)) { store.edit(field.id) }
                             }
@@ -158,19 +168,22 @@ internal fun MetadataEditScreen(app: AppSession, route: Route.MetadataEdit) {
 private fun FieldTile(field: EditFieldUi, index: Int, count: Int, enabled: Boolean, focus: Modifier, onClick: () -> Unit) {
     val modifier = focus.layoutProbe("metadata.field.${field.id}")
     val artwork = field.artwork
+    val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val shape = if (tv) RoundedCornerShape(24.dp) else groupShape(index, count)
     if (artwork == null) {
         GroupRow(
             title = field.label,
             onClick = onClick,
             modifier = modifier,
-            shape = groupShape(index, count),
+            shape = shape,
             subtitle = field.value ?: field.notSetLabel,
+            subtitleLines = if (tv) 2 else Int.MAX_VALUE,
             enabled = enabled,
             trailing = { Chevron() },
         )
         return
     }
-    PlezySurface(onClick, modifier.fillMaxWidth(), shape = groupShape(index, count), enabled = enabled, grows = false) {
+    PlezySurface(onClick, modifier.fillMaxWidth(), shape = shape, color = if (tv) Color.Transparent else PlezyColors.SurfaceHigh, enabled = enabled, grows = false) {
         Row(
             Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -222,7 +235,7 @@ private fun ArtworkPickerDialog(app: AppSession, store: ArtworkPickerStore, onDi
     val cancel = remember { FocusRequester() }
     var fromUrl by remember { mutableStateOf(false) }
     ModalOverlay(title = state.title, onDismiss = onDismiss, initialFocus = cancel) {
-        Box(Modifier.fillMaxWidth().height(400.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (LocalWindowLayout.current.formFactor == FormFactor.TV) 220.dp else 400.dp), contentAlignment = Alignment.Center) {
             when {
                 state.loading -> CircularProgressIndicator(Modifier.size(40.dp))
                 state.tiles.isEmpty() -> Text(state.emptyText, Modifier.layoutProbe("metadata.artwork.empty", reportsFocus = false))
@@ -238,6 +251,7 @@ private fun ArtworkPickerDialog(app: AppSession, store: ArtworkPickerStore, onDi
                             Modifier.aspectRatio(state.aspectRatio.toFloat()).semantics { contentDescription = tile.label }.layoutProbe("metadata.artwork.tile.$index"),
                             shape = RoundedCornerShape(8.dp),
                             enabled = !state.applying,
+                            color = if (LocalWindowLayout.current.formFactor == FormFactor.TV) Color.Transparent else PlezyColors.SurfaceHigh,
                             grows = false,
                         ) {
                             RemoteImage(
@@ -298,6 +312,12 @@ private fun ArtworkPickerDialog(app: AppSession, store: ArtworkPickerStore, onDi
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlexMatchScreen(app: AppSession, route: Route.PlexMatch) {
+    SettingsContainer(app) { PlexMatchContent(app, route) }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlexMatchContent(app: AppSession, route: Route.PlexMatch) {
     val store = remember(route) { app.metadata.match(route) } ?: return
     val state by store.state.collectAsState()
     val memory = rememberFocusMemory()
@@ -381,6 +401,8 @@ internal fun PlexMatchScreen(app: AppSession, route: Route.PlexMatch) {
                         { store.apply(index) },
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp).rememberFocus(memory, "result.$index").layoutProbe("metadata.match.result.$index"),
                         enabled = state.applyingGuid == null,
+                        color = if (LocalWindowLayout.current.formFactor == FormFactor.TV) Color.Transparent else PlezyColors.SurfaceHigh,
+                        shape = RoundedCornerShape(24.dp),
                         grows = false,
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -127,7 +127,9 @@ internal class FakePlatformPlayback(private val number: Int, private val log: Mu
         private set
     val awake = mutableListOf<Boolean>()
 
-    override val engine: PlayerEngine = object : PlayerEngine by scripted {
+    var beforeClose: ((() -> Unit) -> Unit)? = null
+    override val engine: PlayerEngine = object : PlayerEngine by scripted, com.edde746.plezy.playback.PlaybackExitHost {
+        override fun prepareForClose(onReady: () -> Unit) { beforeClose?.invoke(onReady) ?: onReady() }
         override fun release() {
             scripted.release()
             log += "$number: engine released"

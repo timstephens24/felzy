@@ -417,3 +417,30 @@ Focused shared, Compose and Android network tests passed, including the cropped
 remux example, exact source selection, limited networks, explicit overrides,
 Quality actions, six-row prefetch, and focused versus unfocused Home shelves.
 No app APK was assembled or installed for this change.
+
+## Six beta polish and playback fixes (2026-12-01)
+
+Selected TV libraries no longer repeat the library picker in the Browse header.
+Resume's Play from Beginning uses an anchored compact popout. Metadata Edit,
+Match and their dialogs use the compact settings panel styling.
+
+Playback info identifies Native Profile 7 FEL only after the native compositor
+reports opening successfully, names the Onn/Fire interface, and clears that
+status on fallback, stop or a new load. Section headings have icons. No extra
+native AAR build is required for these changes.
+
+Final Back and Stop exits share an asynchronous close barrier: cover the video,
+quiesce FEL while its surface is alive, allow the black cover to draw, then
+remove the player. Duplicate exit requests are ignored. Hardware verification
+of teardown remains necessary.
+
+Audio discovery normalizes DTS-HD MA/UHD, Dolby MAT and E-AC3 JOC aliases.
+Manual HDMI codec choices may override incomplete codec advertisements but
+still require a working raw or IEC transport. Automatic mode remains based on
+the reported HDMI route. The Homatics -> LG OLED65C3 -> Denon X6500H route
+currently reports AC3/E-AC3 but not TrueHD/DTS-HD; no device settings were
+changed. Check TV eARC, Pass Through and HDMI Bitstream settings before testing
+manual codec selection. Actual lossless passthrough is not yet verified there.
+
+Focused shared, Compose UI and Android audio/FEL tracker tests passed. No APK
+was assembled, installed or released for this work.

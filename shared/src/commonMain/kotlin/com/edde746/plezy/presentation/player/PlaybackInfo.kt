@@ -102,6 +102,7 @@ internal object PlaybackInfo {
             stats?.aspectName?.takeIf { it.isNotBlank() }?.let { add(InfoRow(info.aspect, it)) }
             video?.rotation?.takeIf { it != 0 }?.let { add(InfoRow(info.rotation, info.degrees(it.toString()))) }
             stats?.dolbyVision?.route?.let { add(InfoRow(info.dvPath, dolbyVisionRoute(it, stats.transfer))) }
+            stats?.dolbyVision?.nativeBackend?.let { add(InfoRow(info.nativeBackend, it)) }
             stats?.let { output(it, state.outputDynamicRange) }?.let { add(InfoRow(info.output, it)) }
         }
     }
@@ -219,7 +220,11 @@ internal object PlaybackInfo {
     /** The range, with the Dolby Vision profile the track or (on Android) the decoder names. */
     private fun dynamicRange(video: VideoInfo, stats: PlaybackStats?): String =
         if (video.dynamicRange == DynamicRange.DOLBY_VISION) {
-            (video.doviProfile ?: stats?.dolbyVision?.sourceProfile)?.let { T.player.info.dolbyVisionProfile(it.toString()) } ?: T.player.info.dolbyVision
+            val dv = stats?.dolbyVision
+            val profile = if (dv?.route == DolbyVisionRoute.NATIVE_FEL) {
+                dv.sourceProfile ?: video.doviProfile
+            } else video.doviProfile ?: dv?.sourceProfile
+            profile?.let { T.player.info.dolbyVisionProfile(it.toString()) } ?: T.player.info.dolbyVision
         } else {
             dynamicRangeName(video.dynamicRange)
         }
@@ -235,6 +240,7 @@ internal object PlaybackInfo {
     private fun dolbyVisionRoute(route: DolbyVisionRoute, transfer: String?): String {
         val info = T.player.info
         return when (route) {
+            DolbyVisionRoute.NATIVE_FEL -> info.dvRouteNativeFel
             DolbyVisionRoute.DV_DECODER -> info.dvRouteDecoder
             DolbyVisionRoute.DV_DECODER_P81 -> info.dvRouteDecoderP81
             DolbyVisionRoute.RESHAPED -> info.dvRouteReshaped

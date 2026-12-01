@@ -120,7 +120,7 @@ class MpvPlayerEngine(
     private val events: ((String) -> Unit)? = null,
     private val settings: DeviceSettings = DeviceSettings.DEFAULT,
     private val tv: Boolean = false,
-) : PlayerEngine {
+) : PlayerEngine, com.edde746.plezy.playback.PlaybackExitHost {
     companion object {
         private const val TAG = "MpvPlayerEngine"
 
@@ -459,6 +459,7 @@ class MpvPlayerEngine(
 
     /** A stats reading waits on the executor: a busy executor gets one, not a backlog. */
     private val statsReadQueued = AtomicBoolean()
+    private val nativeFelPlayback = NativeFelPlayback()
     private var lastStatsTime = 0L
     private var lastStatsCpu = 0L
 
@@ -479,6 +480,7 @@ class MpvPlayerEngine(
      * attached: opening on the placeholder would make the fork vo repoint a decoder mid-initialization.
      */
     override fun load(request: LoadRequest): Long {
+        nativeFelPlayback.reset()
         events?.invoke("load")
         val id = lifecycle.nextLoadId()
         submit("load") {
@@ -944,6 +946,10 @@ class MpvPlayerEngine(
      */
     private fun dolbyVisionStats(p: MpvPlayer): DolbyVisionStats? {
         val profile = pendingDoviProfile ?: return null
+        if (profile == 7 && nativeFelPlayback.active) return DolbyVisionStats(
+            sourceProfile = profile, route = DolbyVisionRoute.NATIVE_FEL,
+            nativeBackend = if (NativeFelControl.backend == NativeFelBackend.ONN_DVFEL) "Onn dvfel" else "Fire TV AV",
+        )
         val route = GpuVoPolicy.dvRoute(
             profile,
             p.getString("vd-lavc-o"),
@@ -1125,6 +1131,15 @@ class MpvPlayerEngine(
             hostSurfacesReleased.countDown()
         }
         executor.shutdown()
+    }
+
+    override fun prepareForClose(onReady: () -> Unit) {
+        host?.coverForStop(sticky = true)
+        quiesceFelBeforeDisplayRestore {
+            val view = host
+            // Keep both SurfaceViews alive until the black cover has actually drawn.
+            if (view == null || !view.isShown) onReady() else view.postOnAnimation { view.postOnAnimation { onReady() } }
+        }
     }
 
     /** Stop kernel RPU lookups before Android restores the HDMI mode. Never blocks the UI. */
@@ -1312,7 +1327,7 @@ class MpvPlayerEngine(
                 setOption("sub-scale-with-window", "no")
                 setOption("sub-use-margins", yesNo(subtitleStyle.useMargins))
                 for ((name, value) in MpvStartup.properties(settings, desktop = false)) setOption(name, value)
-                setLogLevel(MpvStartup.logLevel(settings.debugLogging))
+                setLogLevel(if (BuildConfig.NATIVE_FEL && NativeFelControl.backend != NativeFelBackend.NONE && !settings.debugLogging) "info" else MpvStartup.logLevel(settings.debugLogging))
                 for ((name, value) in extraOptions) setOption(name, value)
             }
             player = p
@@ -2069,6 +2084,7 @@ class MpvPlayerEngine(
                     if (first) events?.invoke("playing")
                 }
                 is MpvEvent.EndFile -> {
+                    nativeFelPlayback.reset()
                     decoderHolds.onFileEnded()
                     submit("decode stall watch end") { stopDecodeStallWatch() }
                     // mpv-android names every reason client.h has; one it doesn't name is an mpv newer than it.
@@ -2089,6 +2105,7 @@ class MpvPlayerEngine(
          * (mpv-build's library hands them over before the end-file they explain).
          */
         private fun onLogMessage(message: MpvEvent.LogMessage) {
+            nativeFelPlayback.log(message.text)
             val level = MpvLog.level(message.level.name)
             MpvLog.write(level, message.prefix, message.text)
             publish { logLine(message.text, error = level == AppLogLevel.ERROR, prefix = message.prefix, warning = level >= AppLogLevel.WARN) }

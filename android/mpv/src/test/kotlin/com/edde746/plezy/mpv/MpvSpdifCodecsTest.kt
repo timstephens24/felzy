@@ -15,6 +15,15 @@ import kotlin.test.assertTrue
  */
 class MpvSpdifCodecsTest {
     @Test
+    fun `HD MA MAT and JOC advertisements qualify their corresponding source codecs`() {
+        val formats = normalizePassthroughEncodings(setOf(29, AudioFormat.ENCODING_DOLBY_MAT, AudioFormat.ENCODING_E_AC3_JOC))
+        assertTrue(AudioFormat.ENCODING_DTS_HD in formats)
+        assertTrue(AudioFormat.ENCODING_DTS in formats)
+        assertTrue(AudioFormat.ENCODING_DOLBY_TRUEHD in formats)
+        assertTrue(AudioFormat.ENCODING_E_AC3 in formats)
+        assertEquals("", mpvSpdifCodecs({ true }, { false }, { false }, allowedFormats = setOf("truehd", "dts-hd")))
+    }
+    @Test
     fun `a Dolby only TV never receives DTS or TrueHD`() {
         val sink = listOf(intArrayOf(AudioFormat.ENCODING_AC3, AudioFormat.ENCODING_E_AC3))
         assertTrue(sinkDecodesEncoding(AudioFormat.ENCODING_E_AC3, sink))

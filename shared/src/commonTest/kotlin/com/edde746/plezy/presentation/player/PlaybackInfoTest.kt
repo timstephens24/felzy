@@ -25,6 +25,16 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class PlaybackInfoTest {
     @Test
+    fun nativeFelHasItsOwnPathAndModuleLabelRatherThanTheP81Label() {
+        val state = EngineState(video = VideoInfo(3840, 2160, "hevc", 23.976, DynamicRange.DOLBY_VISION, doviProfile = 8),
+            stats = PlaybackStats(dolbyVision = DolbyVisionStats(7, DolbyVisionRoute.NATIVE_FEL, "Onn dvfel")))
+        val rows = sections(state).flatMap { it.rows }
+        assertTrue(rows.any { it.label == T.player.info.dvPath && it.value == T.player.info.dvRouteNativeFel })
+        assertTrue(rows.any { it.label == T.player.info.nativeBackend && it.value == "Onn dvfel" })
+        assertFalse(rows.any { it.value == T.player.info.dvRouteDecoderP81 })
+        assertTrue(rows.any { it.value == T.player.info.dolbyVisionProfile("7") })
+    }
+    @Test
     fun androidSystemReadingsAppearOnlyWhenReported() {
         val stats = PlaybackStats(appCpuPercent = 6.2, appHeapBytes = 50_000_000, appHeapLimitBytes = 384_000_000,
             systemAvailableBytes = 600_000_000, systemTotalBytes = 2_000_000_000)

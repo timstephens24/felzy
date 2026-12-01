@@ -299,7 +299,7 @@ private fun ResumeOptionsButton(store: MediaDetailStore, enabled: Boolean, modif
         }
         ItemMenu(open, { open = false }, listOf(
             ItemMenuEntry(T.mediaMenu.playFromBeginning, "start", icon = PlezyIcons.PlayArrow) { store.playFromStart() },
-        ), probe = "detail.resume", title = T.common.resume)
+        ), probe = "detail.resume", title = T.common.resume, anchoredOnTv = true)
     }
 }
 

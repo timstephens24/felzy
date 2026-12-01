@@ -89,6 +89,7 @@ import com.edde746.plezy.presentation.player.InfoCardLayout
 import com.edde746.plezy.presentation.player.InfoCardMetrics
 import com.edde746.plezy.presentation.player.InfoRoom
 import com.edde746.plezy.presentation.player.InfoSection
+import com.edde746.plezy.presentation.player.InfoSectionId
 import com.edde746.plezy.presentation.player.InfoWidth
 import com.edde746.plezy.presentation.player.LevelIndicator
 import com.edde746.plezy.presentation.player.LevelKind
@@ -215,7 +216,19 @@ private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, met
 @Composable
 private fun InfoSectionRows(section: InfoSection, labelWidth: Dp, text: InfoText, metrics: InfoMetrics) {
     Column(Modifier.layoutProbe("player.info.${section.id.probeName}"), verticalArrangement = Arrangement.spacedBy(metrics.rowGap)) {
-        Text(section.title, style = text.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val icon = when (section.id) {
+                InfoSectionId.VIDEO, InfoSectionId.STREAM -> PlezyIcons.VideoLibrary
+                InfoSectionId.AUDIO -> PlezyIcons.VolumeUp
+                InfoSectionId.SUBTITLES -> PlezyIcons.Subtitles
+                InfoSectionId.PERFORMANCE -> PlezyIcons.Speed
+                InfoSectionId.APP -> PlezyIcons.Memory
+                InfoSectionId.BUFFER -> PlezyIcons.Download
+                else -> PlezyIcons.Tune
+            }
+            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(section.title, style = text.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         // The file's name is content text; the other values are ours.
         val content = setOf(T.player.info.file)
         for (row in section.rows) {

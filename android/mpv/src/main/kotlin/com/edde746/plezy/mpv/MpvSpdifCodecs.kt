@@ -124,7 +124,7 @@ internal fun mpvSpdifCodecs(
  */
 fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = null): String {
     val encodings = try {
-        advertisedEncodings(context)
+        normalizePassthroughEncodings(advertisedEncodings(context))
     } catch (error: Exception) {
         Log.w(TAG, "Audio route capabilities unavailable; mpv will decode instead of bitstreaming", error)
         return ""
@@ -137,7 +137,7 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
     }.sorted().joinToString("|")
     // A connection or firmware/capability change gets a different record. The raw INFO arrays are cheap;
     // the transport probes below involve AudioTrack and must not repeat during every settings redraw.
-    val signature = "v2|${Build.FINGERPRINT}|$route|${encodings.sorted()}|${sinks.map { it.sorted() }}|${allowedFormats?.sorted()}"
+    val signature = "v3|${Build.FINGERPRINT}|$route|${encodings.sorted()}|${sinks.map { it.sorted() }}|${allowedFormats?.sorted()}"
     val key = java.security.MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
         .joinToString("") { "%02x".format(it) }
     val cache = context.getSharedPreferences("felzy_audio_routes", Context.MODE_PRIVATE)
@@ -148,13 +148,18 @@ fun supportedMpvSpdifCodecs(context: Context, allowedFormats: Set<String>? = nul
     // Every probe costs real route calls and may be shared by more than one codec, so probe once.
     val shapeProbed = HashMap<MpvIecShape, Boolean>(3)
     val rawProbed = HashMap<Int, Boolean>(3)
+    val activeAudio = if (Build.VERSION.SDK_INT >= 33) manager.getAudioDevicesForAttributes(movieAudioAttributes()) else emptyList()
+    val manualHdmi = allowedFormats != null && manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isHdmiOutputType(it.type) } &&
+        (activeAudio.isEmpty() || activeAudio.any { isHdmiOutputType(it.type) })
+    Log.i(TAG, "Audio route: device=${encodings.sorted()} HDMI=${sinks.map { it.sorted() }} mode=${if (allowedFormats == null) "automatic" else "manual"} selected=$allowedFormats")
     val codecs = mpvSpdifCodecs(
-        { it in encodings },
+        { encoding -> encoding in encodings || manualHdmi },
         { shape -> shapeProbed.getOrPut(shape) { routeTakesIecShape(context, shape) } },
         { encoding -> rawProbed.getOrPut(encoding) { supportsMpvRawTrack(context, encoding) } },
-        { encoding -> sinkDecodesEncoding(encoding, sinks) },
+        { encoding -> manualHdmi || sinkDecodesEncoding(encoding, sinks) },
         allowedFormats,
     )
+    Log.i(TAG, "Audio transport probes: IEC=$shapeProbed raw=$rawProbed result=$codecs")
     if (codecs.isEmpty()) {
         Log.i(TAG, "Route takes no passthrough track mpv can fill; mpv will decode instead of bitstreaming")
     } else {
@@ -578,3 +583,11 @@ private fun movieAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_MEDIA)
     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
     .build()
+
+/** Android 14+ may advertise HD MA/MAT/JOC aliases instead of mpv's base input codec constants. */
+internal fun normalizePassthroughEncodings(encodings: Set<Int>): Set<Int> = encodings + buildSet {
+    if (encodings.any { it == ENCODING_DTS_HD_MA || it == ENCODING_DTS_UHD_P1 || it == ENCODING_DTS_UHD_P2 }) add(AudioFormat.ENCODING_DTS_HD)
+    if (AudioFormat.ENCODING_DTS_HD in encodings || encodings.any { it == ENCODING_DTS_HD_MA }) add(AudioFormat.ENCODING_DTS)
+    if (AudioFormat.ENCODING_DOLBY_MAT in encodings) add(AudioFormat.ENCODING_DOLBY_TRUEHD)
+    if (AudioFormat.ENCODING_E_AC3_JOC in encodings) add(AudioFormat.ENCODING_E_AC3)
+}

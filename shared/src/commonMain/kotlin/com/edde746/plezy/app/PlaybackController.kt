@@ -574,8 +574,20 @@ internal class PlaybackController(
     }
 
     /** Leaves the player: pops it. A late Back while it goes does nothing. */
+    private var closingPlayback: ActivePlayback? = null
     private fun closePlayer() {
-        navigator.pop(Route.Player)
+        val playback = mutableActive.value
+        if (playback != null && closingPlayback === playback) return
+        val exit = playback?.engine as? com.edde746.plezy.playback.PlaybackExitHost
+        if (exit == null) {
+            navigator.pop(Route.Player)
+            return
+        }
+        closingPlayback = playback
+        exit.prepareForClose {
+            if (mutableActive.value === playback) navigator.pop(Route.Player)
+            if (closingPlayback === playback) closingPlayback = null
+        }
     }
 
     /**

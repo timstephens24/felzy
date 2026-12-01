@@ -408,10 +408,12 @@ data class PlaybackStats(
 data class DolbyVisionStats(
     val sourceProfile: Int? = null,
     val route: DolbyVisionRoute? = null,
+    val nativeBackend: String? = null,
 )
 
 /** What decodes a Dolby Vision file on Android mpv; [id] is mpv-android's `GpuVoPolicy.DvRoute` id. */
 enum class DolbyVisionRoute(val id: String) {
+    NATIVE_FEL("native-fel"),
     /** The Dolby Vision MediaCodec decoder takes the stream as it is. */
     DV_DECODER("dv-decoder"),
 

@@ -311,6 +311,7 @@ fun ItemMenu(
     title: String? = null,
     media: Boolean = false,
     contentTitle: Boolean = false,
+    anchoredOnTv: Boolean = false,
 ) {
     // Destructive entries at the end (Delete from server) sit apart, under a divider.
     val trailing = entries.takeLastWhile { it.destructive }.size
@@ -319,7 +320,7 @@ fun ItemMenu(
     } else {
         listOf(ItemMenuSection(null, entries.dropLast(trailing)), ItemMenuSection(null, entries.takeLast(trailing)))
     }
-    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle)
+    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv)
 }
 
 /**
@@ -337,6 +338,7 @@ fun SectionedItemMenu(
     title: String? = null,
     media: Boolean = false,
     contentTitle: Boolean = false,
+    anchoredOnTv: Boolean = false,
 ) {
     val pages = remember { MenuPages() }
     // Each opening starts at the top level.
@@ -362,7 +364,7 @@ fun SectionedItemMenu(
     val target = remember { FocusRequester() }
     // Back from a submenu: its entry; else the page's selected entry, else its first.
     val focusIndex = pages.left ?: page.sections.flatMap { it.entries }.indexOfFirst { it.selected }.coerceAtLeast(0)
-    if (!menusAnchored()) {
+    if (!menusAnchored() && !anchoredOnTv) {
         PlezySheet(
             onDismiss = onDismiss,
             title = page.parent?.label ?: title,
@@ -549,7 +551,8 @@ fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifi
         onDismissRequest = onDismiss,
         popupPositionProvider = rememberInSafeArea(MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAtAnchor), focus.pin),
     ) {
-        Surface(shape = MaterialTheme.shapes.medium, color = PlezyColors.SurfaceHighest, shadowElevation = MenuDefaults.ShadowElevation) {
+        TvDropdownStyle {
+        Surface(shape = MaterialTheme.shapes.medium, color = if (LocalAppearance.current.tv) Color.Black else PlezyColors.SurfaceHighest, shadowElevation = MenuDefaults.ShadowElevation) {
             val scroll = rememberScrollState()
             Column(
                 modifier
@@ -565,7 +568,13 @@ fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifi
                 content = content,
             )
         }
+        }
     }
+}
+
+@Composable
+private fun TvDropdownStyle(content: @Composable () -> Unit) {
+    if (LocalAppearance.current.tv) CompactTvPanelStyle(content) else content()
 }
 
 /**

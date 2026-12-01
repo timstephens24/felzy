@@ -32,6 +32,30 @@ import kotlin.test.assertTrue
 
 /** The running app's playbacks: how they open the player, end in their release order, and come once per launch. */
 class AppSessionPlayTest {
+    @Test
+    fun closeKeepsTheSurfaceRouteUntilTheNativeExitBarrierAnswers() = runTest {
+        for (command in listOf(PlayerCommand.Close, PlayerCommand.Back)) {
+        val (app, platform) = app()
+        app.play(FIRST)
+        runCurrent()
+        var ready: (() -> Unit)? = null
+        var preparations = 0
+        platform.playbacks.single().beforeClose = { preparations++; ready = it }
+        val store = assertNotNull(app.player.value).store
+        store.dispatch(command)
+        store.dispatch(command)
+        runCurrent()
+        assertEquals(1, preparations)
+        assertEquals(Route.Player, app.navigator.backStack.value.last())
+        assertFalse(platform.playbacks.single().scripted.released)
+        ready!!()
+        runCurrent()
+        assertEquals(listOf(Route.Home), app.navigator.backStack.value)
+        assertTrue(platform.playbacks.single().scripted.released)
+        app.close()
+        }
+    }
+
     private suspend fun TestScope.app(exitFullscreenOnClose: Boolean = false): Pair<AppSession, FakeAppPlatform> {
         val platform = FakeAppPlatform()
         val graph = testGraph()

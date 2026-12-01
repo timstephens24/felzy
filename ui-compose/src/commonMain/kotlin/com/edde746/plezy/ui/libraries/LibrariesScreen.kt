@@ -247,6 +247,7 @@ fun LibrariesScreen(app: AppSession, modifier: Modifier = Modifier) {
         focus = focus,
         onTab = onTab,
         picker = { icon -> LibraryPicker(state, onLibrary = store::selectLibrary, icon = icon) },
+        showPicker = !chrome.tv || state.selected == null,
         options = browseOptions(state, store, chrome, chrome.phone) { sheet = it },
         name = state.selected?.title ?: T.libraries.title,
         onShuffle = if (state.canShuffle) store::shuffle else null,
@@ -415,13 +416,14 @@ internal fun LibrariesBar(
     more: @Composable (shuffle: (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier,
     optionsRoom: OptionsRoom = OptionsRoom(),
+    showPicker: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     var forms by remember { mutableStateOf(FittedForms()) }
     // The room (px) the library chip has at the row's widest case, which it keeps on every tab.
     var nameRoom by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    val iconNeed = dropdownChipWidths(listOf(name), icon = true).single()
-    val nameWhole = dropdownChipWidths(listOf(name), icon = false).single()
+    val iconNeed = if (showPicker) dropdownChipWidths(listOf(name), icon = true).single() else 0
+    val nameWhole = if (showPicker) dropdownChipWidths(listOf(name), icon = false).single() else 0
     val labels = dropdownChipWidths(tabs.map { it.label }, icon = false)
     val density = LocalDensity.current
     val round = with(density) { LocalPlezyDimens.current.chipHeight.roundToPx() }
@@ -448,14 +450,14 @@ internal fun LibrariesBar(
     }
     HeaderScaffold(
         // Browse reserves its compact form before asynchronous options arrive; avoid the full-tabs/fitted flip.
-        preferFitted = LocalAppearance.current.tv && (tab == LibraryTab.BROWSE || optionsRoom.narrow > 0),
+        preferFitted = LocalAppearance.current.tv && (!showPicker || tab == LibraryTab.BROWSE || optionsRoom.narrow > 0),
         filters = { padding, measuring ->
             Row(
                 Modifier.padding(padding).then(if (measuring) Modifier else Modifier.focusGroup()),
                 horizontalArrangement = Arrangement.spacedBy(FILTER_GAP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                picker(true)
+                if (showPicker) picker(true)
                 for (each in tabs) {
                     PlezyChip(
                         each.label,
@@ -492,7 +494,7 @@ internal fun LibrariesBar(
             }
             FittingRow(Modifier.padding(padding).focusGroup(), onWidth = onWidth) {
                 // As wide as the row's widest case leaves it, so its name is cut the same on every tab.
-                Box(if (nameRoom == Int.MAX_VALUE) Modifier else Modifier.widthIn(max = with(density) { nameRoom.toDp() })) { picker(forms.pickerIcon) }
+                if (showPicker) Box(if (nameRoom == Int.MAX_VALUE) Modifier else Modifier.widthIn(max = with(density) { nameRoom.toDp() })) { picker(forms.pickerIcon) }
                 if (tabs.isNotEmpty()) {
                     MenuChip(
                         FilterChip(T.libraries.content, tab.label, spoken = "${T.libraries.content}: ${tab.label}"),
