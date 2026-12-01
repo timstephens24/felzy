@@ -18,7 +18,7 @@ Native FEL requires the patched dependency described in
 [native/fel/README.md](native/fel/README.md).
 
 Run tests relevant to the change and test playback changes on the hardware they
-affect. In particular, preserve ordinary playback when FEL modules are absent.
+affect. Preserve ordinary playback on every supported device.
 Retain third-party copyright notices, license texts and source provenance when
 changing native dependencies.
 
