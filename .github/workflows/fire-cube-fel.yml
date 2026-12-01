@@ -1,9 +1,14 @@
 name: Felzy Fire Cube native FEL test
 on:
   push:
-    branches: [fire-cube-native-fel]
+    branches: [main]
     paths-ignore: ['**/*.md']
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the legacy Fire Cube test release
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -123,7 +128,7 @@ jobs:
 
   publish-release:
     needs: android
-    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/fire-cube-native-fel'
+    if: inputs.publish_release && github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

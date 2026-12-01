@@ -179,7 +179,7 @@ On iOS, use the Open URLs action in Shortcuts.
 ### Setup
 
 ```bash
-git clone --branch fire-cube-native-fel https://github.com/timstephens24/felzy.git
+git clone --branch main https://github.com/timstephens24/felzy.git
 cd felzy
 flutter pub get
 scripts/codegen.sh
