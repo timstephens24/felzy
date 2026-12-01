@@ -7,6 +7,7 @@ on:
     branches: [beta]
     paths:
       - 'native/fel/*.c'
+      - 'native/fel/*.cpp'
       - 'native/fel/*.h'
       - 'native/fel/*.patch'
       - 'native/fel/build-aar.sh'
@@ -27,15 +28,17 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: felzy
-      - uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edde746/mpv-build
           ref: b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
           path: native-build
-      - uses: actions/setup-java@v4
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
           java-version: '17'
@@ -49,7 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash felzy/native/fel/build-aar.sh "$GITHUB_WORKSPACE/native-build"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mpv-android-fel-experimental
           path: |

@@ -47,5 +47,9 @@ apple/*.xcodeproj/
 server/deploy.sh
 server/Caddyfile
 
+# Internal session notes are kept outside this repository.
+/FELZY-INTEGRATION.md
+/docs/beta-android-updater.md
+
 # Python bytecode from the test scripts
 __pycache__/

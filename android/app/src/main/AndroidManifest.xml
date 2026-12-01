@@ -14,8 +14,6 @@
     <uses-sdk tools:overrideLibrary="party.openwatch" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Sideloaded updates use Android's permission and install confirmation screens. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The process follows the default network (ProcessNetwork): offline states, Wi-Fi only downloads. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The media session's service runs in the foreground while a playback plays (PlaybackService). -->

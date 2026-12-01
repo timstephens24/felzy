@@ -53,7 +53,7 @@ class LicensesStore internal constructor(
     }
 
     /** Every file under each of [notice]'s folders, in paragraphs; a folder that can't be read is logged and skipped. */
-    private fun read(notice: ThirdPartyNotice): List<LicenseTextUi> = notice.texts.flatMap { folder ->
+    private fun read(notice: ThirdPartyNotice): List<LicenseTextUi> = (notice.texts + notice.optionalTexts).flatMap { folder ->
         val files = try {
             readTexts(folder)
         } catch (e: CancellationException) {

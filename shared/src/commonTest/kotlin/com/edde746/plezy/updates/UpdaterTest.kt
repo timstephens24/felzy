@@ -5,6 +5,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UpdaterTest {
+    @Test
+    fun `Android never updates itself in any distribution channel`() {
+        for (flavor in BuildFlavor.entries) for (beta in listOf(false, true)) {
+            assertEquals(Updater.NONE, updaterFor(flavor, Installation.Android(beta)))
+        }
+    }
     private val installedWindows = Installation.Windows("C:\\Users\\me\\AppData\\Local\\Programs\\Plezy\\Plezy.exe", hasUninstaller = true, hasWingetMarker = false)
 
     @Test

@@ -65,8 +65,8 @@ all IP addresses or infrastructure logs are deleted on the application-data
 retention schedule. Backups, if made, require separate operator retention.
 
 Anime mappings are downloaded from Felzy's API as a public cached file. Refreshing
-that cache contacts the upstream dataset release from the server. Update checks,
-when enabled, contact GitHub for Felzy releases. Opening external links contacts
+that cache contacts the upstream dataset release from the server. Android builds
+do not check for or install app updates. Opening external links contacts
 their owners. These services' own privacy policies apply to those requests.
 
 ## Donations

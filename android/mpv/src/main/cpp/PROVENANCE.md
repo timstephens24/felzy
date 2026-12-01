@@ -9,14 +9,16 @@ Felzy integration changes were made on November 27, 2026; see the fork's git
 history for the exact patches. Copyright notices and SPDX GPL-2.0-or-later
 identifiers are retained. Felzy/Plezy are GPL-3.0 licensed. The original license
 and UAPI exception texts are supplied in `native/fel/licenses/` and included
-in the experimental AAR. The app's license catalog still needs updating before
-an APK containing this dependency is distributed.
+in the AAR. Settings → About → Open Source Licenses lists Native FEL playback;
+the app also packages these texts from `licenses/android/native-fel-playback/`.
 Only dvfelplay.cpp and felgpu.c are compiled; module_install.cpp is not linked.
 No firmware or kernel module is installed by Felzy.
 
 The parent CMake target links source-built libdovi from the pinned mpv-build
-dependency graph and the Android NDK. The vendored implementation is unchanged
-from Felzy's tested 0.4.x native source; the mpv input bridge is new and experimental.
+dependency graph and the Android NDK. Felzy modifications include optional
+module detection, synchronized shutdown before BL metadata invalidation,
+diagnostic metadata snapshots and seek-only session retention. The input bridge
+commits each enhancement access unit with the PTS actually queued to MediaCodec.
 Reference interface: https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
 
 
@@ -33,3 +35,12 @@ src/fel/onn/dvfel_s7d_uapi.h: SC2 INFO/START/EL_QUEUE/WAIT_DONE/FLUSH/STOP/BL_HI
 The Onn availability check requires interface version 2026.11.26.10 or newer, queried without claiming ownership.
 Audio policy reviewed against ONN4k-Lossless-Audio 9d0575f79ad41c9f1e76a5a4e9bde06e47b3b2e2 (v2.2).
 Felzy neither installs nor modifies the system modules and never requests an su grant.
+
+## Source distribution
+
+Public Android beta assets include the exact Felzy source revision, the pinned
+native build and its patched dependency sources, with file hashes and build
+provenance. The original copyright headers and license texts are preserved.
+The companion's version is returned by `dvfp_version`; the packaged APK is
+checked against its source-built AAR using ELF build IDs. No Magisk module,
+firmware blob or module installer is linked into the application.

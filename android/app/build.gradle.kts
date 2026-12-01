@@ -48,6 +48,15 @@ val uploadKeystore = providers.fileContents(layout.projectDirectory.file("key.pr
 // - the Amazon Appstore's APK (-Pplezy.flavor=amazon): one APK with the ARM ABIs alone (Fire devices are ARM),
 //   N + 3000.
 val build = project.extra["plezy.build"] as Int
+// Local beta builds have a visible sequence in About without changing release versioning.
+val betaBuild = providers.gradleProperty("felzy.betaBuild").map(String::toInt).getOrElse(build)
+require(betaBuild > 0) { "felzy.betaBuild must be a positive integer" }
+val betaVersion = providers.gradleProperty("felzy.betaVersion").orNull
+val marketingVersion = project.extra["plezy.version"] as String
+require(betaVersion == null || Regex("${Regex.escape(marketingVersion)}-beta\\.[1-9][0-9]*").matches(betaVersion)) {
+    "felzy.betaVersion must match $marketingVersion-beta.N"
+}
+val betaSuffix = betaVersion?.removePrefix(marketingVersion)?.plus("+build.$betaBuild") ?: "-beta.$betaBuild"
 val amazon = project.extra["plezy.flavor"] == "AMAZON"
 val abiSplits = providers.gradleProperty("plezy.abiSplits").map(String::toBoolean).getOrElse(false)
 require(!(amazon && abiSplits)) { "The Amazon build is one APK: no -Pplezy.abiSplits" }
@@ -105,6 +114,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
+            versionNameSuffix = "-beta.$betaBuild"
             manifestPlaceholders["appLabel"] = "Felzy Beta"
         }
         release {
@@ -123,6 +133,7 @@ android {
             // A test build: debug-signed even where the upload keystore is configured, with debug's package and label.
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".dev"
+            versionNameSuffix = "-beta.$betaBuild"
             manifestPlaceholders["appLabel"] = "Felzy Beta"
             ndk { debugSymbolLevel = "NONE" }
             matchingFallbacks += "release"
@@ -133,6 +144,13 @@ android {
             // release's R8 output.
             if (instrumentedBuildType == "harness") proguardFile("proguard-instrumentation-rules.pro")
         }
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = betaSuffix
+            manifestPlaceholders["appLabel"] = "Felzy Beta"
+            matchingFallbacks += "release"
+        }
     }
     // The device tests (src/androidTest) instrument debug by default; -Pplezy.testBuildType=harness runs them against
     // the harness build, R8-minified like release: what R8 may strip (code reached by name, from native code, or
@@ -141,6 +159,10 @@ android {
     sourceSets.getByName("harness") {
         kotlin.directories += "src/debug/kotlin"
         manifest.srcFile("src/debug/AndroidManifest.xml")
+    }
+    sourceSets.getByName("beta") { kotlin.directories += "src/release/kotlin" }
+    for (type in listOf("debug", "harness", "beta")) {
+        sourceSets.getByName(type).res.srcDir("src/betaBrand/res")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -354,11 +376,14 @@ val abiThousands = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 4)
 
 androidComponents {
     onVariants { variant ->
+        val numberedBeta = variant.buildType in setOf("debug", "harness", "beta")
+        val variantBuild = if (numberedBeta) betaBuild else build
         // A per-ABI APK's versionCode is its ABI's thousands + N; the bundle and the one-APK builds have no ABI
         // outputs and keep defaultConfig's.
         for (output in variant.outputs) {
-            val abi = output.filters.find { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier ?: continue
-            output.versionCode.set(abiThousands.getValue(abi) * 1000 + build)
+            val abi = output.filters.find { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            if (abi != null) output.versionCode.set(abiThousands.getValue(abi) * 1000 + variantBuild)
+            else if (numberedBeta) output.versionCode.set(variantBuild)
         }
         val name = variant.name.replaceFirstChar(Char::uppercase)
         val texts = tasks.register<LicenseTexts>("copy${name}LicenseTexts") { groups.from(licenseGroups) }

@@ -79,7 +79,6 @@ import com.edde746.plezy.supporter.SupporterPlatform
 import com.edde746.plezy.ui.app.SaveResult
 import com.edde746.plezy.ui.app.PlezyPlatform
 import com.edde746.plezy.ui.updates.PlatformUpdates
-import com.edde746.plezy.updates.Installation
 import com.edde746.plezy.watchnext.WatchNext
 import java.io.File
 import kotlin.concurrent.thread
@@ -126,13 +125,8 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
 
     override val automotive: Boolean = this.context.packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
 
-    /**
-     * The GitHub release check in the release build (a store build's flavor has none); none in the debug and harness
-     * builds.
-     */
-    override val updates: PlatformUpdates? = if (BuildConfig.BUILD_FLAVOR == "SIDELOADED" && BuildConfig.BUILD_TYPE != "harness") {
-        PlatformUpdates(Installation.Android(context.packageName.endsWith(".dev")), com.edde746.plezy.updates.AndroidApkUpdater(this.context) { activity })
-    } else null
+    /** Updates are supplied by the app store or manually sideloaded, never installed by Felzy. */
+    override val updates: PlatformUpdates? = null
 
     val isTelevision: Boolean get() = formFactor == FormFactor.TV
 

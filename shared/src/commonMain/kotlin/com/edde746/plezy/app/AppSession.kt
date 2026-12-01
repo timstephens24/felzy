@@ -1230,6 +1230,7 @@ class AppSession(
                 // As the sidebar's library rows.
                 selectLibrary = ::pickLibrary,
                 scope = scope,
+                preferHighestQuality = graph.network.map { !it.limitedVideo },
                 communityRatings = { item, client ->
                     profiles.active.value?.id?.let { profileId ->
                         graph.trackers.ratings.forLibraryItem(profileId, item, client)

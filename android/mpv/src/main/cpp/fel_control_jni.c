@@ -3,6 +3,24 @@
 #include <dlfcn.h>
 #include <stddef.h>
 
+static int seek_handoff(int enabled)
+{
+    void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!library) return 0;
+    int (*handoff)(int) = NULL;
+    *(void **)(&handoff) = dlsym(library, "dvfp_seek_handoff");
+    const int result = handoff ? handoff(enabled) : 0;
+    dlclose(library);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_edde746_plezy_mpv_NativeFelControl_seekHandoffNative(JNIEnv *env, jobject self, jboolean enabled)
+{
+    (void)env; (void)self;
+    return seek_handoff(enabled != JNI_FALSE) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_edde746_plezy_mpv_NativeFelControl_playbackInfoNative(JNIEnv *env, jobject self)
 {
@@ -24,6 +42,7 @@ Java_com_edde746_plezy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobjec
     int (*set_enabled)(int);
     int result;
     (void)env; (void)self;
+    if (enabled == JNI_FALSE) seek_handoff(0);
     library = dlopen("libavcodec.so", RTLD_NOW | RTLD_NOLOAD);
     if (!library) return -1;
     *(void **)(&set_enabled) = dlsym(library, "av_mediacodec_set_native_fel_enabled");

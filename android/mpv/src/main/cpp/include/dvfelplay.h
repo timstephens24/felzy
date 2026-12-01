@@ -169,6 +169,9 @@ DVFP_EXPORT void dvfp_drop(dvfp* h);
  * be queued after the flush, then commit it as usual)
  */
 DVFP_EXPORT void dvfp_flush(dvfp* h);
+/* Optional mpv bridge compatibility: retain the current Fire/Onn session across
+ * the bridge's flush close/open pair. Cancel before stopping or replacing a file. */
+DVFP_EXPORT int dvfp_seek_handoff(int enabled);
 
 struct dvfp_stats
 {

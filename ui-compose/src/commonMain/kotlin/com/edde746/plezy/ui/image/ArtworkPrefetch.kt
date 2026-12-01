@@ -20,6 +20,9 @@ import kotlinx.coroutines.sync.withPermit
 
 internal data class ArtworkPrefetchWindow(val artwork: List<Artwork>, val width: Int, val height: Int)
 
+// Shared by every shelf/grid; per-row limits multiply the decode pressure as Home composes more rows.
+private val backgroundArtworkSlots = Semaphore(2)
+
 /** Two background requests at most leave network/decoder capacity for posters actually on screen. */
 @Composable
 internal fun PrefetchArtwork(readWindow: () -> ArtworkPrefetchWindow?) {
@@ -30,7 +33,6 @@ internal fun PrefetchArtwork(readWindow: () -> ArtworkPrefetchWindow?) {
     LaunchedEffect(context, display, density) {
         coroutineScope {
             val workers = this
-            val slots = Semaphore(2)
             val jobs = mutableMapOf<String, Job>()
             snapshotFlow { read() }.collectLatest { window ->
                 val requests = window?.takeIf { it.width > 0 && it.height > 0 }?.artwork.orEmpty()
@@ -38,10 +40,10 @@ internal fun PrefetchArtwork(readWindow: () -> ArtworkPrefetchWindow?) {
                 // Cancel stale queued/in-flight work immediately, but retain nearby work across scroll steps.
                 jobs.entries.removeAll { (key, job) -> (key !in requests).also { if (it) job.cancel() } }
                 if (requests.isEmpty()) return@collectLatest
-                delay(16)
+                delay(100)
                 for ((key, artwork) in requests) if (key !in jobs) {
                     jobs[key] = workers.launch {
-                        slots.withPermit {
+                        backgroundArtworkSlots.withPermit {
                             SingletonImageLoader.get(context).execute(ImageRequest.Builder(context)
                                 .data(SizedArtwork(artwork, display, density))
                                 .size(window!!.width, window.height).build())

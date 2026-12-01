@@ -15,8 +15,8 @@
          user's server) is not plex.tv and keeps the base config. -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">plex.tv</domain>
-        <domain>api.stephens.cc</domain>
-        <domain>bugs.stephens.cc</domain>
+        <domain includeSubdomains="false">api.stephens.cc</domain>
+        <domain includeSubdomains="false">bugs.stephens.cc</domain>
         <domain includeSubdomains="true">trakt.tv</domain>
         <domain includeSubdomains="true">myanimelist.net</domain>
         <domain includeSubdomains="true">anilist.co</domain>

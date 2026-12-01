@@ -2,64 +2,43 @@
 
 <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Felzy" width="96" />
 
-Felzy is an independent Plezy fork with native Dolby Vision Profile 7 FEL playback
-on a rooted Fire TV Cube 3 using signde's Fire TV AV module.
+Felzy is a media client for Plex, Jellyfin and Emby, based on Plezy.
 
-This `beta` branch ports the 3.0 Kotlin Multiplatform app and its mpv backend.
-The stable `fire-cube-native-fel` branch retains the tested 0.4.x ExoPlayer build.
-Beta playback and interface changes are still being tested on hardware.
+This Android beta supports native Dolby Vision Profile 7 FEL playback on:
 
-[Stable releases](https://github.com/timstephens24/felzy/releases) ·
-[Beta integration notes](FELZY-INTEGRATION.md) ·
-[Privacy](PRIVACY.md) ·
+- **Fire TV Cube 3**, with [signde's Fire TV AV module](https://github.com/signde/firetv-passthrough).
+- **Onn 4K Pro v2 (S905X5M)**, with [kushmint's FEL module](https://github.com/kushmint/ONN4k-Dolby-Vision-FEL).
+
+The modules must already be installed on a supported device. Felzy does not install
+modules or request root. Other devices use the normal playback path; native FEL
+and audio passthrough depend on the device, firmware and HDMI connection.
+
+## Install
+
+Download the Android APK from [GitHub Releases](https://github.com/timstephens24/felzy/releases).
+Beta releases are marked **Pre-release**. Choose the APK for your device:
+
+| APK architecture | Intended devices | Native FEL |
+|---|---|---|
+| `armeabi-v7a` | 32-bit Android/Fire OS; tested streaming boxes | Supported Cube/Onn modules |
+| `arm64-v8a` | 64-bit ARM Android devices | Not included; experimental normal playback |
+| `x86_64` | Intel/AMD Android devices and emulators | Not included; experimental normal playback |
+
+Files are named `Felzy-android-<architecture>-<version>.apk`. A device with a
+64-bit processor can still run a 32-bit OS; select an architecture its OS supports.
+
+**Felzy Beta** installs separately from stable Felzy. Settings → About shows its
+version and build number. Updates are installed manually; the app does not update itself.
+
+Beta software may have bugs. Please include the device, app version, selected video
+and audio formats, and relevant logs when [reporting a problem](https://github.com/timstephens24/felzy/issues).
+Remove tokens and personal server information before sharing logs.
+
+## Credits and license
+
+Thanks to **edde746** and the Plezy contributors, **signde** and the libdvfelplay
+contributors, and **kushmint** for the Onn FEL and lossless-audio work.
+
+[License](LICENSE) · [Native credits and source](android/mpv/src/main/cpp/PROVENANCE.md) ·
+[Trademarks](TRADEMARKS.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) ·
 [GitHub Sponsors](https://github.com/sponsors/timstephens24)
-
-## Android beta
-
-The app is named **Felzy Beta**, with package ID `com.timstephens24.felzy.dev`.
-It installs separately from stable Felzy and the earlier `com.edde746.plezy.dev`
-local beta. Those apps' settings and accounts are not transferred automatically.
-Felzy links use `felzy://`.
-
-Build instructions and the checksum-pinned experimental native dependency are
-in [native/fel/README.md](native/fel/README.md). The native dependency workflow
-produces an AAR, not an APK or a public release. Sideloaded Android builds include
-the [download/install updater](docs/beta-android-updater.md). Public beta APK
-packaging, versioning and signing still need release preparation.
-
-## Services
-
-Felzy uses its own tracker registrations and Discord application, with
-`api.stephens.cc` for MyAnimeList/AniList OAuth, uploaded diagnostics, Discord
-posters and cached anime mappings. Crash reports use `bugs.stephens.cc`, subject
-to the Crash Reporting setting. Watch Together uses Open Watch Party's relays,
-as in 0.4.2; it does not use the OAuth/log server as a room relay.
-
-Build overrides use `felzy.trackers.*`, `felzy.discord.*` and
-`felzy.crashReports.*`, or the corresponding `FELZY_*` environment variables.
-An explicitly blank `FELZY_SENTRY_DSN` disables crash reporting for a build.
-
-## Contributing and credits
-
-Please send general Plezy improvements upstream to
-[edde746/plezy](https://github.com/edde746/plezy). Felzy-specific changes belong
-in this repository. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Thanks to **edde746** for Plezy and the new playback foundation, and **signde**
-for Fire TV AV, libdvfelplay and the native FEL work this integration uses.
-See [native provenance](android/mpv/src/main/cpp/PROVENANCE.md),
-[LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md).
-## iPhone and iPad beta
-
-The iOS target uses **Felzy Beta**, bundle ID `com.timstephens24.felzy.dev`,
-`felzy://` links and the approved orange Felzy icon. It shares Felzy's tracker,
-OAuth, diagnostic, crash-report and mapping configuration with Android.
-It is configured for sideloading and GitHub Sponsors, without upstream purchases
-or alternate icons. Select your own Apple Developer team in Xcode before installing
-on a device. Generate `apple/Plezy.xcodeproj` with XcodeGen and use the `Plezy-iOS`
-scheme; internal target/framework names are retained for build compatibility.
-Both iPhone and iPad are supported by that target.
-
-Rooted Fire TV FEL and Fire TV AV audio are Android hardware features. The Apple
-app uses MPVKit and native SwiftUI, so the Compose TV layout changes are not an
-iOS interface port. Apple compilation and device testing require macOS/Xcode.

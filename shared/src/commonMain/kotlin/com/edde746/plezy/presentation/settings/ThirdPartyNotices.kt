@@ -14,6 +14,8 @@ internal class ThirdPartyNotice(
     val license: String,
     val url: String,
     val texts: List<String> = listOf("licenses/" + name.lowercase().replace(' ', '-')),
+    /** Additional provenance carried only by optional native artifacts. Required license texts stay in [texts]. */
+    val optionalTexts: List<String> = emptyList(),
 )
 
 internal object ThirdPartyNotices {
@@ -144,6 +146,7 @@ internal object ThirdPartyNotices {
     private val harfBuzz = ThirdPartyNotice("HarfBuzz", "MIT-Modern-Variant", "https://github.com/harfbuzz/harfbuzz")
 
     private val common = listOf(
+        ThirdPartyNotice("Plezy", "GPL-3.0-only", "https://github.com/edde746/plezy"),
         // The standard library's own third-party parts (BSD-3-Clause, BSL-1.0) are listed there.
         ThirdPartyNotice("Kotlin", "Apache-2.0", "https://github.com/JetBrains/kotlin/tree/master/license"),
         ThirdPartyNotice("kotlinx.coroutines", "Apache-2.0", "https://github.com/Kotlin/kotlinx.coroutines"),
@@ -188,6 +191,9 @@ internal object ThirdPartyNotices {
     private val androidX = listOf("licenses/androidx")
 
     private val android = listOf(
+        ThirdPartyNotice("Native FEL playback", "GPL-3.0-only AND GPL-2.0-or-later AND MIT",
+            "https://github.com/timstephens24/felzy/tree/beta/native/fel",
+            listOf("licenses/native-fel-playback"), listOf("licenses/felzy-fel")),
         ThirdPartyNotice("AndroidX Core", "Apache-2.0", "https://github.com/androidx/androidx", androidX),
         ThirdPartyNotice("AndroidX Activity", "Apache-2.0", "https://github.com/androidx/androidx", androidX),
         ThirdPartyNotice("AndroidX Browser", "Apache-2.0", "https://github.com/androidx/androidx", androidX),

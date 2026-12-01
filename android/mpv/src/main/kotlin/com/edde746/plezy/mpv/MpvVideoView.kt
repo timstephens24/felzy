@@ -35,7 +35,8 @@ import com.edde746.plezy.playback.VideoLayout
  * and the compositor scales the plane up.
  */
 class MpvVideoView(context: Context) : FrameLayout(context) {
-    private val videoView = SurfaceView(context)
+    private var videoView = SurfaceView(context)
+    private var afterVideoSurfaceCreated: (() -> Unit)? = null
     private val osdView = SurfaceView(context)
     private var stopping = false
     private var seekCoverGeneration = 0
@@ -107,24 +108,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
 
     init {
         setBackgroundColor(Color.BLACK)
-        videoView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
-        videoView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                videoSurfaceReady = true
-                engine?.attachSurface(holder.surface)
-            }
-
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                videoSurfaceWidth = width
-                videoSurfaceHeight = height
-                engine?.setSurfaceSize(width, height)
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                videoSurfaceReady = false
-                engine?.detachSurface()
-            }
-        })
+        configureVideoSurface(videoView)
         osdView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         osdView.holder.setFormat(PixelFormat.TRANSLUCENT)
         osdView.setZOrderMediaOverlay(true)
@@ -146,6 +130,46 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         // A normal window view draws above both below-window SurfaceViews without
         // destroying either surface or changing the decoder shutdown sequence.
         addView(stopCover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun configureVideoSurface(view: SurfaceView) {
+        view.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                videoSurfaceReady = true
+                engine?.attachSurface(holder.surface)
+                val ready = afterVideoSurfaceCreated
+                afterVideoSurfaceCreated = null
+                ready?.invoke()
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                videoSurfaceWidth = width
+                videoSurfaceHeight = height
+                engine?.setSurfaceSize(width, height)
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                videoSurfaceReady = false
+                engine?.detachSurface()
+            }
+        })
+    }
+
+    /** Called only after mpv acknowledges stop: retire the old native video plane before reopening FEL. */
+    internal fun replaceVideoSurfaceForSeek(onReady: () -> Unit) {
+        val owner = engine
+        post {
+            if (stopping || engine !== owner) return@post
+            afterVideoSurfaceCreated = onReady
+            removeView(videoView)
+            videoSurfaceReady = false
+            videoView = SurfaceView(context)
+            configureVideoSurface(videoView)
+            applyHints()
+            addView(videoView, 0)
+            requestLayout()
+        }
     }
 
     internal fun coverForStop(sticky: Boolean = false) {
@@ -187,6 +211,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
     fun setEngine(engine: MpvPlayerEngine?) {
         val previous = this.engine
         if (previous === engine) return
+        afterVideoSurfaceCreated = null
         seekCoverGeneration++
         if (previous != null) {
             previous.bindHost(null)

@@ -20,6 +20,23 @@ import kotlin.test.assertTrue
 class MpvLifecycleTest {
     private val mpv = MpvLifecycle()
 
+    @Test fun reopeningTheSameFileForDecoderRecoveryKeepsItsIdentityAndIgnoresOutgoingStop() {
+        playing()
+        val id = mpv.state.loadId
+        mpv.load(id)
+        mpv.endFile(2, 0, "") // MPV_END_FILE_REASON_STOP
+        assertEquals(id, mpv.state.loadId)
+        assertFalse(mpv.state.eof)
+        assertNull(mpv.state.error)
+        mpv.startFile()
+        mpv.fileLoaded()
+        mpv.double("time-pos", 110.0)
+        mpv.playbackRestart()
+        assertEquals(id, mpv.state.loadId)
+        assertEquals(110.0, mpv.state.positionSeconds)
+        assertTrue(mpv.state.loaded)
+    }
+
     @Test
     fun aLoadIsANewFileWhoseStatesCarryItsId() {
         val first = mpv.nextLoadId()

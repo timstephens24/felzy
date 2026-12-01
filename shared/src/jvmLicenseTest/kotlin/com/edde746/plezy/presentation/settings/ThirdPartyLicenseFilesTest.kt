@@ -98,7 +98,7 @@ class ThirdPartyLicenseFilesTest {
                         .map { "${notice.name}: $it" }
                 }
                 assertEquals(emptyList(), missing, "$platform: licence texts its app doesn't ship")
-                val listed = notices.flatMap { it.texts }.toSet()
+                val listed = notices.flatMap { it.texts + it.optionalTexts }.toSet()
                 val unlisted = folders.filter { it !in listed && !(whole != null && whole in listed && it.startsWith("$whole/")) }
                 assertEquals(emptyList(), unlisted, "$platform: shipped texts of no notice")
             }

@@ -1,0 +1,151 @@
+name: Android FEL beta
+run-name: Felzy ${{ inputs.version }} (build ${{ inputs.build_number }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: GitHub beta version
+        default: 1.0.0-beta.1
+        required: true
+        type: string
+      build_number:
+        description: Increasing beta build number
+        default: '205'
+        required: true
+        type: string
+      draft_release:
+        description: Create a draft prerelease after all checks pass
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fel-beta-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      BETA_VERSION: ${{ inputs.version }}
+      BETA_BUILD: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: felzy
+          persist-credentials: false
+      - name: Validate beta version and build
+        working-directory: felzy
+        run: python3 scripts/release/package_android_beta.py validate --version "$BETA_VERSION" --build "$BETA_BUILD"
+      - name: Require release signing
+        env:
+          SIGNING_KEY: ${{ secrets.FELZY_BETA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.FELZY_BETA_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.FELZY_BETA_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FELZY_BETA_KEY_ALIAS }}
+        run: |
+          test -n "$SIGNING_KEY" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS" || {
+            echo 'Configure the FELZY_BETA_* signing secrets before building a public beta.' >&2
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: edde746/mpv-build
+          ref: b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
+          path: native-build
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned native toolchain
+        working-directory: native-build
+        run: bash platforms/android/include/download-sdk.sh
+      - name: Fetch pinned native sources
+        working-directory: native-build
+        run: bash platforms/android/download.sh
+      - name: Preserve upstream sources for the 64-bit APKs
+        working-directory: felzy
+        run: |
+          python3 scripts/release/package_android_beta.py snapshot-native \
+            --version "$BETA_VERSION" --build "$BETA_BUILD" --native-root "$GITHUB_WORKSPACE/native-build"
+      - name: Build patched FEL library and run native tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash felzy/native/fel/build-aar.sh "$GITHUB_WORKSPACE/native-build"
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: |
+            25.0.4+101.0.LTS
+            27.0.0+35
+      - name: Configure beta signing
+        working-directory: felzy
+        env:
+          SIGNING_KEY: ${{ secrets.FELZY_BETA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.FELZY_BETA_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.FELZY_BETA_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FELZY_BETA_KEY_ALIAS }}
+        run: |
+          umask 077
+          printf '%s' "$SIGNING_KEY" | base64 --decode > android/app/upload-keystore.jks
+          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=%s\n' \
+            "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/app/key.properties
+      - name: Build signed Android beta with the source-built FEL dependency
+        working-directory: felzy
+        run: |
+          aar="$GITHUB_WORKSPACE/native-build/dist/release/mpv-android-fel.aar"
+          hash=$(sha256sum "$aar" | cut -d' ' -f1)
+          ./gradlew --console=plain :mpv-android:testDebugUnitTest :app-android:assembleBeta \
+            -Pplezy.flavor=sideloaded -Pplezy.abiSplits=true -Pfelzy.nativeFel=true \
+            "-Pfelzy.mpvAar=$aar" "-Pfelzy.mpvAarSha256=$hash" \
+            "-Pfelzy.betaVersion=$BETA_VERSION" "-Pfelzy.betaBuild=$BETA_BUILD"
+      - name: Verify APK and assemble source/license assets
+        working-directory: felzy
+        run: |
+          python3 scripts/release/package_android_beta.py package \
+            --version "$BETA_VERSION" --build "$BETA_BUILD" \
+            --native-root "$GITHUB_WORKSPACE/native-build" --output "$GITHUB_WORKSPACE/beta-assets"
+      - name: Remove signing files
+        if: always()
+        working-directory: felzy
+        run: rm -f android/app/key.properties android/app/upload-keystore.jks
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: felzy-android-beta
+          path: beta-assets/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: felzy-beta-symbols
+          path: |
+            felzy/android/app/build/outputs/mapping/beta/
+            native-build/dist/release/*-symbols.zip
+            native-build/dist/fel-companion/libfelzy_dvfel.so
+            native-build/dist/fel-companion/libfelzy_mpv_control.so
+          if-no-files-found: error
+
+  draft:
+    if: inputs.draft_release && github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BETA_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Download verified assets from this run
+        run: gh run download "$GITHUB_RUN_ID" --name felzy-android-beta --dir beta-assets
+      - name: Create draft prerelease
+        run: |
+          gh release create "$BETA_VERSION" beta-assets/* --draft --prerelease \
+            --target "$GITHUB_SHA" --title "Felzy $BETA_VERSION" \
+            --notes 'Android beta with ARMv7, ARM64 and x86-64 APKs. Native FEL is available in the ARMv7 build on compatible Fire Cube 3 and Onn devices. The 64-bit APKs are experimental ordinary-playback builds. Matching source archives, notices and SHA256SUMS are attached. Install updates manually.'

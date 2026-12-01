@@ -37,6 +37,12 @@ internal object NativeFelControl {
 
     private external fun availableNative(): Boolean
 
+    /** Optional companion extension; old AARs keep the full-restart recovery. */
+    fun seekHandoff(enabled: Boolean): Boolean = loaded && backend != NativeFelBackend.NONE &&
+        runCatching { seekHandoffNative(enabled) }.getOrDefault(false)
+
+    private external fun seekHandoffNative(enabled: Boolean): Boolean
+
     @Volatile private var hasPlaybackInfo = true
     fun playbackInfo(): String? {
         if (!loaded || !hasPlaybackInfo) return null

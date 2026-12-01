@@ -4,12 +4,22 @@
 set -euo pipefail
 felzy="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$(cd "${1:?Usage: build-aar.sh /path/to/pinned/mpv-build}" && pwd)"
-test "$(git -C "$build" rev-parse HEAD)" = b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
+source_revision() {
+    if test -e "$1/.git"; then git -C "$1" rev-parse HEAD
+    else cat "$1/SOURCE-REVISION"; fi
+}
+test "$(source_revision "$build")" = b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
 ffmpeg="$build/platforms/android/deps/ffmpeg"
-git -C "$ffmpeg" apply --check "$felzy/native/fel/0001-mediacodec-native-fel.patch"
-git -C "$ffmpeg" apply "$felzy/native/fel/0001-mediacodec-native-fel.patch"
-git -C "$ffmpeg" apply --check "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
-git -C "$ffmpeg" apply "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+apply_once() {
+    if git -C "$ffmpeg" apply --check "$1" 2>/dev/null; then
+        git -C "$ffmpeg" apply "$1"
+    else
+        # Corresponding-source archives already contain the patched files.
+        git -C "$ffmpeg" apply --reverse --check "$1"
+    fi
+}
+apply_once "$felzy/native/fel/0001-mediacodec-native-fel.patch"
+apply_once "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
@@ -19,6 +29,10 @@ cc -std=c11 -O2 -Wall -Wextra -Werror \
   -I"$felzy/native/fel" -I"$felzy/android/mpv/src/main/cpp/include" \
   "$felzy/native/fel/session_test.c" -ldl -o "$build/fel-session-test"
 "$build/fel-session-test"
+c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+  -I"$felzy/android/mpv/src/main/cpp/src" \
+  "$felzy/native/fel/seek_handoff_test.cpp" -o "$build/fel-seek-handoff-test"
+"$build/fel-seek-handoff-test"
 
 cd "$build"
 bash platforms/android/build.sh --arch armv7l
@@ -68,5 +82,5 @@ output="$build/dist/release/mpv-android-fel.aar"
 cp dist/release/mpv-android.aar "$output"
 (cd "$staging" && zip -q -r "$output" jni assets)
 (cd dist/release && sha256sum mpv-android-fel.aar > mpv-android-fel.aar.sha256)
-git -C "$felzy" rev-parse HEAD > "$build/dist/release/felzy-source.txt"
-git rev-parse HEAD > "$build/dist/release/mpv-build-source.txt"
+source_revision "$felzy" > "$build/dist/release/felzy-source.txt"
+source_revision "$build" > "$build/dist/release/mpv-build-source.txt"

@@ -10,6 +10,11 @@ import com.edde746.plezy.presentation.browse.HubUi
 import com.edde746.plezy.presentation.browse.MenuPlace
 import com.edde746.plezy.presentation.browse.LoadState
 import com.edde746.plezy.presentation.browse.MediaActions
+import com.edde746.plezy.presentation.browse.MediaCardUi
+import com.edde746.plezy.presentation.detail.detailMetadataParts
+import com.edde746.plezy.presentation.detail.mediaQualityLabels
+import com.edde746.plezy.model.MediaVersion
+import com.edde746.plezy.model.BackendKind
 import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.browse.isMixedHub
 import com.edde746.plezy.presentation.browse.toCardUi
@@ -94,6 +99,7 @@ class HomeStore(
     private val selectLibrary: (globalKey: String) -> Unit,
     private val scope: CoroutineScope,
     private val communityRatings: ((MediaItem, MediaBackend) -> Flow<List<MediaRatingSource>>)? = null,
+    preferHighestQuality: Flow<Boolean> = flowOf(true),
 ) {
     private val data: Flow<DiscoverState> = discover.flatMapLatest { store ->
         store.state.flatMapLatest { state ->
@@ -104,6 +110,8 @@ class HomeStore(
     private val mutableMessage = MutableStateFlow<String?>(null)
     private val mutableRefreshing = MutableStateFlow(false)
     private val focusedRatings = MutableStateFlow<Pair<String, List<MediaRatingSource>>?>(null)
+    private val focusedMedia = MutableStateFlow<Pair<String, MediaItem>?>(null)
+    private val focusedInfo = combine(focusedRatings, focusedMedia, preferHighestQuality) { ratings, media, highest -> Triple(ratings, media, highest) }
     private var ratingsJob: Job? = null
     private var focusedId: String? = null
 
@@ -113,6 +121,7 @@ class HomeStore(
         focusedId = cardId
         ratingsJob?.cancel()
         focusedRatings.value = null
+        focusedMedia.value = null
         val item = item(cardId) ?: return
         val backend = client(item) ?: return
         ratingsJob = scope.launch {
@@ -124,6 +133,14 @@ class HomeStore(
                     else -> item.id
                 }
                 val detail = backend.fetchItem(titleId) ?: item
+                val playable = if (titleId == item.id) detail else try {
+                    backend.fetchItem(item.id) ?: item
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    item // Episode metadata failure must not discard the show's available ratings.
+                }
+                focusedMedia.value = cardId to playable
                 val own = withCommunityRatings(item.ratings.orEmpty(), detail.ratings.orEmpty())
                 focusedRatings.value = cardId to own
                 communityRatings?.invoke(detail, backend)?.collect { community ->
@@ -148,11 +165,15 @@ class HomeStore(
         cardOptions,
         showServerName,
         mutableMessage,
-        combine(libraries, shortcutsSettled, focusedRatings) { libraries, settled, ratings -> Triple(libraries, settled, ratings) },
-    ) { data, options, serverName, message, (shortcuts, settled, ratings) ->
+        combine(libraries, shortcutsSettled, focusedInfo) { libraries, settled, focus -> Triple(libraries, settled, focus) },
+    ) { data, options, serverName, message, (shortcuts, settled, focus) ->
+        val (ratings, focused, highest) = focus
+        val items = (data.onDeck + data.hubs.flatMap { it.items }).associateBy { it.globalKey }
         val base = uiState(data, options, serverName)
         fun enrich(hub: HubUi) = hub.copy(items = hub.items.map { card ->
-            if (card.id == ratings?.first) card.copy(spotlightRatings = ratings.second) else card
+            val media = focused?.takeIf { it.first == card.id }?.second ?: items[card.id]
+            val versioned = media?.let { card.withPlaybackVersion(it, highest) } ?: card
+            if (card.id == ratings?.first) versioned.copy(spotlightRatings = ratings.second) else versioned
         })
         base.copy(continueWatching = base.continueWatching?.let(::enrich), hubs = base.hubs.map(::enrich),
             message = message, libraries = shortcuts, shortcutsSettled = settled)
@@ -163,6 +184,7 @@ class HomeStore(
             ratingsJob?.cancel()
             focusedId = null
             focusedRatings.value = null
+            focusedMedia.value = null
         } }
         // Home in view again (its tab, the player or a screen over it closing), or picked again while it shows: stale
         // hubs reload, else Continue Watching takes what was played.
@@ -289,5 +311,16 @@ private fun DiscoverState.withItems(items: List<MediaItem>): DiscoverState {
     return copy(
         onDeck = items.subList(0, start),
         hubs = hubs.map { hub -> hub.copy(items = items.subList(start, start + hub.items.size)).also { start += hub.items.size } },
+    )
+}
+
+/** Badges and spotlight facts use the same version ranking as playback, never the server's first Media entry. */
+internal fun MediaCardUi.withPlaybackVersion(item: MediaItem, highest: Boolean): MediaCardUi {
+    val versions = item.mediaVersions.orEmpty()
+    val index = (if (highest) MediaVersion.highestQualityIndex(versions) else MediaVersion.lowestQualityIndex(versions)) ?: 0
+    val quality = mediaQualityLabels(item, index)
+    return copy(
+        spotlightMetadata = detailMetadataParts(item) + listOfNotNull(item.editionTitle?.takeIf { item.backend == BackendKind.PLEX && it.isNotBlank() }) + quality + item.genres.orEmpty().take(3),
+        qualityLabels = if (qualityLabels.isEmpty()) emptyList() else quality,
     )
 }

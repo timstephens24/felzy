@@ -34,6 +34,7 @@
 #include "dvfel_sc2_uapi.h"
 #include "dvfel_uapi.h"
 #include "felgpu.h"
+#include "seek_handoff.h"
 
 #include <algorithm>
 #include <atomic>
@@ -63,6 +64,9 @@ struct PlaybackInfoSnapshot {
   int masteringMin = -1, masteringMax = -1, cll = -1, fall = -1, bits = -1;
 };
 static PlaybackInfoSnapshot g_info;
+static std::mutex g_seekMutex;
+static SeekHandoff<dvfp> g_seekHandoff;
+static int g_seekWidth = 0, g_seekHeight = 0, g_seekMode = 0;
 
 #include <vector>
 
@@ -110,7 +114,7 @@ static void UpdatePlaybackInfo(const dvfp* owner, const DoviRpuDataHeader* hdr, 
 #define DRM_FORMAT_ABGR8888 0x34324241 /* 'AB24' */
 #endif
 
-#define DVFP_VERSION "2026.12.01.1"
+#define DVFP_VERSION "2026.12.01.3"
 
 namespace
 {
@@ -2733,8 +2737,40 @@ int dvfp_probe(const uint8_t* au, size_t size, struct dvfp_rpu_info* info)
   return 0;
 }
 
+static void DestroySession(dvfp* h)
+{
+  {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    if (g_infoOwner == h) { g_infoOwner = nullptr; g_info = {}; g_infoRequested.store(false); }
+  }
+  delete h;
+}
+
+int dvfp_seek_handoff(int enabled)
+{
+  std::lock_guard<std::mutex> seekLock(g_seekMutex);
+  if (!enabled) {
+    // A parked session has no bridge owner left to close it. A live session
+    // remains owned by its decoder and follows the ordinary shutdown barrier.
+    DestroySession(g_seekHandoff.Cancel());
+    return 1;
+  }
+  if (!IsGazelleBoard() && !IsS7dBoard()) return 0;
+  std::lock_guard<std::mutex> infoLock(g_infoMutex);
+  return g_seekHandoff.Arm(const_cast<dvfp*>(g_infoOwner));
+}
+
 dvfp* dvfp_open(int width, int height, int mode)
 {
+  std::lock_guard<std::mutex> seekLock(g_seekMutex);
+  if (auto* retained = g_seekHandoff.Resume()) {
+    if (width == g_seekWidth && height == g_seekHeight && mode == g_seekMode) {
+      LOGI("Native FEL seek: reused the active compositor session");
+      return retained;
+    }
+    g_seekHandoff.Cancel();
+    DestroySession(retained);
+  }
   VsyncTracker::Get(); // the vsync period is known by the first frame
   if (mode != DVFP_MODE_CONVERT && mode != DVFP_MODE_FEL)
     return nullptr;
@@ -2763,17 +2799,25 @@ dvfp* dvfp_open(int width, int height, int mode)
   if (mode == DVFP_MODE_FEL) {
     std::lock_guard<std::mutex> lock(g_infoMutex);
     g_info = {}; g_infoOwner = h; g_infoRequested.store(true);
+    g_seekWidth = width; g_seekHeight = height; g_seekMode = mode;
   }
   return h;
 }
 
 void dvfp_close(dvfp* h)
 {
-  {
-    std::lock_guard<std::mutex> lock(g_infoMutex);
-    if (g_infoOwner == h) { g_infoOwner = nullptr; g_info = {}; g_infoRequested.store(false); }
+  std::lock_guard<std::mutex> seekLock(g_seekMutex);
+  if (g_seekHandoff.Park(h)) {
+    // The existing FFmpeg bridge drops its pending AU before this call and
+    // clears its handle afterwards. Flush queued EL/hints while BL metadata is
+    // still valid, retain displayed buffers/fences, then hand this very same
+    // session back when that bridge opens on its first post-seek packet.
+    h->Drop();
+    h->Flush();
+    LOGI("Native FEL seek: flushed queues without stopping the compositor");
+    return;
   }
-  delete h;
+  DestroySession(h);
 }
 
 int dvfp_playback_info(char* buffer, size_t size)

@@ -51,7 +51,7 @@ fun updaterFor(flavor: BuildFlavor, installation: Installation): Updater {
         }
         is Installation.Mac ->
             if ("/Caskroom/" in installation.bundlePath || "/homebrew/" in installation.bundlePath) Updater.GITHUB else Updater.NATIVE
-        is Installation.Android -> Updater.NATIVE
+        is Installation.Android -> Updater.NONE
         Installation.Other -> Updater.GITHUB
     }
 }

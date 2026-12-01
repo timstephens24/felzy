@@ -1053,6 +1053,25 @@ class DiscoverStoreTest {
 
 class HomeStoreTest {
     @Test
+    fun episodeVersionFetchFailureDoesNotDiscardAvailableShowRatings() = runTest {
+        val f = Fixture(this)
+        val episode = item("episode").copy(grandparentId = "series")
+        f.server.onDeck = { listOf(episode) }
+        f.store.load().await()
+        val backend = FakeMediaBackend("server_1").apply {
+            items = { id ->
+                if (id == "episode") error("episode metadata unavailable")
+                item(id, kind = MediaKind.SHOW).copy(ratings = listOf(com.edde746.plezy.model.MediaRatingSource("imdb", 7.5)))
+            }
+        }
+        val home = home(f, ratingClient = backend)
+        runCurrent()
+        home.focus(episode.globalKey)
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(listOf("imdb"), home.state.value.continueWatching!!.items.single().spotlightRatings.map { it.source })
+    }
+    @Test
     fun refreshingHoldsWithTheRowsShownUntilTheRefreshLandsOrFails() = runTest {
         val f = Fixture(this)
         f.server.onDeck = { listOf(item("a")) }
@@ -1116,12 +1135,12 @@ class HomeStoreTest {
         home.focus(episode.globalKey)
         advanceTimeBy(300)
         runCurrent()
-        assertEquals(listOf("series"), requests)
+        assertEquals(listOf("series", "episode"), requests, "show ratings and the playable episode's version metadata are separate")
         assertEquals(listOf("rottenTomatoesCritic", "imdb", "tmdb"), home.state.value.continueWatching!!.items.single().spotlightRatings.map { it.source })
         home.focus(episode.globalKey)
         advanceTimeBy(300)
         runCurrent()
-        assertEquals(1, requests.size, "recomposition does not reload the highlighted item")
+        assertEquals(2, requests.size, "recomposition does not reload the highlighted item")
     }
 
     @Test

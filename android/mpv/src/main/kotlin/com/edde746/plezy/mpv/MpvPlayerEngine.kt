@@ -46,6 +46,7 @@ import com.edde746.plezy.playback.PlayerEngineListener
 import com.edde746.plezy.playback.SubtitleFrame
 import com.edde746.plezy.playback.SubtitleStyle
 import com.edde746.plezy.playback.TrackKind
+import com.edde746.plezy.playback.Track
 import com.edde746.plezy.playback.VideoInfo
 import com.edde746.plezy.playback.VideoLayout
 import com.edde746.plezy.playback.mpv.DecoderOperatingRate
@@ -446,6 +447,10 @@ class MpvPlayerEngine(
 
     /** A load waiting for the bound host's first video Surface; executor-confined. */
     private var pendingLoad: LoadRequest? = null
+    private var currentRequest: LoadRequest? = null
+    private data class SeekTracks(val selected: Map<String, String>, val external: List<Track>)
+    private var seekTracks: SeekTracks? = null
+    private val fireSeekRecovery = FireFelSeekRecovery<LoadRequest>()
 
     /**
      * The current file decodes on a Dolby Vision decoder ([applyDvRouting]), which hands the video plane a Dolby
@@ -460,6 +465,8 @@ class MpvPlayerEngine(
     private val statsReadQueued = AtomicBoolean()
     private val nativeFelPlayback = NativeFelPlayback()
     @Volatile private var felSeekCovered = false
+    @Volatile private var felSeekIssued = false
+    @Volatile private var felSeekReopening = false
     private val statsProperties = StatsPropertyCache()
     private var systemMemory: android.app.ActivityManager.MemoryInfo? = null
     private var systemMemoryAt = 0L
@@ -510,11 +517,12 @@ class MpvPlayerEngine(
      * the load: it fails with the reason, then the file mpv plays on is current again ([MpvLifecycle.keepOutgoing]). A
      * refused playback default is only logged.
      */
-    private fun loadFile(request: LoadRequest) {
-        felSeekCovered = false
+    private fun loadFile(request: LoadRequest, keepSeekCover: Boolean = false) {
+        if (!keepSeekCover) NativeFelControl.seekHandoff(false)
+        if (!keepSeekCover) { felSeekCovered = false; felSeekIssued = false; felSeekReopening = false; seekTracks = null; fireSeekRecovery.cancel() }
         statsProperties.reset()
         nativeFelExit = false
-        host?.uncoverForPlayback()
+        if (!keepSeekCover) host?.uncoverForPlayback()
         val p = player ?: return
         val fd = if (request.url.startsWith(CONTENT_SCHEME)) {
             try {
@@ -523,6 +531,7 @@ class MpvPlayerEngine(
                 Log.w(TAG, "Opening ${Redactor.redact(request.url)} failed", e)
                 publish { fail(EngineError("The file can't be opened: ${e.message}", kind = EngineErrorKind.OPEN)) }
                 publish { keepOutgoing() }
+                if (keepSeekCover) { felSeekCovered = false; host?.uncoverAfterSeek() }
                 return
             }
         } else {
@@ -543,9 +552,11 @@ class MpvPlayerEngine(
             // mpv-build's MpvException carries no error code to tell the kind by.
             publish { fail(EngineError(e.message ?: "loadfile failed")) }
             publish { keepOutgoing() }
+            if (keepSeekCover) { felSeekCovered = false; host?.uncoverAfterSeek() }
             return
         }
         liveFile = request.live
+        currentRequest = request
         events?.invoke("loadfile")
     }
 
@@ -748,13 +759,39 @@ class MpvPlayerEngine(
         if (!seconds.isFinite()) return
         val seek = {
             submit("seek") {
-                player?.command("seek", String.format(Locale.ROOT, "%.3f", seconds), if (exact) "absolute+exact" else "absolute+keyframes")
+                val p = player ?: return@submit
+                if (felSeekCovered) felSeekIssued = true
+                val request = currentRequest
+                val fireFelSeek = request != null && !request.live && NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV && felSeekCovered
+                val onnFelSeek = request != null && !request.live && NativeFelControl.backend == NativeFelBackend.ONN_DVFEL && nativeFelPlayback.active
+                if ((fireFelSeek || onnFelSeek) && NativeFelControl.seekHandoff(true)) {
+                    // Keep the BL codec, video Surface, DV mode and native session alive.
+                    // The companion retains the bridge's flush close/open as one session.
+                    p.command("seek", String.format(Locale.ROOT, "%.3f", seconds), if (exact) "absolute+exact" else "absolute+keyframes")
+                } else if (fireFelSeek) {
+                    // Stop completely before replacing Fire's video Surface. An immediate
+                    // loadfile replacement reuses its corrupted video plane after a FEL seek.
+                    if (seekTracks == null) seekTracks = SeekTracks(
+                        listOf("aid", "sid", "secondary-sid").mapNotNull { name -> p.getString(name)?.let { name to it } }.toMap(),
+                        synchronized(stateLock) { lifecycle.state.tracks.filter { it.external && it.kind == TrackKind.SUBTITLE && it.externalFilename != null } },
+                    )
+                    if (!fireSeekRecovery.request(request.copy(startSeconds = seconds.coerceAtLeast(0.0)))) return@submit
+                    nativeFelExit = true
+                    felSeekReopening = true
+                    synchronized(nativeFelControlLock) { NativeFelControl.setEnabled(false) }
+                    nativeFelPlayback.reset()
+                    val id = synchronized(stateLock) { lifecycle.state.loadId }
+                    publish { load(id) }
+                    Log.i(TAG, "Stopping Fire FEL before replacing the video Surface for seek to $seconds s")
+                    p.command("stop")
+                } else p.command("seek", String.format(Locale.ROOT, "%.3f", seconds), if (exact) "absolute+exact" else "absolute+keyframes")
             }
             Unit
         }
         val view = host
         if (view != null && (nativeFelPlayback.active || felSeekCovered)) {
             felSeekCovered = true
+            felSeekIssued = false
             view.coverForSeek(seek)
         } else seek()
     }
@@ -1037,7 +1074,7 @@ class MpvPlayerEngine(
 
     override fun stop() {
         host?.coverForStop()
-        submit("stop") { player?.command("stop") }
+        submit("stop") { fireSeekRecovery.cancel(); NativeFelControl.seekHandoff(false); player?.command("stop") }
     }
 
     override fun subtitleSeek(forward: Boolean) {
@@ -2097,12 +2134,33 @@ class MpvPlayerEngine(
                     }
                 }
                 is MpvEvent.FileLoaded -> {
+                    felSeekReopening = false
                     publish { fileLoaded() }
+                    submit("restore FEL seek tracks") {
+                        val restore = seekTracks ?: return@submit
+                        seekTracks = null
+                        val p = player ?: return@submit
+                        val selected = restore.selected.toMutableMap()
+                        restore.external.forEach { track ->
+                            p.command("sub-add", track.externalFilename!!, "auto")
+                            val tracks = org.json.JSONArray(p.getString("track-list") ?: "[]")
+                            for (index in 0 until tracks.length()) {
+                                val loaded = tracks.getJSONObject(index)
+                                if (loaded.optString("external-filename") == track.externalFilename) {
+                                    if (track.selected) selected["sid"] = loaded.getLong("id").toString()
+                                    if (track.secondary) selected["secondary-sid"] = loaded.getLong("id").toString()
+                                }
+                            }
+                        }
+                        selected.forEach { (name, value) -> p.setProperty(name, value) }
+                    }
                     submit("decode stall watch") { watchDecodeStall() }
                 }
                 is MpvEvent.PlaybackRestart -> {
-                    if (felSeekCovered) {
+                    submit("finish FEL seek handoff") { NativeFelControl.seekHandoff(false) }
+                    if (felSeekCovered && felSeekIssued && !felSeekReopening) {
                         felSeekCovered = false
+                        felSeekIssued = false
                         host?.uncoverAfterSeek()
                     }
                     var first = false
@@ -2110,8 +2168,28 @@ class MpvPlayerEngine(
                     if (first) events?.invoke("playing")
                 }
                 is MpvEvent.EndFile -> {
+                    submit("end FEL seek handoff") { NativeFelControl.seekHandoff(false) }
+                    if (event.error != null && felSeekCovered) {
+                        felSeekCovered = false
+                        felSeekIssued = false
+                        felSeekReopening = false
+                        host?.uncoverAfterSeek()
+                    }
                     nativeFelPlayback.reset()
                     decoderHolds.onFileEnded()
+                    submit("Fire FEL seek stopped") {
+                        val ticket = fireSeekRecovery.stopped() ?: return@submit
+                        val resume = {
+                            submit("Fire FEL seek fresh Surface") ready@{
+                                val request = fireSeekRecovery.surfaceReady(ticket) ?: return@ready
+                                Log.i(TAG, "Resuming Fire FEL on a fresh video Surface at ${request.startSeconds} s")
+                                loadFile(request, keepSeekCover = true)
+                            }
+                            Unit
+                        }
+                        val view = host
+                        if (view != null) view.replaceVideoSurfaceForSeek(resume) else resume()
+                    }
                     submit("decode stall watch end") { stopDecodeStallWatch() }
                     // mpv-android names every reason client.h has; one it doesn't name is an mpv newer than it.
                     val reason = event.reason
