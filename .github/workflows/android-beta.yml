@@ -42,7 +42,7 @@ jobs:
         with:
           path: felzy
           persist-credentials: false
-      - name: Validate beta version and build
+      - name: Validate beta version and clean source checkout
         working-directory: felzy
         run: |
           python3 scripts/release/package_android_beta.py validate --version "$BETA_VERSION" --build "$BETA_BUILD"
