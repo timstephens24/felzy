@@ -946,9 +946,11 @@ class MpvPlayerEngine(
      */
     private fun dolbyVisionStats(p: MpvPlayer): DolbyVisionStats? {
         val profile = pendingDoviProfile ?: return null
+        if (profile == 7 && BuildConfig.NATIVE_FEL) nativeFelPlayback.snapshot(NativeFelControl.playbackInfo())
         if (profile == 7 && nativeFelPlayback.active) return DolbyVisionStats(
             sourceProfile = profile, route = DolbyVisionRoute.NATIVE_FEL,
             nativeBackend = if (NativeFelControl.backend == NativeFelBackend.ONN_DVFEL) "Onn dvfel" else "Fire TV AV",
+            metadata = nativeFelPlayback.metadata,
         )
         val route = GpuVoPolicy.dvRoute(
             profile,
@@ -1327,7 +1329,8 @@ class MpvPlayerEngine(
                 setOption("sub-scale-with-window", "no")
                 setOption("sub-use-margins", yesNo(subtitleStyle.useMargins))
                 for ((name, value) in MpvStartup.properties(settings, desktop = false)) setOption(name, value)
-                setLogLevel(if (BuildConfig.NATIVE_FEL && NativeFelControl.backend != NativeFelBackend.NONE && !settings.debugLogging) "info" else MpvStartup.logLevel(settings.debugLogging))
+                // FFmpeg AV_LOG_INFO (including successful FEL open) maps to mpv's verbose level.
+                setLogLevel(if (BuildConfig.NATIVE_FEL && NativeFelControl.backend != NativeFelBackend.NONE && !settings.debugLogging) "v" else MpvStartup.logLevel(settings.debugLogging))
                 for ((name, value) in extraOptions) setOption(name, value)
             }
             player = p
@@ -2106,6 +2109,8 @@ class MpvPlayerEngine(
          */
         private fun onLogMessage(message: MpvEvent.LogMessage) {
             nativeFelPlayback.log(message.text)
+            // Subscribe to decoder status without filling the app log with unrelated verbose traffic.
+            if (!settings.debugLogging && message.level.name.equals("Verbose", true) && "[felzy-fel]" !in message.text) return
             val level = MpvLog.level(message.level.name)
             MpvLog.write(level, message.prefix, message.text)
             publish { logLine(message.text, error = level == AppLogLevel.ERROR, prefix = message.prefix, warning = level >= AppLogLevel.WARN) }

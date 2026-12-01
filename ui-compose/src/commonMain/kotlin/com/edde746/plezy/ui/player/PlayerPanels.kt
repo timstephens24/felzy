@@ -132,6 +132,10 @@ import kotlin.math.min
 @Composable
 internal fun BoxScope.PlaybackInfoCard(sections: List<InfoSection>, rooms: List<DpRect>, picture: DpSize, visible: Boolean) {
     val tv = rememberPlayerMetrics().tv
+    if (tv) {
+        TvPlaybackInfoCard(sections, rooms, visible)
+        return
+    }
     val typography = MaterialTheme.typography
     val metrics = if (tv) InfoMetrics.Tv else InfoMetrics.Default
     val text = InfoText(
@@ -190,6 +194,33 @@ internal fun BoxScope.PlaybackInfoCard(sections: List<InfoSection>, rooms: List<
     }
 }
 
+/** Full-width, translucent TV dashboard, kept independent of the controls' visibility. */
+@Composable
+private fun BoxScope.TvPlaybackInfoCard(sections: List<InfoSection>, rooms: List<DpRect>, visible: Boolean) {
+    val room = rooms.maxByOrNull { (it.right - it.left).value * (it.bottom - it.top).value } ?: return
+    val columns = remember(sections) { playbackInfoDashboard(sections) }
+    val rowStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 13.sp).merge(TabularDigits)
+    val text = InfoText(rowStyle, rowStyle.copy(fontWeight = FontWeight.Bold), rowStyle)
+    val metrics = InfoMetrics.Tv
+    Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(room.left, room.top)
+        .size(room.right - room.left, room.bottom - room.top)) {
+        AnimatedVisibility(visible && sections.isNotEmpty(), Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            CompositionLocalProvider(LocalContentColor provides PlezyColors.OnVideo) {
+                Row(Modifier.layoutProbe("player.playbackInfo").clearAndSetSemantics { }
+                    .fillMaxWidth().background(Color.Black.copy(alpha = 0.52f), PanelShape).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    columns.forEach { column ->
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            column.forEach { section -> InfoSectionRows(section, 100.dp, text, metrics, dashboard = true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, metrics: InfoMetrics) {
     CompositionLocalProvider(LocalContentColor provides PlezyColors.OnVideo) {
@@ -214,11 +245,12 @@ private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, met
 }
 
 @Composable
-private fun InfoSectionRows(section: InfoSection, labelWidth: Dp, text: InfoText, metrics: InfoMetrics) {
+private fun InfoSectionRows(section: InfoSection, labelWidth: Dp, text: InfoText, metrics: InfoMetrics, dashboard: Boolean = false) {
     Column(Modifier.layoutProbe("player.info.${section.id.probeName}"), verticalArrangement = Arrangement.spacedBy(metrics.rowGap)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val icon = when (section.id) {
-                InfoSectionId.VIDEO, InfoSectionId.STREAM -> PlezyIcons.VideoLibrary
+                InfoSectionId.VIDEO -> PlezyIcons.VideoLibrary
+                InfoSectionId.STREAM -> PlezyIcons.Tune
                 InfoSectionId.AUDIO -> PlezyIcons.VolumeUp
                 InfoSectionId.SUBTITLES -> PlezyIcons.Subtitles
                 InfoSectionId.PERFORMANCE -> PlezyIcons.Speed
@@ -227,7 +259,7 @@ private fun InfoSectionRows(section: InfoSection, labelWidth: Dp, text: InfoText
                 else -> PlezyIcons.Tune
             }
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
-            Text(section.title, style = text.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (dashboard) section.title.uppercase() else section.title, style = text.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // The file's name is content text; the other values are ours.
         val content = setOf(T.player.info.file)
@@ -237,14 +269,14 @@ private fun InfoSectionRows(section: InfoSection, labelWidth: Dp, text: InfoText
                     row.label,
                     style = text.row,
                     color = PlezyColors.OnVideoMuted,
-                    maxLines = 1,
+                    maxLines = if (dashboard) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.width(labelWidth),
                 )
                 Text(
                     row.value,
                     style = if (row.label in content) text.row.contentDirection() else text.row,
-                    maxLines = 1,
+                    maxLines = if (dashboard) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )

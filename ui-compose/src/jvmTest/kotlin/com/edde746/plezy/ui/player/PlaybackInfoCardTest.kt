@@ -32,6 +32,11 @@ import com.edde746.plezy.presentation.player.PlaybackInfoLayout
 import com.edde746.plezy.presentation.player.PlaybackInfoState
 import com.edde746.plezy.presentation.probeName
 import com.edde746.plezy.strings.T
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import java.io.File
+import javax.imageio.ImageIO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -48,6 +53,33 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class PlaybackInfoCardTest {
+    @Test fun nativeFelDashboardShowsTheReferenceGroupsAndMetadata() = test {
+        val t = T.player.info
+        val shown = remux.map { section -> when (section.id) {
+            InfoSectionId.VIDEO -> section.copy(rows = section.rows + listOf(
+                InfoRow(t.dvPath, t.dvRouteNativeFel), InfoRow(t.nativeBackend, "Fire TV AV"),
+                InfoRow(t.dvProfileLevel, "7 / 6")))
+            InfoSectionId.APP -> section.copy(rows = section.rows + listOf(
+                InfoRow(t.appCpu, "6.2%"), InfoRow(t.appHeap, "166 / 384 MiB"), InfoRow(t.systemRam, "615 / 1975 MiB")))
+            InfoSectionId.HDR -> InfoSection(InfoSectionId.HDR, t.decoderInput, listOf(
+                InfoRow(t.metadataVersion, "CM 2.9"), InfoRow(t.sourcePq, "62 / 3696"),
+                InfoRow(t.l1Pq, "338 / 3175 / 2516"), InfoRow(t.l6Mastering, "0.0050 / 4000 nits"),
+                InfoRow(t.l6Light, "1838 / 754 nits")))
+            else -> section
+        } }
+        val probe = PlayerProbe()
+        player(FormFactor.TV, probe = probe, playbackInfo = MutableStateFlow(shown)) {
+            testPlayerState(episodes = null).copy(controlsVisible = false, playbackInfo = on)
+        }
+        settle()
+        assertTheRules("FEL dashboard", probe, 960f, 540f, false, 11f, shown, tv = true)
+        val grouped = playbackInfoDashboard(shown)
+        assertEquals(listOf(t.video, t.processing), grouped[0].map { it.title })
+        assertEquals(listOf(t.system, t.audio), grouped[1].map { it.title })
+        assertEquals(listOf(t.sourceMetadata, t.decoderInput), grouped[2].map { it.title })
+        val imageFile = File("build/reports/playback-info-tv.png").also { it.parentFile.mkdirs() }
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", imageFile)
+    }
     private fun test(width: Int = 960, height: Int = 540, block: ComposeUiTest.() -> Unit) =
         runSkikoComposeUiTest(size = Size(width.toFloat(), height.toFloat()), density = Density(1f)) {
             mainClock.autoAdvance = false
@@ -272,7 +304,7 @@ class PlaybackInfoCardTest {
     ): List<InfoSectionId> {
         val card = probe.bounds.getValue("player.playbackInfo")
         assertTrue(card.left >= 0f && card.top >= 0f && card.right <= width && card.bottom <= height, "$case: the card $card within the player")
-        assertTrue(card.width * card.height <= width * height / 3 + 1f, "$case: the card $card covers over a third of $width × $height")
+        assertTrue(card.width * card.height <= width * height / (if (tv) 2 else 3) + 1f, "$case: the card $card covers too much of $width × $height")
         if (controlsUp) {
             val controls = listOf(
                 "player.back", "player.title", "player.scrub", "player.position", "player.previous", "player.playPause", "player.next", "player.strip",
@@ -281,6 +313,17 @@ class PlaybackInfoCardTest {
                 val control = probe.bounds[name] ?: continue
                 assertTrue(!card.overlaps(control), "$case: the card $card over $name $control")
             }
+        }
+        if (tv) {
+            val dashboard = playbackInfoDashboard(sections).flatten()
+            dashboard.forEach { section ->
+                val bounds = probe.bounds.getValue("player.info.${section.id.probeName}")
+                assertTrue(bounds.left >= card.left && bounds.right <= card.right + 0.5f && bounds.top >= card.top && bounds.bottom <= card.bottom + 0.5f,
+                    "$case: ${section.title} must stay inside the dashboard: $bounds / $card")
+                assertTrue(bounds.height >= (section.rows.size + 1) * 11f, "$case: readable TV rows")
+            }
+            assertTrue(card.width > width * 0.8f, "$case: TV dashboard spans the screen")
+            return dashboard.map { it.id }
         }
         val shown = sections.filter { "player.info.${it.id.probeName}" in probe.bounds }
         for (section in shown) {

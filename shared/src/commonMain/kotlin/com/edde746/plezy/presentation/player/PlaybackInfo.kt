@@ -1,6 +1,7 @@
 package com.edde746.plezy.presentation.player
 
 import com.edde746.plezy.format.formatByteSize
+import com.edde746.plezy.format.formatTimecode
 import com.edde746.plezy.playback.AudioDevice
 import com.edde746.plezy.playback.AudioRendering
 import com.edde746.plezy.playback.DolbyVisionRoute
@@ -64,7 +65,7 @@ internal object PlaybackInfo {
             section(InfoSectionId.STREAM, info.stream, stream(state, local)),
             section(InfoSectionId.VIDEO, info.video, video(state)),
             section(InfoSectionId.COLOR, info.color, color(state)),
-            section(InfoSectionId.HDR, T.videoSettings.hdr, hdr(state.stats)),
+            section(InfoSectionId.HDR, if (state.stats?.dolbyVision?.metadata != null) info.decoderInput else T.videoSettings.hdr, hdr(state.stats)),
             section(InfoSectionId.AUDIO, info.audio, audio(state, locale)),
             section(InfoSectionId.SUBTITLES, info.subtitles, subtitles(state, locale)),
             section(InfoSectionId.PERFORMANCE, info.performance, performance(state.stats, uiFps)),
@@ -77,6 +78,7 @@ internal object PlaybackInfo {
 
     private fun stream(state: EngineState, local: Boolean): List<InfoRow> = buildList {
         val info = T.player.info
+        if (state.durationSeconds > 0) add(InfoRow(info.position, "${formatTimecode(state.positionSeconds)} / ${formatTimecode(state.durationSeconds)}"))
         if (local) add(InfoRow(info.source, info.downloaded))
         val stats = state.stats ?: return@buildList
         stats.fileName?.substringBefore('?')?.takeIf { it.isNotBlank() && "://" !in it }?.let { add(InfoRow(info.file, it, freeText = true)) }
@@ -103,6 +105,7 @@ internal object PlaybackInfo {
             video?.rotation?.takeIf { it != 0 }?.let { add(InfoRow(info.rotation, info.degrees(it.toString()))) }
             stats?.dolbyVision?.route?.let { add(InfoRow(info.dvPath, dolbyVisionRoute(it, stats.transfer))) }
             stats?.dolbyVision?.nativeBackend?.let { add(InfoRow(info.nativeBackend, it)) }
+            if (video?.doviLevel != null) add(InfoRow(info.dvProfileLevel, "${stats?.dolbyVision?.sourceProfile ?: video.doviProfile ?: UNKNOWN} / ${video.doviLevel}"))
             stats?.let { output(it, state.outputDynamicRange) }?.let { add(InfoRow(info.output, it)) }
         }
     }
@@ -112,6 +115,7 @@ internal object PlaybackInfo {
         val info = T.player.info
         return buildList {
             pixelFormat(stats, state.selected(TrackKind.VIDEO))?.let { add(InfoRow(info.pixelFormat, it)) }
+            stats?.dolbyVision?.metadata?.bitDepth?.let { add(InfoRow(info.bitDepthLabel, info.bitDepth(it.toString()))) }
             stats?.primaries?.let { add(InfoRow(info.primaries, CodecNames.primaries(it) ?: it)) }
             stats?.transfer?.let { add(InfoRow(info.transfer, CodecNames.transfer(it) ?: it)) }
             stats?.colorMatrix?.let { add(InfoRow(info.matrix, CodecNames.colorMatrix(it) ?: it)) }
@@ -121,7 +125,13 @@ internal object PlaybackInfo {
     private fun hdr(stats: PlaybackStats?): List<InfoRow> {
         stats ?: return emptyList()
         val info = T.player.info
+        val dv = stats.dolbyVision?.metadata
         return listOfNotNull(
+            dv?.cmVersion?.let { InfoRow(info.metadataVersion, "CM ${it / 10}.${it % 10}") },
+            dv?.sourceMinPq?.let { low -> dv.sourceMaxPq?.let { high -> InfoRow(info.sourcePq, "$low / $high") } },
+            dv?.l1MinPq?.let { low -> dv.l1MaxPq?.let { high -> dv.l1AvgPq?.let { avg -> InfoRow(info.l1Pq, "$low / $high / $avg") } } },
+            dv?.masteringMin?.let { low -> dv.masteringMax?.let { high -> InfoRow(info.l6Mastering, "${PlayerText.decimal(low / 10000.0, 4, 4)} / $high nits") } },
+            dv?.maxCll?.let { cll -> dv.maxFall?.let { fall -> InfoRow(info.l6Light, "$cll / $fall nits") } },
             mastering(stats)?.let { InfoRow(info.mastering, it) },
             lightLevel(stats)?.let { InfoRow(info.lightLevel, it) },
         )
@@ -147,6 +157,7 @@ internal object PlaybackInfo {
             sampleRate?.takeIf { it > 0 }?.let { add(InfoRow(info.sampleRate, info.kilohertz(PlayerText.decimal(it / 1000.0, 0, 1)))) }
             stats?.let { add(InfoRow(info.bitrate, it.audioBitrate?.let(::bitrate) ?: UNKNOWN)) }
             track?.let { add(InfoRow(info.track, TrackLabels.name(it, state.tracks, locale), freeText = true)) }
+            track?.language?.let { add(InfoRow(info.language, it)) }
             stats?.let { audioOutput(it, state.audioDevice, state.audioDevices) }?.let { add(InfoRow(info.output, it, freeText = true)) }
             stats?.audioRendering?.let { add(InfoRow(info.rendering, audioRendering(it))) }
         }

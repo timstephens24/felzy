@@ -173,6 +173,7 @@ object MpvState {
             fps = (containerFps ?: track?.double("demux-fps"))?.takeIf { it > 0 }?.let { it * rateFactor } ?: standardRate(estimatedFps),
             dynamicRange = range,
             doviProfile = doviProfile.takeIf { range == DynamicRange.DOLBY_VISION },
+            doviLevel = track?.long("dolby-vision-level")?.toInt(),
             rotation = params.long("rotate")?.toInt() ?: 0,
             sigPeak = params.double("sig-peak")?.takeIf { it > 0 },
             gamma = params.string("gamma"),

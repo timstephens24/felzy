@@ -34,17 +34,17 @@ final class DisplayCriteriaRun {
         let ntsc24 = 24000.0 / 1001
         let sdr = VideoInfo(
             width: 1920, height: 1080, codec: nil, fps: KotlinDouble(double: ntsc24), dynamicRange: .sdr, doviProfile: nil,
-            rotation: 0, sigPeak: nil, gamma: "bt.1886", primaries: "bt.709", colorMatrix: "bt.709"
+            rotation: 0, sigPeak: nil, gamma: "bt.1886", primaries: "bt.709", colorMatrix: "bt.709", doviLevel: nil
         )
         let hdr10 = VideoInfo(
             width: 3840, height: 2160, codec: nil, fps: KotlinDouble(double: ntsc24), dynamicRange: .hdr10, doviProfile: nil,
-            rotation: 0, sigPeak: KotlinDouble(double: 10), gamma: "pq", primaries: "bt.2020", colorMatrix: "bt.2020-ncl"
+            rotation: 0, sigPeak: KotlinDouble(double: 10), gamma: "pq", primaries: "bt.2020", colorMatrix: "bt.2020-ncl", doviLevel: nil
         )
         func dolbyVision(_ profile: Int32) -> VideoInfo {
             VideoInfo(
                 width: 3840, height: 2160, codec: nil, fps: KotlinDouble(double: ntsc24), dynamicRange: .dolbyVision,
                 doviProfile: KotlinInt(int: profile), rotation: 0, sigPeak: KotlinDouble(double: 10), gamma: "pq",
-                primaries: "bt.2020", colorMatrix: "bt.2020-ncl"
+                primaries: "bt.2020", colorMatrix: "bt.2020-ncl", doviLevel: KotlinInt(int: 6)
             )
         }
         await step("sdr23976") { surface.present(DisplayFormat(video: sdr, doviLevel: nil), completion: $0) }

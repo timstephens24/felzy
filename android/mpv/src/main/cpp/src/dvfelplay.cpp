@@ -53,6 +53,17 @@
 #include <set>
 #include <string>
 #include <thread>
+
+// Copy diagnostics rather than exposing a session pointer to the UI thread.
+static std::mutex g_infoMutex;
+static const dvfp* g_infoOwner = nullptr;
+static std::atomic<bool> g_infoRequested{false};
+struct PlaybackInfoSnapshot {
+  int cm = -1, sourceMin = -1, sourceMax = -1, l1Min = -1, l1Max = -1, l1Avg = -1;
+  int masteringMin = -1, masteringMax = -1, cll = -1, fall = -1, bits = -1;
+};
+static PlaybackInfoSnapshot g_info;
+
 #include <vector>
 
 #include <EGL/egl.h>
@@ -76,11 +87,30 @@
 
 #include <libdovi/rpu_parser.h>
 
+static void UpdatePlaybackInfo(const dvfp* owner, const DoviRpuDataHeader* hdr, const DoviVdrDmData* dm)
+{
+  std::lock_guard<std::mutex> lock(g_infoMutex);
+  if (g_infoOwner != owner || !hdr || !dm) return;
+  g_info.bits = static_cast<int>(hdr->bl_bit_depth_minus8) + 8;
+  if (dm->dm_data.level254) g_info.cm = 40;
+  else if (g_info.cm < 0) g_info.cm = 29;
+  g_info.sourceMin = dm->source_min_pq;
+  g_info.sourceMax = dm->source_max_pq;
+  if (const auto* l1 = dm->dm_data.level1) {
+    g_info.l1Min = l1->min_pq; g_info.l1Max = l1->max_pq; g_info.l1Avg = l1->avg_pq;
+  }
+  if (const auto* l6 = dm->dm_data.level6) {
+    g_info.masteringMin = l6->min_display_mastering_luminance;
+    g_info.masteringMax = l6->max_display_mastering_luminance;
+    g_info.cll = l6->max_content_light_level; g_info.fall = l6->max_frame_average_light_level;
+  }
+}
+
 #ifndef DRM_FORMAT_ABGR8888
 #define DRM_FORMAT_ABGR8888 0x34324241 /* 'AB24' */
 #endif
 
-#define DVFP_VERSION "2026.10.28.1"
+#define DVFP_VERSION "2026.12.01.1"
 
 namespace
 {
@@ -1022,6 +1052,11 @@ int dvfp::Filter(const uint8_t* in, size_t size, const uint8_t** out, size_t* ou
       const DoviData* converted = nullptr;
       DoviRpuOpaque* rpu = dovi_parse_unspec62_nalu(nal, n);
       const DoviRpuDataHeader* hdr = rpu ? dovi_rpu_get_header(rpu) : nullptr;
+      if (mode == DVFP_MODE_FEL && hdr && g_infoRequested.exchange(false)) {
+        const DoviVdrDmData* dm = dovi_rpu_get_vdr_dm_data(rpu);
+        UpdatePlaybackInfo(this, hdr, dm);
+        if (dm) dovi_rpu_free_vdr_dm_data(dm);
+      }
       // SC2: the Dolby Vision core composes with the original profile 7 RPU
       if (hdr && hdr->guessed_profile == 7 && !m_sc2)
       {
@@ -2725,12 +2760,33 @@ dvfp* dvfp_open(int width, int height, int mode)
   }
   LOGI("dvfelplay %s opened, %s, %dx%d", DVFP_VERSION,
        mode == DVFP_MODE_FEL ? "FEL composition" : "profile 8.1 conversion", width, height);
+  if (mode == DVFP_MODE_FEL) {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    g_info = {}; g_infoOwner = h; g_infoRequested.store(true);
+  }
   return h;
 }
 
 void dvfp_close(dvfp* h)
 {
+  {
+    std::lock_guard<std::mutex> lock(g_infoMutex);
+    if (g_infoOwner == h) { g_infoOwner = nullptr; g_info = {}; g_infoRequested.store(false); }
+  }
   delete h;
+}
+
+int dvfp_playback_info(char* buffer, size_t size)
+{
+  if (!buffer || !size) return 0;
+  std::lock_guard<std::mutex> lock(g_infoMutex);
+  if (g_infoOwner) g_infoRequested.store(true);
+  const auto& s = g_info;
+  const int n = std::snprintf(buffer, size,
+      "active=%d;cm=%d;sourceMin=%d;sourceMax=%d;l1Min=%d;l1Max=%d;l1Avg=%d;masteringMin=%d;masteringMax=%d;cll=%d;fall=%d;bits=%d",
+      g_infoOwner != nullptr, s.cm, s.sourceMin, s.sourceMax, s.l1Min, s.l1Max, s.l1Avg,
+      s.masteringMin, s.masteringMax, s.cll, s.fall, s.bits);
+  return n >= 0 && static_cast<size_t>(n) < size;
 }
 
 int dvfp_mode(const dvfp* h)

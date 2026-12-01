@@ -444,3 +444,52 @@ manual codec selection. Actual lossless passthrough is not yet verified there.
 
 Focused shared, Compose UI and Android audio/FEL tracker tests passed. No APK
 was assembled, installed or released for this work.
+
+## TV playback diagnostics and passthrough presentation (2026-12-01)
+
+The user confirmed Cube audio and automatic passthrough work after reboot,
+with improved launch and poster loading. No audio transport policy changed in
+this follow-up. TV codec selections now use compact independent switch rows,
+transparent unfocused surfaces and white focus highlights like Settings.
+
+TV playback info is a translucent three-column dashboard: Video/Processing,
+System/Audio, Source metadata/Dolby Vision decoder input. It persists without
+the transport controls. Non-TV uses the existing adaptive card. The dashboard
+includes display mode, video dimensions/fps, codec/decoder/aspect, actual FEL
+pipeline/interface, source video bitrate, position, CPU/heap/RAM, cache/drop/
+transfer readings, source audio and output. Missing measurements are omitted.
+
+FFmpeg's AV_LOG_INFO maps to mpv verbose (common/av_log.c), not info. Supported
+FEL sessions now subscribe at verbose to receive successful FEL-open messages;
+unrelated verbose messages are filtered before app-log/UI publication when
+debug logging is off. This fixes legacy-companion FEL status without claiming
+that a requested Profile 7 candidate proves the compositor opened.
+
+The optional dvfp_playback_info snapshot supplies original decoder-input RPU
+CM version, source PQ, L1 min/max/avg, L6 mastering and CLL/FALL, plus bit depth.
+Native state is copied under a mutex, never exposes a live decoder pointer,
+is cleared before close, and parses additional RPU metadata only on demand.
+An initial sample preserves static metadata before the info panel is opened.
+Values describe decoder input, not measured TV output. PQ remains 12-bit code
+values; L6 minimum mastering uses 1/10000 nit units. Capability query and
+passthrough behavior are unchanged, with no root request or new module ioctl.
+
+For these additional RPU fields, refresh the companion in the existing patched
+AAR before assembling the next local APK:
+
+```powershell
+.\native\fel\update-companion.ps1
+```
+
+The helper preserves its input AAR, compiles only the two ARMv7 companion
+libraries using the installed SDK NDK/CMake and existing libdovi.a, then prints
+the new AAR path and SHA256 arguments for the usual Gradle build. Override
+-InputAar, -Libdovi and -OutputAar for other local layouts. It does not assemble
+or install an APK. Existing AARs still show actual FEL through decoder messages
+but cannot supply the new RPU fields. The helper was syntax-checked, not run.
+
+Focused shared/Compose/Android tests and ARMv7 C/C++ syntax checks cover the
+new paths. The rendered TV dashboard is saved by PlaybackInfoCardTest at
+ui-compose/build/reports/playback-info-tv.png. Hardware validation of the
+new snapshot remains pending the user's local companion/APK build. No APK,
+companion binary, release, or remote push was produced in this follow-up.

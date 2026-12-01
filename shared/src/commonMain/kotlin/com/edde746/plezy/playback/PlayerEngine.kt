@@ -304,6 +304,7 @@ data class VideoInfo(
     val gamma: String? = null,
     val primaries: String? = null,
     val colorMatrix: String? = null,
+    val doviLevel: Int? = null,
 )
 
 /** The audio being played (mpv `audio-params` and the codec of the selected track). */
@@ -409,6 +410,22 @@ data class DolbyVisionStats(
     val sourceProfile: Int? = null,
     val route: DolbyVisionRoute? = null,
     val nativeBackend: String? = null,
+    val metadata: DolbyVisionMetadata? = null,
+)
+
+/** Original RPU at the native decoder input, before any P8.1 compatibility rewrite. */
+data class DolbyVisionMetadata(
+    val cmVersion: Int? = null,
+    val sourceMinPq: Int? = null,
+    val sourceMaxPq: Int? = null,
+    val l1MinPq: Int? = null,
+    val l1MaxPq: Int? = null,
+    val l1AvgPq: Int? = null,
+    val masteringMin: Int? = null,
+    val masteringMax: Int? = null,
+    val maxCll: Int? = null,
+    val maxFall: Int? = null,
+    val bitDepth: Int? = null,
 )
 
 /** What decodes a Dolby Vision file on Android mpv; [id] is mpv-android's `GpuVoPolicy.DvRoute` id. */

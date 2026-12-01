@@ -24,6 +24,21 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 class PlaybackInfoTest {
+    @Test fun decoderInputShowsRpuPqAndMasteringUnitsWithoutInventingMissingValues() {
+        val metadata = com.edde746.plezy.playback.DolbyVisionMetadata(
+            cmVersion = 29, sourceMinPq = 62, sourceMaxPq = 3696,
+            l1MinPq = 338, l1MaxPq = 3175, l1AvgPq = 2516,
+            masteringMin = 50, masteringMax = 4000, maxCll = 1838, maxFall = 754, bitDepth = 10)
+        val state = EngineState(stats = PlaybackStats(dolbyVision = DolbyVisionStats(7, DolbyVisionRoute.NATIVE_FEL, "Fire TV AV", metadata)))
+        val input = sections(state).single { it.id == InfoSectionId.HDR }
+        assertEquals(T.player.info.decoderInput, input.title)
+        assertTrue(InfoRow(T.player.info.metadataVersion, "CM 2.9") in input.rows)
+        assertTrue(InfoRow(T.player.info.sourcePq, "62 / 3696") in input.rows)
+        assertTrue(InfoRow(T.player.info.l1Pq, "338 / 3175 / 2516") in input.rows)
+        assertTrue(InfoRow(T.player.info.l6Mastering, "0.0050 / 4000 nits") in input.rows)
+        assertTrue(InfoRow(T.player.info.l6Light, "1838 / 754 nits") in input.rows)
+        assertFalse(sections(EngineState()).any { it.title == T.player.info.decoderInput })
+    }
     @Test
     fun nativeFelHasItsOwnPathAndModuleLabelRatherThanTheP81Label() {
         val state = EngineState(video = VideoInfo(3840, 2160, "hevc", 23.976, DynamicRange.DOLBY_VISION, doviProfile = 8),
@@ -109,6 +124,7 @@ class PlaybackInfoTest {
                     InfoSectionId.STREAM,
                     "Stream",
                     listOf(
+                        InfoRow("Position", "0:00 / 2:13:20"),
                         InfoRow("File", "Movie.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1.Atmos.mkv", freeText = true),
                         InfoRow("Container", "MKV"),
                         InfoRow("Size", "58.3 GB"),
@@ -152,6 +168,7 @@ class PlaybackInfoTest {
                         InfoRow("Sample rate", "48 kHz"),
                         InfoRow("Bitrate", "4.2 Mb/s"),
                         InfoRow("Track", "English · \u2068TrueHD Atmos 7.1\u2069", freeText = true),
+                        InfoRow("Language", "eng"),
                         InfoRow("Output", "Core Audio", freeText = true),
                     ),
                 ),
@@ -241,6 +258,7 @@ class PlaybackInfoTest {
         )
         assertEquals(
             listOf(
+                InfoRow("Position", "0:00 / 50:00"),
                 InfoRow("Source", "Downloaded"),
                 InfoRow("File", "Show.S01E01.2160p.WEB-DL.DV.mkv", freeText = true),
                 InfoRow("Container", "MKV"),
@@ -270,6 +288,7 @@ class PlaybackInfoTest {
                 InfoRow("Sample rate", "48 kHz"),
                 InfoRow("Bitrate", "768 kb/s"),
                 InfoRow("Track", "English", freeText = true),
+                InfoRow("Language", "eng"),
                 InfoRow("Output", "AudioTrack · Passthrough (E-AC3)", freeText = true),
             ),
             sections[3].rows,
@@ -344,6 +363,7 @@ class PlaybackInfoTest {
                 InfoRow("Sample rate", "48 kHz"),
                 InfoRow("Bitrate", "—"),
                 InfoRow("Track", "English · \u2068DTS-HD MA 7.1\u2069", freeText = true),
+                InfoRow("Language", "eng"),
                 InfoRow("Output", "\u2068Speakers (Realtek(R) Audio)\u2069 · WASAPI · Passthrough (DTS-HD)", freeText = true),
             ),
             sections.single { it.id == InfoSectionId.AUDIO }.rows,
@@ -361,7 +381,7 @@ class PlaybackInfoTest {
             audio = AudioInfo(null, null, 44100),
         )
         assertEquals(
-            listOf(InfoRow("Codec", "E-AC3"), InfoRow("Channels", "5.1"), InfoRow("Sample rate", "44.1 kHz"), InfoRow("Track", "English", freeText = true)),
+            listOf(InfoRow("Codec", "E-AC3"), InfoRow("Channels", "5.1"), InfoRow("Sample rate", "44.1 kHz"), InfoRow("Track", "English", freeText = true), InfoRow("Language", "eng")),
             sections(state).single { it.id == InfoSectionId.AUDIO }.rows,
         )
     }

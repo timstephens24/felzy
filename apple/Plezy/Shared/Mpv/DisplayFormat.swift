@@ -47,7 +47,8 @@ struct DisplayFormat: Equatable, Sendable {
             sigPeak: sigPeak.map { KotlinDouble(double: $0) },
             gamma: gamma,
             primaries: primaries,
-            colorMatrix: colorMatrix
+            colorMatrix: colorMatrix,
+            doviLevel: doviLevel.map { KotlinInt(int: Int32(clamping: $0)) }
         )
     }
 

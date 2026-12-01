@@ -112,7 +112,7 @@ class MpvStateTest {
     fun dolbyVisionWinsOverTheBaseLayerTransfer() {
         // Profile 8.1: an HDR10 (PQ) base layer plus the RPU.
         assertEquals(
-            VideoInfo(3840, 2160, "hevc", 23.976024, DynamicRange.DOLBY_VISION, doviProfile = 8).tagged("pq"),
+            VideoInfo(3840, 2160, "hevc", 23.976024, DynamicRange.DOLBY_VISION, doviProfile = 8, doviLevel = 6).tagged("pq"),
             MpvState.videoInfo(params(gamma = "pq"), TRACK_LIST),
         )
         // Profile 8.4: an HLG base layer.

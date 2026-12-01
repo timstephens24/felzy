@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -65,6 +66,7 @@ import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.PlezySheet
 import com.edde746.plezy.ui.components.PlezyToggleSurface
 import com.edde746.plezy.ui.components.RowCheckbox
+import com.edde746.plezy.ui.components.RowSwitch
 import com.edde746.plezy.ui.components.RowGroup
 import com.edde746.plezy.ui.components.TextAndTrailing
 import com.edde746.plezy.ui.components.TextFieldDialog
@@ -173,8 +175,9 @@ internal fun ChecklistSheet(row: SettingChecklistRow, onSave: (List<String>) -> 
     val first = row.options.indexOfFirst { !it.locked }
     val focus = remember { FocusRequester() }
     PlezySheet(onDismiss = onDismiss, title = row.title, initialFocus = focus.takeIf { first >= 0 }, probe = "settings.checklist") {
+        val compact = LocalCompactGroupRows.current
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-            RowGroup {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 2.dp)) {
                 row.options.forEachIndexed { index, option ->
                     val on = option.locked || option.id in checked
                     PlezyToggleSurface(
@@ -184,15 +187,19 @@ internal fun ChecklistSheet(row: SettingChecklistRow, onSave: (List<String>) -> 
                             .fillMaxWidth()
                             .then(if (index == first) Modifier.focusRequester(focus) else Modifier)
                             .layoutProbe("settings.checklist.option.$index"),
-                        shape = groupShape(index, row.options.size),
+                        shape = if (compact) RoundedCornerShape(20.dp) else groupShape(index, row.options.size),
+                        color = if (compact) Color.Transparent else PlezyColors.SurfaceHigh,
                         enabled = !option.locked,
-                        role = androidx.compose.ui.semantics.Role.Checkbox,
+                        role = if (compact) androidx.compose.ui.semantics.Role.Switch else androidx.compose.ui.semantics.Role.Checkbox,
                     ) {
                         Row(
-                            Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                            Modifier.heightIn(min = if (compact) 40.dp else 56.dp)
+                                .padding(start = if (compact) 12.dp else 16.dp, end = 12.dp, top = if (compact) 6.dp else 10.dp, bottom = if (compact) 6.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextAndTrailing(text = { RowText(option.label, option.subtitle) }, trailing = { RowCheckbox(on) }, modifier = Modifier.weight(1f))
+                            TextAndTrailing(text = { RowText(option.label, option.subtitle) }, trailing = {
+                                if (compact) RowSwitch(on, !option.locked) else RowCheckbox(on)
+                            }, modifier = Modifier.weight(1f))
                         }
                     }
                 }

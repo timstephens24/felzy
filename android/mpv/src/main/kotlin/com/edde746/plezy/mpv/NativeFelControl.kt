@@ -37,6 +37,16 @@ internal object NativeFelControl {
 
     private external fun availableNative(): Boolean
 
+    @Volatile private var hasPlaybackInfo = true
+    fun playbackInfo(): String? {
+        if (!loaded || !hasPlaybackInfo) return null
+        return try { playbackInfoNative() } catch (_: UnsatisfiedLinkError) {
+            hasPlaybackInfo = false
+            null // Legacy AAR: the decoder log remains the source of actual FEL state.
+        }
+    }
+    private external fun playbackInfoNative(): String?
+
     private external fun setEnabledNative(enabled: Boolean): Int
 }
 

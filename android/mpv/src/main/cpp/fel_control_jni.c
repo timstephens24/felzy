@@ -1,6 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <jni.h>
 #include <dlfcn.h>
+#include <stddef.h>
+
+JNIEXPORT jstring JNICALL
+Java_com_edde746_plezy_mpv_NativeFelControl_playbackInfoNative(JNIEnv *env, jobject self)
+{
+    (void)self;
+    void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!library) return NULL;
+    int (*snapshot)(char *, size_t) = NULL;
+    *(void **)(&snapshot) = dlsym(library, "dvfp_playback_info");
+    char buffer[512];
+    jstring result = snapshot && snapshot(buffer, sizeof(buffer)) ? (*env)->NewStringUTF(env, buffer) : NULL;
+    dlclose(library);
+    return result;
+}
 
 JNIEXPORT jint JNICALL
 Java_com_edde746_plezy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobject self, jboolean enabled)

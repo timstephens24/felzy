@@ -198,3 +198,20 @@ mock bridge tests, and two directly invoked on-device instrumentation tests
 passed. The Gradle connected-test wrapper reported failure despite passing test
 XML; the direct instrumentation run returned OK (2 tests). Fire routing is
 preserved and unit-tested, and the user subsequently confirmed Fire Cube playback still works. No release was published.
+
+### Playback-info companion refresh (2026-12-01)
+
+The optional `dvfp_playback_info` export copies native FEL status and sampled
+original-RPU metadata under a mutex. JNI consumes a bounded numeric snapshot;
+older AARs without this export keep decoder-log FEL status and omit RPU rows.
+The new companion version is `2026.12.01.1`. No module or FFmpeg rebuild is
+needed for this diagnostic export.
+
+On Windows, from the repository root, run `native/fel/update-companion.ps1`.
+It requires an existing patched ARMv7 AAR, installed SDK NDK/CMake, and the
+existing libdovi static library. Use `-InputAar`, `-Libdovi`, `-OutputAar` when
+your files differ from its defaults. The helper preserves the original AAR,
+replaces only its two ARMv7 companion libraries in a separate output, and
+prints the AAR/SHA256 arguments for your usual local APK build. It does not
+assemble or install an APK. Hardware validation remains necessary after the
+refresh. The helper was syntax-checked but not executed during implementation.

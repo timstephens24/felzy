@@ -60,6 +60,10 @@ extern "C" {
 
 typedef struct dvfp dvfp;
 
+/* Optional diagnostic snapshot, no compositor ownership or device access.
+ * Returns 0 if the supplied buffer cannot hold the complete snapshot. */
+DVFP_EXPORT int dvfp_playback_info(char* buffer, size_t size);
+
 /* logging: the default goes to the Android log (tag "dvfelplay") */
 enum dvfp_log_level
 {
