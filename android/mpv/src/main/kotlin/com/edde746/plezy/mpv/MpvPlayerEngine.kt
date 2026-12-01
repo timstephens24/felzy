@@ -1115,7 +1115,7 @@ class MpvPlayerEngine(
     /** Stop kernel RPU lookups before Android restores the HDMI mode. Never blocks the UI. */
     fun quiesceFelBeforeDisplayRestore(onReady: (Boolean) -> Unit) {
         host?.coverForStop()
-        if (!BuildConfig.NATIVE_FEL || (Build.MODEL != "AFTGAZL" && Build.DEVICE != "gazelle")) {
+        if (!BuildConfig.NATIVE_FEL || !supportsNativeFelModule(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)) {
             onReady(true)
             return
         }
@@ -1741,7 +1741,7 @@ class MpvPlayerEngine(
         val eligible = BuildConfig.NATIVE_FEL && !nativeFelExit && !android.os.Process.is64Bit() &&
             !softwareChosen && profile == 7 && dvRouting().displaySupportsDv &&
             dv.dolbyVision && dv.p7Mode == "auto" &&
-            (Build.MODEL == "AFTGAZL" || Build.DEVICE == "gazelle") &&
+            supportsNativeFelModule(Build.MANUFACTURER, Build.MODEL, Build.DEVICE) &&
             GpuVoPolicy.targetFor(gpuVoReasons) == null &&
             (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
             // hwdec is a preference list, not the active decoder. The default

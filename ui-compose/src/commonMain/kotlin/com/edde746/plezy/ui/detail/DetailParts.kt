@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -239,10 +240,11 @@ internal fun RatingSourcesRow(ratings: List<MediaRatingSource>, centred: Boolean
  * capsule beside its chevron). Harness name `detail.play`.
  */
 @Composable
-internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modifier: Modifier = Modifier, shape: Shape = CircleShape, groupFocused: Boolean = false) {
     val size = LocalPlezyDimens.current.controlHeight
     val tv = LocalAppearance.current.tv
     var focused by remember { mutableStateOf(false) }
+    val expanded = !tv || focused || groupFocused
     val label = if (actions.resume) T.common.resume else actions.playLabel ?: T.common.play
     PlezySurface(
         onClick = store::play,
@@ -257,9 +259,9 @@ internal fun PlayButton(actions: DetailActionsUi, store: MediaDetailStore, modif
         grows = false,
         hitTarget = true,
     ) {
-        Row(Modifier.then(if (tv) Modifier.animateContentSize() else Modifier).padding(horizontal = if (tv && !focused) size * 0.25f else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.then(if (tv) Modifier.animateContentSize() else Modifier).padding(horizontal = if (!expanded) size * 0.25f else 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(PlezyIcons.PlayArrow, contentDescription = label, Modifier.size(size * 0.5f))
-            if (!tv || focused) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (expanded) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -274,8 +276,9 @@ internal fun PlaySplitButton(actions: DetailActionsUi, store: MediaDetailStore, 
         PlayButton(actions, store, Modifier.rememberFocus(focus, PLAY_KEY))
         return
     }
-    Row(Modifier.height(LocalPlezyDimens.current.controlHeight).clip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
-        PlayButton(actions, store, Modifier.weight(1f, fill = false).rememberFocus(focus, PLAY_KEY), RectangleShape)
+    var groupFocused by remember { mutableStateOf(false) }
+    Row(Modifier.onFocusChanged { groupFocused = it.hasFocus }.focusGroup().height(LocalPlezyDimens.current.controlHeight).clip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(actions, store, Modifier.weight(1f, fill = false).rememberFocus(focus, PLAY_KEY), RectangleShape, groupFocused)
         ResumeOptionsButton(store, actions.playEnabled, Modifier.rememberFocus(focus, "resumeOptions"))
     }
 }

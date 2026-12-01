@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
 internal val ALPHA_BAR_WIDTH = 24.dp
 
 /** How long the bar's highlight rests on a letter under Up and Down before the grid jumps to it. */
-internal const val ALPHA_KEY_DEBOUNCE_MS = 150L
+internal const val ALPHA_KEY_DEBOUNCE_MS = 1_000L
 
 /**
  * The alphabet bar: a pill of letters down the grid's end, each row at least a line of its text tall, so none overlaps

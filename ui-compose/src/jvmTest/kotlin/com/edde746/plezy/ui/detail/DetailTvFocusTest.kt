@@ -63,6 +63,20 @@ class DetailTvFocusTest {
     private val probe = FocusedProbe()
 
     @Test
+    fun resumeStaysExpandedWhileItsDropdownArrowIsFocused() = runComposeUiTest {
+        detail(DetailFixture.movie(tv = true, resume = true))
+        val play = hasContentDescription(T.common.resume) and hasClickAction()
+        fun width() = onNode(play).getBoundsInRoot().let { it.right - it.left }
+        val expanded = width()
+        press(Key.DirectionRight)
+        assertEquals("detail.resumeOptions", probe.focused)
+        assertEquals(expanded, width())
+        onNodeWithText(T.common.resume).assertExists()
+        press(Key.DirectionRight)
+        assertTrue(width() < expanded)
+    }
+
+    @Test
     fun resumeHasAStartOverMenuSeparateFromVersions() = runComposeUiTest {
         val fixture = DetailFixture.movie(tv = true, resume = true)
         detail(fixture)

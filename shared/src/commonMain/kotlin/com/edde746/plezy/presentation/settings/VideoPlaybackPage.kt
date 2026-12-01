@@ -105,7 +105,14 @@ internal class VideoPlaybackPage(
                 null
             },
             if (facts.windows) rows.toggle(MATCH_DYNAMIC_RANGE, AppSettings.matchDynamicRange, T.settings.matchDynamicRange, T.settings.matchDynamicRangeDescription, SettingIcon.TONALITY) else null,
-            if (showSwitchDelay) {
+            if (showSwitchDelay && facts.tv) {
+                val delay = value(AppSettings.displaySwitchDelay)
+                rows.slider(
+                    DISPLAY_SWITCH_DELAY, T.settings.displaySwitchDelay, delay.toDouble(),
+                    0.0, 10.0, steps = 9, valueLabel = seconds(delay), startLabel = null, endLabel = null,
+                    icon = SettingIcon.SCHEDULE,
+                ) { write(AppSettings.displaySwitchDelay, kotlin.math.round(it).toInt().coerceIn(0, 10)) }
+            } else if (showSwitchDelay) {
                 rows.number(
                     DISPLAY_SWITCH_DELAY, AppSettings.displaySwitchDelay, T.settings.displaySwitchDelay, ::seconds,
                     T.settings.secondsLabel, T.settings.secondsShort, SettingIcon.SCHEDULE,

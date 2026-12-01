@@ -41,6 +41,21 @@ class VideoPlaybackPageTest {
     }
 
     @Test
+    fun tvDisplayDelayUsesWholeSecondSliderAndPersistsChanges() = runTest {
+        val (fixture, page) = playback(androidTv)
+        fixture.store { set(AppSettings.matchContentFrameRate, true) }
+        runCurrent()
+        val slider = page.rowOf<SettingSliderRow>(Pb.DISPLAY_SWITCH_DELAY)
+        assertEquals(0.0, slider.min)
+        assertEquals(10.0, slider.max)
+        assertEquals(9, slider.steps)
+        page.store.setSlider(Pb.DISPLAY_SWITCH_DELAY, 4.0)
+        runCurrent()
+        assertEquals(4.0, page.rowOf<SettingSliderRow>(Pb.DISPLAY_SWITCH_DELAY).value)
+        assertEquals(4, fixture.data.deviceSettings.value(AppSettings.displaySwitchDelay))
+    }
+
+    @Test
     fun androidPassthroughFormatsAllowLosslessToBeDisabledAndPersistEmptySelections() = runTest {
         val (fixture, page) = playback(androidTv)
         val id = Pb.AUDIO_PASSTHROUGH_FORMATS
@@ -608,3 +623,4 @@ class VideoPlaybackPageTest {
         assertEquals("end", fixture.data.deviceSettings.value(AppSettings.creditsPattern))
     }
 }
+
