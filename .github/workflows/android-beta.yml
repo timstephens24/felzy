@@ -44,7 +44,10 @@ jobs:
           persist-credentials: false
       - name: Validate beta version and build
         working-directory: felzy
-        run: python3 scripts/release/package_android_beta.py validate --version "$BETA_VERSION" --build "$BETA_BUILD"
+        run: |
+          python3 scripts/release/package_android_beta.py validate --version "$BETA_VERSION" --build "$BETA_BUILD"
+          git status --short --untracked-files=no
+          git diff --exit-code HEAD
       - name: Require release signing
         env:
           SIGNING_KEY: ${{ secrets.FELZY_BETA_KEYSTORE_BASE64 }}
@@ -81,6 +84,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash felzy/native/fel/build-aar.sh "$GITHUB_WORKSPACE/native-build"
+      - name: Preserve native build inputs
+        working-directory: felzy
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts/release')
+          from package_android_beta import archive, native_sources, NATIVE_REVISION
+          root = Path('../native-build').resolve()
+          archive(root, native_sources(root), root / 'dist/release/native-patched-sources.tar.gz', 'native-build', NATIVE_REVISION)
+          PY
+          git status --short --untracked-files=no
+          git diff --exit-code HEAD
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: felzy-beta-native-inputs
+          path: |
+            native-build/dist/release/mpv-android-fel.aar*
+            native-build/dist/release/*sources.tar.gz
+            native-build/dist/release/Felzy-native-base-source-*.tar.gz
+            native-build/dist/release/native-base-source-files.json
+          if-no-files-found: error
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
@@ -118,6 +143,15 @@ jobs:
         if: always()
         working-directory: felzy
         run: rm -f android/app/key.properties android/app/upload-keystore.jks
+      - name: Preserve signed APKs if packaging fails
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: felzy-beta-apk-diagnostics
+          path: |
+            felzy/android/app/build/outputs/apk/beta/*.apk
+            felzy/android/app/build/outputs/apk/beta/output-metadata.json
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: felzy-android-beta

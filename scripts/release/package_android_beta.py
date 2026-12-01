@@ -146,8 +146,9 @@ def snapshot_native(args: argparse.Namespace) -> None:
 def package(args: argparse.Namespace) -> None:
     root, native_root = args.root.resolve(), args.native_root.resolve()
     validate(args.version, args.build, root)
-    if git(root, "status", "--porcelain", "--untracked-files=no"):
-        raise ValueError("Release packaging requires a clean tracked source tree")
+    changes = git(root, "status", "--porcelain", "--untracked-files=no")
+    if changes:
+        raise ValueError(f"Release packaging requires a clean tracked source tree:\n{changes}")
     if git(native_root, "rev-parse", "HEAD") != NATIVE_REVISION:
         raise ValueError("Unexpected native build revision")
     output = args.output.resolve()
