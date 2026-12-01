@@ -3,7 +3,11 @@
   Felzy
 </h1>
 
-A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL playback inside ExoPlayer on a rooted Fire TV Cube 3 running compatible Fire OS and signde's Fire TV AV module. Built on edde746's Flutter client.
+Felzy is an independent media client for Plex, Jellyfin, and Emby on Android and Fire TV, based on Plezy.
+
+The 1.0 Android beta uses Kotlin and Compose for its interface and mpv for playback.
+The older 0.4.2 release uses the Flutter client. Video and audio format support
+depends on the device, firmware, display, and HDMI connection.
 
 <p>
   <a href="#download">Download</a> ·
@@ -23,24 +27,17 @@ A Plezy fork for Plex, Jellyfin, and Emby with native Dolby Vision Profile 7 FEL
 
 ## Download
 
-This fork builds **Felzy for Android / Fire TV Cube 3**, as a debug-signed
-`armeabi-v7a` APK with package ID `com.timstephens24.felzy`.
+- **[1.0.0-beta.1](https://github.com/timstephens24/felzy/releases/tag/1.0.0-beta.1):** the rebuilt Android beta. Installs as **Felzy Beta**, package `com.timstephens24.felzy.dev`, separately from stable Felzy.
+- **[0.4.2](https://github.com/timstephens24/felzy/releases/tag/v0.4.2):** the older stable Android release, package `com.timstephens24.felzy`.
 
-**[Download Felzy development releases](https://github.com/timstephens24/felzy/releases)**
+Choose `armeabi-v7a` for the tested Fire TV Cube 3, Onn, and Homatics devices.
+The beta also offers experimental `arm64-v8a` and `x86_64` APKs. Select an
+architecture supported by the device's Android OS, which can be 32-bit even on
+a 64-bit processor. Beta updates are installed manually.
 
-Felzy is being rebranded in stages. Development releases use **0.x.y**
-versions, currently **0.2.0**, with automatic patch increments. Independent services
-are configured and undergoing integration testing; **1.0.0** is reserved for the validated release. Older Plezy FEL releases
-use a different application ID.
-
-Native FEL requires compatible rooted Fire OS, signde's Fire TV AV module, a Dolby
-Vision display, and direct-play P7 FEL content. See the
-[installation and playback settings](docs/fire-cube-native-fel.md).
-
-**Testing status:** FEL playback has been verified with **Plex**. This fork's FEL
-playback has **not yet been tested with Emby or Jellyfin**.
-
-This fork does not publish the upstream store apps or desktop packages.
+Beta playback has been tested with Plex on Fire TV Cube 3, Jellyfin on Onn,
+and Emby on Homatics. Please include your device, version, and relevant logs
+when [reporting a problem](https://github.com/timstephens24/felzy/issues).
 
 ## Features
 
@@ -66,7 +63,6 @@ This fork does not publish the upstream store apps or desktop packages.
 ### <img src="assets/readme_icons/playback.svg" height="20" alt="" align="center" /> Playback
 - Wide codec support (HEVC, AV1, VP9, and more)
 - HDR and Dolby Vision[^hdr]
-- Native P7 FEL in MKV and single-track or vdep-linked dual-track MP4 on compatible rooted Fire TV Cube 3 with signde's module — [installation and settings](docs/fire-cube-native-fel.md)
 - Direct play, or transcode presets from 240p/320 kbps to 1080p/20 Mbps
 - Multi-version switching with per-version file details
 - Full ASS/SSA subtitles with customizable styling
