@@ -9,6 +9,7 @@ import com.edde746.plezy.backend.localizedErrorReason
 import com.edde746.plezy.links.linkProfileRef
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.model.BackendKind
+import com.edde746.plezy.model.resolveMediaVersions
 import com.edde746.plezy.model.LibraryPage
 import com.edde746.plezy.model.MediaItem
 import com.edde746.plezy.model.MediaKind
@@ -543,13 +544,19 @@ class MediaMenu(
             SHUFFLE_PLAY -> awaitLaunch(launchQueue(QueueLaunch.ShuffledShow(item)))
             SHOW_LINK -> showLink(item)
             PLAY_VERSION -> playVersion(item)
+            PLAY_QUALITY -> chooseQuality(item)
             PLAY_EXTERNAL -> playExternal?.invoke(item)?.let { show(it, isError = true) }
             FILE_INFO -> fileInfo(item)
             ADD_TO -> addTo(item)
             ADD_TO_PLAYLIST -> addToPlaylist(item, clientOf(item.serverId))
             ADD_TO_COLLECTION -> addToCollection(item, clientOf(item.serverId))
             DELETE_MEDIA -> deleteFromServer(item)
-            else -> playVersionChoice(id)?.let { (version, quality) -> playVersion(item, item.mediaVersions.orEmpty(), version, quality) }
+            else -> {
+                val preset = id.removePrefix("${PLAY_QUALITY}_").takeIf { it != id }
+                    ?.let { name -> TranscodeQualityPreset.entries.firstOrNull { it.name == name } }
+                if (preset != null) playQuality(item, preset)
+                else playVersionChoice(id)?.let { (version, quality) -> playVersion(item, item.mediaVersions.orEmpty(), version, quality) }
+            }
         }
     }
 
@@ -598,6 +605,21 @@ class MediaMenu(
             0
         }
         playVersion(item, versions, index, null)
+    }
+
+    private suspend fun chooseQuality(item: MediaItem) {
+        val versions = resolveMediaVersions(item, clientOf(item.serverId))
+        val index = savedVersion?.invoke(item.copy(mediaVersions = versions)) ?: 0
+        val version = versions.getOrNull(index)
+        val rows = com.edde746.plezy.presentation.player.PlayerStates.offeredQualities(version?.bitrate, version?.resolutionHeight, quality)
+        val chosen = ask<Int>(MenuPrompt.Options(T.videoControls.qualityColumnHeader, rows.map { MenuOption(it.label, selected = it.selected) })) ?: return
+        playQuality(item.copy(mediaVersions = versions), rows[chosen].preset)
+    }
+
+    private suspend fun playQuality(item: MediaItem, preset: TranscodeQualityPreset) {
+        val versions = resolveMediaVersions(item, clientOf(item.serverId))
+        val index = savedVersion?.invoke(item.copy(mediaVersions = versions)) ?: 0
+        playVersion(item, versions, index, preset)
     }
 
     /**

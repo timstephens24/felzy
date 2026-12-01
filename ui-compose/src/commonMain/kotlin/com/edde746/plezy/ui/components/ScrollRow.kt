@@ -19,9 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +59,6 @@ import com.edde746.plezy.ui.focus.desktopApp
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.navigation.rememberNavigationClearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
-import com.edde746.plezy.ui.theme.LocalAppearance
-import com.edde746.plezy.ui.image.LocalArtworkLoadingAllowed
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.CoroutineScope
@@ -103,22 +95,7 @@ fun ScrollRow(
     content: LazyListScope.() -> Unit,
 ) {
     if (!pointerRows()) {
-        val tv = LocalAppearance.current.tv
-        var artworkReady by remember(state) { mutableStateOf(true) }
-        LaunchedEffect(state, tv) {
-            if (!tv) return@LaunchedEffect
-            snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
-                .drop(1).collectLatest { (moving, _, _) ->
-                    artworkReady = false
-                    if (!moving) {
-                        delay(1_000)
-                        artworkReady = true
-                    }
-                }
-        }
-        CompositionLocalProvider(LocalArtworkLoadingAllowed provides (LocalArtworkLoadingAllowed.current && artworkReady)) {
-            LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
-        }
+        LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
         return
     }
     val scope = rememberCoroutineScope()

@@ -71,11 +71,19 @@ data class MediaVersion(
     private val codecPart get() = (videoCodec ?: "").lowercase()
 
     companion object {
-        /** Prefer resolution, then bitrate and file size. Ignore unavailable versions; ties keep server order. */
+        /** Bitrate first: cropped remuxes must not lose to taller, lower-bitrate encodes. */
         fun highestQualityIndex(versions: List<MediaVersion>): Int? = versions.indices
             .filter { versions[it].isPlayable }
-            .maxWithOrNull(compareBy<Int> { versions[it].resolutionHeight ?: 0 }
-                .thenBy { versions[it].bitrate ?: 0 }.thenBy { versions[it].sizeBytes ?: 0 })
+            .maxWithOrNull(qualityOrder(versions))
+
+        fun lowestQualityIndex(versions: List<MediaVersion>): Int? = versions.indices
+            .filter { versions[it].isPlayable }.minWithOrNull(qualityOrder(versions))
+
+        private fun qualityOrder(versions: List<MediaVersion>) = compareBy<Int> {
+            versions[it].bitrate?.takeIf { rate -> rate > 0 }?.toLong()
+                ?: versions[it].parts.sumOf { part -> part.durationMs ?: 0 }.takeIf { ms -> ms > 0 }
+                    ?.let { ms -> versions[it].sizeBytes?.let { bytes -> bytes * 8 / ms } } ?: 0
+        }.thenBy { versions[it].resolutionHeight ?: 0 }.thenBy { versions[it].sizeBytes ?: 0 }
 
         /**
          * The index of the version best matching any of [acceptedSignatures]. Tiers apply across every accepted signature

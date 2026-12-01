@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Plezy" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/felzy_launch_background</item>
+        <item name="android:colorControlHighlight">@android:color/transparent</item>
+    </style>
+</resources>

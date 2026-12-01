@@ -1,5 +1,10 @@
 package com.edde746.plezy.ui.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlin.test.assertFalse
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -106,8 +111,8 @@ class MediaGridPrefetchTest {
     }
 
     @Test
-    fun `TV requests only the visible posters without speculative rows`() = runComposeUiTest {
-        checkPrefetchRows(Appearance.of(AppearanceSettings(), FormFactor.TV, supporterUnlocked = false), 0)
+    fun `TV prefetches six rows beyond the visible posters`() = runComposeUiTest {
+        checkPrefetchRows(Appearance.of(AppearanceSettings(), FormFactor.TV, supporterUnlocked = false), 6)
     }
 
     private fun ComposeUiTest.checkPrefetchRows(appearance: Appearance, rows: Int) {
@@ -150,6 +155,34 @@ class MediaGridPrefetchTest {
         waitForIdle()
 
         waitUntil(timeoutMillis = 5_000) { held.get() == 0 }
+    }
+
+    @Test
+    fun `focused Home shelf warms six extra posters while the next shelf only loads visible posters`() = runComposeUiTest {
+        val state = LazyListState()
+        val belowState = LazyListState()
+        val first = FocusRequester()
+        val below = cards.take(30).mapIndexed { index, card -> card.copy(id = "below$index", artwork = Artwork.fixed("https://srv/below/$index")) }
+        setContent {
+            TvFrame {
+                Column {
+                    ShelfRow("Current", cards, { it.id }, state = state, prefetchArtwork = { it.artwork }) { index, card ->
+                        PosterCard(card, onClick = {}, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier, width = 100.dp)
+                    }
+                    ShelfRow("Below", below, { it.id }, state = belowState, prefetchArtwork = { it.artwork }) { _, card ->
+                        PosterCard(card, onClick = {}, width = 100.dp)
+                    }
+                }
+            }
+        }
+        runOnIdle { first.requestFocus() }
+        waitForIdle()
+        val last = state.layoutInfo.visibleItemsInfo.last().index
+        val expected = (0..last + 6).map(::url).toSet()
+        waitUntil(timeoutMillis = 10_000) { asked.keys.containsAll(expected) }
+        val belowLast = belowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        assertFalse(asked.keys.any { it.startsWith("https://srv/below/") && it.substringAfterLast('/').toInt() > belowLast })
+        assertFalse(asked.keys.any { it.startsWith("https://srv/poster/") && it.substringAfterLast('/').toInt() > last + 6 })
     }
 
     private fun url(index: Int) = "https://srv/poster/$index"

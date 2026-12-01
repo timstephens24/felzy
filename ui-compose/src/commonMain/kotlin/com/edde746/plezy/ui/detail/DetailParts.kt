@@ -344,7 +344,7 @@ internal enum class DetailAction(val row: RowAction) {
 
 /** The buttons a row of [shown] shows with Play's chevron where it has one: the ⋮ menu leaves their entries out. */
 internal fun DetailActionsUi.onRow(shown: List<DetailAction>): Set<RowAction> =
-    shown.mapTo(mutableSetOf()) { it.row }.apply { if (hasVersionMenu) add(RowAction.VERSIONS) }
+    shown.mapTo(mutableSetOf()) { it.row }.apply { add(RowAction.PLAY); if (hasVersionMenu) add(RowAction.VERSIONS) }
 
 /** The buttons the item offers ([DetailAction]s), in the row's order. */
 @Composable

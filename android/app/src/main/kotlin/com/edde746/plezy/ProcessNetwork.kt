@@ -59,17 +59,18 @@ internal class ProcessNetwork(context: Context, private val boots: () -> List<Ap
 
     /** [boot] was just built: it learns the network as it is. */
     fun tell(boot: AppBootstrap) {
-        boot.onNetworkChanged(state.online, state.metered, state.cellularOnly)
+        boot.onNetworkChanged(state.online, state.metered, state.cellularOnly, state.limitedVideo)
     }
 
     private fun report(state: NetworkState) {
         if (state == this.state) return
         this.state = state
-        boots().forEach { it.onNetworkChanged(state.online, state.metered, state.cellularOnly) }
+        boots().forEach { it.onNetworkChanged(state.online, state.metered, state.cellularOnly, state.limitedVideo) }
     }
 
     private fun NetworkCapabilities.state() = NetworkState(
         online = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        limitedVideo = limitedVideoQuality(link(), if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) others() else emptyList()),
         cellularOnly = cellularOnly(link(), if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) others() else emptyList()),
         metered = metered(link(), if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) others() else emptyList()),
     )
@@ -118,4 +119,16 @@ internal fun cellularOnly(default: NetworkLink, others: List<NetworkLink>): Bool
     if (NetworkCapabilities.TRANSPORT_VPN !in default.transports) return true
     val underlying = others.filter { NetworkCapabilities.TRANSPORT_VPN !in it.transports && it.transports.any { type -> type in default.transports } }
     return underlying.none { it.local() }
+}
+
+/** VPNs follow a known underlying link; an otherwise undescribed VPN keeps original quality. */
+internal fun limitedVideoQuality(default: NetworkLink, others: List<NetworkLink>): Boolean {
+    val vpn = NetworkCapabilities.TRANSPORT_VPN
+    if (vpn in default.transports) {
+        val under = others.filter { vpn !in it.transports && it.transports.any { type -> type in default.transports } }
+        return under.isNotEmpty() && under.all { limitedVideoQuality(it, emptyList()) }
+    }
+    if (NetworkCapabilities.TRANSPORT_ETHERNET in default.transports) return false
+    if (NetworkCapabilities.TRANSPORT_WIFI in default.transports) return !default.unmetered
+    return NetworkCapabilities.TRANSPORT_CELLULAR in default.transports
 }

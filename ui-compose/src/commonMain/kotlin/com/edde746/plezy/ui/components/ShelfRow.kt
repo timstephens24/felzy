@@ -75,6 +75,9 @@ import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.PlezyDimens
 import kotlinx.coroutines.flow.distinctUntilChanged
+import com.edde746.plezy.image.Artwork
+import com.edde746.plezy.ui.image.ArtworkPrefetchWindow
+import com.edde746.plezy.ui.image.PrefetchArtwork
 
 /**
  * A titled, horizontally scrolling row of cards (a catalog on the Board, Continue Watching, a search result group):
@@ -127,11 +130,24 @@ fun <T> ShelfRow(
     contentPadding: PaddingValues? = null,
     spacing: Dp? = null,
     follow: ((items: List<T>, focused: T?, displaced: T?) -> FocusFollow<T>)? = null,
+    prefetchArtwork: ((T) -> Artwork?)? = null,
+    prefetchAspect: Float = 2f / 3f,
     itemContent: @Composable LazyItemScope.(index: Int, item: T) -> Unit,
 ) {
     val dimens = LocalPlezyDimens.current
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Right else FocusDirection.Left
     val focus = remember { ShelfFocus<T>() }
+    if (LocalAppearance.current.tv && prefetchArtwork != null) {
+        PrefetchArtwork {
+            if (!focus.inRow) return@PrefetchArtwork null
+            val visible = state.layoutInfo.visibleItemsInfo.filter { it.index in items.indices }
+            val first = visible.firstOrNull() ?: return@PrefetchArtwork null
+            val last = visible.last().index
+            val neighbors = (1..6).flatMap { listOf(last + it, first.index - it) }
+            ArtworkPrefetchWindow(neighbors.mapNotNull { index -> items.getOrNull(index)?.let(prefetchArtwork) },
+                first.size, (first.size / prefetchAspect).toInt())
+        }
+    }
     // The surfaces around the row wait while it hands focus on (FocusHome), rather than take the drop meanwhile.
     val appFocus = LocalOverlayHost.current?.appFocus
     val entry = if (LocalWindowLayout.current.formFactor == FormFactor.TV) items.firstOrNull()?.let(key) else null
@@ -259,7 +275,7 @@ fun <T> ShelfRow(
  */
 private class ShelfFocus<T> {
     var items: List<T> = emptyList()
-    var inRow = false
+    var inRow by mutableStateOf(false)
     var key: Any? = null
     var displaced: T? = null
     var followed: Any? = null

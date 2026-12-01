@@ -11,6 +11,17 @@ import kotlin.test.assertTrue
 /** A VPN costs what the networks under it cost, not what the system says of a VPN whose app declares nothing. */
 class MeteredTest {
     @Test
+    fun videoQualityUsesWifiLimitAndVpnUnderlyingLinkIndependentlyOfDownloadMetering() {
+        assertFalse(limitedVideoQuality(wifi, emptyList()))
+        assertFalse(limitedVideoQuality(ethernet, emptyList()))
+        assertTrue(limitedVideoQuality(hotspot, emptyList()))
+        assertTrue(limitedVideoQuality(cellular, emptyList()))
+        assertFalse(limitedVideoQuality(vpnOver(TRANSPORT_WIFI), listOf(wifi)))
+        assertTrue(limitedVideoQuality(vpnOver(TRANSPORT_WIFI), listOf(hotspot)))
+        assertFalse(limitedVideoQuality(vpnOver(), emptyList()))
+    }
+
+    @Test
     fun meteredWifiAndEthernetStillUseHighestVideoQuality() {
         assertFalse(cellularOnly(NetworkLink(setOf(TRANSPORT_WIFI), false), emptyList()))
         assertFalse(cellularOnly(NetworkLink(setOf(TRANSPORT_ETHERNET), false), emptyList()))

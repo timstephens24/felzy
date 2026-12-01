@@ -9,6 +9,7 @@ import com.edde746.plezy.presentation.detail.serverItemLink
 import com.edde746.plezy.profiles.PlexHomeProfile
 import com.edde746.plezy.profiles.Profile
 import com.edde746.plezy.strings.T
+import com.edde746.plezy.presentation.player.PlayerStates
 
 /** What a menu acts on: a media item (a movie, a show, an episode, a collection, …) or a playlist. */
 sealed interface MenuTarget {
@@ -199,7 +200,7 @@ internal fun itemMenuEntries(
             val shown = onRow.mapNotNull(musicRowEntries::get)
             addAll(provided[MenuSlot.MUSIC].orEmpty().filter { it.id !in shown })
         }
-        if (activeProgress) add(MenuEntry(PLAY_FROM_BEGINNING, menu.playFromBeginning, MenuIcon.REPLAY))
+        if (activeProgress && RowAction.PLAY !in onRow) add(MenuEntry(PLAY_FROM_BEGINNING, menu.playFromBeginning, MenuIcon.REPLAY))
         if (kind != MediaKind.PHOTO) {
             val music = kind.isMusic
             val toggle = if (RowAction.WATCHED !in onRow) null else if (item.isWatched) UNWATCH else WATCH
@@ -239,6 +240,12 @@ internal fun itemMenuEntries(
         if (movieOrEpisode && hasVersionChoice && gates.serverOnline && RowAction.VERSIONS !in onRow) {
             add(MenuEntry(PLAY_VERSION, menu.playVersion, MenuIcon.VIDEO_FILE, children = playVersionChoices(item, gates)))
         }
+        if (movieOrEpisode && gates.canTranscode && gates.serverOnline) {
+            val source = item.mediaVersions?.getOrNull(gates.version)
+            val qualities = PlayerStates.offeredQualities(source?.bitrate, source?.resolutionHeight, gates.quality)
+            add(MenuEntry(PLAY_QUALITY, T.videoControls.qualityColumnHeader, MenuIcon.VIDEO_FILE,
+                children = qualities.map { row -> MenuEntry("${PLAY_QUALITY}_${row.preset.name}", row.label, icon = null, selected = row.selected) }))
+        }
         if (gates.externalPlayers && movieOrEpisode) add(MenuEntry(PLAY_EXTERNAL, T.externalPlayer.playInExternalPlayer, MenuIcon.OPEN_IN_NEW))
         if (kind.hasFileInfo) add(MenuEntry(FILE_INFO, menu.fileInfo, MenuIcon.INFO))
         if (serverItemLink(item) != null) add(MenuEntry(SHOW_LINK, T.deepLinks.showLink, MenuIcon.LINK))
@@ -276,6 +283,7 @@ private fun deleteMenuLabel(kind: MediaKind): String = when (kind) {
 }
 
 internal const val PLAY = "play"
+internal const val PLAY_QUALITY = "play_quality"
 internal const val SHUFFLE = "shuffle"
 internal const val DELETE = "delete"
 internal const val PLAY_FROM_BEGINNING = "play_from_beginning"

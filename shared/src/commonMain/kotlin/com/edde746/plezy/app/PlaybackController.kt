@@ -185,7 +185,7 @@ internal class PlaybackController(
             profile = { accountPreferences.activePreferences.value },
             awaitProfile = { accountPreferences.awaitActive() },
             trackSelectionMemory = ::rememberSelections,
-            meteredNetwork = { graph.network.value.cellularOnly },
+            meteredNetwork = { graph.network.value.limitedVideo },
             playbackAllowed = ::playbackAllowed,
             downloadedEpisodes = downloadedEpisodes,
             requests = graph.requestDispatcher,
@@ -555,7 +555,7 @@ internal class PlaybackController(
             reportScope = graph.scope,
             sidecars = SidecarFetcher(graph.http),
             clock = graph.clock,
-            meteredNetwork = { graph.network.value.cellularOnly },
+            meteredNetwork = { graph.network.value.limitedVideo },
             profile = { preferences },
             playbackAllowed = ::playbackAllowed,
             requests = graph.requestDispatcher,
@@ -568,8 +568,8 @@ internal class PlaybackController(
      */
     internal suspend fun defaultQuality(): TranscodeQualityPreset {
         val settings = graph.data.deviceSettings
-        if (!graph.network.value.cellularOnly) return TranscodeQualityPreset.ORIGINAL
-        val cellular = if (graph.network.value.cellularOnly) settings.value(AppSettings.cellularQualityPreset) else null
+        if (!graph.network.value.limitedVideo) return TranscodeQualityPreset.ORIGINAL
+        val cellular = if (graph.network.value.limitedVideo) settings.value(AppSettings.cellularQualityPreset) else null
         return cellular ?: settings.value(AppSettings.defaultQualityPreset)
     }
 

@@ -70,6 +70,34 @@ import kotlin.time.Duration.Companion.seconds
 
 /** The playback session end to end over a fake server and a scripted engine. */
 class PlaybackSessionTest {
+    @Test
+    fun automaticReleaseSelectionUsesBitrateAndPinsTheExactPlexSource() = runTest {
+        val versions = listOf(com.edde746.plezy.model.MediaVersion("encode", height = 2160, bitrate = 23700),
+            com.edde746.plezy.model.MediaVersion("remux", height = 1600, bitrate = 61500))
+        for (limited in listOf(false, true)) with(rig()) {
+            metered = limited
+            play(movie().copy(mediaVersions = versions))
+            val selected = backend.initializations.single()
+            assertEquals(if (limited) 0 else 1, selected.selectedMediaIndex)
+            assertEquals(if (limited) "encode" else "remux", selected.selectedMediaSourceId)
+        }
+    }
+
+    @Test
+    fun anExplicitVersionStillWinsOverAutomaticReleaseSelection() = runTest {
+        with(rig()) {
+            val item = movie().copy(mediaVersions = listOf(
+                com.edde746.plezy.model.MediaVersion("encode", bitrate = 23700),
+                com.edde746.plezy.model.MediaVersion("remux", bitrate = 61500)))
+            val launch = PlaybackSession.prepare(PlayRequest.Item(ServerId("srv"), item.id, item = item,
+                mediaIndex = 0, mediaSourceId = "encode", strictMediaSelection = true), env, backgroundScope)
+            runCurrent()
+            session.start(launch)
+            runCurrent()
+            assertEquals("encode", backend.initializations.single().selectedMediaSourceId)
+        }
+    }
+
     private fun TestScope.rig(backend: BackendKind = BackendKind.PLEX) = SessionRig(this, SessionBackend(backend = backend))
 
     @Test

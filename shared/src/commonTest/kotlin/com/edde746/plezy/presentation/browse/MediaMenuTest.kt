@@ -87,6 +87,22 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 
 class MediaMenuTest {
+    @Test
+    fun detailsMoreHasIndependentQualityAndNoDuplicateStartOver() = runTest {
+        val server = plex()
+        server.capabilities = server.capabilities.copy(videoTranscoding = true)
+        val item = episode.copy(viewOffsetMs = 600_000, durationMs = 2_700_000, mediaVersions = listOf(MediaVersion("v-1")))
+        val entries = itemMenuEntries(item, MenuPlace(), MenuGates(canTranscode = true, serverOnline = true), emptyMap(), onRow = setOf(RowAction.PLAY))
+        assertFalse(entries.any { it.id == PLAY_FROM_BEGINNING || it.id == PLAY_VERSION })
+        val quality = entries.single { it.id == PLAY_QUALITY }
+        assertTrue(quality.children.any { it.id == "${PLAY_QUALITY}_${TranscodeQualityPreset.P720_2MBPS.name}" })
+        val menu = menu()
+        menu.opened(item)
+        menu.select("${PLAY_QUALITY}_${TranscodeQualityPreset.P720_2MBPS.name}")
+        advanceUntilIdle()
+        assertEquals(TranscodeQualityPreset.P720_2MBPS, plays.single().qualityPreset)
+    }
+
     private val clients = FakeWatchClients()
     private val online = mutableSetOf<ServerId>()
     private val admins = mutableSetOf<ServerId>()
@@ -346,7 +362,7 @@ class MediaMenuTest {
         val entries = menu().opened(inProgress)
 
         assertEquals(
-            listOf(PLAY_FROM_BEGINNING, WATCH, UNWATCH, SERIES, ADD_TO, FILE_INFO, SHOW_LINK, DELETE_MEDIA),
+            listOf(PLAY_FROM_BEGINNING, WATCH, UNWATCH, SERIES, ADD_TO, PLAY_QUALITY, FILE_INFO, SHOW_LINK, DELETE_MEDIA),
             ids(entries),
         )
     }
@@ -1131,7 +1147,7 @@ class MediaMenuTest {
         assertEquals(
             listOf(
                 PLAY_FROM_BEGINNING, WATCH, UNWATCH, "rate", "watchlist", SERIES, PLAY_TRAILER, "download", ADD_TO, REMOVE_FROM_COLLECTION,
-                PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA,
+                PLAY_QUALITY, PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA,
             ),
             ids(itemMenuEntries(inProgress, MenuPlace(collectionId = "c-1"), gates, provided, trailer = true)),
         )
@@ -1171,11 +1187,11 @@ class MediaMenuTest {
         fun order(item: MediaItem, place: MenuPlace = MenuPlace()) = ids(itemMenuEntries(item, place, gates, provided))
 
         assertEquals(
-            listOf(WATCH, "rate", "watchlist", "download", ADD_TO, PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA),
+            listOf(WATCH, "rate", "watchlist", "download", ADD_TO, PLAY_QUALITY, PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA),
             order(movie),
         )
         assertEquals(
-            listOf(WATCH, "rate", "watchlist", SERIES, "download", ADD_TO, PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA),
+            listOf(WATCH, "rate", "watchlist", SERIES, "download", ADD_TO, PLAY_QUALITY, PLAY_EXTERNAL, FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA),
             order(episode),
         )
         assertEquals(listOf(WATCH, "rate", "watchlist", SHUFFLE_PLAY, "download", ADD_TO, SHOW_LINK, "edit", DELETE_MEDIA), order(show))
@@ -1185,7 +1201,7 @@ class MediaMenuTest {
         )
         assertEquals(
             listOf(
-                WATCH, "rate", "watchlist", REMOVE_FROM_CONTINUE_WATCHING, DETAILS, "download", ADD_TO, PLAY_EXTERNAL,
+                WATCH, "rate", "watchlist", REMOVE_FROM_CONTINUE_WATCHING, DETAILS, "download", ADD_TO, PLAY_QUALITY, PLAY_EXTERNAL,
                 FILE_INFO, SHOW_LINK, "edit", DELETE_MEDIA,
             ),
             order(movie, MenuPlace(continueWatching = true)),
@@ -1202,10 +1218,10 @@ class MediaMenuTest {
 
         val full = ids(itemMenuEntries(movie, MenuPlace(), gates, provided, trailer = true))
         assertTrue(listOf(PLAY_TRAILER, WATCH, PLAY_VERSION, "download", "watchlist").all { it in full }, "$full")
-        assertEquals(listOf(ADD_TO, FILE_INFO, SHOW_LINK), ids(itemMenuEntries(movie, MenuPlace(), gates, provided, trailer = true, onRow = everything)))
+        assertEquals(listOf(ADD_TO, PLAY_QUALITY, FILE_INFO, SHOW_LINK), ids(itemMenuEntries(movie, MenuPlace(), gates, provided, trailer = true, onRow = everything)))
         // A row that shed its download and watched buttons for room: the menu offers them again.
         val narrow = ids(itemMenuEntries(movie, MenuPlace(), gates, provided, trailer = true, onRow = setOf(RowAction.VERSIONS, RowAction.TRAILER)))
-        assertEquals(listOf(WATCH, "watchlist", "download", ADD_TO, FILE_INFO, SHOW_LINK), narrow)
+        assertEquals(listOf(WATCH, "watchlist", "download", ADD_TO, PLAY_QUALITY, FILE_INFO, SHOW_LINK), narrow)
         val season = MediaItem("s-1", BackendKind.PLEX, MediaKind.SEASON, title = "Season 1", parentId = "show-1", serverId = "plex")
         assertFalse(SHUFFLE_PLAY in ids(itemMenuEntries(season, MenuPlace(), gates, provided, onRow = setOf(RowAction.SHUFFLE))))
         // The row's watched toggle marks the item the other way from what it is: a partly watched show keeps Unwatched.

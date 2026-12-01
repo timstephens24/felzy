@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,24 +41,20 @@ import com.edde746.plezy.ui.focus.StaysPut
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.LocalPlatformContext
 import com.edde746.plezy.presentation.browse.MediaCardUi
 import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.layout.GridLayout
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.icons.PlezyIcons
-import com.edde746.plezy.ui.image.LocalArtworkDisplay
-import com.edde746.plezy.ui.image.LocalArtworkLoadingAllowed
-import com.edde746.plezy.ui.image.prefetchImage
+import com.edde746.plezy.ui.image.ArtworkPrefetchWindow
+import com.edde746.plezy.ui.image.PrefetchArtwork
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.theme.PlezyDimens
-import coil3.request.Disposable
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -99,19 +94,6 @@ fun MediaGrid(
     header: LazyGridScope.() -> Unit = {},
 ) {
     val dimens = LocalPlezyDimens.current
-    var artworkReady by remember(state) { mutableStateOf(true) }
-    LaunchedEffect(state, appearance.tv) {
-        if (!appearance.tv) return@LaunchedEffect
-        snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
-            .drop(1)
-            .collectLatest { (moving, _, _) ->
-                artworkReady = false
-                if (!moving) {
-                    delay(1_000)
-                    artworkReady = true
-                }
-            }
-    }
     // A plain state set only when the count changes: the items read it, and a read of layoutInfo (or a state derived
     // from it) would schedule every card's composition on each frame the grid scrolls.
     var columns by remember(state) { mutableIntStateOf(1) }
@@ -125,7 +107,6 @@ fun MediaGrid(
     val direction = LocalLayoutDirection.current
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides if (motion != null) StaysPut else platformScroll,
-        LocalArtworkLoadingAllowed provides artworkReady,
     ) {
         LazyVerticalGrid(
             columns = if (list) GridCells.Fixed(1) else mediaGridCells(shape, appearance),
@@ -195,8 +176,20 @@ fun MediaGrid(
             }.collect { if (it) nearEnd() }
         }
     }
-    // TV loads only artwork actually on screen; pointer devices retain speculative prefetch.
-    if (!list && !appearance.tv) PrefetchPosters(state, card, shape, rowsAhead = 2)
+    if (!list) PrefetchPosters(state, card, shape, rowsAhead = if (appearance.tv) 6 else 2, rowsBehind = if (appearance.tv) 6 else 0)
+    if (appearance.tv) {
+        val currentCards by rememberUpdatedState(card)
+        LaunchedEffect(state, count) {
+            snapshotFlow {
+                val cells = state.layoutInfo.visibleItemsInfo.mapNotNull { it.cell() }
+                if (cells.isEmpty()) null else (cells.first() - 6 * state.layoutInfo.maxSpan).coerceAtLeast(0)..
+                    (cells.last() + 6 * state.layoutInfo.maxSpan).coerceAtMost(count - 1)
+            }.collectLatest { range ->
+                delay(100)
+                range?.forEach { if (currentCards(it) == null) missing(it) }
+            }
+        }
+    }
 }
 
 /** Under a paged grid: the loading indicator while its next page comes, or why it failed ([error]) with Retry. */
@@ -260,49 +253,23 @@ private fun LazyGridItemInfo.cell(): Int? = (key as? String)?.let { key ->
  * grid moved past it) or the grid leaves is cancelled, so it never queues ahead of the posters on screen.
  */
 @Composable
-private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, shape: CardShape, rowsAhead: Int) {
-    val context = LocalPlatformContext.current
-    val display = LocalArtworkDisplay.current
-    val density = LocalDensity.current.density
+private fun PrefetchPosters(grid: LazyGridState, card: (Int) -> MediaCardUi?, shape: CardShape, rowsAhead: Int, rowsBehind: Int = 0) {
     val aspect = LocalPlezyDimens.current.artworkAspectRatio(shape)
     val cards by rememberUpdatedState(card)
-    LaunchedEffect(grid, shape, aspect, rowsAhead) {
-        // The rows ahead's posters asked for, by key, done or not.
-        val asked = HashMap<String, Disposable>()
-        try {
-            snapshotFlow {
-                // Nothing while the grid moves: the decodes would take the CPU from the frames that move it.
-                if (grid.isScrollInProgress) return@snapshotFlow null
-                val info = grid.layoutInfo
-                val cells = info.visibleItemsInfo.filter { it.contentType == CARD || it.contentType == BLANK }
-                val sized = cells.firstOrNull { it.contentType == CARD } ?: return@snapshotFlow null
-                val last = cells.last().cell() ?: return@snapshotFlow null
-                // The cards too: a page that loads brings posters to fetch without a move.
-                Shown(last + 1..last + rowsAhead * info.maxSpan, sized.size.width, (sized.size.width / aspect).toInt(), cards)
-            }.collectLatest { shown ->
-                if (shown == null || shown.width <= 0 || shown.height <= 0) {
-                    asked.values.forEach { it.dispose() }
-                    asked.clear()
-                    return@collectLatest
-                }
-                // Visible posters get the network and decoder first; speculative work starts after focus settles.
-                delay(120)
-                val ahead = shown.range.mapNotNull { shown.cards(it)?.artwork }.associateBy { it.key }
-                asked.entries.removeAll { (key, fetch) -> (key !in ahead).also { gone -> if (gone) fetch.dispose() } }
-                for ((key, artwork) in ahead) {
-                    if (key !in asked) asked[key] = prefetchImage(context, artwork, display, density, shown.width, shown.height)
-                }
+    PrefetchArtwork {
+        val info = grid.layoutInfo
+        val cells = info.visibleItemsInfo.filter { it.contentType == CARD || it.contentType == BLANK }
+        val sized = cells.firstOrNull { it.contentType == CARD } ?: return@PrefetchArtwork null
+        val first = cells.first().cell() ?: return@PrefetchArtwork null
+        val last = cells.last().cell() ?: return@PrefetchArtwork null
+        val indices = (1..maxOf(rowsAhead, rowsBehind) * info.maxSpan).flatMap { step ->
+            buildList {
+                if (step <= rowsAhead * info.maxSpan) add(last + step)
+                if (step <= rowsBehind * info.maxSpan && first >= step) add(first - step)
             }
-        } finally {
-            asked.values.forEach { it.dispose() }
         }
+        ArtworkPrefetchWindow(indices.mapNotNull { cards(it)?.artwork }, sized.size.width, (sized.size.width / aspect).toInt())
     }
-}
-
-private class Shown(val range: IntRange, val width: Int, val height: Int, val cards: (Int) -> MediaCardUi?) {
-    override fun equals(other: Any?) = other is Shown && range == other.range && width == other.width && height == other.height && cards === other.cards
-
-    override fun hashCode() = range.hashCode()
 }
 
 /** How many items from a grid's end [MediaGrid]'s `onNearEnd` comes. */

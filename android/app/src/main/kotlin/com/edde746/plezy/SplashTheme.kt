@@ -39,6 +39,10 @@ internal object SplashTheme {
 
     /** Paints [activity]'s window in the kept launch colour; before `super.onCreate`, so its first frame has it. */
     fun restore(activity: Activity) {
+        if (isTelevision(activity)) {
+            activity.window.setBackgroundDrawableResource(R.drawable.felzy_launch_background)
+            return
+        }
         val mode = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY, null)
         color(mode)?.let { activity.window.decorView.setBackgroundColor(it) }
     }

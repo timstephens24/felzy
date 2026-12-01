@@ -84,8 +84,12 @@ class AppBootstrap private constructor(
     fun onNetworkChanged(online: Boolean, metered: Boolean) = onNetworkChanged(online, metered, metered)
 
     fun onNetworkChanged(online: Boolean, metered: Boolean, cellularOnly: Boolean) {
+        onNetworkChanged(online, metered, cellularOnly, cellularOnly || metered)
+    }
+
+    fun onNetworkChanged(online: Boolean, metered: Boolean, cellularOnly: Boolean, limitedVideo: Boolean) {
         graph.http.closeIdleConnections()
-        graph.setNetwork(NetworkState(online, metered, cellularOnly))
+        graph.setNetwork(NetworkState(online, metered, cellularOnly, limitedVideo))
     }
 
     /** Closes the graph (its HTTP client and database). */

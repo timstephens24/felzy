@@ -1066,7 +1066,7 @@ class AppSession(
                 tracks.isNotEmpty()
             },
             playExternal = if (externalPlayers == null) null else { item -> playExternally(externalPlayers, item) },
-            savedVersion = { item -> if (!graph.network.value.cellularOnly) com.edde746.plezy.model.MediaVersion.highestQualityIndex(item.mediaVersions.orEmpty()) else versionPreferences.saved(item)?.resolveIndex(item.mediaVersions.orEmpty()) },
+            savedVersion = { item -> if (!graph.network.value.limitedVideo) com.edde746.plezy.model.MediaVersion.highestQualityIndex(item.mediaVersions.orEmpty()) else com.edde746.plezy.model.MediaVersion.lowestQualityIndex(item.mediaVersions.orEmpty()) },
             currentQuality = { playbacks.defaultQuality() },
         ),
     )
@@ -1687,8 +1687,8 @@ class AppSession(
         },
         downloads = downloads?.let { ControllerDetailDownloads(it.controller, it.detail) },
         shuffle = playQueues::launchShuffledShow,
-        previewTracks = { item, client -> previewDetailTracks(item, client, versionPreferences, preferHighest = !graph.network.value.cellularOnly) },
-        savedVersion = { item -> if (!graph.network.value.cellularOnly) com.edde746.plezy.model.MediaVersion.highestQualityIndex(item.mediaVersions.orEmpty()) else versionPreferences.saved(item)?.resolveIndex(item.mediaVersions.orEmpty()) },
+        previewTracks = { item, client -> previewDetailTracks(item, client, versionPreferences, preferHighest = !graph.network.value.limitedVideo) },
+        savedVersion = { item -> if (!graph.network.value.limitedVideo) com.edde746.plezy.model.MediaVersion.highestQualityIndex(item.mediaVersions.orEmpty()) else com.edde746.plezy.model.MediaVersion.lowestQualityIndex(item.mediaVersions.orEmpty()) },
         currentQuality = { playbacks.defaultQuality() },
         trackInvalidations = graph.data.deviceSettings.observe(AppSettings.mediaVersionPreferences).drop(1),
         offline = downloads?.let { DownloadsOfflineDetail(it.controller, servers.offlineWatch) },

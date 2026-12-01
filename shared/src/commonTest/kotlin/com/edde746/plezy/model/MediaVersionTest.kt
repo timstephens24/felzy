@@ -11,15 +11,23 @@ import kotlin.test.assertTrue
 
 class MediaVersionTest {
     @Test
-    fun highestQualityPrefersResolutionThenBitrateAndSkipsUnavailableFiles() {
+    fun highestQualityPrefersBitrateAndSkipsUnavailableFiles() {
         val versions = listOf(
             MediaVersion("1080", height = 1080, bitrate = 80000),
             MediaVersion("4k-small", height = 2160, bitrate = 20000),
             MediaVersion("4k-remux", height = 2160, bitrate = 70000),
             MediaVersion("8k-offline", height = 4320, parts = listOf(MediaPart("p", exists = false))),
         )
-        assertEquals(2, MediaVersion.highestQualityIndex(versions))
+        assertEquals(0, MediaVersion.highestQualityIndex(versions))
         assertNull(MediaVersion.highestQualityIndex(emptyList()))
+    }
+
+    @Test
+    fun croppedRemuxBeatsFullHeightEncodeAndLimitedNetworksChooseTheSmallerRelease() {
+        val versions = listOf(MediaVersion("encode", height = 2160, bitrate = 23700),
+            MediaVersion("remux", height = 1600, width = 3840, bitrate = 61500))
+        assertEquals(1, MediaVersion.highestQualityIndex(versions))
+        assertEquals(0, MediaVersion.lowestQualityIndex(versions))
     }
 
     private fun version(resolution: String, codec: String, container: String) =

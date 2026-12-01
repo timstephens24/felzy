@@ -109,6 +109,8 @@ fun HubRow(
         },
         end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card"), width = cardWidth) }) else null,
         follow = ::followFocus,
+        prefetchArtwork = { it.artwork },
+        prefetchAspect = LocalPlezyDimens.current.artworkAspectRatio(hub.shape),
     ) { _, item ->
         PosterCard(
             item,

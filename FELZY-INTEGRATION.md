@@ -381,3 +381,39 @@ assembly and bundled-license checks passed with the combined native AAR.
 ARMv7 and ARM64 test APKs were copied to Downloads, without installation or a
 public release. Startup responsiveness, fast navigation and the new overlay
 still need testing on actual devices.
+
+
+### Rolling artwork buffers and release-selection corrections
+
+The Android TV launch window now shows the Felzy mark immediately on black,
+followed by a centered pulsing mark and startup status in Compose. It adds no
+minimum display time. Library artwork is warmed within six rows before and
+after the current viewport, without composing those rows. Missing metadata in
+that window is requested as well. Two background artwork requests at most leave
+capacity for visible posters; stale requests are cancelled as the window moves.
+Visible posters no longer wait for a scrolling-idle timer. Alphabet navigation
+retains its one-second debounce and direct jump.
+
+Focused Home shelves warm six additional posters at either horizontal edge.
+An unfocused shelf, including the shelf below, loads only its visible cards.
+Existing cached posters remain available when focus returns.
+
+Automatic release ranking now prioritizes bitrate (including an estimate from
+file size and duration), then frame size and file size. Exact cropped height
+cannot demote a 61.5 Mbps remux below a full-height 23.7 Mbps encode. Playback
+pins the selected source ID, including on Plex, and details preview the same
+choice. Unrestricted Wi-Fi/Ethernet and VPNs use the highest-ranked playable
+release; cellular and Wi-Fi marked limited/metered use the smallest. A known
+VPN underlying link determines its policy, while an otherwise undescribed VPN
+keeps highest quality. This uses OS link capabilities, not a speed test.
+Explicit per-play choices and offline selections remain authoritative.
+
+Play Version has no trailing ellipsis and remains version-only. More Options
+has its own Quality submenu, including Original and the applicable transcode
+presets. A detail page with Play/Resume on its action row no longer duplicates
+Play from Beginning in More; Resume's attached menu still offers it.
+
+Focused shared, Compose and Android network tests passed, including the cropped
+remux example, exact source selection, limited networks, explicit overrides,
+Quality actions, six-row prefetch, and focused versus unfocused Home shelves.
+No app APK was assembled or installed for this change.
