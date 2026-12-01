@@ -208,7 +208,6 @@ internal class HubPage(
             },
             rows.toggle(CRASH_REPORTING, AppSettings.crashReporting, T.settings.crashReporting, T.settings.crashReportingDescription, SettingIcon.BUG_REPORT),
             rows.toggle(DEBUG_LOGGING, AppSettings.enableDebugLogging, T.settings.debugLogging, T.settings.debugLoggingDescription, SettingIcon.CODE),
-            rows.toggle(SHOW_PLAYBACK_INFO, AppSettings.showPlaybackInfo, T.player.info.show, T.settings.showPlaybackInfoDescription, SettingIcon.SHOW_CHART),
             rows.toggle(AUTO_HIDE_PLAYBACK_INFO, AppSettings.autoHidePlaybackInfo, T.settings.autoHidePlaybackInfo, T.settings.autoHidePlaybackInfoDescription, SettingIcon.VISIBILITY_OFF),
             rows.page(VIEW_LOGS, T.settings.viewLogs, T.settings.viewLogsDescription, SettingIcon.ARTICLE, SettingsPageId.LOGS),
             rows.link(CLEAR_IMAGE_CACHE, T.settings.clearImageCache, T.settings.clearImageCacheDescription, SettingIcon.IMAGE, subtitleLines = 2) {

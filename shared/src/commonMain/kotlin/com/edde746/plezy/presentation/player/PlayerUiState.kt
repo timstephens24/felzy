@@ -92,7 +92,7 @@ import kotlin.time.TimeMark
  * @param videoFit the aspect button: the picture's fit ([PlayerOption.value] its name) and its choices, which the button
  *   cycles through ([PlayerCommand.SetVideoFit]).
  * @param choice the session's question over the video ([SessionInfo.choice]); null while there is none.
- * @param playbackInfo the playback info while it is on ([PlayerCommand.ToggleInfo], kept for the players to come; not in
+ * @param playbackInfo the playback info while enabled for this file ([PlayerCommand.ToggleInfo]; not in
  *   picture in picture); its sections come apart ([PlayerStore.playbackInfo]).
  * @param playPauseFocus a new value each time a key brought the controls up for a remote or a keyboard to move through
  *   (up or down with them down, Select, Tab, a direction on the player itself): Play/Pause takes focus then, unless a

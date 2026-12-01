@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.Flow
  * (`video_player_navigation_enabled`) and the keyboard shortcuts (`keyboard_hotkeys`); and Plezy's settings the player
  * reads and keeps: the rotation lock (`rotation_locked`), always on top (`player_always_on_top`), the volume's top
  * (`max_volume`) and the language subtitles are searched in (`subtitle_search_language`); the playback info
- * (`show_performance_overlay`, the player's toggle and Settings', and `auto_hide_performance_overlay`, which Settings sets);
+ * auto-hide (`auto_hide_performance_overlay`, which Settings sets; visibility itself is local to each file);
  * ambient lighting (`AppSettings.ambientLighting`), on at the start of the next playback where it was on; HDR output
  * (`AppSettings.enableHdr`, the player's switch), the audio output picked last (`audio_output_device`) and the sleep
  * timer's configured minutes (`sleep_timer_duration`).
@@ -107,7 +107,7 @@ data class PlayerChoices(
     val subtitleSearchLanguage: String? = null,
     /** How a channel limit folds the audio (the Center Boost and Normalize Downmix settings). */
     val downmix: Downmix = Downmix(),
-    /** The playback info shows over the video. */
+    /** Legacy saved visibility, ignored by the player; diagnostics are enabled per file. */
     val showPlaybackInfo: Boolean = false,
     /** The playback info fades out with the controls. */
     val autoHidePlaybackInfo: Boolean = false,

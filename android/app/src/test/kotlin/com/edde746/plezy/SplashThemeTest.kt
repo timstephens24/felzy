@@ -15,6 +15,17 @@ import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 class SplashThemeTest {
+    @Config(sdk = [34], qualifiers = "television")
+    @Test
+    fun `Android 14 TVs keep the branded launch background and system splash icon`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+        activity.setTheme(R.style.Theme_Plezy)
+        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground, android.R.attr.windowSplashScreenAnimatedIcon))
+        try {
+            assertEquals(R.drawable.felzy_launch_background, attributes.getResourceId(0, 0))
+            assertEquals(R.drawable.splash_icon, attributes.getResourceId(1, 0))
+        } finally { attributes.recycle() }
+    }
     private fun mode(stored: ThemeMode, tv: Boolean = false) =
         SplashTheme.mode(AppTheme.resolve(stored, custom = null, unlocked = true, tv = tv))
 

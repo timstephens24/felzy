@@ -493,3 +493,44 @@ new paths. The rendered TV dashboard is saved by PlaybackInfoCardTest at
 ui-compose/build/reports/playback-info-tv.png. Hardware validation of the
 new snapshot remains pending the user's local companion/APK build. No APK,
 companion binary, release, or remote push was produced in this follow-up.
+
+## Three-device test follow-up (2026-12-01)
+
+The Cube's installed APK SHA256 matches the local ARMv7 debug output exactly:
+0644eadc1a8cd65de9fae5d9e2ae45b6129e6870d2eddf48870e09c4fcdef796.
+That file's timestamp is 09:43, before the diagnostic dashboard/checklist
+changes. The prior instructions incorrectly named :app instead of the actual
+:app-android project. The observed old side panel, joined checkboxes and P7
+compatibility label therefore do not validate the new diagnostic source.
+
+Use scripts/build-local-android.ps1 -RefreshCompanion from the repository root.
+It targets :app-android:assembleDebug and removes only the old generated ARMv7
+APK before beginning, verifies success/output, and prints the new hash. It
+builds only when run by the user; it never installs or publishes anything.
+
+Playback diagnostics now start off regardless of the legacy saved setting,
+are enabled through the player's option/Info key, remain visible with hidden
+controls, and reset on a new engine load ID, another item, or player release.
+The obsolete global visibility switch was removed from Settings. Other
+preference updates do not override the current file's visibility.
+
+Android 12+ TV resources now explicitly retain both the branded window launch
+background and system splash icon. TV theme updates no longer replace that
+window with a plain theme colour or register a handheld splash style. Device
+startup speed and poster performance still need comparison with the current
+APK; this change does not claim a measured speed improvement.
+
+Homatics automatic audio selected ac3,eac3,dts-hd and excluded TrueHD. Current
+HDMI policy reports E-AC3/JOC and DTS-HD, with no TrueHD. The user observed
+DD+ Surround for TrueHD source tracks and DTS:X MSTR for a DTS-HD source.
+Source track metadata is not confirmation of the HDMI receiver's input codec.
+The TV/eARC/system-output path remains to be isolated for TrueHD. No audio
+policy override or receiver setting was changed remotely. Homatics P7->P8.1
+is the compatibility path because its board has no supported native FEL module.
+
+All three installed package hashes were subsequently verified as the same
+09:43 APK above. The new per-file visibility and Android 14 TV launch-resource
+regression checks passed; focused playback/controls/settings checks cover the
+removed global visibility row. No replacement APK was built or installed by
+the agent. Onn/Homatics speed comparisons and Homatics TrueHD output remain
+hardware follow-ups after installing a genuinely current build.

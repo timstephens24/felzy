@@ -347,7 +347,7 @@ class PlayerStore(
     private var shaderJob: Job? = null
     /** Whether the engine reads its stats ([PlayerEngine.setStatsWanted]): while the playback info reads them. */
     private var statsWanted = false
-    /** The playback info is on ([PlayerChoices.showPlaybackInfo], [PlayerCommand.ToggleInfo]) and its auto-hide. */
+    /** Diagnostics are opt-in for this file only; the old saved visibility is deliberately ignored. */
     private var infoShown = false
     private var infoAutoHide = true
 
@@ -855,13 +855,14 @@ class PlayerStore(
      */
     fun release() {
         released = true
+        infoShown = false
         watchAdapter.onChanged = null
         touch.release()
         saveVolume()
         scope.cancel()
         host.levels?.restoreBrightness()
         if (statsWanted) engine.setStatsWanted(false)
-        mutableState.value = mutableState.value.copy(keepAwake = false)
+        mutableState.value = mutableState.value.copy(keepAwake = false, playbackInfo = null)
     }
 
     // Input
@@ -1360,7 +1361,6 @@ class PlayerStore(
             PlayerCommand.ToggleInfo -> update {
                 infoShown = !infoShown
                 if (infoShown) infoAutoHide = false
-                preferences.setShowPlaybackInfo(infoShown)
             }
             is PlayerCommand.SetAudioChannels -> update {
                 channels = command.channels
@@ -2708,7 +2708,6 @@ class PlayerStore(
         brightnessSwipe = choices.brightnessSwipe
         volumeSwipe = choices.volumeSwipe
         pinchToZoom = choices.pinchToZoom
-        infoShown = choices.showPlaybackInfo
         infoAutoHide = choices.autoHidePlaybackInfo
         rememberBrightness = choices.rememberBrightness
         rememberedBrightness = choices.rememberedBrightness.takeIf { it in 0.0..1.0 }
@@ -2776,6 +2775,7 @@ class PlayerStore(
     }
 
     private fun applyEngineState(old: EngineState, new: EngineState) = update {
+        if (old.loadId != 0L && old.loadId != new.loadId) infoShown = false
         engineState = new
         if (new.buffering != old.buffering) followBuffering(new.buffering)
         // A file's first frame: ambient lighting's stored setting comes back at the first one.
@@ -2838,6 +2838,7 @@ class PlayerStore(
         // Previous, autoplay, a queue's entry): the controls name it for their usual time from its first frame.
         val previous = info.item
         val another = previous != null && new.item != null && new.item.id != previous.id
+        if (another) infoShown = false
         if (failed || another) chrome.show()
         info = new
         if (nextFailed) offerNextAgain()

@@ -52,6 +52,13 @@ internal object SplashTheme {
      * in it now: its window, and the system splash it registers for the next start.
      */
     fun save(context: Context, theme: AppTheme, activity: Activity?) {
+        if (isTelevision(context)) {
+            activity?.window?.setBackgroundDrawableResource(R.drawable.felzy_launch_background)
+            if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.splashScreen.setSplashScreenTheme(R.style.Theme_Plezy)
+            }
+            return
+        }
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val mode = mode(theme)
         if (preferences.getString(KEY, null) == mode) return

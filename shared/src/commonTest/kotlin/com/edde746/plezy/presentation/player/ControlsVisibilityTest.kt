@@ -198,7 +198,7 @@ class ControlsVisibilityTest {
         assertTrue(state.controlsVisible)
         dispatch(PlayerCommand.Back)
         assertFalse(state.controlsVisible)
-        assertTrue(preferences.choices.value.showPlaybackInfo, "Back never turns the playback info off: it is no layer")
+        assertFalse(preferences.choices.value.showPlaybackInfo, "diagnostics are not a stored choice")
         assertNotNull(state.playbackInfo)
         assertEquals(0, host.closed)
         dispatch(PlayerCommand.Back)

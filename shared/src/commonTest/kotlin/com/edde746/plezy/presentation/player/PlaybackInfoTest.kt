@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -642,12 +643,12 @@ class PlaybackInfoTest {
     // The player.
 
     /**
-     * The playback info is one switch for every player to come: the options' Show playback info, a remote's Info key
-     * and the menus' entry flip it, and this device keeps it. The engine reads its stats only while the card shows:
+     * The playback info is a switch for this file: the options' Show playback info, a remote's Info key
+     * and the menus' entry flip it without saving visibility. The engine reads its stats only while the card shows:
      * auto-hide (on by default) fades it with the controls, picture in picture takes it away.
      */
     @Test
-    fun theSwitchIsKeptAndTheEngineReadsWhileTheCardShows() = playerTest {
+    fun theSwitchIsLocalAndTheEngineReadsWhileTheCardShows() = playerTest {
         playing()
         assertNull(state.playbackInfo)
         assertEquals(false, state.options.single { it.id == PlayerOptionId.PLAYBACK_INFO }.on)
@@ -655,7 +656,7 @@ class PlaybackInfoTest {
 
         dispatch(PlayerCommand.OpenMenu(PlayerMenu.OPTIONS))
         dispatch(state.options.single { it.id == PlayerOptionId.PLAYBACK_INFO }.toggle!!)
-        assertTrue(preferences.choices.value.showPlaybackInfo, "this device keeps it for the next video")
+        assertFalse(preferences.choices.value.showPlaybackInfo, "visibility is not saved for the next video")
         assertEquals(PlaybackInfoState(visible = true), state.playbackInfo)
         assertEquals(true, state.options.single { it.id == PlayerOptionId.PLAYBACK_INFO }.on)
         assertEquals(listOf(true), engine.statsWanted)
@@ -683,21 +684,40 @@ class PlaybackInfoTest {
         assertFalse(preferences.choices.value.showPlaybackInfo, "a remote's Info key turns it off")
         assertNull(state.playbackInfo)
         dispatch(PlayerCommand.ToggleInfo)
-        assertTrue(preferences.choices.value.showPlaybackInfo)
+        assertNotNull(state.playbackInfo)
         store.release()
         assertEquals(false, engine.statsWanted.last(), "a released player stops the reading")
     }
 
     @Test
-    fun aPlaybackOpensWithTheInfoTheDeviceKept() = playerTest(preferences = PlayerChoices(showPlaybackInfo = true)) {
+    fun aPlaybackIgnoresTheLegacySavedInfoVisibility() = playerTest(preferences = PlayerChoices(showPlaybackInfo = true)) {
         playing()
-        assertEquals(PlaybackInfoState(visible = true), state.playbackInfo)
-        assertEquals(listOf(true), engine.statsWanted)
+        assertNull(state.playbackInfo)
+        assertEquals(emptyList(), engine.statsWanted)
+    }
+
+    @Test
+    fun diagnosticsStopWhenAnotherFileLoadsAndDoNotReturnWithPreferenceUpdates() = playerTest {
+        playing()
+        engineState { it.copy(loadId = 10) }
+        dispatch(PlayerCommand.ToggleInfo)
+        assertNotNull(state.playbackInfo)
+        choices { it.copy(showPlaybackInfo = true, audioNormalization = true) }
+        assertNotNull(state.playbackInfo)
+        engineState { it.copy(loadId = 11, loaded = false) }
+        assertNull(state.playbackInfo)
+        choices { it.copy(audioNormalization = false) }
+        assertNull(state.playbackInfo)
+        dispatch(PlayerCommand.ToggleInfo)
+        assertNotNull(state.playbackInfo)
+        store.release()
+        assertNull(state.playbackInfo)
     }
 
     @Test
     fun liveValuesUpdateInTheirRowsAboutTwiceASecond() = playerTest(preferences = PlayerChoices(showPlaybackInfo = true)) {
         playing()
+        dispatch(PlayerCommand.ToggleInfo)
         engineState {
             it.copy(
                 tracks = listOf(Track(1, TrackKind.VIDEO, null, null, "hevc", selected = true, external = false)),
@@ -735,6 +755,7 @@ class PlaybackInfoTest {
     @Test
     fun liveAndDownloadedPlaybackHaveNoPlayMethod() = playerTest(preferences = PlayerChoices(showPlaybackInfo = true)) {
         playing()
+        dispatch(PlayerCommand.ToggleInfo)
         fun playMethod(): String? {
             advance(PlaybackInfoReader.POLL_INTERVAL_MS.milliseconds)
             return store.playbackInfo.sections.value.rowOrNull(InfoSectionId.APP, "Play method")
