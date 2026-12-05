@@ -4,6 +4,10 @@
  */
 #include <dlfcn.h>
 #include <pthread.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#include "libavutil/time.h"
+#endif
 #include "dvfelplay.h"
 
 typedef struct FelzyFel {
@@ -12,7 +16,7 @@ typedef struct FelzyFel {
     int decided, pending;
     int need_initialization;
     pthread_mutex_t mutex;
-    int lock_ready, disabled;
+    int lock_ready, disabled, flush_in_place;
     int (*available)(void);
     int (*probe)(const uint8_t *, size_t, struct dvfp_rpu_info *);
     dvfp *(*open)(int, int, int);
@@ -20,6 +24,7 @@ typedef struct FelzyFel {
     void (*commit)(dvfp *, int64_t);
     void (*drop)(dvfp *);
     void (*flush)(dvfp *);
+    void (*note_bl_release)(dvfp *, int64_t, int64_t);
     void (*close)(dvfp *);
 } FelzyFel;
 
@@ -71,14 +76,45 @@ static void felzy_fel_quiesce(void *opaque)
     felzy_fel_unlock(f);
 }
 
-static void felzy_fel_flush(void *opaque)
+static void felzy_fel_flush(void *opaque, int phase, int64_t drain_until_us)
 {
     FelzyFel *f = opaque;
     felzy_fel_lock(f);
-    /* BL flush can free metadata still visited by the kernel's vsync hook.
-     * STOP while that memory is live, before MediaCodec.flush is called. */
-    felzy_fel_stop_locked(f);
-    if (!f->disabled) f->decided = 0;
+    if (f->flush_in_place) {
+        if (phase == 2 && f->handle && !f->disabled) {
+            /* Leave the old BL/EL pairing alive through the last scheduled presentation. */
+#ifdef __ANDROID__
+            int64_t wait_us = drain_until_us - av_gettime_relative();
+            if (wait_us > 0) {
+                if (wait_us > 125000) wait_us = 125000;
+                av_log(NULL, AV_LOG_INFO, "[felzy-fel] Onn draining old frame for %d us\n", (int)wait_us);
+                av_usleep((unsigned)wait_us);
+            }
+#else
+            (void)drain_until_us;
+#endif
+        } else if (phase == 0) {
+            felzy_fel_drop_locked(f);
+        } else if (phase == 1 && f->handle && !f->disabled) {
+            /* S7D: match Kodi's BL-first reset, keeping the FEL session alive. */
+            f->flush(f->handle);
+            f->need_initialization = 1;
+            av_log(NULL, AV_LOG_INFO, "[felzy-fel] Onn FEL queues flushed after MediaCodec\n");
+        }
+    } else if (phase == 0) {
+        /* Fire's vsync hook can still reference BL metadata before codec flush. */
+        felzy_fel_stop_locked(f);
+        if (!f->disabled) f->decided = 0;
+    }
+    felzy_fel_unlock(f);
+}
+
+static void felzy_fel_render(void *opaque, int64_t pts, int64_t present_ns)
+{
+    FelzyFel *f = opaque;
+    if (!f->flush_in_place || !f->note_bl_release) return;
+    felzy_fel_lock(f);
+    if (f->handle && !f->disabled) f->note_bl_release(f->handle, pts, present_ns);
     felzy_fel_unlock(f);
 }
 
@@ -196,8 +232,14 @@ static int felzy_fel_load(FelzyFel *f)
     FEL_SYMBOL(flush, "dvfp_flush");
     FEL_SYMBOL(close, "dvfp_close");
 #undef FEL_SYMBOL
+    *(void **)(&f->note_bl_release) = dlsym(f->library, "dvfp_note_bl_release");
     if (f->available() && pthread_mutex_init(&f->mutex, NULL) == 0) {
         f->lock_ready = 1;
+#ifdef __ANDROID__
+        char board[PROP_VALUE_MAX] = {0};
+        f->flush_in_place = __system_property_get("ro.board.platform", board) > 0 &&
+                            !strcmp(board, "s7d");
+#endif
         return 1;
     }
 unavailable:

@@ -64,3 +64,16 @@ Java_com_edde746_plezy_mpv_NativeFelControl_availableNative(JNIEnv *env, jobject
     dlclose(library);
     return result ? JNI_TRUE : JNI_FALSE;
 }
+
+JNIEXPORT jint JNICALL
+Java_com_edde746_plezy_mpv_NativeFelControl_seekFrameReadyNative(JNIEnv *env, jobject self)
+{
+    (void)env; (void)self;
+    void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!library) return -1;
+    int (*ready)(void) = NULL;
+    *(void **)(&ready) = dlsym(library, "dvfp_seek_frame_ready");
+    const int result = ready ? ready() : -1;
+    dlclose(library);
+    return result;
+}

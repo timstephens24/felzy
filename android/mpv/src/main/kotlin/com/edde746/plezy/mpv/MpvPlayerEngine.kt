@@ -2009,7 +2009,9 @@ class MpvPlayerEngine(
             val state = lifecycle.state
             frameRateVote.onFrameRate(state.video?.fps?.toFloat() ?: 0f)
             frameRateVote.onPlaybackSpeed(state.speed.toFloat())
-            frameRateVote.onRunning(state.loaded && !state.paused && !state.buffering)
+            // Keep the active Onn FEL video plane's cadence through seek buffering.
+            val retainFelVote = NativeFelControl.backend == NativeFelBackend.ONN_DVFEL && felSeekCovered
+            frameRateVote.onRunning(state.loaded && !state.paused && (!state.buffering || retainFelVote))
             lifecycle.publishable()?.let { listener?.onState(it) }
             diagnostics.update(state)
         }

@@ -51,6 +51,8 @@ class LiveTvScreen(
     val recordings = RecordingsStore(servers, serverSettings, use24HourClock, appForeground, scope)
     val screen = LiveTvStore(servers, guide, whatsOn, recordings, favoritesOnly, scope, use24HourClock)
 
+    private var returnChannel: LiveTvChannel? = null
+
     private val mutableDetails = MutableStateFlow<ProgramDetailsStore?>(null)
 
     /** The guide's program details sheet, or null. */
@@ -88,9 +90,18 @@ class LiveTvScreen(
         screen.setUse24HourClock(value)
     }
 
+    fun restoreGuideChannel() {
+        val channel = returnChannel ?: return
+        returnChannel = null
+        guide.jumpToChannel(channel)
+    }
+
     override fun tune(channel: LiveTvChannel) {
         when (val launch = liveTvLaunch(servers.entries, servers::client, channel, screen.state.value.channels)) {
-            is LiveTvLaunchResult.Ready -> play(launch.launch)
+            is LiveTvLaunchResult.Ready -> {
+                returnChannel = channel
+                play(launch.launch)
+            }
             is LiveTvLaunchResult.Failed -> screen.showMessage(LiveTvMessage(launch.message, isError = true))
         }
     }

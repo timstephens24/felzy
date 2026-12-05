@@ -120,6 +120,7 @@ import com.edde746.plezy.ui.theme.OnVideoTheme
 import com.edde746.plezy.ui.watch.MismatchPrompt
 import com.edde746.plezy.ui.watch.PlayBlockedCard
 import com.edde746.plezy.ui.watch.ReconnectingPill
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
@@ -744,20 +745,21 @@ private fun BoxScope.PlayerOverlays(
 
 /**
  * A seek's seconds ([PlayerUiState.skipBadge], summed while the seeks go one way) as a transient message on the side it
- * went, with the rewind or fast-forward icon, vertically centred and [edge] in from the player's side. It fades in and
- * out with the store's badge. Back and forward are left and right in every language. Harness name `player.skipBadge`.
+ * went, with the rewind or fast-forward icon, vertically centred and [edge] in from the player's side.
+ * Back and forward are left and right in every language. Harness name `player.skipBadge`.
  */
 @Composable
 private fun BoxScope.SeekMessage(badge: SkipBadge?, hdr: Boolean, edge: Dp) {
-    val last = remember { arrayOfNulls<SkipBadge>(1) }
-    badge?.let { last[0] = it }
-    val shown = last[0] ?: return
+    val shown = badge ?: return
+    var expired by remember(shown.serial) { mutableStateOf(false) }
+    LaunchedEffect(shown.serial) {
+        delay(SkipBadge.TIMEOUT_MS)
+        expired = true
+    }
+    if (expired) return
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        AnimatedVisibility(
-            badge != null,
+        Box(
             Modifier.align(if (shown.forward) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = edge),
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(300)),
         ) {
             OsdMessage(shown.label, if (shown.forward) PlezyIcons.FastForward else PlezyIcons.FastRewind, hdr, probe = "player.skipBadge")
         }

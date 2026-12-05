@@ -273,6 +273,7 @@ class PlayerStore(
 
     private var pendingSeek: Double? = null
     private var pendingSeekJob: Job? = null
+    private var skipSeekRestart: Int? = null
     /** A burst of key seeks gathered into one ([SeekBurst]): its target is the position the timeline shows meanwhile. */
     private val burst = SeekBurst(scope) { target -> seekFromControls(target, showControls = false) }
     /** The navigation each held Back, Escape or Backspace stands for: it acts as the key comes up. */
@@ -981,9 +982,14 @@ class PlayerStore(
             }
             return true
         }
-        // A released key ends its burst: the held arrow's seek goes now, and the next press starts at the slowest tier.
-        if (burst.target != null || event.key == InputKey.LEFT || event.key == InputKey.RIGHT) burst.flush()
-        return consumedKeys.remove(event.key)
+        val consumed = consumedKeys.remove(event.key)
+        val horizontal = event.key == InputKey.LEFT || event.key == InputKey.RIGHT
+        if (consumed && horizontal && config.profile == InputProfile.TV && !info.live && !chrome.visible) {
+            burst.releaseForNextTap()
+        } else if (consumed && (burst.target != null || horizontal)) {
+            burst.flush()
+        }
+        return consumed
     }
 
     /**
@@ -1631,7 +1637,7 @@ class PlayerStore(
     }
 
     /**
-     * Puts [travelSeconds] on the seek badge ([PlayerUiState.skipBadge]) for [SKIP_BADGE]: added to the total while the
+     * Puts [travelSeconds] on the seek badge ([PlayerUiState.skipBadge]) for [SkipBadge.TIMEOUT_MS]: added to the total while the
      * badge shows the same direction ([forward]), the count starting over the other way. Nothing shows for a total
      * that rounds to no second unless a badge that way already shows, which holds its total as a press at the start or
      * the end travels nothing more. Every relative seek reaching the store through [onInput] (keys, a double tap, a
@@ -1640,15 +1646,20 @@ class PlayerStore(
     private fun registerSkipBadge(forward: Boolean, travelSeconds: Double) {
         val stacking = badgeShown && badgeForward == forward
         val total = if (stacking) badgeTotal + travelSeconds else travelSeconds
-        if (!stacking && total.roundToInt() == 0) return
+        if (travelSeconds.roundToInt() == 0) return
         badgeShown = true
         badgeForward = forward
         badgeTotal = total
         badgeSerial += 1
+        expireSkipBadgeAfter(SkipBadge.TIMEOUT_MS)
+    }
+
+    private fun expireSkipBadgeAfter(milliseconds: Long) {
+        val serial = badgeSerial
         badgeJob?.cancel()
         badgeJob = scope.launch {
-            delay(SKIP_BADGE)
-            update { dismissSkipBadge() }
+            delay(milliseconds)
+            update { if (badgeSerial == serial) dismissSkipBadge() }
         }
     }
 
@@ -2223,10 +2234,14 @@ class PlayerStore(
         // A seek elsewhere supersedes a key burst's target; the burst's own has left it already.
         burst.cancel()
         pendingSeek = target
+        skipSeekRestart = engineState.playbackRestarts.takeIf { engineSeek && !info.live && badgeShown }
         pendingSeekJob?.cancel()
         pendingSeekJob = scope.launch {
             delay(SEEK_SETTLE_TIMEOUT)
-            update { pendingSeek = null }
+            update {
+                pendingSeek = null
+                if (!engineState.buffering) skipSeekRestart = null
+            }
         }
         val window = rewindWindow()
         if (window != null) {
@@ -2776,9 +2791,19 @@ class PlayerStore(
     }
 
     private fun applyEngineState(old: EngineState, new: EngineState) = update {
-        if (old.loadId != 0L && old.loadId != new.loadId) infoShown = false
+        if (old.loadId != 0L && old.loadId != new.loadId) {
+            infoShown = false
+            skipSeekRestart = null
+        }
         engineState = new
         if (new.buffering != old.buffering) followBuffering(new.buffering)
+        val skipRestart = skipSeekRestart
+        if (skipRestart != null && new.loaded && !new.buffering &&
+            (new.playbackRestarts > skipRestart || old.buffering)
+        ) {
+            skipSeekRestart = null
+            if (badgeShown && burst.target == null) expireSkipBadgeAfter(350L)
+        }
         // A file's first frame: ambient lighting's stored setting comes back at the first one.
         if (old.playbackRestarts == 0 && new.playbackRestarts > 0 && ambientLighting?.onFirstFrame() == true) onAmbientLightingOn()
         paused.onReport(old.paused, new.paused)
@@ -2986,7 +3011,7 @@ class PlayerStore(
             loadingText = when (status) {
                 PlaybackStatus.RESOLVING -> T.player.resolving
                 PlaybackStatus.OPENING -> T.player.opening
-                PlaybackStatus.BUFFERING -> T.player.buffering
+                PlaybackStatus.BUFFERING -> if (skipSeekRestart == null) T.player.buffering else null
                 else -> null
             },
             paused = isPaused,
@@ -3253,7 +3278,6 @@ class PlayerStore(
         val MOUSE_HIDE_DELAY = 3000.milliseconds
 
         /** The seek badge shows this long after the last seek it counts. */
-        val SKIP_BADGE = 1200.milliseconds
 
         /** The volume shortcuts' step, in points. */
         const val SHORTCUT_VOLUME_STEP = 10.0

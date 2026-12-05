@@ -48,17 +48,14 @@ class GuideLayoutTest {
 
     @Test
     fun nowScrolledIntoAWideViewStartsTheViewAtTheStartOfASlot() {
-        // Now 100 minutes in (600 points), a third of a 900 point view before it: 300 points in, so the view starts at
-        // the start of that slot, 180, now's slot (540 to 720) whole in it.
-        assertEquals(halfHour, guideScrollToNowOffset(nowOffset = 100.0 / 30 * halfHour, viewportWidth = 900.0, maxScroll = 5000.0))
+        // Now 100 minutes in: the left edge starts at the current half hour, 90 minutes in.
+        assertEquals(3 * halfHour, guideScrollToNowOffset(nowOffset = 100.0 / 30 * halfHour, viewportWidth = 900.0, maxScroll = 5000.0))
         assertEquals(0.0, guideScrollToNowOffset(nowOffset = 60.0, viewportWidth = 900.0, maxScroll = 5000.0))
     }
 
     @Test
     fun nowScrolledIntoANarrowViewStartsTheViewAtNowsOwnSlot() {
-        // A 300 point view: from the slot a third of the way before now (360) now's slot would end past the view (720
-        // after 660), so the view starts at now's slot, whatever the minute; a view narrower than a slot puts now a
-        // third of the way across.
+        // A view narrower than a slot puts now a third of the way across.
         assertEquals(3 * halfHour, guideScrollToNowOffset(nowOffset = 600.0, viewportWidth = 300.0, maxScroll = 5000.0))
         assertEquals(3 * halfHour, guideScrollToNowOffset(nowOffset = 3 * halfHour + 5, viewportWidth = 300.0, maxScroll = 5000.0))
         assertEquals(3 * halfHour, guideScrollToNowOffset(nowOffset = 4 * halfHour - 5, viewportWidth = 300.0, maxScroll = 5000.0))

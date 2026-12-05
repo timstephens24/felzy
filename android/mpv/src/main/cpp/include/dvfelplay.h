@@ -169,6 +169,8 @@ DVFP_EXPORT void dvfp_drop(dvfp* h);
  * be queued after the flush, then commit it as usual)
  */
 DVFP_EXPORT void dvfp_flush(dvfp* h);
+DVFP_EXPORT void dvfp_note_bl_release(dvfp* h, int64_t pts_us, int64_t present_ns);
+DVFP_EXPORT int dvfp_seek_frame_ready(void);
 /* Optional mpv bridge compatibility: retain the current Fire/Onn session across
  * the bridge's flush close/open pair. Cancel before stopping or replacing a file. */
 DVFP_EXPORT int dvfp_seek_handoff(int enabled);

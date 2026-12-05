@@ -87,8 +87,9 @@ class GuideStore(
     private var nowWasInWindow = true
 
     // Whether the loaded window opens at now (the first load, Now): it scrolls to the now line. A window the user moved
-    // to (±2 h, a day, a time slot) opens at its start, the time its label shows.
+    // to (one slot at a time, a day, a time slot) opens at its start.
     private var opensAtNow = true
+    private var lastLiveSlot = windowStart
     private var hiddenSince: Long? = null
 
     // The part of the window the UI shows ([setView]), in points from its start; null until the UI says what it shows
@@ -97,6 +98,7 @@ class GuideStore(
     private var viewWidth = 0.0
 
     private var focus = GuideFocus()
+    private var programStepSlot: Long? = null
     private var hasFocus = false
     private var pendingFocus = false
     private var pendingJump: Pair<LiveTvChannel, LiveTvProgram?>? = null
@@ -256,9 +258,9 @@ class GuideStore(
     /** A click or tap on the time navigation's [item]: ◀ ▶ move the window, the day pill opens the day picker. */
     fun selectTimeNav(item: GuideTimeNavItem) {
         when (item) {
-            GuideTimeNavItem.EARLIER -> shiftWindow(-GuideLayout.SHIFT_HOURS)
+            GuideTimeNavItem.EARLIER -> shiftWindow(-GuideLayout.SLOT_SECONDS)
             GuideTimeNavItem.DAY -> openDayMenu()
-            GuideTimeNavItem.LATER -> shiftWindow(GuideLayout.SHIFT_HOURS)
+            GuideTimeNavItem.LATER -> shiftWindow(GuideLayout.SLOT_SECONDS)
         }
     }
 
@@ -441,6 +443,8 @@ class GuideStore(
     }
 
     private fun move(direction: GuideDirection) {
+        if (stepWithinProgram(direction)) return
+        programStepSlot = null
         val result = guideMove(focus, direction, grid())
         focus = result.focus
         result.exit?.let(::emit)
@@ -451,6 +455,28 @@ class GuideStore(
             )
         }
         publish()
+    }
+
+    private fun stepWithinProgram(direction: GuideDirection): Boolean {
+        if (focus.zone != GuideZone.GRID || focus.column != GuideColumn.PROGRAM) return false
+        val step = when (direction) {
+            GuideDirection.LEFT -> -GuideLayout.SLOT_SECONDS
+            GuideDirection.RIGHT -> GuideLayout.SLOT_SECONDS
+            else -> return false
+        }
+        val program = focus.program ?: return false
+        val begin = program.beginsAt ?: return false
+        val end = program.endsAt ?: return false
+        val firstSlot = begin - (begin - windowStart).mod(GuideLayout.SLOT_SECONDS)
+        val current = programStepSlot ?: maxOf(viewSlotStart(), firstSlot)
+        val next = current + step
+        if (next < maxOf(firstSlot, windowStart) ||
+            next >= minOf(end, windowStart + GuideLayout.WINDOW_SECONDS)
+        ) return false
+        programStepSlot = next
+        requestScroll(null, GuideHorizontalScroll.ToSlot(guideOffsetAt(next, windowStart)))
+        publish()
+        return true
     }
 
     private fun holdSelect(phase: KeyPhase, isOwnerActive: () -> Boolean, onPress: () -> Unit, onHold: () -> Unit): Boolean {
@@ -505,10 +531,11 @@ class GuideStore(
         publish()
     }
 
-    private fun shiftWindow(hours: Int) = setWindow(windowStart + hours * 3600L)
+    private fun shiftWindow(seconds: Long) = setWindow(viewSlotStart() + seconds)
 
     private fun jumpToNow() {
         windowStart = guideNowWindowStart(nowSeconds(), utcOffset)
+        lastLiveSlot = windowStart
         nowWasInWindow = true
         opensAtNow = true
         rows = null
@@ -526,6 +553,7 @@ class GuideStore(
 
     private fun load() {
         loadJob?.cancel()
+        programStepSlot = null
         isLoading = true
         viewStart = null
         publish()
@@ -614,11 +642,17 @@ class GuideStore(
         }
     }
 
-    /** Every minute: the now line moves, and a now-anchored window now has left moves to now. */
+    /** Advances the live view at each half-hour boundary while it is following the current time. */
     private fun tick() {
-        if (!isLoading && nowWasInWindow && !guideWindowContains(windowStart, nowSeconds())) {
+        val now = nowSeconds()
+        if (!isLoading && nowWasInWindow && !guideWindowContains(windowStart, now)) {
             jumpToNow()
             return
+        }
+        val liveSlot = guideNowWindowStart(now, utcOffset)
+        if (!isLoading && opensAtNow && liveSlot != lastLiveSlot) {
+            lastLiveSlot = liveSlot
+            if (showsNow(now - 60L)) scrollToNow()
         }
         rows = null
         publish()
@@ -633,6 +667,7 @@ class GuideStore(
         if (isLoading) return
         val nowSeconds = nowSeconds()
         val nowInWindow = guideWindowContains(windowStart, nowSeconds)
+        lastLiveSlot = guideNowWindowStart(nowSeconds, utcOffset)
         if (nowWasInWindow && !nowInWindow) {
             jumpToNow()
         } else if (nowInWindow && hidden != null && nowSeconds - hidden >= REALIGN_AFTER_SECONDS) {

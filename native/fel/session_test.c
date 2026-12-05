@@ -103,6 +103,18 @@ int main(void) {
     assert(closed == 1 && committed <= 1 && !f.pending && !f.handle);
     finish(&f, &p);
 
+    f = session(); p = packet(); f.flush_in_place = 1;
+    assert(felzy_fel_packet(&ctx, &f, &p) == 1);
+    felzy_fel_flush(&f, 0, 0);
+    assert(opened == 1 && closed == 0 && dropped == 1 && flushed == 0);
+    felzy_fel_render(&f, 100, 0);
+    felzy_fel_flush(&f, 2, 42000);
+    assert(closed == 0 && flushed == 0);
+    felzy_fel_flush(&f, 1, 0);
+    assert(opened == 1 && closed == 0 && flushed == 1 && f.need_initialization);
+    assert(felzy_fel_packet(&ctx, &f, &p) == 1 && opened == 1);
+    finish(&f, &p);
+
     f = session(); p = packet(); fail_open = 1;
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1 && !f.pending);
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
@@ -123,7 +135,7 @@ int main(void) {
     felzy_fel_commit(&f, 8); assert(committed == 1);
     felzy_fel_drop(&f); /* Idempotent after the queue has committed. */
     assert(felzy_fel_packet(&ctx, &f, &p) == 1);
-    felzy_fel_flush(&f);
+    felzy_fel_flush(&f, 0, 0);
     assert(dropped == 1 && !flushed && closed == 1 && !f.pending && !f.handle);
     felzy_fel_commit(&f, 9); assert(committed == 1);
     assert(felzy_fel_packet(&ctx, &f, &p) == 1);
@@ -135,7 +147,7 @@ int main(void) {
     assert(closed == 1 && !f.handle && !f.pending && f.disabled);
     felzy_fel_commit(&f, 100); assert(!committed);
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
-    felzy_fel_flush(&f);
+    felzy_fel_flush(&f, 0, 0);
     assert(felzy_fel_packet(&ctx, &f, &p) == 0 && opened == 1);
     finish(&f, &p);
 
@@ -147,7 +159,7 @@ int main(void) {
     ctx.extradata = extra; ctx.extradata_size = sizeof(extra);
     f = session(); p = packet();
     assert(felzy_fel_packet(&ctx, &f, &p) == 1 && saw_init);
-    felzy_fel_flush(&f); saw_init = 0;
+    felzy_fel_flush(&f, 0, 0); saw_init = 0;
     assert(felzy_fel_packet(&ctx, &f, &p) == 1 && saw_init);
     finish(&f, &p);
 

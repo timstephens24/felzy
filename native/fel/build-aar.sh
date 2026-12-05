@@ -5,8 +5,18 @@ set -euo pipefail
 felzy="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$(cd "${1:?Usage: build-aar.sh /path/to/pinned/mpv-build}" && pwd)"
 source_revision() {
-    if test -e "$1/.git"; then git -C "$1" rev-parse HEAD
-    else cat "$1/SOURCE-REVISION"; fi
+    if test -e "$1/.git"; then
+        if ! git -C "$1" rev-parse HEAD 2>/dev/null; then
+            # Windows-created worktrees can point to a Windows path in .git.
+            if command -v wslpath >/dev/null && command -v git.exe >/dev/null; then
+                git.exe -C "$(wslpath -w "$1")" rev-parse HEAD | tr -d '\r'
+            else
+                git -C "$1" rev-parse HEAD
+            fi
+        fi
+    else
+        cat "$1/SOURCE-REVISION"
+    fi
 }
 test "$(source_revision "$build")" = b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
 ffmpeg="$build/platforms/android/deps/ffmpeg"

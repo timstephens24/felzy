@@ -113,7 +113,7 @@ class GuideStoreTest {
         val newer = h.serverA.requests[2]
         assertEquals(6 * 3600L, older.to.epochSeconds - older.from.epochSeconds)
         assertEquals(6 * 3600L, newer.to.epochSeconds - newer.from.epochSeconds)
-        assertEquals(2 * 3600L, newer.from.epochSeconds - older.from.epochSeconds)
+        assertEquals(1800L, newer.from.epochSeconds - older.from.epochSeconds)
 
         h.serverA.complete(2, "Current A")
         runCurrent()
@@ -134,7 +134,7 @@ class GuideStoreTest {
     }
 
     @Test
-    fun twoHoursEarlierOpensTheGridAtTheWindowStartItsLabelShowsAndNowScrollsBackToNow() = runTest {
+    fun halfAnHourEarlierOpensTheGridAtTheWindowStartItsLabelShowsAndNowScrollsBackToNow() = runTest {
         val h = GuideHarness.oneServer(this)
         h.completeInitial()
 
@@ -143,7 +143,7 @@ class GuideStoreTest {
         h.serverA.complete(1, "Earlier")
         runCurrent()
         assertEquals("Today", h.state.dayLabel)
-        assertEquals("16:30", h.state.timeLabel)
+        assertEquals("18:00", h.state.timeLabel)
         assertEquals(GuideHorizontalScroll.ToProgram(0.0), h.state.scroll?.horizontal)
 
         h.store.selectTimeNav(GuideTimeNavItem.DAY)
@@ -184,12 +184,12 @@ class GuideStoreTest {
         h.serverA.complete(1, "Earlier")
         runCurrent()
         assertEquals("Today", h.state.dayLabel)
-        assertEquals("16:30", h.state.timeLabel)
+        assertEquals("19:00", h.state.timeLabel)
         h.store.setView(360.0, 720.0)
-        assertEquals("17:30", h.state.timeLabel)
+        assertEquals("20:00", h.state.timeLabel)
         h.store.setView(540.0, 720.0)
         assertEquals("Today", h.state.dayLabel)
-        assertEquals("18:00", h.state.timeLabel)
+        assertEquals("20:30", h.state.timeLabel)
     }
 
     @Test
@@ -357,6 +357,7 @@ class GuideStoreTest {
             performed = request.id
             offset = when (val horizontal = request.horizontal) {
                 is GuideHorizontalScroll.ToNow -> guideScrollToNowOffset(horizontal.nowOffset, viewport, maxScroll)
+                is GuideHorizontalScroll.ToSlot -> horizontal.offset.coerceIn(0.0, maxScroll)
                 is GuideHorizontalScroll.ToProgram -> guideProgramScrollOffset(horizontal.left, offset, viewport, maxScroll) ?: offset
                 null -> offset
             }
@@ -456,6 +457,28 @@ class GuideStoreTest {
     }
 
     @Test
+    fun arrowsMoveByHalfAnHourInsideALongAiring() = runTest {
+        val h = GuideHarness.oneServer(this)
+        val original = h.serverA.slots(0, NOW_WINDOW_START, 1).single()
+        val airing = original.copy(endsAt = NOW_WINDOW_START + 4 * 3600)
+        h.serverA.requests[0].answer.complete(listOf(airing))
+        runCurrent()
+
+        h.store.setView(360.0, 720.0)
+        h.press(InputKey.DOWN)
+        h.press(InputKey.RIGHT)
+        assertEquals(airing, h.state.focus.program)
+
+        h.press(InputKey.RIGHT)
+        assertEquals(GuideHorizontalScroll.ToSlot(540.0), h.state.scroll?.horizontal)
+        h.press(InputKey.RIGHT)
+        assertEquals(GuideHorizontalScroll.ToSlot(720.0), h.state.scroll?.horizontal)
+        h.press(InputKey.LEFT)
+        assertEquals(GuideHorizontalScroll.ToSlot(540.0), h.state.scroll?.horizontal)
+        assertEquals(airing, h.state.focus.program)
+    }
+
+    @Test
     fun upAndDownInTheProgramColumnKeepTheFocusedTime() = runTest {
         val h = GuideHarness.twoServers(this)
         h.serverA.completeSlots(0, 12)
@@ -475,10 +498,10 @@ class GuideStoreTest {
         assertEquals("Slot 8", h.focusedCell())
         assertEquals(1, h.state.focus.channelIndex)
         assertEquals("station-b", h.state.focus.program?.channelIdentifier)
-        // B's row (below two headers and A's row) and the block come into view.
+        // B's row comes into view without moving the timeline.
         val scroll = assertNotNull(h.state.scroll)
         assertEquals(144.0, scroll.rowTop)
-        assertEquals(GuideHorizontalScroll.ToProgram(7 * 180.0), scroll.horizontal)
+        assertNull(scroll.horizontal)
     }
 
     @Test
@@ -507,31 +530,31 @@ class GuideStoreTest {
         h.serverA.completeSlots(1, 12)
         runCurrent()
 
-        // The window from 16:30 opens at its start; now (19:40) is out of view.
-        h.store.setView(0.0, 720.0)
+        // The window from 18:00 opens at its start; now (19:40) is out of view.
+        h.store.setView(0.0, 180.0)
         h.store.focusContent()
         h.press(InputKey.RIGHT)
         assertEquals("Slot 1", h.focusedCell())
 
-        // Scrolled to 17:27: the airing from the half hour nearest it, 17:30.
-        h.store.setView(342.0, 720.0)
+        // Scrolled to 18:57: the airing from the half hour nearest it, 19:00.
+        h.store.setView(342.0, 180.0)
         h.store.focusContent()
-        assertEquals("17:30", h.state.timeLabel)
+        assertEquals("19:00", h.state.timeLabel)
         h.press(InputKey.RIGHT)
         assertEquals("Slot 3", h.focusedCell())
 
-        // Scrolled to 17:10: the airing from 17:00.
-        h.store.setView(240.0, 720.0)
+        // Scrolled to 18:40: the airing from 18:30.
+        h.store.setView(240.0, 180.0)
         h.store.focusContent()
-        assertEquals("17:00", h.state.timeLabel)
+        assertEquals("18:30", h.state.timeLabel)
         h.press(InputKey.RIGHT)
         assertEquals("Slot 2", h.focusedCell())
 
         // Scrolled on to show now: the airing on now.
-        h.store.setView(900.0, 720.0)
+        h.store.setView(540.0, 180.0)
         h.store.focusContent()
         h.press(InputKey.RIGHT)
-        assertEquals("Slot 7", h.focusedCell())
+        assertEquals("Slot 4", h.focusedCell())
     }
 
     @Test
@@ -562,9 +585,9 @@ class GuideStoreTest {
         h.press(InputKey.LEFT)
         assertEquals(listOf(GuideEvent.FocusTabs, GuideEvent.Back), h.events)
 
-        // ◀ moves the window two hours back.
+        // ◀ moves the window one half-hour back.
         h.press(InputKey.SELECT)
-        assertEquals(Instant.fromEpochSeconds(NOW_WINDOW_START - 2 * 3600), h.serverA.requests.last().from)
+        assertEquals(Instant.fromEpochSeconds(NOW_WINDOW_START - 1800), h.serverA.requests.last().from)
     }
 
     @Test
@@ -762,8 +785,15 @@ class GuideStoreTest {
         h.store.refresh.setSelected(true)
         runCurrent()
 
+        val initialScroll = assertNotNull(h.state.scroll).id
+        wait(19 * 60_000L)
+        assertEquals(initialScroll, h.state.scroll?.id)
+        wait(60_000L)
+        assertNotEquals(initialScroll, h.state.scroll?.id)
+        assertEquals(GuideHorizontalScroll.ToNow(540.0), h.state.scroll?.horizontal)
+
         // The window ends 290 minutes from now: the tick that finds now at its end moves it.
-        wait(289 * 60_000L)
+        wait(269 * 60_000L)
         assertEquals(1, h.serverA.requests.size)
         assertEquals(420.0 + 289 * 6, h.state.nowOffset)
         wait(60_000L)

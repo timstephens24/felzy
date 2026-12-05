@@ -181,6 +181,8 @@ sealed interface GuideHorizontalScroll {
     /** Brings the now line ([nowOffset] across the grid) into view at the start of a slot ([guideScrollToNowOffset]). */
     data class ToNow(val nowOffset: Double) : GuideHorizontalScroll
 
+    data class ToSlot(val offset: Double) : GuideHorizontalScroll
+
     /** Brings a block starting at [left] into view ([guideProgramScrollOffset]). */
     data class ToProgram(val left: Double) : GuideHorizontalScroll
 }

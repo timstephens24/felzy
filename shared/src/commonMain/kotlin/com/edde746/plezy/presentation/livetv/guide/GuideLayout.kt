@@ -15,9 +15,6 @@ object GuideLayout {
     const val WINDOW_HOURS: Int = 6
     const val WINDOW_SECONDS: Long = WINDOW_HOURS * 3600L
 
-    /** What ◀ and ▶ move the window by. */
-    const val SHIFT_HOURS: Int = 2
-
     /** A program block is never narrower, however short its airing. */
     const val MIN_BLOCK_WIDTH: Double = 6.0
 
@@ -66,21 +63,12 @@ fun guideBlockTextInset(left: Double, width: Double, scrollOffset: Double, gap: 
     return inset.takeIf { width - gap - it - GuideLayout.TEXT_PADDING >= GuideLayout.MIN_TEXT_WIDTH }
 }
 
-/**
- * The horizontal offset that brings [nowOffset] into a [viewportWidth] wide view at the start of a slot, so the view
- * starts where that slot's airings do, none of them a sliver under the channel column, within 0…[maxScroll]: the slot a
- * third of the way before now where now's own slot then shows whole (a TV's wide view: what aired before shows too);
- * else now's own slot (a phone's narrow view: the airings on now shown whole from their start); else, in a view
- * narrower than a slot, now a third of the way across.
- */
+/** Aligns the current half-hour at the left edge, keeping now visible in a viewport narrower than one slot. */
 fun guideScrollToNowOffset(nowOffset: Double, viewportWidth: Double, maxScroll: Double): Double {
-    val third = (nowOffset - viewportWidth / 3).coerceAtLeast(0.0)
-    val earlier = kotlin.math.floor(third / GuideLayout.SLOT_WIDTH) * GuideLayout.SLOT_WIDTH
-    val nowSlot = kotlin.math.floor(nowOffset / GuideLayout.SLOT_WIDTH) * GuideLayout.SLOT_WIDTH
-    val start = when {
-        nowSlot + GuideLayout.SLOT_WIDTH <= earlier + viewportWidth -> earlier
-        GuideLayout.SLOT_WIDTH <= viewportWidth -> nowSlot
-        else -> third
+    val start = if (viewportWidth >= GuideLayout.SLOT_WIDTH) {
+        kotlin.math.floor(nowOffset / GuideLayout.SLOT_WIDTH) * GuideLayout.SLOT_WIDTH
+    } else {
+        nowOffset - viewportWidth / 3
     }
     return start.coerceIn(0.0, maxScroll.coerceAtLeast(0.0))
 }

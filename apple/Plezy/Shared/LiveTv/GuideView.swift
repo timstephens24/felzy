@@ -393,6 +393,8 @@ struct GuideView: View {
             switch onEnum(of: horizontal) {
             case .toNow(let now):
                 x = GuideLayoutKt.guideScrollToNowOffset(nowOffset: now.nowOffset, viewportWidth: viewWidth, maxScroll: maxX)
+            case .toSlot(let slot):
+                x = min(max(slot.offset, 0), max(maxX, 0))
             case .toProgram(let program):
                 if let target = GuideLayoutKt.guideProgramScrollOffset(left: program.left, currentOffset: x, viewportWidth: viewWidth, maxScroll: maxX)?.doubleValue {
                     x = target

@@ -1,16 +1,21 @@
 package com.edde746.plezy.mpv
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.util.Log
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import com.edde746.mpv.VideoRectPolicy
 import com.edde746.plezy.playback.VideoFit
 import com.edde746.plezy.playback.VideoLayout
@@ -40,6 +45,11 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
     private val osdView = SurfaceView(context)
     private var stopping = false
     private var seekCoverGeneration = 0
+    private val seekFrame = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.FIT_XY
+        visibility = GONE
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private val stopCover = View(context).apply {
         setBackgroundColor(Color.BLACK)
         visibility = GONE
@@ -129,6 +139,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         addView(osdView)
         // A normal window view draws above both below-window SurfaceViews without
         // destroying either surface or changing the decoder shutdown sequence.
+        addView(seekFrame, LayoutParams(0, 0, Gravity.CENTER))
         addView(stopCover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -178,32 +189,104 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
             return
         }
         stopping = stopping || sticky
+        clearSeekFrame()
         stopCover.visibility = VISIBLE
     }
 
+    private fun clearSeekFrame() {
+        seekCoverGeneration++
+        seekFrame.visibility = GONE
+        seekFrame.setImageDrawable(null)
+    }
+
     internal fun uncoverForPlayback() {
-        post { seekCoverGeneration++; if (!stopping) stopCover.visibility = GONE }
+        post { clearSeekFrame(); if (!stopping) stopCover.visibility = GONE }
     }
 
     internal fun coverForSeek(onCovered: () -> Unit) {
         post {
+            if (stopping) return@post
             val generation = ++seekCoverGeneration
-            stopCover.visibility = VISIBLE
-            if (!isShown) {
-                if (!stopping) onCovered()
+            if (seekFrame.visibility == VISIBLE || !isShown || !videoSurfaceReady ||
+                videoView.width <= 0 || videoView.height <= 0
+            ) {
+                onCovered()
                 return@post
             }
-            postOnAnimation { postOnAnimation {
-                if (generation == seekCoverGeneration && !stopping) onCovered()
-            } }
+            val source = videoView
+            val scale = minOf(1f, 1920f / maxOf(source.width, source.height))
+            val frame = Bitmap.createBitmap(
+                (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            val onn = NativeFelControl.backend == NativeFelBackend.ONN_DVFEL
+            var issued = false
+            var submitted = false
+            val proceed = Runnable {
+                if (!issued && generation == seekCoverGeneration && !stopping) {
+                    issued = true
+                    if (onn) Log.i("MpvVideoView", "Onn FEL seek snapshot submitted=$submitted")
+                    onCovered()
+                }
+            }
+            // A stalled or unreadable surface must not stall remote input.
+            postDelayed(proceed, 120)
+            try {
+                PixelCopy.request(source, frame, { result ->
+                    if (result != PixelCopy.SUCCESS || issued || stopping ||
+                        generation != seekCoverGeneration || source !== videoView
+                    ) {
+                        if (onn && result != PixelCopy.SUCCESS) Log.w("MpvVideoView", "Onn FEL seek snapshot unavailable: PixelCopy result $result")
+                        frame.recycle()
+                        proceed.run()
+                    } else {
+                        removeCallbacks(proceed)
+                        seekFrame.layoutParams = LayoutParams(source.width, source.height, Gravity.CENTER)
+                        seekFrame.setImageBitmap(frame)
+                        seekFrame.visibility = VISIBLE
+                        // On the Onn, wait for the window to submit the snapshot before moving the decoder.
+                        if (onn && android.os.Build.VERSION.SDK_INT >= 29 && isHardwareAccelerated) {
+                            viewTreeObserver.registerFrameCommitCallback {
+                                submitted = true
+                                proceed.run()
+                            }
+                            invalidate()
+                            postDelayed(proceed, 250)
+                        } else {
+                            postOnAnimation { postOnAnimation(proceed) }
+                            postDelayed(proceed, 120)
+                        }
+                    }
+                }, Handler(Looper.getMainLooper()))
+            } catch (_: IllegalArgumentException) {
+                frame.recycle()
+                proceed.run()
+            }
         }
     }
 
     internal fun uncoverAfterSeek() {
         post {
             val generation = seekCoverGeneration
-            // PlaybackRestart is the BL's first frame; let the FEL core settle before revealing it.
-            postDelayed({ if (generation == seekCoverGeneration && !stopping) stopCover.visibility = GONE }, 250)
+            if (NativeFelControl.backend != NativeFelBackend.ONN_DVFEL) {
+                postDelayed({ if (generation == seekCoverGeneration && !stopping) clearSeekFrame() }, 250)
+                return@post
+            }
+            val started = android.os.SystemClock.uptimeMillis()
+            fun checkFrame() {
+                if (generation != seekCoverGeneration || stopping || seekFrame.visibility != VISIBLE) return
+                val ready = NativeFelControl.seekFrameReady()
+                val elapsed = android.os.SystemClock.uptimeMillis() - started
+                val timeout = if (ready < 0) 650L else 2000L
+                if (ready > 0 || elapsed >= timeout) {
+                    Log.i("MpvVideoView", "Onn FEL seek hold released: paired=${ready > 0} after ${elapsed}ms")
+                    clearSeekFrame()
+                } else {
+                    postOnAnimation { checkFrame() }
+                }
+            }
+            checkFrame()
         }
     }
 
@@ -212,7 +295,7 @@ class MpvVideoView(context: Context) : FrameLayout(context) {
         val previous = this.engine
         if (previous === engine) return
         afterVideoSurfaceCreated = null
-        seekCoverGeneration++
+        clearSeekFrame()
         if (previous != null) {
             previous.bindHost(null)
             if (osdSurfaceReady) previous.detachOsdSurface()

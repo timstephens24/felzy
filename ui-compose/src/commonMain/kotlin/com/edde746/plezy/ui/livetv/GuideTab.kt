@@ -292,7 +292,7 @@ private fun TimeChoices(state: GuideUiState, guide: GuideStore) {
 private fun ShiftButton(state: GuideUiState, guide: GuideStore, item: GuideTimeNavItem, icon: androidx.compose.ui.graphics.vector.ImageVector, sign: String, modifier: Modifier) {
     PlezyIconButton(
         icon,
-        sign + T.liveTv.durationHours(n = GuideLayout.SHIFT_HOURS.toString()),
+        sign + T.liveTv.durationMinutes(n = GuideLayout.MINUTES_PER_SLOT.toString()),
         { guide.selectTimeNav(item) },
         modifier,
         drawnFocused = state.isFocused(item),
@@ -430,6 +430,7 @@ private fun PerformScroll(state: GuideUiState, scroll: GuideScrollState, list: L
         if (!ready) return@LaunchedEffect
         when (val horizontal = request.horizontal) {
             is GuideHorizontalScroll.ToNow -> scroll.offset = guideScrollToNowOffset(horizontal.nowOffset, scroll.viewport.toDouble(), scroll.max.toDouble()).toFloat()
+            is GuideHorizontalScroll.ToSlot -> scroll.offset = horizontal.offset.toFloat().coerceIn(0f, scroll.max)
             is GuideHorizontalScroll.ToProgram ->
                 guideProgramScrollOffset(horizontal.left, scroll.offset.toDouble(), scroll.viewport.toDouble(), scroll.max.toDouble())?.let { scroll.offset = it.toFloat() }
             null -> Unit

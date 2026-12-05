@@ -43,6 +43,14 @@ internal object NativeFelControl {
 
     private external fun seekHandoffNative(enabled: Boolean): Boolean
 
+    fun seekFrameReady(): Int = try {
+        seekFrameReadyNative()
+    } catch (_: UnsatisfiedLinkError) {
+        -1
+    }
+
+    private external fun seekFrameReadyNative(): Int
+
     @Volatile private var hasPlaybackInfo = true
     fun playbackInfo(): String? {
         if (!loaded || !hasPlaybackInfo) return null

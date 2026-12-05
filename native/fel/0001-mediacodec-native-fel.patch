@@ -12,10 +12,18 @@ index 60f38ac..b5cb69d 100644
                     type);
              ret = AVERROR_INVALIDDATA;
 diff --git a/libavcodec/mediacodec.c b/libavcodec/mediacodec.c
-index aaf78aa..65307fa 100644
+index aaf78aa..00abd46 100644
 --- a/libavcodec/mediacodec.c
 +++ b/libavcodec/mediacodec.c
-@@ -48,6 +48,36 @@
+@@ -22,6 +22,7 @@
+ 
+ #include "config.h"
+ 
++#include "libavutil/time.h"
+ #include "libavutil/error.h"
+ 
+ #include "mediacodec.h"
+@@ -48,6 +49,38 @@
  static AVMutex registry_lock = AV_MUTEX_INITIALIZER;
  static MediaCodecDecContext **registry;
  static int registry_count;
@@ -34,7 +42,8 @@ index aaf78aa..65307fa 100644
 +}
 +
 +void ff_mediacodec_dec_attach_fel(MediaCodecDecContext *s, void *opaque,
-+    void (*commit)(void *, int64_t), void (*flush)(void *),
++    void (*commit)(void *, int64_t), void (*render)(void *, int64_t, int64_t),
++    void (*flush)(void *, int, int64_t),
 +    void (*quiesce)(void *), void (*release)(void *))
 +{
 +    int registered = 0;
@@ -43,6 +52,7 @@ index aaf78aa..65307fa 100644
 +        registered |= registry[i] == s;
 +    s->fel_opaque = opaque;
 +    s->fel_commit = commit;
++    s->fel_render = render;
 +    s->fel_flush = flush;
 +    s->fel_quiesce = quiesce;
 +    s->fel_release = release;
@@ -52,7 +62,30 @@ index aaf78aa..65307fa 100644
  
  void ff_mediacodec_dec_register(MediaCodecDecContext *s)
  {
-@@ -277,6 +307,12 @@ int av_mediacodec_hwdevice_set_surface(AVBufferRef *device_ref, void *surface)
+@@ -131,7 +164,11 @@ int av_mediacodec_release_buffer(AVMediaCodecBuffer *buffer, int render)
+         av_log(ctx->avctx, AV_LOG_DEBUG,
+                "Releasing output buffer %zd (%p) ts=%"PRId64" with render=%d [%d pending]\n",
+                buffer->index, buffer, buffer->pts, render, atomic_load(&ctx->hw_buffer_count));
++        if (render)
++            atomic_store(&ctx->last_render_us, av_gettime_relative());
+         ret = ff_AMediaCodec_releaseOutputBuffer(ctx->codec, buffer->index, render);
++        if (!ret && render && ctx->fel_render)
++            ctx->fel_render(ctx->fel_opaque, buffer->pts, av_gettime_relative() * 1000);
+         ff_mediacodec_dec_released(ctx);
+     }
+ 
+@@ -149,7 +186,10 @@ int av_mediacodec_render_buffer_at_time(AVMediaCodecBuffer *buffer, int64_t time
+         av_log(ctx->avctx, AV_LOG_DEBUG,
+                "Rendering output buffer %zd (%p) ts=%"PRId64" with time=%"PRId64" [%d pending]\n",
+                buffer->index, buffer, buffer->pts, time, atomic_load(&ctx->hw_buffer_count));
++        atomic_store(&ctx->last_render_us, time / 1000);
+         ret = ff_AMediaCodec_releaseOutputBufferAtTime(ctx->codec, buffer->index, time);
++        if (!ret && ctx->fel_render)
++            ctx->fel_render(ctx->fel_opaque, buffer->pts, time);
+         ff_mediacodec_dec_released(ctx);
+     }
+ 
+@@ -277,6 +317,12 @@ int av_mediacodec_hwdevice_set_surface(AVBufferRef *device_ref, void *surface)
  
  #else
  
@@ -79,7 +112,7 @@ index efee9d7..f2551fc 100644
 +
  #endif /* AVCODEC_MEDIACODEC_H */
 diff --git a/libavcodec/mediacodecdec.c b/libavcodec/mediacodecdec.c
-index 3aa61a9..fc625ae 100644
+index 3aa61a9..2483141 100644
 --- a/libavcodec/mediacodecdec.c
 +++ b/libavcodec/mediacodecdec.c
 @@ -49,6 +49,7 @@
@@ -142,7 +175,7 @@ index 3aa61a9..fc625ae 100644
 +        !strcmp(codec_mime, "video/dolby-vision")) {
 +        s->fel = av_mallocz(sizeof(*s->fel));
 +        if (s->fel && felzy_fel_load(s->fel)) {
-+            ff_mediacodec_dec_attach_fel(s->ctx, s->fel, felzy_fel_commit,
++            ff_mediacodec_dec_attach_fel(s->ctx, s->fel, felzy_fel_commit, felzy_fel_render,
 +                felzy_fel_flush, felzy_fel_quiesce, felzy_fel_release);
 +        } else av_freep(&s->fel);
 +    }
@@ -192,7 +225,7 @@ index 3aa61a9..fc625ae 100644
                        OFFSET(dv_p7_mode), AV_OPT_TYPE_INT, {.i64 = DV_P7_AUTO}, 0, 3, VD, .unit = "dv_p7_mode" },
          { "auto",    "native when advertised, else convert to 8.1, else base layer",
 diff --git a/libavcodec/mediacodecdec_common.c b/libavcodec/mediacodecdec_common.c
-index 3c29287..df55cd8 100644
+index 3c29287..d9414d5 100644
 --- a/libavcodec/mediacodecdec_common.c
 +++ b/libavcodec/mediacodecdec_common.c
 @@ -341,6 +341,7 @@ static void ff_mediacodec_dec_unref(MediaCodecDecContext *s)
@@ -219,7 +252,38 @@ index 3c29287..df55cd8 100644
      ret = ff_AMediaCodec_setOutputSurface(s->codec, next);
      if (ret < 0) {
          ff_mediacodec_surface_unref(next, s->codec);
-@@ -1764,6 +1767,7 @@ int ff_mediacodec_dec_send(AVCodecContext *avctx, MediaCodecDecContext *s,
+@@ -1382,6 +1385,13 @@ static int mediacodec_dec_flush_codec(AVCodecContext *avctx, MediaCodecDecContex
+     FFAMediaCodec *codec = s->codec;
+     int status;
+ 
++    if (s->fel_flush) {
++        int64_t last_render_us = atomic_exchange(&s->last_render_us, 0);
++        int64_t frame_us = avctx->framerate.num > 0 && avctx->framerate.den > 0
++            ? av_rescale(avctx->framerate.den, 1000000, avctx->framerate.num) : 42000;
++        if (last_render_us > 0)
++            s->fel_flush(s->fel_opaque, 2, last_render_us + av_clip64(frame_us, 16000, 50000));
++    }
+     s->output_buffer_count = 0;
+ 
+     s->draining = 0;
+@@ -1397,6 +1407,8 @@ static int mediacodec_dec_flush_codec(AVCodecContext *avctx, MediaCodecDecContex
+     s->input_times_next = 0;
+ 
+     status = ff_AMediaCodec_flush(codec);
++    if (status >= 0 && s->fel_flush)
++        s->fel_flush(s->fel_opaque, 1, 0);
+     if (status < 0) {
+         av_log(avctx, AV_LOG_ERROR, "Failed to flush codec\n");
+     } else if (s->async_mode) {
+@@ -1586,6 +1598,7 @@ int ff_mediacodec_dec_init(AVCodecContext *avctx, MediaCodecDecContext *s,
+     atomic_init(&s->refcount, 1);
+     atomic_init(&s->hw_buffer_count, 0);
+     atomic_init(&s->serial, 1);
++    atomic_init(&s->last_render_us, 0);
+     atomic_init(&s->rendered_head, 0);
+     atomic_init(&s->rendered_tail, 0);
+     s->rendered_source = "off:surface";
+@@ -1764,6 +1777,7 @@ int ff_mediacodec_dec_send(AVCodecContext *avctx, MediaCodecDecContext *s,
              av_log(avctx, AV_LOG_ERROR, "Failed to queue input buffer (status = %d)\n", status);
              return AVERROR_EXTERNAL;
          }
@@ -227,15 +291,15 @@ index 3c29287..df55cd8 100644
          mediacodec_dec_input_time_record(s, pts);
          // The input buffer is the codec's once queued; read the packet's copy.
          mediacodec_dec_reorder_input(avctx, s, media_pts, pkt->data + offset - size, size);
-@@ -1931,6 +1935,7 @@ int ff_mediacodec_dec_receive(AVCodecContext *avctx, MediaCodecDecContext *s,
+@@ -1931,6 +1945,7 @@ int ff_mediacodec_dec_receive(AVCodecContext *avctx, MediaCodecDecContext *s,
  */
  int ff_mediacodec_dec_flush(AVCodecContext *avctx, MediaCodecDecContext *s)
  {
-+    if (s->fel_flush) s->fel_flush(s->fel_opaque);
++    if (s->fel_flush) s->fel_flush(s->fel_opaque, 0, 0);
      /* No input buffer has left the codec since it started or was last
       * flushed, so it holds nothing to discard: a player that opens the
       * decoder and seeks to a resume position straight away lands here.
-@@ -1968,6 +1973,7 @@ int ff_mediacodec_dec_close(AVCodecContext *avctx, MediaCodecDecContext *s)
+@@ -1968,6 +1983,7 @@ int ff_mediacodec_dec_close(AVCodecContext *avctx, MediaCodecDecContext *s)
      s->wakeup_opaque = NULL;
      ff_mutex_unlock(&s->async_lock);
  
@@ -244,28 +308,31 @@ index 3c29287..df55cd8 100644
      if (s->codec) {
          if (atomic_load(&s->hw_buffer_count) == 0) {
 diff --git a/libavcodec/mediacodecdec_common.h b/libavcodec/mediacodecdec_common.h
-index 19c5cd9..2f26faa 100644
+index 19c5cd9..6f0092e 100644
 --- a/libavcodec/mediacodecdec_common.h
 +++ b/libavcodec/mediacodecdec_common.h
-@@ -66,6 +66,12 @@ typedef struct MediaCodecDecContext {
+@@ -66,6 +66,14 @@ typedef struct MediaCodecDecContext {
      FFAMediaFormat *format;
  
      void *surface;
 +    /* Input-thread-only hooks. Not owned by retained output buffers. */
 +    void *fel_opaque;
 +    void (*fel_commit)(void *, int64_t);
-+    void (*fel_flush)(void *);
++    void (*fel_render)(void *, int64_t, int64_t);
++    void (*fel_flush)(void *, int, int64_t);
++    atomic_int_least64_t last_render_us;
 +    void (*fel_quiesce)(void *);
 +    void (*fel_release)(void *);
  
      int started;
      int draining;
-@@ -245,6 +251,9 @@ typedef struct MediaCodecBuffer {
+@@ -245,6 +253,10 @@ typedef struct MediaCodecBuffer {
  // Surface-swap registry, see av_mediacodec_hwdevice_set_surface.
  void ff_mediacodec_dec_register(MediaCodecDecContext *s);
  void ff_mediacodec_dec_unregister(MediaCodecDecContext *s);
 +void ff_mediacodec_dec_attach_fel(MediaCodecDecContext *s, void *opaque,
-+    void (*commit)(void *, int64_t), void (*flush)(void *),
++    void (*commit)(void *, int64_t), void (*render)(void *, int64_t, int64_t),
++    void (*flush)(void *, int, int64_t),
 +    void (*quiesce)(void *), void (*release)(void *));
  int ff_mediacodec_dec_set_surface(MediaCodecDecContext *s, void *surface,
                                    void *native_window);

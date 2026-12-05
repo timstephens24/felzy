@@ -394,6 +394,16 @@ private fun ChromeContent(app: AppSession) {
         val watchToolbar by app.watchToolbar.collectAsState()
         val serverTasks by app.serverTasks.state.collectAsState()
         val sidebarActions = if (tv) buildList {
+            if (shell.liveTv) {
+                add(RailExtra(
+                    label = T.navigation.liveTv,
+                    probe = "nav.liveTv",
+                    icon = { tint -> Icon(PlezyIcons.LiveTv, null, Modifier.size(24.dp), tint = tint) },
+                    onClick = app.shell::openLiveTv,
+                    selected = screen == Route.LiveTv || screen is Route.LiveTvShowSchedule,
+                    after = TopLevelDestination.LIBRARIES,
+                ))
+            }
             add(RailExtra(watchToolbar.label, "nav.watchTogether", { tint ->
                 Icon(if (watchToolbar.inSession) PlezyIcons.Group else PlezyIcons.GroupOutlined, null, Modifier.size(24.dp), tint = tint)
             }, { app.navigator.navigate(Route.WatchTogether) }, watchToolbar.badge?.toString()))

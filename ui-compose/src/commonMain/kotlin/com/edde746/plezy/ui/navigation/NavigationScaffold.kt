@@ -372,7 +372,15 @@ private class SideFocus {
  * An item the rail and the TV column show second, after the first destination (music's Now Playing): its [label],
  * harness name [probe], its [icon] drawn in the tint it is given, and what a pick does.
  */
-class RailExtra(val label: String, val probe: String, val icon: @Composable (tint: Color) -> Unit, val onClick: () -> Unit, val subtitle: String? = null)
+class RailExtra(
+    val label: String,
+    val probe: String,
+    val icon: @Composable (tint: Color) -> Unit,
+    val onClick: () -> Unit,
+    val subtitle: String? = null,
+    val selected: Boolean = false,
+    val after: TopLevelDestination? = null,
+)
 
 /** How far the top of a phone's top-level screen lies under the status bar. */
 class StatusBarOverlap internal constructor(val height: Dp)
@@ -838,50 +846,56 @@ private fun TvSideNavigation(
                     } else false
                 }
                 .backToScreen(nav),
-            verticalArrangement = Arrangement.Center,
         ) {
-            Column(
-                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Box(
+                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null) 8.dp else 0.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                val entered = selected ?: destinations.first()
-                for ((index, destination) in destinations.sortedBy {
-                    when (it) {
-                        TopLevelDestination.DOWNLOADS -> destinations.indexOf(TopLevelDestination.SEARCH) * 2 + 1
-                        TopLevelDestination.SETTINGS -> Int.MAX_VALUE
-                        else -> destinations.indexOf(it) * 2
-                    }
-                }.withIndex()) {
-                    if (destination == TopLevelDestination.SETTINGS) for (action in actions) {
-                        TvItem(action.label, action.probe, action.icon, selected = false, open, Modifier, action.subtitle, onClick = action.onClick)
-                    }
-                    if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, onClick = extra.onClick)
-                    TvItem(
-                        destination.label,
-                        "nav.${destination.probeName}",
-                        { tint -> Icon(destination.icon(libraryKind), contentDescription = null, Modifier.size(24.dp), tint = tint) },
-                        destination == selected,
-                        open,
-                        nav.itemModifier(destination, entered),
-                        expanded = if (destination == TopLevelDestination.LIBRARIES) librariesExpanded else null,
-                    ) {
-                        if (destination == TopLevelDestination.LIBRARIES) {
-                            nav.expansionAllowed = true
-                            nav.item(TopLevelDestination.LIBRARIES).requestFocus()
-                            librariesExpanded = !librariesExpanded
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val entered = selected ?: destinations.first()
+                    val actionSelected = actions.any { it.selected }
+                    for ((index, destination) in destinations.sortedBy {
+                        when (it) {
+                            TopLevelDestination.DOWNLOADS -> destinations.indexOf(TopLevelDestination.SEARCH) * 2 + 1
+                            TopLevelDestination.SETTINGS -> Int.MAX_VALUE
+                            else -> destinations.indexOf(it) * 2
                         }
-                        else nav.showContent { onSelect(destination) }
-                    }
-                    if (destination == TopLevelDestination.LIBRARIES && open && librariesExpanded) {
-                        for (library in libraries) key(library.probe) {
-                            TvItem(library.label, library.probe, library.icon,
-                                selected = library.probe == selectedLibrary, open = true,
-                                modifier = Modifier.padding(start = 16.dp), subtitle = library.subtitle,
-                            ) { nav.showContent(library.onClick) }
+                    }.withIndex()) {
+                        if (destination == TopLevelDestination.SETTINGS) {
+                            TvActions(actions.filter { it.after == null }, open, nav)
                         }
-                        if (libraries.isEmpty()) {
-                            Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                        if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, onClick = extra.onClick)
+                        TvItem(
+                            destination.label,
+                            "nav.${destination.probeName}",
+                            { tint -> Icon(destination.icon(libraryKind), contentDescription = null, Modifier.size(24.dp), tint = tint) },
+                            destination == selected && !actionSelected,
+                            open,
+                            nav.itemModifier(destination, entered),
+                            expanded = if (destination == TopLevelDestination.LIBRARIES) librariesExpanded else null,
+                        ) {
+                            if (destination == TopLevelDestination.LIBRARIES) {
+                                nav.expansionAllowed = true
+                                nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+                                librariesExpanded = !librariesExpanded
+                            }
+                            else nav.showContent { onSelect(destination) }
                         }
+                        if (destination == TopLevelDestination.LIBRARIES && open && librariesExpanded) {
+                            for (library in libraries) key(library.probe) {
+                                TvItem(library.label, library.probe, library.icon,
+                                    selected = library.probe == selectedLibrary, open = true,
+                                    modifier = Modifier.padding(start = 16.dp), subtitle = library.subtitle,
+                                ) { nav.showContent(library.onClick) }
+                            }
+                            if (libraries.isEmpty()) {
+                                Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        TvActions(actions.filter { it.after == destination }, open, nav)
                     }
                 }
             }
@@ -929,6 +943,15 @@ private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
     }
 }
 
+@Composable
+private fun TvActions(actions: List<RailExtra>, open: Boolean, nav: SideFocus) {
+    for (action in actions) key(action.probe) {
+        TvItem(action.label, action.probe, action.icon, action.selected, open, Modifier, action.subtitle) {
+            nav.showContent(action.onClick)
+        }
+    }
+}
+
 /** A TV item: a pill that rests surfaceHigh while [selected] and turns the primary fill with focus (no growth). */
 @Composable
 private fun TvItem(
@@ -945,19 +968,23 @@ private fun TvItem(
     var focused by remember { mutableStateOf(false) }
     PlezySurface(
         onClick = onClick,
-        // Collapsed, the column shows no label: the destination's name is its description.
-        modifier = modifier.fillMaxWidth().height(36.dp).onFocusChanged { focused = it.hasFocus }.layoutProbe(probe).then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
+        modifier = modifier.fillMaxWidth().height(34.dp)
+            .onFocusChanged { focused = it.hasFocus }.layoutProbe(probe)
+            .then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
         shape = CircleShape,
         color = if (selected) PlezyColors.SurfaceHigh else Color.Transparent,
-        contentColor = if (selected) PlezyColors.Text else PlezyColors.TextMuted,
+        contentColor = Color.White,
         role = Role.Tab,
         selected = selected,
         contentAlignment = Alignment.CenterStart,
         grows = false,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // The icon keeps its place (the middle of the collapsed column) as the column widens.
-            Box(Modifier.width(48.dp).height(36.dp), contentAlignment = Alignment.Center) { icon(LocalContentColor.current) }
+            Box(Modifier.width(48.dp).height(34.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    icon(LocalContentColor.current)
+                }
+            }
             if (open) {
                 Column(Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
                     Text(label, Modifier.focusedTextMarquee(focused), style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal), maxLines = 1, softWrap = false, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
@@ -975,7 +1002,7 @@ private fun TvItem(
 /** [this] destination's icon in the bar, the rail and the TV column; Libraries' is its library's kind, [libraryKind]. */
 internal fun TopLevelDestination.icon(libraryKind: MediaKind?): ImageVector = when (this) {
     TopLevelDestination.HOME -> PlezyIcons.Home
-    TopLevelDestination.LIBRARIES -> libraryKind?.let(::libraryIcon) ?: PlezyIcons.VideoLibrary
+    TopLevelDestination.LIBRARIES -> libraryKind?.let(::libraryIcon) ?: PlezyIcons.Tv
     TopLevelDestination.DOWNLOADS -> PlezyIcons.Download
     TopLevelDestination.EXPLORE -> PlezyIcons.Explore
     TopLevelDestination.SEARCH -> PlezyIcons.Search

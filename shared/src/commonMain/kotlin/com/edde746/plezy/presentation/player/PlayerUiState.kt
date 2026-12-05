@@ -330,10 +330,12 @@ data class TransportFlash(val paused: Boolean, val serial: Int)
 
 /**
  * The seek badge: [forward] or back, [label] the seconds summed in that direction ("30"), on the side it went; [serial]
- * restarts its fade each time it stacks. Both UIs place it by its companion's [inset].
+ * restarts its timeout each time it stacks. Both UIs place it by its companion's [inset].
  */
 data class SkipBadge(val forward: Boolean, val label: String, val serial: Int) {
     companion object {
+        const val TIMEOUT_MS = 1200L
+
         /** The width the readout keeps for itself: the chevron and a few characters at its largest. */
         private const val MIN_READOUT_WIDTH = 200f
 

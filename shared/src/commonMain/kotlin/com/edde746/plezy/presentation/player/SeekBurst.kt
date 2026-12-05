@@ -63,6 +63,18 @@ internal class SeekBurst(
         return next - origin
     }
 
+    /** Ends acceleration on key release, with a short window for another discrete tap. */
+    fun releaseForNextTap() {
+        forward = null
+        repeats = 0
+        if (target == null) return
+        debounce?.cancel()
+        debounce = scope.launch {
+            delay(280.milliseconds)
+            flush()
+        }
+    }
+
     /** Seeks to the pending target, if any, and starts the next press at the slowest tier. */
     fun flush() {
         forward = null

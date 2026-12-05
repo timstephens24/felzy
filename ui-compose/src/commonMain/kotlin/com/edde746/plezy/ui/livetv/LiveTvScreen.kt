@@ -65,6 +65,7 @@ import com.edde746.plezy.ui.components.use24HourClock
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.navigation.LocalSideNavigation
 import com.edde746.plezy.ui.probe.layoutProbe
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 
 /**
@@ -82,6 +83,7 @@ fun LiveTvScreen(app: AppSession, modifier: Modifier = Modifier) {
     val clock24 = use24HourClock()
     val stores = remember(app) { app.liveTv(Route.LiveTv, clock24) } ?: return
     LaunchedEffect(clock24) { stores.setUse24HourClock(clock24) }
+    LaunchedEffect(stores) { stores.restoreGuideChannel() }
     DisposableEffect(stores) {
         stores.screen.setShown(true)
         onDispose { stores.screen.setShown(false) }
@@ -135,8 +137,7 @@ fun LiveTvScreen(app: AppSession, modifier: Modifier = Modifier) {
             },
             fitted = if (tabs) ({ padding -> TabMenu(ui, store, tabFocus, Modifier.padding(padding)) }) else null,
             actions = { Actions(ui.actions, store, actionsFocus) },
-            // Live TV is pushed over Home.
-            onBack = { app.navigator.back() },
+            onBack = if (LocalAppearance.current.tv) null else ({ app.navigator.back() }),
         ) {
             when (val body = ui.body) {
                 LiveTvBody.Loading -> LoadingState()

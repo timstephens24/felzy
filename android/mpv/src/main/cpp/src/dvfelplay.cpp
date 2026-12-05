@@ -64,6 +64,7 @@ struct PlaybackInfoSnapshot {
   int masteringMin = -1, masteringMax = -1, cll = -1, fall = -1, bits = -1;
 };
 static PlaybackInfoSnapshot g_info;
+static std::atomic<int64_t> g_seekRevealNs{-1};
 static std::mutex g_seekMutex;
 static SeekHandoff<dvfp> g_seekHandoff;
 static int g_seekWidth = 0, g_seekHeight = 0, g_seekMode = 0;
@@ -885,6 +886,8 @@ struct dvfp
 
   int mode{DVFP_MODE_CONVERT};
 
+  void NoteBlRelease(int64_t pts, int64_t presentNs);
+
 private:
   struct ElPacket
   {
@@ -906,6 +909,9 @@ private:
   // SC2: hands an EL picture (the image of pts) to the kernel, which keeps it
   // until the display is done with it; false: the image is deleted
   bool Sc2Queue(AImage* image, int64_t pts);
+  void MarkSeekFrameReadyLocked(int64_t presentNs);
+  std::map<int64_t, uint32_t> m_seekQueuedEl;
+  std::map<int64_t, int64_t> m_seekReleasedBl;
   // SC2: deletes the images the display is done with (DVFEL_IOC_SC2_WAIT_DONE)
   void Sc2DoneThread();
   // SC2: deletes all images (after the session ended)
@@ -1223,6 +1229,11 @@ void dvfp::Flush()
     ioctl(m_elDev, DVFEL_IOC_SC2_FLUSH, &what);
   }
   std::lock_guard<std::mutex> lock(m_lock);
+  if (IsS7dBoard() && g_seekRevealNs.load() == -2) {
+    g_seekRevealNs.store(0);
+    m_seekQueuedEl.clear();
+    m_seekReleasedBl.clear();
+  }
   m_elQueue.clear();
   m_elQueue.push_back({0, {}, nullptr, true});
   m_staleMeta.clear();
@@ -1546,6 +1557,11 @@ bool dvfp::Sc2Queue(AImage* image, int64_t pts)
     if (queued) {
       m_sc2Ids.insert(el.id);
       m_sc2EpochIds.insert(el.id);
+      if (IsS7dBoard() && g_seekRevealNs.load() == 0 && crc) {
+        m_seekQueuedEl[pts] = el.id;
+        auto bl = FindPts(m_seekReleasedBl, pts);
+        if (bl != m_seekReleasedBl.end()) MarkSeekFrameReadyLocked(bl->second);
+      }
       m_sc2Held = static_cast<int>(m_sc2Ids.size());
       if (m_sc2HoldImages)
         m_sc2Images.emplace(el.id,HeldImage{image,el.fence_fd});
@@ -1583,6 +1599,10 @@ void dvfp::Sc2DoneThread()
     for (uint32_t i = 0; i < done.count && i < DVFEL_SC2_MAX_DONE; i++) {
       m_sc2Ids.erase(done.id[i]);
       m_sc2EpochIds.erase(done.id[i]);
+      for (auto it = m_seekQueuedEl.begin(); it != m_seekQueuedEl.end();) {
+        if (it->second == done.id[i]) it = m_seekQueuedEl.erase(it);
+        else ++it;
+      }
       auto image=m_sc2Images.find(done.id[i]);
       if (image!=m_sc2Images.end()) {
         AImage_deleteAsync(image->second.image,image->second.fence);
@@ -2737,11 +2757,51 @@ int dvfp_probe(const uint8_t* au, size_t size, struct dvfp_rpu_info* info)
   return 0;
 }
 
+void dvfp::MarkSeekFrameReadyLocked(int64_t presentNs)
+{
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  const int64_t now = int64_t(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+  const int64_t period = std::clamp<int64_t>(VsyncTracker::Get().Period(), 16000000, 50000000);
+  int64_t pending = 0;
+  if (g_seekRevealNs.compare_exchange_strong(pending, std::max(now, presentNs) + 2 * period))
+    LOGI("Onn FEL seek: matching EL queued for a released BL frame");
+  m_seekQueuedEl.clear();
+  m_seekReleasedBl.clear();
+}
+
+void dvfp::NoteBlRelease(int64_t pts, int64_t presentNs)
+{
+  if (!IsS7dBoard() || g_seekRevealNs.load() != 0) return;
+  std::lock_guard<std::mutex> lock(m_lock);
+  if (g_seekRevealNs.load() != 0) return;
+  if (FindPts(m_seekQueuedEl, pts) != m_seekQueuedEl.end()) {
+    MarkSeekFrameReadyLocked(presentNs);
+  } else {
+    m_seekReleasedBl[pts] = presentNs;
+    if (m_seekReleasedBl.size() > 16) m_seekReleasedBl.erase(m_seekReleasedBl.begin());
+  }
+}
+
+void dvfp_note_bl_release(dvfp* h, int64_t pts, int64_t presentNs)
+{
+  if (h) h->NoteBlRelease(pts, presentNs);
+}
+
+int dvfp_seek_frame_ready()
+{
+  const int64_t reveal = g_seekRevealNs.load();
+  if (reveal <= 0) return reveal == -1 ? -1 : 0;
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return int64_t(ts.tv_sec) * 1000000000 + ts.tv_nsec >= reveal;
+}
+
 static void DestroySession(dvfp* h)
 {
   {
     std::lock_guard<std::mutex> lock(g_infoMutex);
-    if (g_infoOwner == h) { g_infoOwner = nullptr; g_info = {}; g_infoRequested.store(false); }
+    if (g_infoOwner == h) { g_seekRevealNs.store(-1); g_infoOwner = nullptr; g_info = {}; g_infoRequested.store(false); }
   }
   delete h;
 }
@@ -2757,7 +2817,9 @@ int dvfp_seek_handoff(int enabled)
   }
   if (!IsGazelleBoard() && !IsS7dBoard()) return 0;
   std::lock_guard<std::mutex> infoLock(g_infoMutex);
-  return g_seekHandoff.Arm(const_cast<dvfp*>(g_infoOwner));
+  const bool armed = g_seekHandoff.Arm(const_cast<dvfp*>(g_infoOwner));
+  if (armed && IsS7dBoard()) g_seekRevealNs.store(-2);
+  return armed;
 }
 
 dvfp* dvfp_open(int width, int height, int mode)
