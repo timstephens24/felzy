@@ -46,9 +46,8 @@ export const faqs: Faq[] = [
     id: "video-player",
     question: "What video player does Plezy use?",
     answer:
-      'mpv on most platforms, with ExoPlayer available on Android for HDR support and better performance. ExoPlayer also has libass support via <a href="https://github.com/peerless2012/libass-android" target="_blank" rel="noopener">libass-android</a>.',
-    schemaAnswer:
-      "mpv on most platforms, with ExoPlayer available on Android for HDR support and better performance. ExoPlayer also has libass support via libass-android.",
+      'mpv on every platform, built by our <a href="https://github.com/edde746/mpv-build" target="_blank" rel="noopener">mpv-build</a> pipeline, with libass for subtitles.',
+    schemaAnswer: "mpv on every platform, built by our mpv-build pipeline, with libass for subtitles.",
   },
   {
     id: "plex-block",

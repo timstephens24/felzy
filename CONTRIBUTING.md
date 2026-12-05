@@ -5,27 +5,22 @@ the resulting behavior, and how you verified the change. Keep changes focused
 and follow the style of the surrounding code.
 
 For playback issues, include the device and firmware, Felzy version/build, media
-profile/container, selected audio format, and HDMI setup. Do not upload copyrighted
-test media, access tokens, or private server details.
+profile/container, selected audio format and HDMI setup. Do not upload copyrighted
+test media, access tokens or private server details.
 
-## Development
+Shared models, settings and server clients live in `shared/`. Android and desktop
+use `ui-compose/`; Apple platforms use `apple/`. Native Android FEL code is in
+`native/fel/` and `android/mpv/src/main/cpp/`.
 
-- `main` contains the older Flutter client. Use `flutter pub get`,
-  `scripts/codegen.sh`, and the existing Flutter development and test tooling.
-- `beta` contains the Kotlin and Compose Android client. See its
-  [contribution guide](https://github.com/timstephens24/felzy/blob/beta/CONTRIBUTING.md)
-  and build instructions for that implementation.
+Use the Gradle wrapper and an installed Android SDK for Android development.
+`./gradlew :app-android:assembleDebug` builds the ordinary Android client.
+Native FEL requires the patched dependency described in
+[native/fel/README.md](native/fel/README.md).
 
-Run tests relevant to your change and test playback changes on the hardware they
+Run tests relevant to the change and test playback changes on the hardware they
 affect. Preserve ordinary playback on every supported device.
-
-Keep private signing keys, server credentials, and deployment configuration out
-of commits, logs, issues, and application assets. Changes to data collection or
-hosted services must also update [PRIVACY.md](PRIVACY.md).
-
-Retain existing copyright notices, license texts, source provenance, and
-third-party credits. Identify new dependencies and their applicable terms.
-See [LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md).
+Retain third-party copyright notices, license texts and source provenance when
+changing native dependencies.
 
 For AI-assisted contributions, identify the model used in the pull request and
 review and test the resulting code before submitting it.

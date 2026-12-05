@@ -1,0 +1,59 @@
+package com.edde746.plezy.ui.components
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.edde746.plezy.ui.theme.LocalPlezyDimens
+
+/** Shared typography and control sizes for TV settings and context-menu panels. */
+@Composable
+internal fun CompactTvPanelStyle(content: @Composable () -> Unit) {
+    val typography = MaterialTheme.typography
+    val compactType = typography.copy(
+        headlineLarge = typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+        headlineMedium = typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        headlineSmall = typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleLarge = typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        titleSmall = typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
+        bodyLarge = typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        bodyMedium = typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+        bodySmall = typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+    )
+    val dimens = LocalPlezyDimens.current.copy(screenPadding = 16.dp, sectionSpacing = 16.dp, iconButtonSize = 32.dp, controlHeight = 36.dp)
+    MaterialTheme(typography = compactType) {
+        CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true, content = content)
+    }
+}
+
+
+/** Bounds of the TV settings panel; its editors occupy the same panel instead of a second flyout. */
+internal val LocalSettingsPanelBounds = compositionLocalOf<Rect?> { null }
+
+@Composable
+internal fun Modifier.compactTvPanel(bounds: Rect? = null): Modifier {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(12.dp)
+    val placed = if (bounds != null) {
+        offset { IntOffset(bounds.left.toInt(), bounds.top.toInt()) }
+            .width(with(density) { bounds.width.toDp() })
+            .height(with(density) { bounds.height.toDp() })
+    } else padding(16.dp).width(400.dp).fillMaxHeight()
+    return placed.clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+}

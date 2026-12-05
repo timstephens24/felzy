@@ -1,0 +1,77 @@
+diff --git a/libavformat/isom.h b/libavformat/isom.h
+index 94c9c65..b3e91a1 100644
+--- a/libavformat/isom.h
++++ b/libavformat/isom.h
+@@ -224,6 +224,9 @@ typedef struct MOVStreamContext {
+     int dref_id;
+     unsigned tref_flags;
+     int tref_id;
++    unsigned fel_vdep_id;
++    int fel_el_index;   // paired EL stream index + 1, zero if none
++    int fel_base_index; // dependent BL stream index + 1, zero if none
+     int timecode_track;
+     int width;            ///< tkhd width
+     int height;           ///< tkhd height
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index b29c41a..7dcf05e 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -65,6 +65,7 @@
+ #include "dovi_isom.h"
+ #include "riff.h"
+ #include "isom.h"
++#include "mov_fel.h"
+ #include "libavcodec/get_bits.h"
+ #include "id3v1.h"
+ #include "mov_chan.h"
+@@ -2508,6 +2509,15 @@ static int mov_read_dvc1(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+     return 0;
+ }
+ 
++static int mov_read_fel_vdep(MOVContext *c, AVIOContext *pb, MOVAtom atom)
++{
++    if (c->fc->nb_streams && atom.size == 4) {
++        MOVStreamContext *sc = c->fc->streams[c->fc->nb_streams - 1]->priv_data;
++        sc->fel_vdep_id = avio_rb32(pb);
++    }
++    return 0;
++}
++
+ static int mov_read_sbas(MOVContext* c, AVIOContext* pb, MOVAtom atom)
+ {
+     AVStream* st;
+@@ -9427,6 +9437,7 @@ static const MOVParseTableEntry mov_default_parse_table[] = {
+ { MKTAG('v','p','c','C'), mov_read_vpcc },
+ { MKTAG('m','d','c','v'), mov_read_mdcv },
+ { MKTAG('c','l','l','i'), mov_read_clli },
++{ MKTAG('v','d','e','p'), mov_read_fel_vdep },
+ { MKTAG('d','v','c','C'), mov_read_dvcc_dvvc },
+ { MKTAG('d','v','v','C'), mov_read_dvcc_dvvc },
+ { MKTAG('d','v','w','C'), mov_read_dvcc_dvvc },
+@@ -10826,6 +10837,9 @@ static int mov_read_header(AVFormatContext *s)
+         }
+     }
+ 
++    if ((err = mov_fel_setup(s)) < 0)
++        return err;
++
+     fix_stream_ids(s);
+ 
+     ff_configure_buffers_for_index(s, AV_TIME_BASE);
+@@ -11125,6 +11139,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
+     /* must be done just before reading, to avoid infinite loop on sample */
+     current_index = sc->current_index;
+     mov_current_sample_inc(sc);
++    if (sc->fel_base_index) goto retry;
+ 
+     if (mov->next_root_atom) {
+         sample->pos = FFMIN(sample->pos, mov->next_root_atom);
+@@ -11230,7 +11245,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
+         return ret;
+     }
+ 
+-    return 0;
++    return mov_fel_merge(s, st, pkt);
+ }
+ 
+ static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp)

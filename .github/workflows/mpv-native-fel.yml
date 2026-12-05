@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   native:
-    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    if: github.repository == 'timstephens24/felzy'
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:

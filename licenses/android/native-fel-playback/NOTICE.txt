@@ -1,0 +1,17 @@
+Felzy native Android FEL playback
+
+Felzy's mpv/FFmpeg bridge and seek integration: GPL-3.0-only.
+Vendored libdvfelplay/felgpu: copyright 2026 Team CoreELEC and original
+contributors; GPL-2.0-or-later. Original source copyright headers are retained.
+Source: https://github.com/signde/vlc-fel-android/tree/9eb756ddb8e758d23bc32a53e4c444ec6e9b0c7b/libdvfelplay
+
+Onn S7D support adapts kushmint's GPL-2.0-or-later player patch:
+https://github.com/kushmint/ONN4k-FEL-Players/blob/94578cd8117fc5a6f161e06f58a1c38dea6e2ce8/patches/onn-libdvfelplay.patch
+
+libdovi is MIT licensed; its original copyright/license text is included.
+Linux UAPI headers retain GPL-2.0-or-later WITH Linux-syscall-note notices.
+See the accompanying license texts and source files for individual notices.
+
+Modified source, build files and native provenance:
+https://github.com/timstephens24/felzy
+Matching source archives accompany public beta release downloads.
