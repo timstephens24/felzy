@@ -56,6 +56,11 @@ val marketingVersion = project.extra["plezy.version"] as String
 require(betaVersion == null || Regex("${Regex.escape(marketingVersion)}-beta\\.[1-9][0-9]*").matches(betaVersion)) {
     "felzy.betaVersion must match $marketingVersion-beta.N"
 }
+val betaRound = betaVersion?.substringAfterLast('.')?.toInt()
+require(betaRound == null || (betaRound <= 209999 && betaBuild <= 999)) {
+    "Versioned betas require a build number from 1 to 999 and a beta round at most 209999"
+}
+val betaCodeOffset = if (betaRound != null && betaRound >= 3) betaRound * 10000 else 0
 val betaSuffix = betaVersion?.removePrefix(marketingVersion)?.plus("+build.$betaBuild") ?: "-beta.$betaBuild"
 val amazon = project.extra["plezy.flavor"] == "AMAZON"
 val abiSplits = providers.gradleProperty("plezy.abiSplits").map(String::toBoolean).getOrElse(false)
@@ -81,7 +86,7 @@ android {
         // the default.
         buildConfigField("String", "BUILD_FLAVOR", "\"${project.extra["plezy.flavor"]}\"")
         // The launcher's label (the manifest's android:label); the test builds' own below.
-        manifestPlaceholders["appLabel"] = "Felzy Beta"
+        manifestPlaceholders["appLabel"] = "Felzy"
         if (amazon) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         // Device tests (src/androidTest).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -377,7 +382,7 @@ val abiThousands = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 4)
 androidComponents {
     onVariants { variant ->
         val numberedBeta = variant.buildType in setOf("debug", "harness", "beta")
-        val variantBuild = if (numberedBeta) betaBuild else build
+        val variantBuild = if (numberedBeta) betaCodeOffset + betaBuild else build
         // A per-ABI APK's versionCode is its ABI's thousands + N; the bundle and the one-APK builds have no ABI
         // outputs and keep defaultConfig's.
         for (output in variant.outputs) {

@@ -177,10 +177,17 @@ class MultiServerStore(
                 val entries = liveTvAvailability(client)
                 if (client.authenticationSessionId !== probe.authentication) continue
                 found += entries
+                if (client is PlexServerClient) {
+                    Log.i(TAG) { "Plex Live TV discovery returned ${entries.size} DVR sources" }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.d(TAG, e) { "Live TV check failed for $serverId" }
+                if (client is PlexServerClient) {
+                    val status = (e as? MediaServerHttpException)?.statusCode
+                    Log.w(TAG) { "Plex Live TV discovery failed (${status ?: e::class.simpleName})" }
+                }
                 val previous = liveTvProbes[serverId]
                 if (isTransientLiveTvFailure(e) &&
                     client.authenticationSessionId === probe.authentication &&

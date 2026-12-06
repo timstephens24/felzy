@@ -20,12 +20,13 @@ fun PlexServer.findBestWorkingConnection(
     clientIdentifier: String? = null,
     deviceName: String? = null,
     onFirstSuccess: ((ConnectionTestResult) -> Unit)? = null,
+    product: String = PLEX_PRODUCT,
 ): Flow<PlexConnection> = flow {
     val candidates = prioritizedCandidates()
     if (candidates.isEmpty()) return@flow
     var firstConnection: PlexConnection? = null
     suspend fun probe(url: String, timeout: kotlin.time.Duration) =
-        PlexClient.testConnectionWithLatency(httpClient, url, accessToken, timeout, clientIdentifier, deviceName)
+        PlexClient.testConnectionWithLatency(httpClient, url, accessToken, timeout, clientIdentifier, deviceName, product)
 
     raceEndpointCandidates(
         label = "Plex server connection",
@@ -34,7 +35,7 @@ fun PlexServer.findBestWorkingConnection(
         probe = { candidate, timeout -> probe(candidate.url, timeout) },
         measure = {
             PlexClient.testConnectionWithAverageLatency(
-                httpClient, it.url, accessToken, attempts = 2, clientIdentifier = clientIdentifier, deviceName = deviceName,
+                httpClient, it.url, accessToken, attempts = 2, clientIdentifier = clientIdentifier, deviceName = deviceName, product = product,
             )
         },
         isSuccess = { it.success },

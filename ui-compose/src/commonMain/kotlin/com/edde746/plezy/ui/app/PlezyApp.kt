@@ -347,6 +347,7 @@ private fun ChromeContent(app: AppSession) {
     val focusScreen by rememberUpdatedState(screen.takeIf { layout.sheet == null && layout.overPlayer == null })
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
+    val expandableSidebar = LocalWindowLayout.current.navigation == NavigationKind.TV_SIDE
     val banner by app.authErrorBanner.collectAsState()
     val still = reducedEffects
     // The start's work that waits for the app's first frame.
@@ -393,7 +394,7 @@ private fun ChromeContent(app: AppSession) {
         }
         val watchToolbar by app.watchToolbar.collectAsState()
         val serverTasks by app.serverTasks.state.collectAsState()
-        val sidebarActions = if (tv) buildList {
+        val sidebarActions = if (expandableSidebar) buildList {
             if (shell.liveTv) {
                 add(RailExtra(
                     label = T.navigation.liveTv,

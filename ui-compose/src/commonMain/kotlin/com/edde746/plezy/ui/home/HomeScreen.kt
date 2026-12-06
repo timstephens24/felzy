@@ -213,6 +213,7 @@ internal fun HomeContent(
     // The shelf below the screen (half a screen ahead) is composed and measured while the list rests, not in the frames
     // of the scroll that brings it in; the one scrolled off above stays composed for the way back.
     val list = rememberLazyListState(remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.5f) })
+    val showShortcuts = !appearance.tv && layout.navigation != NavigationKind.TV_SIDE
     val showsBackdrop = layout.formFactor == FormFactor.TV || layout.widthClass == WidthClass.EXPANDED
     // The focused card's id, not a copy of it: the backdrop shows its latest copy ([backdropCard]).
     var focusedCard by remember { mutableStateOf<String?>(null) }
@@ -243,7 +244,7 @@ internal fun HomeContent(
         val stayInView = remember(platformScroll) { StayInViewSpec(platformScroll) }
         val keys = buildList {
             if (continueWatching != null || loading) add(CONTINUE_WATCHING)
-            if (!appearance.tv) add(SHORTCUTS)
+            if (showShortcuts) add(SHORTCUTS)
             hubs.forEach { add(it.id) }
         }
         KeepAtTop(list, keys.firstOrNull() ?: STATE, memory, firstCard) { key -> keys.indexOf(key).takeIf { it >= 0 } }
@@ -290,7 +291,7 @@ internal fun HomeContent(
                             continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
                             loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) } }
                         }
-                        if (!appearance.tv) item(key = SHORTCUTS, contentType = SHORTCUTS) {
+                        if (showShortcuts) item(key = SHORTCUTS, contentType = SHORTCUTS) {
                             // Down from the row: the first hub's first card, not the card under the chip.
                             CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
                                 shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))

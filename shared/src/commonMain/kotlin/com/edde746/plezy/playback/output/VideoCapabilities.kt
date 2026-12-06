@@ -7,7 +7,7 @@ package com.edde746.plezy.playback.output
  * @param dolbyVision it shows Dolby Vision.
  * @param hardwareCodecs the video codecs decoded in hardware; empty where the platform can't tell.
  */
-data class VideoCapabilities(val hdr: Boolean, val dolbyVision: Boolean, val hardwareCodecs: Set<VideoCodec>)
+data class VideoCapabilities(val hdr: Boolean, val dolbyVision: Boolean, val hardwareCodecs: Set<VideoCodec>, val hardwareHevcMain10: Boolean? = null)
 
 /** A video codec a device may decode in hardware ([VideoCapabilities.hardwareCodecs]). */
 enum class VideoCodec { AVC, HEVC, AV1, VP9 }

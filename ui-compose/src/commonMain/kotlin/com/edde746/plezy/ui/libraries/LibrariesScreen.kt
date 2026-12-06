@@ -99,6 +99,7 @@ import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.settings.ViewMode
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.adaptive.NavigationKind
 import com.edde746.plezy.ui.components.BlankCard
 import com.edde746.plezy.ui.components.EmptyState
 import com.edde746.plezy.ui.components.ErrorState
@@ -247,7 +248,7 @@ fun LibrariesScreen(app: AppSession, modifier: Modifier = Modifier) {
         focus = focus,
         onTab = onTab,
         picker = { icon -> LibraryPicker(state, onLibrary = store::selectLibrary, icon = icon) },
-        showPicker = !chrome.tv || state.selected == null,
+        showPicker = LocalWindowLayout.current.navigation != NavigationKind.TV_SIDE || state.selected == null,
         options = browseOptions(state, store, chrome, chrome.phone) { sheet = it },
         name = state.selected?.title ?: T.libraries.title,
         onShuffle = if (state.canShuffle) store::shuffle else null,

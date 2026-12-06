@@ -368,7 +368,7 @@ class AppSession(
         settings = graph.data.profileSettings,
         isTv = appearance.value.tv,
         trackerSource = ::trackerCatalogSource,
-        plexSource = { session, imageVariants -> PlexCatalogSource(PlexDiscoverClient(session, graph.http, ::serviceLanguage), imageVariants) },
+        plexSource = { session, imageVariants -> PlexCatalogSource(PlexDiscoverClient(session, graph.http, ::serviceLanguage, product = platform.appDisplayName), imageVariants) },
         seerrSource = ::SeerrCatalogSource,
         parentScope = scope,
     )
@@ -564,7 +564,7 @@ class AppSession(
      * The Live TV destination's stores, kept while its route is on a stack; null for another route. [use24HourClock] is
      * the platform's clock setting when the screen first opens (the UI passes changes to [LiveTvScreen.setUse24HourClock]).
      */
-    fun liveTv(route: Route, use24HourClock: Boolean): LiveTvScreen? {
+    fun liveTv(route: Route, use24HourClock: Boolean, tuneOnTap: Boolean = false): LiveTvScreen? {
         if (route != Route.LiveTv) return null
         return navigator.retain(route, LIVE_TV, {
             LiveTvScreen(
@@ -574,7 +574,7 @@ class AppSession(
                 openShowSchedule = { title, serverId -> navigator.navigate(Route.LiveTvShowSchedule(title, serverId.value)) },
                 appForeground = graph.foreground,
                 favoritesOnly = liveTvDefaultFavorites.value,
-                isTv = appearance.value.tv || platform.appleTv,
+                isTv = appearance.value.tv || platform.appleTv || tuneOnTap,
                 use24HourClock = use24HourClock,
                 parentScope = scope,
             )

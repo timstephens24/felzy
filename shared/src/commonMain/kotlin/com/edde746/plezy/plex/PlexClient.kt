@@ -78,6 +78,7 @@ data class PlexClientEnvironment(
     val transcodeVideoCodecIds: () -> List<String> = { listOf("h264") },
     /** Whether the user refused [codec] (a source codec id such as `hevc`) in the settings. */
     val isVideoCodecRefused: (codec: String?) -> Boolean = { false },
+    val hardwareHevcMain10: () -> Boolean? = { null },
     /** Setting: a preset that already covers the source plays the file itself. */
     val directPlayCoveredQuality: () -> Boolean = { true },
     /** Mirrors the server's watched threshold (percent) into the per-server setting. */
@@ -698,6 +699,7 @@ class PlexClient internal constructor(
             timeout: Duration = 5.seconds,
             clientIdentifier: String? = null,
             deviceName: String? = null,
+            product: String = PLEX_PRODUCT,
         ): ConnectionTestResult {
             val started = TimeSource.Monotonic.markNow()
             val client = MediaServerHttpClient(httpClient, baseUrl = baseUrl, connectTimeout = timeout)
@@ -707,8 +709,8 @@ class PlexClient internal constructor(
                     put("Accept", "application/json")
                     if (clientIdentifier != null) {
                         put("X-Plex-Client-Identifier", clientIdentifier)
-                        put("X-Plex-Product", PLEX_PRODUCT)
-                        put("X-Plex-Device-Name", sanitizeHeaderValue(deviceName) ?: PLEX_PRODUCT)
+                        put("X-Plex-Product", product)
+                        put("X-Plex-Device-Name", sanitizeHeaderValue(deviceName) ?: product)
                     }
                 }
                 val response = client.get("/", headers = headers, timeout = timeout)
@@ -751,10 +753,11 @@ class PlexClient internal constructor(
             timeout: Duration = 5.seconds,
             clientIdentifier: String? = null,
             deviceName: String? = null,
+            product: String = PLEX_PRODUCT,
         ): ConnectionTestResult {
             var total = 0L
             repeat(attempts) {
-                val result = testConnectionWithLatency(httpClient, baseUrl, token, timeout, clientIdentifier, deviceName)
+                val result = testConnectionWithLatency(httpClient, baseUrl, token, timeout, clientIdentifier, deviceName, product)
                 if (!result.success) return ConnectionTestResult(false, result.latencyMs)
                 total += result.latencyMs
             }

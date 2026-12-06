@@ -30,6 +30,8 @@ private object NoMusicSystem : MusicSystem
  * [bundledTexts].
  */
 interface AppPlatform {
+    val appDisplayName: String get() = "Felzy"
+
     /**
      * The kind of device the platform detects: the output policy (a desktop switches the display mode only while
      * fullscreen) and, unless Force TV mode makes it a TV ([AppSession.appearance]), the layout.

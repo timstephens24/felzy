@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import zipfile
 
-from package_android_beta import archive, build_id, native_sources, tracked, validate, verify_apk
+from package_android_beta import ABIS, archive, beta_version_code, build_id, native_sources, tracked, validate, verify_apk
 
 
 def elf(identity: bytes, payload: bytes = b"") -> bytes:
@@ -31,6 +31,18 @@ class BetaPackagingTest(unittest.TestCase):
             for version in ["1.0.0", "2.0.0-beta.1", "1.0.0-beta.0", "1.0.0-beta.1/other"]:
                 with self.assertRaises(ValueError):
                     validate(version, 205, root)
+
+    def test_resetting_build_number_keeps_android_upgrade_order(self):
+        for abi, band in ABIS.items():
+            with self.subTest(abi=abi):
+                self.assertEqual(beta_version_code("1.0.0-beta.2", 222, abi), band * 1000 + 222)
+                first = beta_version_code("1.0.0-beta.3", 1, abi)
+                self.assertEqual(first, 30000 + band * 1000 + 1)
+                self.assertGreater(first, beta_version_code("1.0.0-beta.2", 999, abi))
+                self.assertGreater(
+                    beta_version_code("1.0.0-beta.4", 1, abi),
+                    beta_version_code("1.0.0-beta.3", 999, abi),
+                )
 
     def test_elf_build_id_survives_stripping_and_detects_replacement(self):
         self.assertEqual(build_id(elf(b"abcd", b"debug symbols")), build_id(elf(b"abcd")))

@@ -1,5 +1,5 @@
 name: Android FEL beta
-run-name: Felzy ${{ inputs.version || '1.0.0-beta.1' }} (build ${{ inputs.build_number || '205' }})
+run-name: Felzy ${{ inputs.version || '1.0.0-beta.3' }} (build ${{ inputs.build_number || '1' }})
 
 on:
   push:
@@ -9,12 +9,12 @@ on:
     inputs:
       version:
         description: GitHub beta version
-        default: 1.0.0-beta.1
+        default: 1.0.0-beta.3
         required: true
         type: string
       build_number:
-        description: Increasing beta build number
-        default: '205'
+        description: Build number within this beta version (1-999)
+        default: '1'
         required: true
         type: string
       draft_release:
@@ -35,8 +35,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
-      BETA_VERSION: ${{ inputs.version || '1.0.0-beta.1' }}
-      BETA_BUILD: ${{ inputs.build_number || '205' }}
+      BETA_VERSION: ${{ inputs.version || '1.0.0-beta.3' }}
+      BETA_BUILD: ${{ inputs.build_number || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,4 +185,4 @@ jobs:
         run: |
           gh release create "$BETA_VERSION" beta-assets/* --draft --prerelease \
             --target "$GITHUB_SHA" --title "Felzy $BETA_VERSION" \
-            --notes 'Android beta with ARMv7, ARM64 and x86-64 APKs. Native FEL is available in the ARMv7 build on compatible Fire Cube 3 and Onn devices. The 64-bit APKs are experimental ordinary-playback builds. Matching source archives, notices and SHA256SUMS are attached. Install updates manually.'
+            --notes 'Android beta with ARMv7, ARM64 and x86-64 APKs. Matching source archives, notices and SHA256SUMS are attached. Install updates manually.'

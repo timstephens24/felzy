@@ -320,7 +320,7 @@ fun NavigationScaffold(
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
-                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
+                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     NavigationKind.BAR -> Unit
                 }
             }
@@ -794,7 +794,6 @@ internal val NavigationLabelMin = 10.sp
 private fun TvSideNavigation(
     destinations: List<TopLevelDestination>,
     selected: TopLevelDestination?,
-    libraryKind: MediaKind?,
     onSelect: (TopLevelDestination) -> Unit,
     extra: RailExtra?,
     footer: (@Composable (expanded: Boolean) -> Unit)?,
@@ -804,16 +803,19 @@ private fun TvSideNavigation(
     selectedLibrary: String?,
     onExpandedChanged: (Boolean) -> Unit,
 ) {
-    val open = nav.focused && nav.expansionAllowed
+    val touchSidebar = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    var touchExpanded by remember { mutableStateOf(false) }
+    val open = if (touchSidebar) touchExpanded else nav.focused && nav.expansionAllowed
     var librariesExpanded by remember { mutableStateOf(false) }
     val collapseKey = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionRight else Key.DirectionLeft
     LaunchedEffect(open) {
         onExpandedChanged(open)
         if (!open) librariesExpanded = false
     }
-    SystemBackHandler(enabled = open && librariesExpanded) {
+    SystemBackHandler(enabled = open && (touchSidebar || librariesExpanded)) {
+        if (touchSidebar) touchExpanded = false
         librariesExpanded = false
-        nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+        if (!touchSidebar) nav.item(TopLevelDestination.LIBRARIES).requestFocus()
     }
     // Read while measuring: the widening re-lays the column out on each frame without composing it again.
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvNav")
@@ -847,13 +849,25 @@ private fun TvSideNavigation(
                 }
                 .backToScreen(nav),
         ) {
+            if (touchSidebar) {
+                TvItem(
+                    label = if (open) T.common.close else T.mediaMenu.showMenu,
+                    probe = "nav.toggle",
+                    icon = { tint ->
+                        Icon(if (open) PlezyIcons.ChevronLeft else PlezyIcons.ChevronRight, null, tint = tint)
+                    },
+                    selected = open,
+                    open = false,
+                    modifier = Modifier,
+                ) { touchExpanded = !touchExpanded }
+            }
             Box(
                 Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null) 8.dp else 0.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (touchSidebar) RailSpacing.ROOMY.itemGap else 2.dp),
                 ) {
                     val entered = selected ?: destinations.first()
                     val actionSelected = actions.any { it.selected }
@@ -865,37 +879,49 @@ private fun TvSideNavigation(
                         }
                     }.withIndex()) {
                         if (destination == TopLevelDestination.SETTINGS) {
-                            TvActions(actions.filter { it.after == null }, open, nav)
+                            TvActions(actions.filter { it.after == null }, open, nav) { touchExpanded = false }
                         }
                         if (index == 1 && extra != null) TvItem(extra.label, extra.probe, extra.icon, selected = false, open, Modifier, extra.subtitle, onClick = extra.onClick)
                         TvItem(
                             destination.label,
                             "nav.${destination.probeName}",
-                            { tint -> Icon(destination.icon(libraryKind), contentDescription = null, Modifier.size(24.dp), tint = tint) },
+                            { tint -> Icon(destination.icon(libraryKind = null), contentDescription = null, Modifier.size(24.dp), tint = tint) },
                             destination == selected && !actionSelected,
                             open,
                             nav.itemModifier(destination, entered),
                             expanded = if (destination == TopLevelDestination.LIBRARIES) librariesExpanded else null,
                         ) {
                             if (destination == TopLevelDestination.LIBRARIES) {
-                                nav.expansionAllowed = true
-                                nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+                                if (touchSidebar) {
+                                    touchExpanded = true
+                                } else {
+                                    nav.expansionAllowed = true
+                                    nav.item(TopLevelDestination.LIBRARIES).requestFocus()
+                                }
                                 librariesExpanded = !librariesExpanded
                             }
-                            else nav.showContent { onSelect(destination) }
+                            else nav.showContent {
+                                touchExpanded = false
+                                onSelect(destination)
+                            }
                         }
                         if (destination == TopLevelDestination.LIBRARIES && open && librariesExpanded) {
                             for (library in libraries) key(library.probe) {
                                 TvItem(library.label, library.probe, library.icon,
                                     selected = library.probe == selectedLibrary, open = true,
                                     modifier = Modifier.padding(start = 16.dp), subtitle = library.subtitle,
-                                ) { nav.showContent(library.onClick) }
+                                ) {
+                                    nav.showContent {
+                                        touchExpanded = false
+                                        library.onClick()
+                                    }
+                                }
                             }
                             if (libraries.isEmpty()) {
                                 Text(T.discover.noContentAvailable, Modifier.padding(16.dp), color = PlezyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        TvActions(actions.filter { it.after == destination }, open, nav)
+                        TvActions(actions.filter { it.after == destination }, open, nav) { touchExpanded = false }
                     }
                 }
             }
@@ -944,10 +970,13 @@ private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
 }
 
 @Composable
-private fun TvActions(actions: List<RailExtra>, open: Boolean, nav: SideFocus) {
+private fun TvActions(actions: List<RailExtra>, open: Boolean, nav: SideFocus, onSelect: () -> Unit) {
     for (action in actions) key(action.probe) {
         TvItem(action.label, action.probe, action.icon, action.selected, open, Modifier, action.subtitle) {
-            nav.showContent(action.onClick)
+            nav.showContent {
+                onSelect()
+                action.onClick()
+            }
         }
     }
 }
@@ -966,9 +995,12 @@ private fun TvItem(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else 34.dp
+    val iconSize = if (handheld) 22.dp else 16.dp
     PlezySurface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(34.dp)
+        modifier = modifier.fillMaxWidth().height(rowHeight)
             .onFocusChanged { focused = it.hasFocus }.layoutProbe(probe)
             .then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
         shape = CircleShape,
@@ -980,8 +1012,8 @@ private fun TvItem(
         grows = false,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(48.dp).height(34.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(48.dp).height(rowHeight), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
                     icon(LocalContentColor.current)
                 }
             }

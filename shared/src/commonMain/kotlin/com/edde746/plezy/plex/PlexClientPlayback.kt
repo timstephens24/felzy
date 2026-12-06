@@ -219,7 +219,11 @@ internal suspend fun PlexClient.getPlaybackInitializationImpl(options: PlaybackI
         // Tracks follow the music preset; the video preset is ignored for audio.
         val isTrack = options.metadata.kind == MediaKind.TRACK
         val audioPreset = options.audioQualityPreset ?: AudioQualityPreset.ORIGINAL
-        val sourceCodecRefused = !isTrack && sourceCodecRefused(data)
+        val needsMain10Transcode = !isTrack && environment.hardwareHevcMain10() == false &&
+            data.selectedVideoRequiresMain10 &&
+            selectedVersion(data)?.videoCodec?.lowercase() in setOf("hevc", "h265", "h.265")
+        val sourceCodecRefused = !isTrack && (needsMain10Transcode || sourceCodecRefused(data))
+        if (needsMain10Transcode) Log.i(TAG) { "HEVC Main 10 hardware decoding unavailable; requesting an H.264 transcode" }
         val wantTranscode = if (isTrack) {
             !audioPreset.isOriginal
         } else {
@@ -257,13 +261,16 @@ internal suspend fun PlexClient.getPlaybackInitializationImpl(options: PlaybackI
                 ratingKey = options.metadata.id,
                 mediaIndex = data.selectedMediaIndex,
                 partIndex = data.selectedPartIndex,
-                preset = options.qualityPreset,
+                preset = if (needsMain10Transcode && options.qualityPreset.isOriginal) {
+                    TranscodeQualityPreset.P1080_8MBPS
+                } else options.qualityPreset,
                 sessionIdentifier = sessionIdentifier,
                 transcodeSessionId = transcodeSessionId,
                 audioStreamId = resolvedAudioId,
                 selectedSubtitleTrack = requestedSubtitle,
                 partId = mediaInfo?.partId,
                 withholdDirectPlay = sourceCodecRefused || options.forceTranscode,
+                requireH264 = needsMain10Transcode,
             )
             // A transcode that cannot carry the requested embedded subtitle (a codec the burn path refuses went out as
             // `subtitles=none`) is not what was asked for: direct play delivers the track instead.
@@ -461,6 +468,7 @@ suspend fun PlexClient.buildTranscodeStartPath(
     selectedSubtitleTrack: MediaSubtitleTrack? = null,
     partId: Int? = null,
     withholdDirectPlay: Boolean = false,
+    requireH264: Boolean = false,
 ): PlexTranscodeStart = try {
     selectSubtitleStreamForBurn(partId, selectedSubtitleTrack)
     fun params(useTsFallbackTarget: Boolean) = PlexTranscode.videoParams(
@@ -474,7 +482,7 @@ suspend fun PlexClient.buildTranscodeStartPath(
         videoQuality = preset.videoQuality,
         sessionIdentifier = sessionIdentifier,
         transcodeSessionId = transcodeSessionId,
-        transcodeVideoCodecIds = environment.transcodeVideoCodecIds(),
+        transcodeVideoCodecIds = if (requireH264) listOf("h264") else environment.transcodeVideoCodecIds(),
         audioStreamId = audioStreamId,
         burnSubtitle = burnableSubtitle(selectedSubtitleTrack) != null,
         useTsFallbackTarget = useTsFallbackTarget,

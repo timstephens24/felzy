@@ -48,7 +48,7 @@ internal class LogsPage(
 
     private val deviceBlock = buildString {
         val device = platform.device
-        appendLine("${T.app.title} v$appVersion")
+        appendLine("${platform.appDisplayName} v$appVersion")
         val diagnostics = platform.diagnostics()
         if (diagnostics.isEmpty()) {
             appendLine("${device.platform} ${device.platformVersion}")

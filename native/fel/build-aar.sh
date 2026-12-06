@@ -21,15 +21,17 @@ source_revision() {
 test "$(source_revision "$build")" = b92612fd1950fa4e9cf44e2d06e5cfc08219bf3a
 ffmpeg="$build/platforms/android/deps/ffmpeg"
 apply_once() {
-    if git -C "$ffmpeg" apply --check "$1" 2>/dev/null; then
-        git -C "$ffmpeg" apply "$1"
+    local source="$1" patch="$2"
+    if git -C "$source" apply --check "$patch" 2>/dev/null; then
+        git -C "$source" apply "$patch"
     else
         # Corresponding-source archives already contain the patched files.
-        git -C "$ffmpeg" apply --reverse --check "$1"
+        git -C "$source" apply --reverse --check "$patch"
     fi
 }
-apply_once "$felzy/native/fel/0001-mediacodec-native-fel.patch"
-apply_once "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
+apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"

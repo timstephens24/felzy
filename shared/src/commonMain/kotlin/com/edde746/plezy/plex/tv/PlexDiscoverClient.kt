@@ -69,6 +69,7 @@ class PlexDiscoverClient(
     private val http: HttpClient,
     private val language: () -> String,
     private val requestTimeout: Duration = 20.seconds,
+    private val product: String = PLEX_PRODUCT,
 ) {
     /**
      * Page [page] (from 1) of [limit] (1–500) watchlist items, by offset. When Discover rejects the container size
@@ -284,7 +285,7 @@ class PlexDiscoverClient(
                     header("Accept", "application/json")
                     header("X-Plex-Token", session.accessToken)
                     header("X-Plex-Client-Identifier", session.clientIdentifier)
-                    header("X-Plex-Product", PLEX_PRODUCT)
+                    header("X-Plex-Product", product)
                     header("X-Plex-Version", "2")
                     header("X-Plex-Language", language())
                 }

@@ -494,11 +494,13 @@ class PlexClientPlaybackTest {
         forceTranscode: Boolean = false,
         transcodeDecisionCode: Int = 1001,
         environment: PlexClientEnvironment = PlexClientEnvironment(),
+        videoProfile: String? = null,
     ): CappedRun {
         val paths = mutableListOf<String>()
         val decisions = mutableListOf<HttpRequestData>()
         val codec = videoCodec?.let { """"videoCodec":"$it",""" } ?: ""
-        val media = """[{"id":7,"container":"mkv","bitrate":$bitrateKbps,"height":$height,$codec"Part":[{"id":99,"key":"/library/parts/99/file.mkv"}]}]"""
+        val profile = videoProfile?.let { """"videoProfile":"$it",""" } ?: ""
+        val media = """[{"id":7,"container":"mkv","bitrate":$bitrateKbps,"height":$height,$codec$profile"Part":[{"id":99,"key":"/library/parts/99/file.mkv"}]}]"""
         val client = testPlexClient(
             { request ->
                 paths += request.path
@@ -628,6 +630,30 @@ class PlexClientPlaybackTest {
 
         assertTrue(run.decisions.isEmpty())
         assertEquals("DirectPlay", run.result.playMethod)
+    }
+
+    @Test
+    fun `HEVC Main 10 triggers H264 transcoding when the hardware lacks that profile`() = runTest {
+        val environment = PlexClientEnvironment(
+            transcodeVideoCodecIds = { listOf("hevc", "h264") },
+            hardwareHevcMain10 = { false },
+        )
+        val run = initializeCappedPlayback(
+            TranscodeQualityPreset.ORIGINAL, bitrateKbps = 4000, height = 1080,
+            videoCodec = "hevc", environment = environment, videoProfile = "Main 10",
+        )
+        assertEquals("Transcode", run.result.playMethod)
+        val decision = run.decisions.single()
+        assertEquals("0", decision.query("directPlay"))
+        assertEquals("0", decision.query("directStream"))
+        assertTrue("container=mp4&videoCodec=h264&" in decision.query("X-Plex-Client-Profile-Extra")!!)
+
+        val main = initializeCappedPlayback(
+            TranscodeQualityPreset.ORIGINAL, bitrateKbps = 4000, height = 1080,
+            videoCodec = "hevc", environment = environment, videoProfile = "Main",
+        )
+        assertEquals("DirectPlay", main.result.playMethod)
+        assertTrue(main.decisions.isEmpty())
     }
 
     // Music.

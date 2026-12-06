@@ -51,6 +51,7 @@ class PlexAuthService(
     private val platformVersion: String,
     private val platform: String,
     private val deviceName: String? = null,
+    private val product: String = PLEX_PRODUCT,
 ) {
     private val client = MediaServerHttpClient(
         http,
@@ -61,7 +62,7 @@ class PlexAuthService(
 
     private fun commonHeaders(authToken: String? = null): Map<String, String> = buildMap {
         put("Accept", "application/json")
-        put("X-Plex-Product", PLEX_PRODUCT)
+        put("X-Plex-Product", product)
         put("X-Plex-Client-Identifier", clientIdentifier)
         put("X-Plex-Platform", platform)
         deviceName?.let { put("X-Plex-Device-Name", it) }
@@ -97,7 +98,7 @@ class PlexAuthService(
 
     /** The page where the user signs in and claims [pinCode]; its parameters are in the fragment, not the query. */
     fun authUrl(pinCode: String): String = "https://app.plex.tv/auth#?" + encodeQueryParameters(
-        mapOf("clientID" to clientIdentifier, "code" to pinCode, "context[device][product]" to PLEX_PRODUCT),
+        mapOf("clientID" to clientIdentifier, "code" to pinCode, "context[device][product]" to product),
     )
 
     /**
@@ -221,7 +222,7 @@ class PlexAuthService(
             "includeProviders" to "1",
             "includeSettings" to "1",
             "includeSharedSettings" to "1",
-            "X-Plex-Product" to PLEX_PRODUCT,
+            "X-Plex-Product" to product,
             "X-Plex-Version" to appVersion,
             "X-Plex-Client-Identifier" to clientIdentifier,
             "X-Plex-Platform" to platform,

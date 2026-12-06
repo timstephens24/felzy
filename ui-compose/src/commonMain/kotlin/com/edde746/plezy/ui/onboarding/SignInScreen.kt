@@ -49,6 +49,7 @@ import com.edde746.plezy.presentation.onboarding.PlexPinPhase
 import com.edde746.plezy.presentation.onboarding.PlexPinUiState
 import com.edde746.plezy.presentation.onboarding.SignInStore
 import com.edde746.plezy.strings.T
+import com.edde746.plezy.ui.app.LocalPlezyPlatform
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.adaptive.LocalWindowSize
 import com.edde746.plezy.ui.adaptive.WidthClass
@@ -89,7 +90,7 @@ fun SignInScreen(store: SignInStore, modifier: Modifier = Modifier) {
         }
         return
     }
-    PlexPinPage(T.app.title, pin, store.plex, modifier.layoutProbe("signin", reportsFocus = false), header = { FelzyLogo(72.dp) }) {
+    PlexPinPage(LocalPlezyPlatform.current.appDisplayName, pin, store.plex, modifier.layoutProbe("signin", reportsFocus = false), header = { FelzyLogo(72.dp) }) {
         // Back from a server form: focus on the button that opened it, not on the first.
         val opened = store.opened
         PlexButtons(pin, store.plex, store.tv, focusFirst = opened == null)
@@ -108,7 +109,7 @@ internal fun FelzyWelcome(modifier: Modifier, actions: @Composable ColumnScope.(
             horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 FelzyLogo(120.dp)
-                Text(T.app.title, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+                Text(LocalPlezyPlatform.current.appDisplayName, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
             }
             Column(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp), content = actions)
         }

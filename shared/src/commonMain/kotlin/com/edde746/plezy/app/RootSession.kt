@@ -210,7 +210,7 @@ class RootSession(
         graph.earlierRelease?.let { locations ->
             try {
                 // Online, plex.tv names a legacy Plex account; offline it's named at a later start online.
-                val plexUser = if (graph.network.value.online) graph.plexUserLookup(platform.device) else null
+                val plexUser = if (graph.network.value.online) graph.plexUserLookup(platform.device, platform.appDisplayName) else null
                 earlierRelease.run(locations, plexUser) { startup.begin(StartupStep.MIGRATION) }
             } catch (e: CancellationException) {
                 throw e

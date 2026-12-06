@@ -25,8 +25,16 @@ def git(root: Path, *args: str) -> str:
 
 def validate(version: str, build: int, root: Path) -> None:
     marketing = re.search(r"(?m)^MARKETING_VERSION\s*=\s*(\S+)", (root / "version.xcconfig").read_text())[1]
-    if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*", version) or build < 1:
-        raise ValueError("Expected MARKETING_VERSION-beta.N and a positive build number")
+    if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*", version) or not 1 <= build <= 999:
+        raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
+    if int(version.rsplit(".", 1)[1]) > 209999:
+        raise ValueError("Beta round must be at most 209999")
+
+
+def beta_version_code(version: str, build: int, abi: str) -> int:
+    round_number = int(version.rsplit(".", 1)[1])
+    offset = round_number * 10000 if round_number >= 3 else 0
+    return offset + ABIS[abi] * 1000 + build
 
 
 def build_id(data: bytes) -> str:
@@ -59,7 +67,7 @@ def verify_apk(apk: Path, aar: Path, metadata: Path, version: str, build: int, a
     element = next(e for e in meta["elements"] if e["outputFile"] == apk.name)
     if meta["applicationId"] != "com.timstephens24.felzy.dev":
         raise ValueError("Beta package ID mismatch")
-    if element["versionName"] != f"{version}+build.{build}" or element["versionCode"] != ABIS[abi] * 1000 + build:
+    if element["versionName"] != f"{version}+build.{build}" or element["versionCode"] != beta_version_code(version, build, abi):
         raise ValueError("Beta version/build does not match the requested release")
     ids = {}
     with zipfile.ZipFile(apk) as app, zipfile.ZipFile(aar) as native:

@@ -87,7 +87,6 @@ import com.edde746.plezy.image.Artwork
 import com.edde746.plezy.input.InputKey
 import com.edde746.plezy.livetv.LiveTvChannel
 import com.edde746.plezy.livetv.LiveTvProgram
-import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.livetv.guide.GuideCellTone
 import com.edde746.plezy.presentation.livetv.guide.GuideColumn
 import com.edde746.plezy.presentation.livetv.guide.GuideHorizontalScroll
@@ -107,6 +106,7 @@ import com.edde746.plezy.presentation.livetv.guide.guideRowScrollOffset
 import com.edde746.plezy.presentation.livetv.guide.guideScrollToNowOffset
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.adaptive.NavigationKind
 import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.components.LoadingState
 import com.edde746.plezy.ui.components.LocalBackPress
@@ -172,7 +172,7 @@ internal fun GuideTab(
     }
     val layout = LocalWindowLayout.current
     val form = when {
-        layout.formFactor == FormFactor.TV -> GuideForm.TV
+        layout.navigation == NavigationKind.TV_SIDE -> GuideForm.TV
         layout.widthClass == WidthClass.COMPACT -> GuideForm.PHONE
         else -> GuideForm.WIDE
     }
@@ -257,8 +257,8 @@ private class GuideScrollState {
 }
 
 /**
- * The choices row for the store's time navigation: ◀ (two hours back), the day chip (the day picker) with the
- * window's start time beside it, ▶ (two hours on). They never take the platform's focus (the guide holds it): the
+ * The choices row for the store's time navigation: ◀ (30 minutes back), the day chip (the day picker) with the
+ * window's start time beside it, ▶ (30 minutes forward). They never take the platform's focus (the guide holds it): the
  * store's D-pad focus fills them.
  */
 @Composable

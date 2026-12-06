@@ -29,6 +29,7 @@ internal fun MockRequestHandleScope.jsonResponse(body: String, status: Int = 200
 
 internal fun TestScope.authWith(
     deviceName: String? = null,
+    product: String = "Felzy",
     handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
 ): Pair<PlexAuthService, FakeHttp> {
     val http = FakeHttp(this, handler = handler)
@@ -39,6 +40,7 @@ internal fun TestScope.authWith(
         platformVersion = "15.1",
         platform = "macOS",
         deviceName = deviceName,
+        product = product,
     )
     return auth to http
 }
@@ -158,7 +160,7 @@ class PlexAuthServiceTest {
         val request = http.requests.first()
         assertEquals(HttpMethod.Post, request.method)
         assertEquals("application/json", request.headers["Accept"])
-        assertEquals("Felzy Beta", request.headers["X-Plex-Product"])
+        assertEquals("Felzy", request.headers["X-Plex-Product"])
         assertEquals("test-client", request.headers["X-Plex-Client-Identifier"])
         assertEquals("macOS", request.headers["X-Plex-Platform"])
         assertEquals("Living Room", request.headers["X-Plex-Device-Name"])
@@ -168,12 +170,13 @@ class PlexAuthServiceTest {
 
     @Test
     fun `auth url carries the PIN in the fragment`() = runTest {
-        val (auth, _) = authWith { jsonResponse("{}") }
-
-        assertEquals(
-            "https://app.plex.tv/auth#?clientID=test-client&code=abcd&context%5Bdevice%5D%5Bproduct%5D=Felzy%20Beta",
-            auth.authUrl("abcd"),
-        )
+        for ((product, encoded) in listOf("Felzy" to "Felzy", "Felzy Beta" to "Felzy%20Beta")) {
+            val (auth, _) = authWith(product = product) { jsonResponse("{}") }
+            assertEquals(
+                "https://app.plex.tv/auth#?clientID=test-client&code=abcd&context%5Bdevice%5D%5Bproduct%5D=$encoded",
+                auth.authUrl("abcd"),
+            )
+        }
     }
 
     @Test
@@ -216,7 +219,7 @@ class PlexAuthServiceTest {
                 "includeProviders" to "1",
                 "includeSettings" to "1",
                 "includeSharedSettings" to "1",
-                "X-Plex-Product" to "Felzy Beta",
+                "X-Plex-Product" to "Felzy",
                 "X-Plex-Version" to "1.2.3",
                 "X-Plex-Client-Identifier" to "test-client",
                 "X-Plex-Platform" to "macOS",
