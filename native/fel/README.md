@@ -1,8 +1,7 @@
-# Native Android FEL dependency
+# Android playback dependency
 
-Felzy's ARMv7 FEL build uses patched FFmpeg/mpv and an optional libdvfelplay
-companion. Other devices keep the normal playback path. Source attribution and
-interface pins are recorded in
+This document describes how to rebuild the Android playback dependency from
+source. Source attribution and interface revisions are recorded in
 [PROVENANCE.md](../../android/mpv/src/main/cpp/PROVENANCE.md).
 
 ## Rebuilding from source
@@ -44,8 +43,8 @@ and generated binaries are not source materials.
 
 ARMv7 uses the patched native sources. ARM64 and x86-64 use the unchanged,
 checksum-pinned upstream libraries; `Felzy-native-base-source-<version>.tar.gz`
-contains their sources before the ARMv7 FEL patches. The source manifest records
-which source set belongs to each ABI. These 64-bit builds do not enable native FEL.
+contains their unmodified sources. The source manifest records which source set
+belongs to each ABI.
 
 To rebuild from those archives, extract them beside one another as `felzy/` and
 `native-build/`, install the pinned toolchain as above, and run `build-aar.sh`.
