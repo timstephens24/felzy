@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.CircularProgressIndicator
 import com.edde746.plezy.model.FormFactor
-import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.onboarding.FelzyLogo
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,7 +68,7 @@ fun PlezyRoot(
         when (val shown = screen) {
             RootScreen.Starting -> {
                 val startup by root.startup.state.collectAsState()
-                StartingScreen(startup.status, transparent = loading)
+                StartingScreen(startup.status, transparent = loading, appDisplayName = platform.appDisplayName)
             }
             is RootScreen.Failed -> StartupFailureScreen(shown.record, root::retry, onResetData)
             is RootScreen.Main -> key(shown.app) { AppContent(shown.app) }
@@ -102,7 +101,7 @@ private val LoaderSize = 56.dp
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun StartingScreen(status: String?, transparent: Boolean = false) {
+fun StartingScreen(status: String?, transparent: Boolean = false, appDisplayName: String = "Felzy") {
     val background = if (transparent) Color.Transparent else MaterialTheme.colorScheme.background
     if (LocalWindowLayout.current.formFactor == FormFactor.TV) {
         val pulse by rememberInfiniteTransition(label = "startup").animateFloat(
@@ -114,7 +113,7 @@ fun StartingScreen(status: String?, transparent: Boolean = false) {
                 FelzyLogo(120.dp)
             }
             Column(Modifier.offset(y = 140.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(T.app.title, style = MaterialTheme.typography.headlineMedium)
+                Text(appDisplayName, style = MaterialTheme.typography.headlineMedium)
                 CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
                 Box(Modifier.height(40.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                     if (status != null) Text(status, Modifier.layoutProbe("startup.status"), textAlign = TextAlign.Center,

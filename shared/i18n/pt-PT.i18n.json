@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "Felzy Beta",
-    "name": "Felzy Beta",
+    "title": "Felzy",
+    "name": "Felzy",
     "checkForUpdates": "Procurar atualizações…",
     "launchFailed": "O Felzy não conseguiu iniciar.",
     "startup": {

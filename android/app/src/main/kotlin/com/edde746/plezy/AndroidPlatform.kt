@@ -95,6 +95,9 @@ import kotlin.concurrent.thread
  */
 internal class AndroidPlatform(context: Context, override val downloads: AndroidDownloads) : PlezyPlatform {
     private val context: Context = context.applicationContext
+    override val appDisplayName: String by lazy {
+        this.context.applicationInfo.loadLabel(this.context.packageManager).toString()
+    }
 
     /** The activity showing the app, while one does. */
     var activity: Activity? = null

@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.edde746.plezy.model.FormFactor
-import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
 import com.edde746.plezy.ui.app.LaunchFocusTest.TestPlatform
 import com.edde746.plezy.ui.app.LocalPlezyPlatform
@@ -51,9 +50,9 @@ class FelzyWelcomeTest {
                 }
             }
         }
-        onNodeWithText(T.app.title).assertIsDisplayed()
+        onNodeWithText(platform.appDisplayName).assertIsDisplayed()
         onNodeWithText("Plex").assertIsFocused()
-        assertTrue(onNodeWithText(T.app.title).getBoundsInRoot().right < onNodeWithText("Plex").getBoundsInRoot().left)
+        assertTrue(onNodeWithText(platform.appDisplayName).getBoundsInRoot().right < onNodeWithText("Plex").getBoundsInRoot().left)
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         onNodeWithText("Jellyfin").assertIsFocused()
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }

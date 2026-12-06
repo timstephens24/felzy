@@ -41,10 +41,10 @@ enum class NavigationKind {
     /** A bar along the bottom (compact windows: phones held upright). */
     BAR,
 
-    /** An 80 dp rail along the start edge (tablets in either orientation, phones held sideways, desktop). */
+    /** An 80 dp rail along the start edge on desktop. */
     RAIL,
 
-    /** The TV's column: 72 dp of icons that widens to 248 dp over the screen while it has focus. */
+    /** A 72 dp icon column that expands on remote focus or by touch. */
     TV_SIDE,
 }
 
@@ -54,11 +54,12 @@ enum class NavigationKind {
  */
 @Immutable
 data class WindowLayout(val formFactor: FormFactor, val widthClass: WidthClass) {
-    /** The TV's column on TV; otherwise the window decides: a bar under 600 dp, a rail from there. */
+    /** The expandable column on TV and wider handheld windows; a bottom bar in narrow windows. */
     val navigation: NavigationKind
         get() = when {
             formFactor == FormFactor.TV -> NavigationKind.TV_SIDE
             widthClass == WidthClass.COMPACT -> NavigationKind.BAR
+            formFactor == FormFactor.HANDHELD -> NavigationKind.TV_SIDE
             else -> NavigationKind.RAIL
         }
 }

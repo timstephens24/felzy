@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "Felzy Beta",
-    "name": "Felzy Beta",
+    "title": "Felzy",
+    "name": "Felzy",
     "checkForUpdates": "업데이트 확인…",
     "launchFailed": "Felzy를 시작할 수 없습니다.",
     "startup": {

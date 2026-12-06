@@ -108,6 +108,7 @@ class AppServers internal constructor(
     private val scope = graph.scope.childScope()
     private val data = graph.data
     private val device = platform.device
+    private val appDisplayName = platform.appDisplayName
     private val formFactor = platform.formFactor
     private var closed = false
 
@@ -137,6 +138,7 @@ class AppServers internal constructor(
     private val plexEnvironment = PlexClientEnvironment(
         transcodeVideoCodecIds = { videoCodecSupport(videoCapabilities, refusedVideoCodecs.value).transcodeCodecs },
         isVideoCodecRefused = { codec -> isRefusedVideoCodec(codec, refusedVideoCodecs.value) },
+        hardwareHevcMain10 = { videoCapabilities.hardwareHevcMain10 },
         directPlayCoveredQuality = { directPlayCoveredQuality.value },
         onWatchedThresholdChanged = thresholds::record,
         specialsOrdering = { specialsOrdering.value },
@@ -333,12 +335,12 @@ class AppServers internal constructor(
             }
         }
         scope.launch {
-            EarlierReleaseImport(data, graph.secrets).nameImportedPlexAccount(connections, graph.network, graph.plexUserLookup(device))
+            EarlierReleaseImport(data, graph.secrets).nameImportedPlexAccount(connections, graph.network, graph.plexUserLookup(device, appDisplayName))
         }
     }
 
     /** plex.tv sign-in and Home users, as this device with its current client identifier. */
-    private suspend fun plexAuth(): PlexAuthService = graph.plexAuthService(device, currentClientIdentifier())
+    private suspend fun plexAuth(): PlexAuthService = graph.plexAuthService(device, currentClientIdentifier(), appDisplayName)
 
     /** Jellyfin or Emby sign-in, as this device with its current client identifier. */
     private suspend fun jellyfinAuth(dialect: MediaBrowserDialect): JellyfinAuthService =
@@ -364,6 +366,7 @@ class AppServers internal constructor(
         scope = scope,
         environment = environment,
         appVersion = graph.appVersion,
+        product = appDisplayName,
         platform = device.platform,
         device = device.plexDevice,
         deviceName = device.plexDeviceName,
@@ -461,7 +464,8 @@ internal fun plexLanguageCode(tag: String): String {
 }
 
 /** plex.tv's sign-in and account service, as this [device] with [clientIdentifier]. */
-internal fun AppGraph.plexAuthService(device: DeviceIdentity, clientIdentifier: String): PlexAuthService = PlexAuthService(
+private fun AppGraph.plexAuthService(device: DeviceIdentity, clientIdentifier: String, product: String): PlexAuthService = PlexAuthService(
+    product = product,
     http = http,
     clientIdentifier = clientIdentifier,
     appVersion = appVersion,
@@ -471,5 +475,5 @@ internal fun AppGraph.plexAuthService(device: DeviceIdentity, clientIdentifier: 
 )
 
 /** plex.tv's `/user` for a token, asked as this [device] with the given client identifier. */
-internal fun AppGraph.plexUserLookup(device: DeviceIdentity): PlexUserLookup =
-    { token, clientIdentifier -> plexAuthService(device, clientIdentifier).getUserInfo(token) }
+internal fun AppGraph.plexUserLookup(device: DeviceIdentity, product: String): PlexUserLookup =
+    { token, clientIdentifier -> plexAuthService(device, clientIdentifier, product).getUserInfo(token) }

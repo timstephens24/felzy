@@ -27,6 +27,7 @@ class PlexPlatformConnector(
     private val deviceName: String?,
     private val languageCode: () -> String?,
     private val refreshServers: suspend (accountId: String) -> Unit,
+    private val product: String = PLEX_PRODUCT,
 ) : PlexConnector {
     /** The first endpoint carries what its probe read from the root; later, better ones carry nothing. */
     override fun raceEndpoints(server: PlexServerEntry, preferredUrl: String?, clientIdentifier: String?): Flow<RacedEndpoint> = flow {
@@ -37,6 +38,7 @@ class PlexPlatformConnector(
             preferredUri = preferredUrl,
             clientIdentifier = clientIdentifier,
             deviceName = deviceName,
+            product = product,
             onFirstSuccess = { root = it },
         ).collect { connection ->
             emit(if (first) RacedEndpoint(connection.uri, root?.transcoderVideo, root?.allowMediaDeletion) else RacedEndpoint(connection.uri))
@@ -60,6 +62,7 @@ class PlexPlatformConnector(
             platform = platform,
             device = device,
             deviceName = deviceName,
+            product = product,
             machineIdentifier = server.serverId.value,
             languageCode = languageCode(),
         ),

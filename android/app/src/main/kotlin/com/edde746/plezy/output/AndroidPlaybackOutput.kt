@@ -122,12 +122,11 @@ internal class AndroidPlaybackOutput(
         hdrShown = plan.hdr
         passthrough = plan.audioPassthrough
         if (passthrough && !routeWatched) {
-            // Registering reports the current devices at once, which applies the passthrough.
             audio.registerAudioDeviceCallback(route, handler)
             routeWatched = true
-        } else {
-            applyPassthrough()
         }
+        // Seed the codecs before opening the file. The initial device callback runs asynchronously.
+        applyPassthrough()
         val target = plan.mode
         if (target == null) {
             requestMode(0)
@@ -151,6 +150,8 @@ internal class AndroidPlaybackOutput(
             Log.i(TAG, "Switching the display to mode ${target.id} (${target.width}x${target.height} at ${target.refreshRate} Hz) for ${plan.frameRate} fps")
             val switched = ModeSwitch.await(shown, target, start?.id ?: NO_MODE, plan.frameRate ?: 0.0, plan.switchDelaySeconds * 1_000L)
             Log.i(TAG, "Display switch ${if (switched) "done" else "not taken by the display"}: mode ${shown.value?.id}")
+            // HDMI can renegotiate its audio formats without adding or removing an Android audio device.
+            if (passthrough) applyPassthrough()
             if (switched) engine.refreshDecoder()
         } finally {
             suppress(plan.switchDelaySeconds)

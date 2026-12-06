@@ -112,10 +112,14 @@ index efee9d7..f2551fc 100644
 +
  #endif /* AVCODEC_MEDIACODEC_H */
 diff --git a/libavcodec/mediacodecdec.c b/libavcodec/mediacodecdec.c
-index 3aa61a9..2483141 100644
+index 3aa61a9..625b217 100644
 --- a/libavcodec/mediacodecdec.c
 +++ b/libavcodec/mediacodecdec.c
-@@ -49,6 +49,7 @@
+@@ -46,9 +46,11 @@
+ #include "hwconfig.h"
+ #include "internal.h"
+ #include "jni.h"
++#include "mediacodec.h"
  #include "mediacodec_shed.h"
  #include "mediacodec_wrapper.h"
  #include "mediacodecdec_common.h"
@@ -123,16 +127,17 @@ index 3aa61a9..2483141 100644
  
  typedef struct MediaCodecH264DecContext {
  
-@@ -69,6 +70,8 @@ typedef struct MediaCodecH264DecContext {
+@@ -69,6 +71,9 @@ typedef struct MediaCodecH264DecContext {
      int priority;
      int dolby_vision;
      int dv_p7_mode;
 +    int dv_native_fel;
++    int p7_checked_first_packet;
 +    FelzyFel *fel;
      int dv_filter; // DV_FILTER_*
      // Native DV decoders on MediaTek-class chipsets wedge when they also
      // receive HDR10+ SEI (xbmc#24584, androidx/media#3085).
-@@ -105,12 +108,23 @@ typedef struct MediaCodecH264DecContext {
+@@ -105,12 +110,23 @@ typedef struct MediaCodecH264DecContext {
  #define DV_P7_CONVERT 2
  #define DV_P7_STRIP   3
  
@@ -156,17 +161,49 @@ index 3aa61a9..2483141 100644
  
      av_packet_unref(&s->buffered_pkt);
      av_buffer_unref(&s->dv_out);
-@@ -462,6 +476,9 @@ static void dolby_vision_override(AVCodecContext *avctx, FFAMediaFormat *format,
+@@ -428,7 +444,7 @@ static char *dv_probe_profile(AVCodecContext *avctx, const char *mime, int profi
+ 
+ static void dolby_vision_override(AVCodecContext *avctx, FFAMediaFormat *format,
+                                   const char **mime, int *profile_override,
+-                                  char **codec_name)
++                                  char **codec_name, int native_mel)
+ {
+     static const char dv_mime[] = "video/dolby-vision";
+     MediaCodecH264DecContext *s = avctx->priv_data;
+@@ -462,6 +478,10 @@ static void dolby_vision_override(AVCodecContext *avctx, FFAMediaFormat *format,
          profile = 1 << cfg->dv_profile;
      } else if (cfg->dv_profile == 7) {
          int mode = s->dv_p7_mode;
-+        /* Use the P8-capable BL decoder for FEL and MEL compatibility. */
++        /* Preserve the FEL decoder and its fallback unless the first packet
++         * proved this is MEL and a native Profile 7 decoder is available. */
 +        if (s->dv_native_fel && mode == DV_P7_AUTO)
-+            mode = DV_P7_CONVERT;
++            mode = native_mel ? DV_P7_NATIVE : DV_P7_CONVERT;
  
          if (!s->dolby_vision)
              mode = DV_P7_STRIP;
-@@ -1057,6 +1074,15 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
+@@ -846,7 +866,7 @@ static int media3_rate_resolve(AVCodecContext *avctx, int option,
+     return 0;
+ }
+ 
+-static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
++static int mediacodec_open(AVCodecContext *avctx, int native_mel)
+ {
+     int ret;
+     int sdk_int;
+@@ -909,7 +929,11 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
+             goto done;
+         if (s->dolby_vision || s->dv_p7_mode == DV_P7_STRIP)
+             dolby_vision_override(avctx, format, &codec_mime, &profile_override,
+-                                  &codec_name);
++                                  &codec_name, native_mel);
++        if (native_mel && profile_override != (1 << 7)) {
++            ret = AVERROR(ENOSYS);
++            goto done;
++        }
+         break;
+ #endif
+ #if CONFIG_MPEG2_MEDIACODEC_DECODER
+@@ -1057,6 +1081,15 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
             "MediaCodec started successfully: codec = %s, ret = %d\n",
             s->ctx->codec_name, ret);
  
@@ -182,9 +219,94 @@ index 3aa61a9..2483141 100644
      sdk_int = ff_Build_SDK_INT(avctx);
      /* ff_Build_SDK_INT can fail when target API < 24 and JVM isn't available.
       * If we don't check sdk_int > 0, the workaround might be enabled by
-@@ -1167,12 +1193,23 @@ static int mediacodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+@@ -1084,12 +1117,78 @@ done:
+     return ret;
+ }
+ 
++static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
++{
++    return mediacodec_open(avctx, 0);
++}
++
++#if CONFIG_HEVC_MEDIACODEC_DECODER
++static int maybe_open_native_mel(AVCodecContext *avctx, MediaCodecH264DecContext *s)
++{
++    struct dvfp_rpu_info info = {0};
++    char *decoder;
++    AVPacket first = {0};
++    void (*wakeup)(void *);
++    void *wakeup_opaque;
++    int ret;
++
++    if (s->p7_checked_first_packet || !s->fel)
++        return 0;
++    s->p7_checked_first_packet = 1;
++
++    /* Only replace the decoder before any access unit has been sent. Ambiguous
++     * input keeps the existing path and its normal FEL probe. */
++    if (s->fel->probe(s->buffered_pkt.data, s->buffered_pkt.size, &info) < 0 ||
++        !info.has_rpu || info.profile != 7 || info.el_type != DVFP_EL_MEL)
++        return 0;
++
++    decoder = dv_probe_profile(avctx, "video/dolby-vision", 1 << 7);
++    if (!decoder)
++        return 0;
++    av_free(decoder);
++
++    ff_mutex_lock(&s->ctx->async_lock);
++    wakeup = s->ctx->wakeup;
++    wakeup_opaque = s->ctx->wakeup_opaque;
++    ff_mutex_unlock(&s->ctx->async_lock);
++    if (wakeup)
++        av_mediacodec_set_wakeup_callback(avctx, NULL, NULL);
++
++    av_packet_move_ref(&first, &s->buffered_pkt);
++    mediacodec_decode_close(avctx);
++    s->dv_filter = DV_FILTER_NONE;
++    s->dv_strip_hdr10plus = 0;
++    ret = mediacodec_open(avctx, 1);
++    if (ret < 0) {
++        av_log(avctx, AV_LOG_INFO,
++               "[felzy-fel] Native MEL decoder could not open; restoring P8.1 conversion\n");
++        s->dv_filter = DV_FILTER_NONE;
++        s->dv_strip_hdr10plus = 0;
++        ret = mediacodec_open(avctx, 0);
++    } else {
++        av_log(avctx, AV_LOG_INFO, "[felzy-fel] Native Profile 7 MEL decoder opened\n");
++    }
++    if (ret < 0) {
++        av_packet_unref(&first);
++        return ret;
++    }
++
++    if (wakeup)
++        av_mediacodec_set_wakeup_callback(avctx, wakeup, wakeup_opaque);
++    av_packet_move_ref(&s->buffered_pkt, &first);
++    return 0;
++}
++#endif
++
+ static int mediacodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+ {
+     MediaCodecH264DecContext *s = avctx->priv_data;
+     int ret;
+     ssize_t index;
+ 
++    if (!s->ctx)
++        return AVERROR_EXTERNAL;
++
+     /* In delay_flush mode, wait until the user has released or rendered
+        all retained frames. */
+     if (s->delay_flush && ff_mediacodec_dec_is_flushing(avctx, s->ctx)) {
+@@ -1166,13 +1265,29 @@ static int mediacodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+         /* fetch new packet or eof */
          ret = ff_decode_get_packet(avctx, &s->buffered_pkt);
  #if CONFIG_HEVC_MEDIACODEC_DECODER
++        if (ret >= 0) {
++            ret = maybe_open_native_mel(avctx, s);
++            if (ret < 0)
++                return ret;
++        }
          if (ret >= 0 && (s->dv_filter != DV_FILTER_NONE || s->dv_strip_hdr10plus)) {
 +            int saved_filter = s->dv_filter;
 +            int native = s->fel ? felzy_fel_packet(avctx, s->fel, &s->buffered_pkt) : 0;
@@ -206,7 +328,7 @@ index 3aa61a9..2483141 100644
                  /* A filtered access unit is not decoder EOS. Release its
                   * buffer, side data and opaque_ref before fetching again. */
                  av_packet_unref(&s->buffered_pkt);
-@@ -1180,7 +1217,7 @@ static int mediacodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+@@ -1180,7 +1295,7 @@ static int mediacodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
              }
          }
  #endif
@@ -215,7 +337,17 @@ index 3aa61a9..2483141 100644
              // Frame dropping the hardware way: the caller asked for
              // AVDISCARD_NONREF or stricter, so the shown frame no later
              // frame references is taken out before it costs decode time.
-@@ -1319,6 +1356,8 @@ static const AVOption ff_mediacodec_vdec_options[] = {
+@@ -1272,7 +1387,8 @@ static void mediacodec_decode_flush(AVCodecContext *avctx)
+     if (s->shed_inited)
+         ff_mediacodec_shed_flush(&s->shed);
+ 
+-    ff_mediacodec_dec_flush(avctx, s->ctx);
++    if (s->ctx)
++        ff_mediacodec_dec_flush(avctx, s->ctx);
+ }
+ 
+ static const AVCodecHWConfigInternal *const mediacodec_hw_configs[] = {
+@@ -1319,6 +1435,8 @@ static const AVOption ff_mediacodec_vdec_options[] = {
              OFFSET(media3_rate), AV_OPT_TYPE_BOOL, {.i64 = -1}, -1, 1, VD },
      { "dolby_vision", "Prefer a Dolby Vision decoder for single-layer DV streams",
                        OFFSET(dolby_vision), AV_OPT_TYPE_BOOL, {.i64 = 1}, 0, 1, VD },

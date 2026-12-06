@@ -2,6 +2,7 @@ package com.edde746.plezy.output
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
@@ -66,6 +67,19 @@ internal object DeviceOutput {
             hdr = hdrTypes.isNotEmpty(),
             dolbyVision = Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes,
             hardwareCodecs = HARDWARE_TYPES.filterKeys { it in types }.values.toSet(),
+            hardwareHevcMain10 = hardware.any { info ->
+                val mime = MediaFormat.MIMETYPE_VIDEO_HEVC
+                info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
+                    runCatching {
+                        info.getCapabilitiesForType(mime).profileLevels.any {
+                            it.profile in setOf(
+                                CodecProfileLevel.HEVCProfileMain10,
+                                CodecProfileLevel.HEVCProfileMain10HDR10,
+                                CodecProfileLevel.HEVCProfileMain10HDR10Plus,
+                            )
+                        }
+                    }.getOrDefault(false)
+            },
         )
     }
 

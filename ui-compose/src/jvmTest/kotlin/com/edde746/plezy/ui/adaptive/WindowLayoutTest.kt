@@ -11,7 +11,7 @@ class WindowLayoutTest {
     fun aTvAlwaysGetsItsColumnAndOtherWindowsABarOnlyWhenCompact() {
         for (width in WidthClass.entries) assertEquals(NavigationKind.TV_SIDE, WindowLayout(FormFactor.TV, width).navigation)
         assertEquals(NavigationKind.BAR, WindowLayout(FormFactor.HANDHELD, WidthClass.of(412.dp)).navigation)
-        assertEquals(NavigationKind.RAIL, WindowLayout(FormFactor.HANDHELD, WidthClass.of(600.dp)).navigation)
+        assertEquals(NavigationKind.TV_SIDE, WindowLayout(FormFactor.HANDHELD, WidthClass.of(600.dp)).navigation)
         assertEquals(NavigationKind.RAIL, WindowLayout(FormFactor.DESKTOP, WidthClass.of(1280.dp)).navigation)
         assertEquals(NavigationKind.BAR, WindowLayout(FormFactor.DESKTOP, WidthClass.of(599.dp)).navigation)
     }

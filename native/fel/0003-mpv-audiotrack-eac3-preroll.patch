@@ -1,0 +1,281 @@
+diff --git a/audio/out/ao.c b/audio/out/ao.c
+index 896dd6a..9e6432c 100644
+--- a/audio/out/ao.c
++++ b/audio/out/ao.c
+@@ -446,6 +446,12 @@ void ao_get_format(struct ao *ao,
+     *channels = ao->channels;
+ }
+ 
++double ao_startup_preroll(struct ao *ao, int channels)
++{
++    return ao && ao->driver->startup_preroll
++        ? ao->driver->startup_preroll(ao, channels) : 0;
++}
++
+ const char *ao_get_name(struct ao *ao)
+ {
+     return ao->driver->name;
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+index fb697a5..5e52e2f 100644
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -95,6 +95,7 @@ void ao_uninit(struct ao *ao);
+ void ao_get_format(struct ao *ao,
+                    int *samplerate, int *format, struct mp_chmap *channels);
+ const char *ao_get_name(struct ao *ao);
++double ao_startup_preroll(struct ao *ao, int channels);
+ const char *ao_get_description(struct ao *ao);
+ bool ao_untimed(struct ao *ao);
+ int ao_control(struct ao *ao, enum aocontrol cmd, void *arg);
+diff --git a/audio/out/ao_audiotrack.c b/audio/out/ao_audiotrack.c
+index 7b90a20..1a433b1 100644
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -238,6 +238,7 @@ struct priv {
+ 
+     // Stream silence on a passthrough track (AudioTrack_keepAlive).
+     bool ka_enabled;
++    int64_t startup_preroll_until; // protected by lock, zero outside startup
+     bool ka_pad_silence;        // --audio-stream-silence on a PCM track: the
+                                 // core pads with silence, the track never runs dry
+     const uint8_t *ka_unit_20;  // raw: the silent 2.0 frame
+@@ -2955,7 +2956,11 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
+     struct priv *p = ao->priv;
+     p->ka_enabled = false;
+     p->ka_pad_silence = ao->stream_silence && !af_fmt_is_spdif(ao->format);
+-    if (!ao->stream_silence || !af_fmt_is_spdif(ao->format))
++    // Load matching raw silence even with pause/seek keep-alive disabled.
++    const bool can_preroll = p->raw_passthrough &&
++        (ao->format == AF_FORMAT_S_AC3 || ao->format == AF_FORMAT_S_EAC3 ||
++         ao->format == AF_FORMAT_S_DTS);
++    if ((!ao->stream_silence && !can_preroll) || !af_fmt_is_spdif(ao->format))
+         return;
+     const int burst = ka_default_burst(ao->format);
+     if (!burst) {
+@@ -3003,7 +3008,9 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
+     } else {
+         p->ka_unit_frames = burst / ao->sstride;
+     }
+-    p->ka_enabled = true;
++    p->ka_enabled = ao->stream_silence;
++    if (!p->ka_enabled)
++        return;
+     p->ka_head_moved_ns = mp_time_ns();
+     p->chunksize = burst;
+     MP_VERBOSE(ao, "stream silence: %s on the %s track; %d byte reads; "
+@@ -3113,6 +3120,24 @@ static int AudioTrack_writeSilence(struct ao *ao)
+             bytes = p->iec_burst - p->iec_pos;
+         bytes = MPMIN(bytes, p->chunksize) / ao->sstride * ao->sstride;
++        // Before the first media burst, warm the HDMI carrier on the same
++        // AudioTrack. IEC 61937 data type 3 signals a pause, not media data.
++        const bool startup = p->startup_preroll_until != 0;
++        const int period = (ao->format == AF_FORMAT_S_TRUEHD ? 4 : 3) *
++                           ao->sstride;
++        if (startup) {
++            bytes = MPMIN(bytes, ao->sstride * p->samplerate / 50);
++            bytes = bytes / period * period;
++        }
+         memset(p->chunk, 0, bytes);
++        if (startup) {
++            for (int offset = 0; offset < bytes; offset += period) {
++                jshort *burst = (jshort *)((uint8_t *)p->chunk + offset);
++                burst[0] = 0xf872;
++                burst[1] = 0x4e1f;
++                burst[2] = 3;
++                burst[3] = 32;
++            }
++        }
+         (*env)->SetShortArrayRegion(env, p->shortarray, 0, bytes / 2, p->chunk);
+         if (MP_JNI_EXCEPTION_LOG(ao) < 0)
+             return -1;
+@@ -3181,10 +3206,12 @@ static int AudioTrack_keepAlive(struct ao *ao, double delay)
+     // Until the head has stood still for KA_HEAD_STILL_NS, or 0 once it has.
+     const int64_t still_in = KA_HEAD_STILL_NS - (now - p->ka_head_moved_ns);
+     const bool head_still = still_in <= 0;
+-    if (!head_still && delay * 1e9 >= KA_AHEAD_NS) {
++    const int64_t ahead_ns = p->startup_preroll_until && !p->raw_passthrough
++        ? MP_TIME_MS_TO_NS(40) : KA_AHEAD_NS;
++    if (!head_still && delay * 1e9 >= ahead_ns) {
+         // Sleep half the way to the queue draining to KA_AHEAD_NS, or to
+         // the head counting as still, whichever comes first: the queue is
+         // judged from the smoothed head, which can lag the real one, and
+         // a wait of the whole way would be a bet on that estimate.
+-        const int64_t drained_in = (int64_t)(delay * 1e9) - KA_AHEAD_NS;
++        const int64_t drained_in = (int64_t)(delay * 1e9) - ahead_ns;
+         mp_cond_timedwait(&p->wakeup, &p->lock,
+@@ -3544,6 +3571,42 @@ static void AudioTrack_kaStep(struct ao *ao, const char *step, int64_t since)
+                 (int)(took / 1000000));
+ }
+ 
++static double AudioTrack_startupPreroll(struct ao *ao, int channels)
++{
++    struct priv *p = ao->priv;
++    const bool raw_silence = p->raw_passthrough && p->samplerate == 48000 &&
++        p->ka_unit_20 && p->ka_unit_51 && (channels == 2 || channels == 6);
++    const bool lossless_carrier = !p->raw_passthrough &&
++        p->format == AudioFormat.ENCODING_IEC61937 &&
++        (ao->format == AF_FORMAT_S_TRUEHD || ao->format == AF_FORMAT_S_DTSHD);
++
++    bool accepted = false;
++    mp_mutex_lock(&p->lock);
++    if (channels > 0 && (raw_silence || lossless_carrier) &&
++        p->audiotrack && !atomic_load(&p->failed))
++    {
++        p->ka_unit_stereo = channels == 2;
++        p->startup_preroll_until = mp_time_ns() + MP_TIME_MS_TO_NS(4500);
++        atomic_store(&p->write_progress_ns, mp_time_ns());
++        atomic_store(&p->play_requested, true);
++        atomic_store(&p->play_deferred, true);
++        if (raw_silence) {
++            MP_INFO(ao, "Priming %s with silent %d-channel frames\n",
++                    af_fmt_to_str(ao->format), channels);
++        } else {
++            MP_INFO(ao, "Priming %s IEC61937 carrier with pause bursts\n",
++                    af_fmt_to_str(ao->format));
++        }
++        accepted = true;
++    } else if (!channels && p->startup_preroll_until) {
++        p->startup_preroll_until = 0;
++        AudioTrack_keepAliveAudio(ao);
++    }
++    mp_cond_signal(&p->wakeup);
++    mp_mutex_unlock(&p->lock);
++    return accepted ? 2.0 : 0;
++}
++
+ static MP_THREAD_VOID ao_thread(void *arg)
+ {
+     struct ao *ao = arg;
+@@ -3634,6 +3697,38 @@ static MP_THREAD_VOID ao_thread(void *arg)
+         // once the first read that brings audio has been written to it.
+         const bool deferred = p->audiotrack && state != AudioTrack.PLAYSTATE_PLAYING &&
+                               atomic_load(&p->play_deferred);
++        if (p->startup_preroll_until) {
++            if (mp_time_ns() >= p->startup_preroll_until) {
++                p->startup_preroll_until = 0;
++                AudioTrack_keepAliveStop(ao, "startup preroll expired");
++                continue;
++            }
++            if (state == AudioTrack.PLAYSTATE_PLAYING || deferred) {
++                const uint64_t generation = p->write_generation;
++                int64_t ts = mp_time_ns();
++                double delay = deferred ? 0 : AudioTrack_getLatency(ao, &ts);
++                if (p->last_head_raw != p->ka_head_seen || !p->ka_head_moved_ns) {
++                    p->ka_head_seen = p->last_head_raw;
++                    p->ka_head_moved_ns = mp_time_ns();
++                }
++                int ret = AudioTrack_keepAlive(ao, delay);
++                if (generation != p->write_generation)
++                    continue;
++                if (ret > 0) {
++                    p->written_frames += ret / ao->sstride;
++                    atomic_store(&p->write_progress_ns, mp_time_ns());
++                    atomic_store(&p->write_outstanding, false);
++                    if (deferred && p->startup_preroll_until)
++                        AudioTrack_deferredPlay(ao);
++                } else if (ret < 0) {
++                    p->startup_preroll_until = 0;
++                    AudioTrack_keepAliveStop(ao, "startup silence write failed");
++                } else if (deferred) {
++                    mp_cond_timedwait(&p->wakeup, &p->lock, KA_POLL_NS);
++                }
++                continue;
++            }
++        }
+         if (state == AudioTrack.PLAYSTATE_PLAYING || deferred) {
+             const int64_t t_poll = mp_time_ns();
+             // Whole bursts once the stream's burst is known: AudioTrack_keepAlive.
+@@ -4375,6 +4470,7 @@ static void stop(struct ao *ao)
+ 
+     // Interrupt first, then reset without waiting for a late write to return.
+     mp_mutex_lock(&p->lock);
++    p->startup_preroll_until = 0;
+     AudioTrack_resetClock(p);
+     // flush() may not reset the position counters on this HAL; each source
+     // anchors itself on its first read of the new epoch.
+@@ -4538,6 +4634,7 @@ const struct ao_driver audio_out_audiotrack = {
+     .uninit    = uninit,
+     .reset     = stop,
+     .start     = start,
++    .startup_preroll = AudioTrack_startupPreroll,
+     .set_pause = set_pause,
+     .priv_size = sizeof(struct priv),
+     .priv_defaults = &(const OPT_BASE_STRUCT) {
+diff --git a/audio/out/internal.h b/audio/out/internal.h
+index 85fa777..4be0e8f 100644
+--- a/audio/out/internal.h
++++ b/audio/out/internal.h
+@@ -163,6 +163,8 @@ struct ao_driver {
+     //             (including underruns or device removal)
+     //             must set mp_pcm_state.playing; unset on error/underrun/end
+     void (*start)(struct ao *ao);
++    // Start silent preroll for the source layout. Zero ends preroll.
++    double (*startup_preroll)(struct ao *ao, int channels);
+     // push based: queue new data. This won't try to write more data than the
+     // reported free space (samples <= mp_pcm_state.free_samples).
+     // This must NOT start playback. start() does that, and write() may be
+diff --git a/player/audio.c b/player/audio.c
+index ee8a083..3fedd4a 100644
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -491,6 +491,16 @@ static int reinit_audio_filters_and_output(struct MPContext *mpctx)
+     MP_VERBOSE(mpctx, "AO: Description: %s\n", ao_get_description(mpctx->ao));
+     update_window_title(mpctx, true);
+ 
++    ao_c->ao_startup_preroll_until = 0;
++    if (!mpctx->restart_complete && has_video_track(mpctx) &&
++        af_fmt_is_spdif(ao_format) && track->stream &&
++        track->stream->codec)
++    {
++        double preroll = ao_startup_preroll(mpctx->ao, track->stream->codec->channels.num);
++        if (preroll > 0)
++            ao_c->ao_startup_preroll_until = mp_time_sec() + preroll;
++    }
++
+     ao_c->ao_resume_time =
+         opts->audio_wait_open > 0 ? mp_time_sec() + opts->audio_wait_open : 0;
+ 
+@@ -858,6 +868,10 @@ void audio_start_ao(struct MPContext *mpctx)
+         return;
+     }
+ 
++    if (ao_c->ao_startup_preroll_until > 0) {
++        ao_startup_preroll(ao_c->ao, 0);
++        ao_c->ao_startup_preroll_until = 0;
++    }
+     MP_VERBOSE(mpctx, "starting audio playback\n");
+     ao_c->delaying_audio_start = false;
+     ao_start(ao_c->ao);
+diff --git a/player/core.h b/player/core.h
+index 887d37e..9f321e8 100644
+--- a/player/core.h
++++ b/player/core.h
+@@ -194,6 +194,7 @@ struct ao_chain {
+     struct mp_filter *queue_filter;
+     struct mp_filter *ao_filter;
+     double ao_resume_time;
++    double ao_startup_preroll_until;
+ 
+     bool out_eof;
+     double last_out_pts;
+diff --git a/player/playloop.c b/player/playloop.c
+index fa4bf44..e8c1b1e 100644
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -1166,6 +1166,16 @@ static void handle_playback_restart(struct MPContext *mpctx)
+ 
+     handle_update_cache(mpctx);
+ 
++    if (mpctx->audio_status == STATUS_READY && mpctx->ao_chain &&
++        mpctx->ao_chain->ao_startup_preroll_until > 0)
++    {
++        double remaining = mpctx->ao_chain->ao_startup_preroll_until - mp_time_sec();
++        if (remaining > 0) {
++            mp_set_timeout(mpctx, remaining);
++            return;
++        }
++    }
++
+     if (mpctx->video_status == STATUS_READY) {
+         mpctx->video_status = STATUS_PLAYING;
+         get_relative_time(mpctx);

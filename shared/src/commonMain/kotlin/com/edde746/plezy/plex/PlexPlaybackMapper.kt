@@ -29,6 +29,7 @@ data class PlexVideoPlaybackData(
     val availableVersions: List<MediaVersion>,
     val selectedMediaIndex: Int = 0,
     val selectedPartIndex: Int = 0,
+    val selectedVideoRequiresMain10: Boolean = false,
 ) {
     val hasValidVideoUrl: Boolean get() = !videoUrl.isNullOrEmpty()
 }
@@ -57,7 +58,13 @@ fun parsePlexVideoPlaybackDataFromJson(
         onVersionFallback = onVersionFallback,
         position = position,
     ) ?: return empty
-    val partKey = selection.media[selection.mediaIndex]["Part"].objectList().getOrNull(selection.partIndex)?.get("key").scalarString()
+    val media = selection.media[selection.mediaIndex]
+    val part = media["Part"].objectList().getOrNull(selection.partIndex)
+    val partKey = part?.get("key").scalarString()
+    val video = part?.get("Stream").objectList().firstOrNull { it["streamType"].flexInt() == PLEX_STREAM_VIDEO }
+    val profile = (video?.get("profile").scalarString() ?: media["videoProfile"].scalarString())
+        ?.filter(Char::isLetterOrDigit)?.lowercase()
+    val main10 = profile == "main10" || (video?.get("bitDepth").flexInt() ?: 0) >= 10
     val videoUrl = partKey?.let { withPlexToken("$baseUrl$it", token) }
     return PlexVideoPlaybackData(
         videoUrl = videoUrl,
@@ -65,6 +72,7 @@ fun parsePlexVideoPlaybackDataFromJson(
         availableVersions = selection.versions,
         selectedMediaIndex = selection.mediaIndex,
         selectedPartIndex = selection.partIndex,
+        selectedVideoRequiresMain10 = main10,
     )
 }
 
