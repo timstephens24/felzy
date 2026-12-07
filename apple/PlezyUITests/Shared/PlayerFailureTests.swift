@@ -12,6 +12,23 @@ final class PlayerFailureTests: PlezyUITestCase {
         shot("loading")
     }
 
+    func testBackLeavesThePlayerWhileTheVideoIsOpening() {
+        let url = ProcessInfo.processInfo.environment["PLEZY_HELD_MEDIA_URL"]
+            ?? "http://10.255.255.1/never.mkv"
+        launchDev(arguments: ["--url", url])
+        let loading = require("player.loading", timeout: 30, "the video is still opening")
+        #if os(tvOS)
+        XCUIRemote.shared.press(.menu)
+        #elseif os(macOS)
+        require("player.back", "the player's Back button").click()
+        #else
+        require("player.back", "the player's Back button").tap()
+        #endif
+        XCTAssertTrue(loading.waitForNonExistence(timeout: 10), "Back dismisses the opening player")
+        XCTAssertFalse(element("player.video").exists, "The video does not replace the screen after Back")
+        XCTAssertFalse(element("player.error").exists, "The cancelled open does not surface a failure")
+    }
+
     func testAFailureReplacesTheLoadingIndicatorAndOffersRetryAndClose() {
         launchDev(arguments: ["--url", "http://127.0.0.1:9/missing.mkv"])
         _ = require("player.error", timeout: 60, "the failure")

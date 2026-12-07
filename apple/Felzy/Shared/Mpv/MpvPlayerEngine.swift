@@ -259,6 +259,7 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
         queue.async { [self] in
             guard !released else { return }
             fileStarts += 1
+            seekTarget = nil
             lifecycle.load(id: id)
             // A load means play once the gate opens; `setPaused` behind it changes that. The gate takes over a display
             // hold.
@@ -616,7 +617,23 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
     #endif
 
     func stop() {
-        queue.async { [self] in command(["stop"]) }
+        queue.async { [self] in
+            guard !released else { return }
+            // The last property reply can still be pending. Cancel its loadfile before sending stop.
+            if let opening {
+                self.opening = nil
+                pendingRequests = pendingRequests.filter { $0.value.load != opening.load }
+                if opening.load == lifecycle.state.loadId { lifecycle.keepOutgoing() }
+            }
+            gate = nil
+            #if os(macOS)
+            displayHold = nil
+            #endif
+            seekTarget = nil
+            lifecycle.endHold(paused: lifecycle.state.paused)
+            command(["stop"])
+            publish()
+        }
     }
 
     func subtitleSeek(forward: Bool) {
@@ -1182,6 +1199,7 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
     }
 
     private func endFile(_ endFile: mpv_event_end_file) {
+        seekTarget = nil
         log.notice("file ended (reason \(endFile.reason.rawValue)); the VO dropped \(self.droppedFrames) frames")
         lifecycle.endFile(reason: Int32(endFile.reason.rawValue), error: endFile.error, message: Self.errorString(endFile.error))
     }

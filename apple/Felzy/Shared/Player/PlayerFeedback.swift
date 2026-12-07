@@ -46,14 +46,12 @@ struct PlayerTransportFlash: View {
 }
 
 /// The seek badge (`PlayerUiState.skipBadge`): on the side it went, the seconds summed ("30") beside a chevron pointing
-/// the way, on a glass capsule as the transient message is. Each stack (`SkipBadge.serial`) shows it again for 1200 ms
-/// before it fades. Its inset from the side is `SkipBadge.inset`: 60 pt (TV: 5 % of the width, 60 to 160), less on a
+/// the way, on a glass capsule as the transient message is. The store dismisses it after playback restarts or its
+/// timeout expires. Its inset from the side is `SkipBadge.inset`: 60 pt (TV: 5 % of the width, 60 to 160), less on a
 /// player too narrow for it. Left and right as seen, in every language, as the taps that seek.
 struct PlayerSkipBadge: View {
     let badge: SkipBadge
     let width: CGFloat
-
-    @State private var shown = false
 
     var body: some View {
         Label {
@@ -70,12 +68,6 @@ struct PlayerSkipBadge: View {
         .padding(.horizontal, CGFloat(SkipBadge.companion.inset(width: Float(width), tv: Self.tv)))
         .frame(maxWidth: .infinity, alignment: badge.forward ? .trailing : .leading)
         .environment(\.layoutDirection, .leftToRight)
-        .opacity(shown ? 1 : 0)
-        .task(id: badge.serial) {
-            withAnimation(.easeOut(duration: 0.15)) { shown = true }
-            try? await Task.sleep(for: .milliseconds(1200))
-            withAnimation(.easeOut(duration: 0.3)) { shown = false }
-        }
         .accessibilityHidden(true)
     }
 
