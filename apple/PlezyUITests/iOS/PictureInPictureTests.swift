@@ -31,13 +31,13 @@ final class PictureInPictureTests: PlezyUITestCase {
             if pip.exists, pip.isHittable, pip.isEnabled { break }
             _ = waitUntil(1) { pip.exists && pip.isHittable && pip.isEnabled }
         }
-        guard pip.exists, pip.isEnabled else { return fail("picture in picture never became possible") }
-        shot("playing")
+        guard pip.exists, pip.isHittable, pip.isEnabled else { return fail("picture in picture never became possible") }
         pip.tap()
         // A start from the button sends the app to the background: the PiP window stays over the home screen.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // AVKit's PiP window (`PIPUIView`) shows; the app, still running for it, has left the screen to the home screen.
-        require("PIPUIView", timeout: 15, "after the PiP button")
+        let window = springboard.descendants(matching: .any).matching(identifier: "PIPUIView").firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 15), "The PiP window appears over SpringBoard")
         shot("pip over home", of: springboard)
         app.activate()
         _ = app.wait(for: .runningForeground, timeout: 10)
