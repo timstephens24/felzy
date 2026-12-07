@@ -24,6 +24,8 @@ Files are named `Felzy-android-<architecture>-<version>.apk`. A device with a
 
 Settings → About shows the app version and build number. GitHub APK updates
 are installed manually. Felzy Beta is a separate app with its own settings.
+Maintainers can run the Android beta workflow manually from main or a trusted
+branch in this repository. Draft prereleases are created from main.
 
 Please include the device, app version, selected video
 and audio formats, and relevant logs when [reporting a problem](https://github.com/timstephens24/felzy/issues).

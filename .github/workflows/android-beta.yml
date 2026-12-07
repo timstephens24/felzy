@@ -2,9 +2,6 @@ name: Android FEL beta
 run-name: Felzy ${{ inputs.version || '1.0.0-beta.3' }} (build ${{ inputs.build_number || '1' }})
 
 on:
-  push:
-    branches: [beta]
-    paths: ['.github/workflows/android-beta.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -31,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    if: github.repository == 'timstephens24/felzy' && github.ref_type == 'branch'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
@@ -168,7 +165,7 @@ jobs:
           if-no-files-found: error
 
   draft:
-    if: inputs.draft_release && github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/beta'
+    if: inputs.draft_release && github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-26.04
     permissions:

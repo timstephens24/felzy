@@ -3,17 +3,6 @@ name: Experimental mpv FEL native library
 # Native dependency only. No APK, tag, release, or stable-branch change.
 on:
   workflow_dispatch:
-  push:
-    branches: [beta]
-    paths:
-      - 'native/fel/*.c'
-      - 'native/fel/*.cpp'
-      - 'native/fel/*.h'
-      - 'native/fel/*.patch'
-      - 'native/fel/build-aar.sh'
-      - 'native/fel/licenses/**'
-      - 'android/mpv/src/main/cpp/**'
-      - '.github/workflows/mpv-native-fel.yml'
 
 permissions:
   contents: read
