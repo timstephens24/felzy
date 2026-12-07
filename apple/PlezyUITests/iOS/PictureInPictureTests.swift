@@ -35,8 +35,9 @@ final class PictureInPictureTests: PlezyUITestCase {
         pip.tap()
         // A start from the button sends the app to the background: the PiP window stays over the home screen.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // AVKit's PiP window (`PIPUIView`) shows; the app, still running for it, has left the screen to the home screen.
-        let window = springboard.descendants(matching: .any).matching(identifier: "PIPUIView").firstMatch
+        // SpringBoard exposes the PiP window itself on newer runtimes and the PiP view on older ones.
+        let pipSurface = NSPredicate(format: "identifier IN %@", ["PIP-SBInteractionPassThroughView", "PIPUIView"])
+        let window = springboard.descendants(matching: .any).matching(pipSurface).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 15), "The PiP window appears over SpringBoard")
         shot("pip over home", of: springboard)
         app.activate()
