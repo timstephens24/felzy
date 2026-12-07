@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A fake of the tracker services (Trakt, Simkl, MDBList, MyAnimeList, AniList) and of Plezy's OAuth relay, for the
+"""A fake of the tracker services (Trakt, Simkl, MDBList, MyAnimeList, AniList) and of the OAuth relay, for the
 trackers tests: the app's development session sends each service's host here (--dev-trackers <this server>, on
 Android inside the `dev` extra), each under its prefix below, and signs in, scrobbles, marks watched, rates and keeps
 watchlists without real accounts. Standard library only; everything is in memory and per run.
@@ -80,7 +80,7 @@ AniList under /anilist (graphql.anilist.co and anilist.co):
   POST /anilist                             GraphQL by operation substring: Viewer, SaveMediaListEntry,
                                             DeleteMediaListEntry, Media (averageScore, episodes, mediaListEntry;
                                             the entry's scoreRaw, 0-100, when the query asks for it)
-Plezy's OAuth relay under /relay (ice.plezy.app; server/oauth.go), for MyAnimeList and AniList:
+The OAuth relay under /relay (Felzy's server, api.stephens.cc; server/oauth.go), for MyAnimeList and AniList:
   POST /relay/auth/start {service}          {session, url, expiresIn: 600}; url is this server's /relay/auth/<service>
   GET  /relay/auth/<service>?state=         a page; fetching it approves the session
   GET  /relay/auth/result?session=          204 until approved (or polled --approve-after times), then once 200
@@ -818,7 +818,7 @@ def main():
                                                             "mediaListOptions": {"scoreFormat": "POINT_10"}}}})
             return self.reply(200, {"data": {}})
 
-        # ---- Plezy's OAuth relay ----
+        # ---- The OAuth relay ----
 
         def relay(self, method, path, query, body):
             if method == "POST" and path == "/auth/start":

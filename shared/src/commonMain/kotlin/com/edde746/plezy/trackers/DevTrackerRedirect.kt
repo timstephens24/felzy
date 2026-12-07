@@ -18,12 +18,12 @@ private val DEV_TRACKER_HOSTS = mapOf(
     "myanimelist.net" to "/mal",
     "graphql.anilist.co" to "/anilist",
     "anilist.co" to "/anilist",
-    // Plezy's OAuth relay for MyAnimeList and AniList.
-    "ice.plezy.app" to "/relay",
+    // The OAuth relay (Felzy's server) for MyAnimeList and AniList.
+    "api.stephens.cc" to "/relay",
 )
 
 /**
- * Sends the tracker services' calls (and Plezy's OAuth relay's) to the fake tracker server at [baseUrl]
+ * Sends the tracker services' calls (and the OAuth relay's) to the fake tracker server at [baseUrl]
  * (`tools/media/test_trackers.py`) instead of their hosts, the same path and query under each host's prefix there;
  * other requests pass. A development session's trackers install it.
  */
