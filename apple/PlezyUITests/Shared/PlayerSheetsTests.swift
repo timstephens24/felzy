@@ -27,17 +27,16 @@ final class PlayerSheetsTests: PlezyUITestCase {
 
     func testJumpToAChapterInALocalFixture() throws {
         guard let url = ProcessInfo.processInfo.environment["PLEZY_CHAPTER_MEDIA_URL"] else {
-            throw XCTSkip("PLEZY_CHAPTER_MEDIA_URL names a seekable video with at least two chapter markers")
+            throw XCTSkip("PLEZY_CHAPTER_MEDIA_URL names a seekable video whose second chapter starts at 30 seconds")
         }
         try openPlayer(mediaUrl: url)
-        let start = Double(engineSetting("position")) ?? 0
         #if os(tvOS)
         panel()
         #else
         _ = require("player.chapters", "the chapters button")
         listSheet("player.chapters", sheet: "player.chapters.sheet", "chapters")
         #endif
-        XCTAssertGreaterThan(Double(engineSetting("position")) ?? 0, start + 5, "The chapter moved the playhead")
+        XCTAssertEqual(Double(engineSetting("position")) ?? -1, 30, accuracy: 0.5, "The playhead lands on the second chapter")
     }
 
     /// The audio menu holds the audio settings after its tracks and sync (Normalize loudness, Audio channels, whose page
