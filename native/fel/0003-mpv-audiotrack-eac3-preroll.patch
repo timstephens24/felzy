@@ -28,7 +28,7 @@ index fb697a5..5e52e2f 100644
  bool ao_untimed(struct ao *ao);
  int ao_control(struct ao *ao, enum aocontrol cmd, void *arg);
 diff --git a/audio/out/ao_audiotrack.c b/audio/out/ao_audiotrack.c
-index 7b90a20..1a433b1 100644
+index 7b90a20..eceacc9 100644
 --- a/audio/out/ao_audiotrack.c
 +++ b/audio/out/ao_audiotrack.c
 @@ -238,6 +238,7 @@ struct priv {
@@ -39,7 +39,23 @@ index 7b90a20..1a433b1 100644
      bool ka_pad_silence;        // --audio-stream-silence on a PCM track: the
                                  // core pads with silence, the track never runs dry
      const uint8_t *ka_unit_20;  // raw: the silent 2.0 frame
-@@ -2955,7 +2956,11 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
+@@ -251,6 +252,7 @@ struct priv {
+                                    // the silence; stand the track down
+     bool ka_stood_down;         // paused and empty until the core has audio
+     int64_t ka_wait_ns;         // the next poll for audio while paused (KA_IDLE_NS)
++    int64_t input_gap_started_ns; // empty passthrough queue while the track was low
+     int64_t idle_wait_ns;       // the next poll for the core's audio while it has none
+     int64_t ka_feed_started_ns;
+     unsigned ka_feed_units;
+@@ -1160,6 +1162,7 @@ static void AudioTrack_thdReset(struct priv *p)
+ static void AudioTrack_resetClock(struct priv *p)
+ {
+     p->write_generation++;
++    p->input_gap_started_ns = 0;
+     p->written_frames = 0;
+     p->head_offset = 0;
+     p->last_head_raw = 0;
+@@ -2955,7 +2958,11 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
      struct priv *p = ao->priv;
      p->ka_enabled = false;
      p->ka_pad_silence = ao->stream_silence && !af_fmt_is_spdif(ao->format);
@@ -52,7 +68,7 @@ index 7b90a20..1a433b1 100644
          return;
      const int burst = ka_default_burst(ao->format);
      if (!burst) {
-@@ -3003,7 +3008,9 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
+@@ -3003,7 +3010,9 @@ static void AudioTrack_initKeepAlive(struct ao *ao)
      } else {
          p->ka_unit_frames = burst / ao->sstride;
      }
@@ -63,7 +79,8 @@ index 7b90a20..1a433b1 100644
      p->ka_head_moved_ns = mp_time_ns();
      p->chunksize = burst;
      MP_VERBOSE(ao, "stream silence: %s on the %s track; %d byte reads; "
-@@ -3113,6 +3120,24 @@ static int AudioTrack_writeSilence(struct ao *ao)
+@@ -3107,7 +3116,25 @@ static int AudioTrack_writeSilence(struct ao *ao)
+         if (!p->iec_lost && p->iec_burst && p->iec_pos)
              bytes = p->iec_burst - p->iec_pos;
          bytes = MPMIN(bytes, p->chunksize) / ao->sstride * ao->sstride;
 +        // Before the first media burst, warm the HDMI carrier on the same
@@ -88,7 +105,7 @@ index 7b90a20..1a433b1 100644
          (*env)->SetShortArrayRegion(env, p->shortarray, 0, bytes / 2, p->chunk);
          if (MP_JNI_EXCEPTION_LOG(ao) < 0)
              return -1;
-@@ -3181,10 +3206,12 @@ static int AudioTrack_keepAlive(struct ao *ao, double delay)
+@@ -3176,12 +3203,14 @@ static int AudioTrack_keepAlive(struct ao *ao, double delay)
      // Until the head has stood still for KA_HEAD_STILL_NS, or 0 once it has.
      const int64_t still_in = KA_HEAD_STILL_NS - (now - p->ka_head_moved_ns);
      const bool head_still = still_in <= 0;
@@ -103,7 +120,9 @@ index 7b90a20..1a433b1 100644
 -        const int64_t drained_in = (int64_t)(delay * 1e9) - KA_AHEAD_NS;
 +        const int64_t drained_in = (int64_t)(delay * 1e9) - ahead_ns;
          mp_cond_timedwait(&p->wakeup, &p->lock,
-@@ -3544,6 +3571,42 @@ static void AudioTrack_kaStep(struct ao *ao, const char *step, int64_t since)
+                           MPMAX(MPMIN(drained_in, still_in) / 2, KA_POLL_NS));
+         return 0;
+@@ -3544,6 +3573,42 @@ static void AudioTrack_kaStep(struct ao *ao, const char *step, int64_t since)
                  (int)(took / 1000000));
  }
  
@@ -146,7 +165,7 @@ index 7b90a20..1a433b1 100644
  static MP_THREAD_VOID ao_thread(void *arg)
  {
      struct ao *ao = arg;
-@@ -3634,6 +3697,38 @@ static MP_THREAD_VOID ao_thread(void *arg)
+@@ -3634,6 +3699,38 @@ static MP_THREAD_VOID ao_thread(void *arg)
          // once the first read that brings audio has been written to it.
          const bool deferred = p->audiotrack && state != AudioTrack.PLAYSTATE_PLAYING &&
                                atomic_load(&p->play_deferred);
@@ -185,7 +204,47 @@ index 7b90a20..1a433b1 100644
          if (state == AudioTrack.PLAYSTATE_PLAYING || deferred) {
              const int64_t t_poll = mp_time_ns();
              // Whole bursts once the stream's burst is known: AudioTrack_keepAlive.
-@@ -4375,6 +4470,7 @@ static void stop(struct ao *ao)
+@@ -3666,8 +3763,29 @@ static MP_THREAD_VOID ao_thread(void *arg)
+             // padded one (PCM) or put silence into playing audio
+             // (passthrough). The core never calls a pull driver with that
+             // lock held, so the wait is a copy's worth.
+-            int samples = hold || write_pending(p) ? 0 :
+-                ao_read_data(ao, &p->chunk, read_samples, ts, NULL, p->ka_pad_silence, ao->stream_silence);
++            const bool track_low = af_fmt_is_spdif(ao->format) && !deferred &&
++                                   delay <= read_samples / (double)ao->samplerate;
++            // A try-lock miss looks like empty input. Wait for the core's
++            // copy lock when passthrough headroom is low to avoid an idle wait.
++            bool eof = false;
++            const bool read_queue = !hold && !write_pending(p);
++            int samples = read_queue ?
++                ao_read_data(ao, &p->chunk, read_samples, ts, &eof,
++                             p->ka_pad_silence, ao->stream_silence || track_low) : 0;
++            if (samples > 0 && p->input_gap_started_ns) {
++                const int64_t gap = mp_time_ns() - p->input_gap_started_ns;
++                if (gap >= MP_TIME_MS_TO_NS(200)) {
++                    MP_WARN(ao, "Passthrough input resumed after %lld ms "
++                            "(%s, %s, estimated sink delay %.0f ms)\n",
++                            (long long)(gap / 1000000), af_fmt_to_str(ao->format),
++                            p->raw_passthrough ? "raw" : "IEC", delay * 1000);
++                }
++                p->input_gap_started_ns = 0;
++            } else if (eof) {
++                p->input_gap_started_ns = 0;
++            } else if (read_queue && track_low && !samples && !p->input_gap_started_ns) {
++                p->input_gap_started_ns = mp_time_ns();
++            }
+             if (hold) {
+                 // Half the way to the mark, as the silence is paced
+                 // (AudioTrack_keepAlive), and no less than half a burst:
+@@ -3800,6 +3918,7 @@ static MP_THREAD_VOID ao_thread(void *arg)
+                 MP_ERR(ao, "AudioTrack.write failed with %d\n", ret);
+             }
+         } else {
++            p->input_gap_started_ns = 0;
+             mp_cond_timedwait(&p->wakeup, &p->lock, MP_TIME_MS_TO_NS(300));
+         }
+     }
+@@ -4375,6 +4494,7 @@ static void stop(struct ao *ao)
  
      // Interrupt first, then reset without waiting for a late write to return.
      mp_mutex_lock(&p->lock);
@@ -193,7 +252,7 @@ index 7b90a20..1a433b1 100644
      AudioTrack_resetClock(p);
      // flush() may not reset the position counters on this HAL; each source
      // anchors itself on its first read of the new epoch.
-@@ -4538,6 +4634,7 @@ const struct ao_driver audio_out_audiotrack = {
+@@ -4538,6 +4658,7 @@ const struct ao_driver audio_out_audiotrack = {
      .uninit    = uninit,
      .reset     = stop,
      .start     = start,
