@@ -17,22 +17,15 @@ import kotlin.test.assertTrue
 /** Settings → Appearance. */
 class AppearancePageTest {
     @Test
-    fun homeAndLibrarySlidersPersistIndependently() = runTest {
+    fun androidTvOffersOneDensitySlider() = runTest {
         val fixture = settingsFixture(SettingsPlatform(os = "Android", isTv = true, formFactor = FormFactor.TV))
         val page = fixture.page(SettingsPageId.APPEARANCE)
         runCurrent()
-        assertTrue(page.has(Appearance.HOME_DENSITY))
-        page.store.setSlider(Appearance.HOME_DENSITY, 5.0)
+        assertFalse(page.has(Appearance.HOME_DENSITY))
+        assertTrue(page.has(Appearance.GRID_SPACING))
+        page.store.setSlider(Appearance.LIBRARY_DENSITY, 5.0)
         runCurrent()
-        assertEquals(5, fixture.data.deviceSettings.value(AppSettings.homeDensity))
-        assertEquals(2, fixture.data.deviceSettings.value(AppSettings.libraryDensity))
-        page.store.setSlider(Appearance.LIBRARY_DENSITY, 1.0)
-        runCurrent()
-        assertEquals(5, fixture.data.deviceSettings.value(AppSettings.homeDensity))
-        assertEquals(1, fixture.data.deviceSettings.value(AppSettings.libraryDensity))
-        val appearance = com.edde746.plezy.presentation.theme.AppearanceSettings.read(fixture.data.deviceSettings)
-        assertEquals(5, appearance.homeDensity)
-        assertEquals(1, appearance.libraryDensity)
+        assertEquals(5, fixture.data.deviceSettings.value(AppSettings.libraryDensity))
     }
 
     @Test
@@ -74,9 +67,9 @@ class AppearancePageTest {
     fun rowsFollowTheLayout() = runTest {
         val tv = settingsFixture(SettingsPlatform(os = "Android", isTv = true, formFactor = FormFactor.TV)).page(SettingsPageId.APPEARANCE)
         runCurrent()
-        for (id in listOf(Appearance.TV_FULL_CARDS, Appearance.GRID_SPACING, Appearance.APP_ICON, Appearance.VISUAL_EFFECTS)) assertTrue(tv.has(id), id)
+        for (id in listOf(Appearance.GRID_SPACING, Appearance.APP_ICON, Appearance.VISUAL_EFFECTS)) assertTrue(tv.has(id), id)
         // No TV UI draws the corner spotlight backdrop: the stored setting has no row.
-        for (id in listOf(Appearance.SHOW_SEASON_POSTERS, Appearance.SHOW_NAV_BAR_LABELS, AppSettings.focusGlow.key, AppSettings.tvCornerSpotlightBackdrop.key)) assertFalse(tv.has(id), id)
+        for (id in listOf(Appearance.TV_FULL_CARDS, Appearance.SHOW_SEASON_POSTERS, Appearance.SHOW_NAV_BAR_LABELS, AppSettings.focusGlow.key, AppSettings.tvCornerSpotlightBackdrop.key)) assertFalse(tv.has(id), id)
 
         val desktop = settingsFixture().page(SettingsPageId.APPEARANCE)
         runCurrent()
@@ -101,10 +94,10 @@ class AppearancePageTest {
     }
 
     @Test
-    fun gridSpacingHidesOffTvOnPosterCardPlatformsAndFocusGlowNowhere() = runTest {
+    fun gridSpacingIsAvailableOnAndroidPhonesAndAppleTv() = runTest {
         val phone = settingsFixture(SettingsPlatform(os = "Android", formFactor = FormFactor.HANDHELD)).page(SettingsPageId.APPEARANCE)
         runCurrent()
-        assertFalse(phone.has(Appearance.GRID_SPACING))
+        assertTrue(phone.has(Appearance.GRID_SPACING))
 
         val appleTv = settingsFixture(SettingsPlatform(os = "tvOS", isTv = true, formFactor = FormFactor.TV, appleTv = true)).page(SettingsPageId.APPEARANCE)
         runCurrent()

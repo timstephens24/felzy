@@ -206,7 +206,7 @@ internal fun HomeContent(
     shortcuts: @Composable (memory: FocusMemory, below: String?, modifier: Modifier) -> Unit = { _, _, _ -> },
 ) {
     val appearance = LocalAppearance.current
-    val homeAppearance = if (appearance.tv) appearance.copy(libraryDensity = appearance.homeDensity) else appearance
+    val homeAppearance = if (appearance.tv && !appearance.android) appearance.copy(libraryDensity = appearance.homeDensity) else appearance
     val dimens = LocalPlezyDimens.current
     val layout = LocalWindowLayout.current
     val memory = rememberFocusMemory()
@@ -265,6 +265,7 @@ internal fun HomeContent(
                     onCardClick = { actions.open(hub, it) },
                     onCardLongClick = { actions.menu(hub, it) },
                     onViewAll = { actions.viewAll(hub) },
+                    useBrowseSizing = true,
                 )
             }
         }
@@ -289,7 +290,7 @@ internal fun HomeContent(
                     ) {
                         when {
                             continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) } }
+                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, useBrowseSizing = true) } }
                         }
                         if (showShortcuts) item(key = SHORTCUTS, contentType = SHORTCUTS) {
                             // Down from the row: the first hub's first card, not the card under the chip.
@@ -308,7 +309,7 @@ internal fun HomeContent(
                                 itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
                                     shelf(hub, keys.size - hubs.size + index)
                                 }
-                                if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf("") } }
+                                if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf("", useBrowseSizing = true) } }
                             }
                         }
                     }

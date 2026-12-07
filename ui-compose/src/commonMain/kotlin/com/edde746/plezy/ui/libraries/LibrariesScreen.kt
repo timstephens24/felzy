@@ -639,6 +639,7 @@ internal fun HubShelves(
                 onCardClick = onOpen,
                 onCardLongClick = onMenu,
                 onViewAll = { onViewAll(hub) },
+                useBrowseSizing = true,
             )
         }
     }
@@ -930,6 +931,7 @@ internal fun PagedItemsGrid(
                     onLongClick = onLongClick,
                     onMissing = onMissing,
                     layerMotion = appearance.tv,
+                    spacing = dimens.browseCardSpacing(appearance),
                 )
                 if (total == 0) empty?.invoke()
             }

@@ -285,10 +285,13 @@ class AppSession(
     /** Where Settings' donation tile links ([SupporterPlatform.donationUrl]); null where the build has no donation tile. */
     val donationUrl: String? = supporterPlatform.donationUrl
 
+    private fun resolveAppearance(stored: AppearanceSettings, unlocked: Boolean) = Appearance.of(
+        stored, platform.formFactor, unlocked, platform.automotive, android = platform.device.platform == "Android",
+    )
+
     /** The theme, the effective form factor (Force TV mode), the card settings and whether this is a car's display. */
-    val appearance: StateFlow<Appearance> = combine(storedAppearance, supporter.unlocked) { stored, unlocked ->
-        Appearance.of(stored, platform.formFactor, unlocked, platform.automotive)
-    }.stateIn(scope, SharingStarted.Eagerly, Appearance.of(storedAppearance.value, platform.formFactor, supporter.unlocked.value, platform.automotive))
+    val appearance: StateFlow<Appearance> = combine(storedAppearance, supporter.unlocked, ::resolveAppearance)
+        .stateIn(scope, SharingStarted.Eagerly, resolveAppearance(storedAppearance.value, supporter.unlocked.value))
 
     init {
         scope.launch {

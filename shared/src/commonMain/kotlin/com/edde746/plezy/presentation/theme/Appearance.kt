@@ -105,6 +105,7 @@ data class Appearance(
      */
     val uiScale: Double,
     val homeDensity: Int = AppSettings.homeDensity.default,
+    val android: Boolean = false,
 ) {
     val tv: Boolean get() = formFactor == FormFactor.TV
 
@@ -113,7 +114,7 @@ data class Appearance(
          * [settings] on a device of [detected] form factor, [automotive] on a car's display; Supporter themes paint only
          * while [supporterUnlocked]. Force TV mode makes a handheld or desktop a TV.
          */
-        fun of(settings: AppearanceSettings, detected: FormFactor, supporterUnlocked: Boolean, automotive: Boolean = false): Appearance {
+        fun of(settings: AppearanceSettings, detected: FormFactor, supporterUnlocked: Boolean, automotive: Boolean = false, android: Boolean = false): Appearance {
             val formFactor = if (settings.forceTvMode) FormFactor.TV else detected
             val tv = formFactor == FormFactor.TV
             return Appearance(
@@ -122,6 +123,7 @@ data class Appearance(
                 gridSpacing = settings.gridSpacing ?: AppSettings.defaultGridSpacing(tv),
                 libraryDensity = settings.libraryDensity.coerceIn(1, 5),
                 homeDensity = settings.homeDensity.coerceIn(1, 5),
+                android = android,
                 viewMode = settings.viewMode,
                 episodeThumbnails = settings.episodePosterMode == EpisodePosterMode.EPISODE_THUMBNAIL,
                 tvFullCardLayout = settings.tvFullCardLayout,
