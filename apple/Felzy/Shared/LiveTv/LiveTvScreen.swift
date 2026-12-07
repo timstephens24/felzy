@@ -14,7 +14,7 @@ final class LiveTvModel {
 
     init?(app: AppModel, route: any Route) {
         let clock = LiveTvClock.uses24Hour
-        guard let screen = app.session.liveTv(route: route, use24HourClock: clock) else { return nil }
+        guard let screen = app.session.liveTv(route: route, use24HourClock: clock, tuneOnTap: false) else { return nil }
         // Kept from an earlier appearance, the screen may have the clock as it was then.
         screen.setUse24HourClock(value: clock)
         self.screen = screen

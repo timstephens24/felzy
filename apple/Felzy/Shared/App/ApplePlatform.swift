@@ -78,6 +78,11 @@ enum ApplePlatform {
 /// audio session) for each playback. One per process.
 @MainActor
 final class AppleAppPlatform: @preconcurrency AppPlatform {
+    nonisolated let appDisplayName =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
+        ?? "Felzy"
+
     /// The kind of device the shared output policy decides for: a Mac is a desktop (the display mode switches only
     /// while the player is fullscreen), an iPhone or iPad a handheld, an Apple TV a TV. The app's own `FormFactor`
     /// (Design/Dimens.swift) is the layout's size class, hence the module prefix.

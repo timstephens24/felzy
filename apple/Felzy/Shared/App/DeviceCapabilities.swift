@@ -70,7 +70,8 @@ extension ApplePlatform {
         return VideoCapabilities(
             hdr: hdrOutputSupported,
             dolbyVision: dolbyVisionOutputSupported,
-            hardwareCodecs: Set(codecs.filter { VTIsHardwareDecodeSupported($0.0) }.map(\.1))
+            hardwareCodecs: Set(codecs.filter { VTIsHardwareDecodeSupported($0.0) }.map(\.1)),
+            hardwareHevcMain10: nil
         )
     }
 
