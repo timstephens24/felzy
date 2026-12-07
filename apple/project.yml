@@ -80,7 +80,7 @@ targetTemplates:
         PRODUCT_MODULE_NAME: Plezy
         # One bundle ID for all three apps' releases; the Mac's Debug build has its own (Plezy-macOS below).
         PRODUCT_BUNDLE_IDENTIFIER: com.timstephens24.felzy.dev
-        INFOPLIST_FILE: Plezy/Shared/Info.plist
+        INFOPLIST_FILE: Felzy/Shared/Info.plist
         # The one Info.plist goes through the C preprocessor, in traditional mode, where two slashes start no comment
         # (Sparkle's feed URL), and without the warning for each apostrophe in its comment, which C would read as an
         # unclosed character constant. Each target defines its platform's name for that platform's keys (PLEZY_IOS,
@@ -114,8 +114,8 @@ targetTemplates:
           PLEZY_KIT_MODULE: dev
         Release:
           PLEZY_KIT_MODULE: shared
-          # Plezy/Debug (the UI tests' probes, the `--dev` start) needs :dev's PlezyKit and stays out of what ships.
-          EXCLUDED_SOURCE_FILE_NAMES: $(SRCROOT)/Plezy/Debug/*
+          # Felzy/Debug (the UI tests' probes, the `--dev` start) needs :dev's PlezyKit and stays out of what ships.
+          EXCLUDED_SOURCE_FILE_NAMES: $(SRCROOT)/Felzy/Debug/*
     dependencies:
       - package: MPVKit
         product: MPVKit
@@ -177,10 +177,10 @@ targets:
     templates: [PlezyApp]
     platform: iOS
     sources:
-      - Plezy/Shared
-      - Plezy/UIKit
+      - Felzy/Shared
+      - Felzy/UIKit
       # Debug builds only: the UI tests' probes and the `--dev` start (the template's Release excludes it).
-      - Plezy/Debug
+      - Felzy/Debug
       # The approved Felzy icon, shared by iPhone and iPad.
       - Felzy-iOS/AppIcon.icon
       # The app icon picker's thumbnails, shared with Android (AppIconPreview in Settings/SupporterViews.swift).
@@ -210,7 +210,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
-        # Background audio for picture in picture, Files app access (Plezy/Shared/Info.plist's `#if PLEZY_IOS`).
+        # Background audio for picture in picture, Files app access (Felzy/Shared/Info.plist's `#if PLEZY_IOS`).
         INFOPLIST_PREPROCESSOR_DEFINITIONS: PLEZY_IOS
         # Team signing for real devices: Xcode makes the development profile; simulators still sign to run locally.
         DEVELOPMENT_TEAM: "" # Set your Apple Developer team in Xcode or the build settings.
@@ -223,12 +223,12 @@ targets:
     templates: [PlezyApp]
     platform: tvOS
     sources:
-      - Plezy/Shared
-      - Plezy/UIKit
-      - Plezy/Debug
+      - Felzy/Shared
+      - Felzy/UIKit
+      - Felzy/Debug
       # Icon Composer has no tvOS icons: the Apple TV keeps the layered icon (and the Top Shelf) in this catalog.
       - Brand.xcassets
-      # The alternate app icons, AppIcon-<id>, one layered image stack each; Plezy/Shared/Info.plist names them.
+      # The alternate app icons, AppIcon-<id>, one layered image stack each; Felzy/Shared/Info.plist names them.
       - AlternateAppIcons-tvOS.xcassets
       # As the iOS app's.
       - path: ../android/app/src/main/assets/app_icons
@@ -248,7 +248,7 @@ targets:
         # The brand assets hold the layered App Icon and both Top Shelf images; actool writes their Info.plist keys.
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
         TARGETED_DEVICE_FAMILY: "3"
-        # The Apple TV's keys: the remote and controllers, the alternate icons (Plezy/Shared/Info.plist's
+        # The Apple TV's keys: the remote and controllers, the alternate icons (Felzy/Shared/Info.plist's
         # `#if PLEZY_TVOS`).
         INFOPLIST_PREPROCESSOR_DEFINITIONS: PLEZY_TVOS
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -256,7 +256,7 @@ targets:
         DEVELOPMENT_TEAM: G88U5B5783
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: Apple Development
-        CODE_SIGN_ENTITLEMENTS: Plezy/Shared/Plezy-tvOS.entitlements
+        CODE_SIGN_ENTITLEMENTS: Felzy/Shared/Plezy-tvOS.entitlements
     scheme:
       testTargets: [Plezy-tvOS-UITests]
 
@@ -289,9 +289,9 @@ targets:
     templates: [PlezyApp]
     platform: macOS
     sources:
-      - Plezy/Shared
-      - Plezy/AppKit
-      - Plezy/Debug
+      - Felzy/Shared
+      - Felzy/AppKit
+      - Felzy/Debug
       - AppIcon.icon
       # As the iOS app's.
       - path: ../android/mpv/src/main/assets/subtitle-fonts
@@ -304,7 +304,7 @@ targets:
         product: Sparkle
     settings:
       base:
-        # Sparkle's feed and key and the ordered-row type, without UIKit's keys (Plezy/Shared/Info.plist's
+        # Sparkle's feed and key and the ordered-row type, without UIKit's keys (Felzy/Shared/Info.plist's
         # `#if PLEZY_MACOS`).
         INFOPLIST_PREPROCESSOR_DEFINITIONS: PLEZY_MACOS
         PLEZY_APPLE_FLAVOR: SIDELOADED
@@ -314,7 +314,7 @@ targets:
         # Picture in picture's PIP.framework, private API (AppKit/PictureInPicture.swift, declared in the bridging
         # header), weakly linked: the Mac app ships as a notarized DMG outside the Mac App Store. The linker
         # finds the SDK's stub of it under its PrivateFrameworks (it prefixes the SDK's root).
-        SWIFT_OBJC_BRIDGING_HEADER: Plezy/AppKit/Plezy-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: Felzy/AppKit/Plezy-Bridging-Header.h
         PLEZY_TARGET_LDFLAGS: -F/System/Library/PrivateFrameworks -weak_framework PIP
       configs:
         # A Mac app isn't sandboxed and keeps its data under its bundle ID (~/Library/Application Support/<bundle id>,
@@ -355,7 +355,7 @@ targets:
       - PlezyUITests/macOS
       # The full-screen title bar's placement, a pure function the tests check with screens (a camera housing's) the
       # test Mac may not have.
-      - Plezy/AppKit/FullScreenTitleBarPlacement.swift
+      - Felzy/AppKit/FullScreenTitleBarPlacement.swift
     dependencies:
       - target: Plezy-macOS
     settings:

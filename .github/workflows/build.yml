@@ -29,7 +29,7 @@ run-name: ${{ inputs.release_tag != '' && format('Release {0}', inputs.release_t
 #   ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS (the upload keystore)
 #   MACOS_CERTIFICATE_BASE64 (Developer ID Application .p12), MACOS_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD,
 #   MACOS_PROVISIONING_PROFILE_BASE64 (Developer ID profile for com.edde746.plezy that grants the keychain access
-#     group of apple/Plezy/AppKit/Plezy-macOS.entitlements),
+#     group of apple/Felzy/AppKit/Plezy-macOS.entitlements),
 #   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (the Apple ID, an app-specific password of it and its team:
 #     notarytool notarizes with them)
 #   SPARKLE_PRIVATE_KEY (base64 EdDSA seed of Plezy's update key, whose public key is SPARKLE_PUBLIC_KEY below; signs
@@ -463,7 +463,7 @@ jobs:
           # Add keychain to search list
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain
 
-          # The Developer ID profile grants the keychain access group (apple/Plezy/AppKit/Plezy-macOS.entitlements).
+          # The Developer ID profile grants the keychain access group (apple/Felzy/AppKit/Plezy-macOS.entitlements).
           if [[ -z "$MACOS_PROVISIONING_PROFILE_BASE64" ]]; then
             echo "MACOS_PROVISIONING_PROFILE_BASE64 is required with the certificate." >&2
             exit 1
@@ -498,7 +498,7 @@ jobs:
           # Sign the app bundle itself
           echo "Signing app bundle: $APP_PATH"
           codesign --force --sign "$IDENTITY" --timestamp --options runtime \
-            --entitlements apple/Plezy/AppKit/Plezy-macOS.entitlements "$APP_PATH"
+            --entitlements apple/Felzy/AppKit/Plezy-macOS.entitlements "$APP_PATH"
 
       - name: Verify Signature
         if: ${{ env.HAS_SIGNING == 'true' }}
