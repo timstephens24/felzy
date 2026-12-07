@@ -183,7 +183,8 @@ fun registrations(
 }
 
 // The tracker services. The client IDs (and Trakt's secret, which its device flow sends) are public (every app sends
-// them to the service) and default to Plezy's registrations, the relay to Plezy's server; a fork can point at its own.
+// them to the service) and default to Felzy's own registrations, the relay to Felzy's server; a fork points at its own
+// with the properties or environment variables above. Trakt ships no secret: its device flow works as a public client.
 val generateTrackerConfig = registrations(
     task = "generateTrackerConfig",
     objectName = "com.edde746.plezy.trackers.BuildTrackerConfig",
@@ -204,7 +205,7 @@ val generateTrackerConfig = registrations(
         "traktClientId" to "fEURl9YgsooIDTBw2gmo4e6uYCktXXm58ZbdsP25kAs",
         "traktClientSecret" to "",
         "simklClientId" to "f746cc55232de6456a8d739cb067f79b5e33a7e3d418304c6e57efc4b864f0d1",
-        "simklLegacyClientId" to "",
+        "simklLegacyClientId" to "f746cc55232de6456a8d739cb067f79b5e33a7e3d418304c6e57efc4b864f0d1",
         "mdblistClientId" to "TO8gy64Lh9RpjxHkH0zKtDMXwF7ZFNlvdy7mlUCN",
         "malClientId" to "e537b0b714bed0a44721dd07f7135c09",
         "relayBaseUrl" to "https://api.stephens.cc",
