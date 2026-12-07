@@ -25,6 +25,21 @@ final class PlayerSheetsTests: PlezyUITestCase {
         #endif
     }
 
+    func testJumpToAChapterInALocalFixture() throws {
+        guard let url = ProcessInfo.processInfo.environment["PLEZY_CHAPTER_MEDIA_URL"] else {
+            throw XCTSkip("PLEZY_CHAPTER_MEDIA_URL names a seekable video with at least two chapter markers")
+        }
+        try openPlayer(mediaUrl: url)
+        let start = Double(engineSetting("position")) ?? 0
+        #if os(tvOS)
+        panel()
+        #else
+        _ = require("player.chapters", "the chapters button")
+        listSheet("player.chapters", sheet: "player.chapters.sheet", "chapters")
+        #endif
+        XCTAssertGreaterThan(Double(engineSetting("position")) ?? 0, start + 5, "The chapter moved the playhead")
+    }
+
     /// The audio menu holds the audio settings after its tracks and sync (Normalize loudness, Audio channels, whose page
     /// offers the channel limits) and the options menu none of them. Apple TV: Menu on Audio channels' page goes back to
     /// its row in the audio card.

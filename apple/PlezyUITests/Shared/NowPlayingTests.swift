@@ -84,6 +84,39 @@ final class NowPlayingTests: PlezyUITestCase {
         #endif
     }
 
+    func testSuccessiveSkipsMoveThePlayheadWithControlsHidden() {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .landscapeLeft }
+        #endif
+        launchDev(settings: ["seek_time_small=10"], arguments: ["--url", mediaUrl])
+        let nowPlaying = require("player.nowPlaying", timeout: 60, "the player's Now Playing probe")
+        let state = require("player.state", "the player's state")
+        let engine = require("player.engine", "the player's engine probe")
+        guard waitUntil(20, {
+            Self.playing(nowPlaying) && Self.duration(nowPlaying) > 45
+                && Self.field("controls", state) == "false" && Self.position(engine) > 0
+        }) else {
+            return fail("Playback with hidden controls did not start: \(Self.value(engine))")
+        }
+        let start = Self.position(engine)
+        #if os(tvOS)
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.right)
+        #else
+        let skipZone = element("player.video").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        skipZone.doubleTap()
+        skipZone.doubleTap()
+        #endif
+        XCTAssertTrue(waitUntil(5, { Self.position(engine) >= start + 19 && Self.playing(nowPlaying) }),
+                      "Both skips move the playhead and playback resumes: \(Self.value(engine))")
+        XCTAssertEqual(Self.field("controls", state), "false", "Skipping keeps the controls hidden")
+    }
+
+    private static func position(_ engine: XCUIElement) -> Double {
+        let part = value(engine).split(separator: " ").first { $0.hasPrefix("position=") }
+        return part.flatMap { Double($0.dropFirst("position=".count)) } ?? 0
+    }
+
     #if os(iOS)
     /// The seek buttons, the controls raised first, name `seconds` as their step.
     private func assertSeekButtons(say seconds: String) {

@@ -22,6 +22,7 @@ final class PlayerFailureTests: PlezyUITestCase {
         #elseif os(macOS)
         require("player.back", "the player's Back button").click()
         #else
+        if !element("player.back").exists { element("player.video").tap() }
         require("player.back", "the player's Back button").tap()
         #endif
         XCTAssertTrue(loading.waitForNonExistence(timeout: 10), "Back dismisses the opening player")
