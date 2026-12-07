@@ -50,7 +50,7 @@ object MpvState {
     )
 
     /** The display's mode at a stats reading: its size in pixels and its refresh rate in Hz, each null when unknown. */
-    data class DisplayMode(val width: Int?, val height: Int?, val refreshRate: Double?)
+    data class DisplayMode(val width: Int?, val height: Int?, val refreshRate: Double?, val rangeRequested: Boolean = false)
 
     /** The video packets the demuxer holds: [seconds] of them ahead of the decoder, the pts of the one it took last. */
     data class VideoCache(val seconds: Double, val readerPts: Double?)
@@ -453,6 +453,7 @@ object MpvState {
             displayWidth = display?.width,
             displayHeight = display?.height,
             displayRefreshRate = display?.refreshRate,
+            displayRangeRequested = display?.rangeRequested ?: false,
             channelLayout = text("audio-params/hr-channels")?.takeIf { it.isNotBlank() },
             audioOutput = text("current-ao")?.takeIf { it.isNotBlank() },
             passthroughFormat = passthroughFormat(text("audio-out-params/format")),

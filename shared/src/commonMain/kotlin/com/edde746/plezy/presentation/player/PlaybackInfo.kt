@@ -324,7 +324,7 @@ internal object PlaybackInfo {
             val height = stats.displayHeight?.takeIf { it > 0 }
             if (width != null && height != null) add(T.player.info.size(width.toString(), height.toString()))
             stats.displayRefreshRate?.takeIf { it > 0 }?.let { add(T.player.info.hertz(PlayerText.decimal(it, 0, 3))) }
-            range?.let { add(dynamicRangeName(it)) }
+            if (!stats.displayRangeRequested) range?.let { add(dynamicRangeName(it)) }
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)
     }
@@ -346,7 +346,10 @@ internal object PlaybackInfo {
         val description = devices.firstOrNull { it.name == device && device != PlayerOptions.AUTO_DEVICE }?.description?.takeIf { it.isNotBlank() }
         val rest = buildList {
             stats.audioOutput?.takeIf { it.isNotBlank() }?.let { add(CodecNames.audioDriver(it)) }
-            stats.passthroughFormat?.takeIf { it.isNotBlank() }?.let { add(T.player.info.passthrough(CodecNames.audio(it))) }
+            // These drivers hand compressed audio to Apple's renderer, which owns the route from there.
+            if (stats.audioOutput != "avfoundation" && stats.audioOutput != "spatial") {
+                stats.passthroughFormat?.takeIf { it.isNotBlank() }?.let { add(T.player.info.passthrough(CodecNames.audio(it))) }
+            }
         }
         val parts = listOfNotNull(description?.let { if (rest.isEmpty()) it else isolate(it) }) + rest
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)

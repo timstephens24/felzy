@@ -188,12 +188,9 @@ final class VideoSurface: UIView {
     #endif
 
     /// The screen the video is on as the playback info shows it (on iOS the external screen while the video is there).
-    /// iOS: the screen's size in pixels the way it is turned, its refresh rate (`maximumFramesPerSecond`, 120 Hz on a
-    /// ProMotion screen) and the dynamic range the display layer shows the video in (an HDR format with EDR on, else
-    /// SDR). tvOS: the TV's resolution (`currentMode`; Match Content leaves it alone) and, while Match Content is on and
-    /// criteria are out, the refresh rate and dynamic range they asked the TV for; otherwise the rate of the video format
-    /// chosen in the tvOS settings (`maximumFramesPerSecond`) and no dynamic range, which no API reports. Nothing before
-    /// the video is in a window.
+    /// On iOS, the panel's pixel size and the range the display layer shows (HDR with EDR on, otherwise SDR).
+    /// On tvOS, the TV's reported resolution and the range the app requested for the controls' HDR styling.
+    /// Neither platform reports the current physical refresh rate here. tvOS also can't confirm the HDMI range.
     func displayOutput() -> DisplayOutput {
         guard let window = content.window else { return DisplayOutput() }
         #if os(tvOS)
@@ -203,8 +200,8 @@ final class VideoSurface: UIView {
         return DisplayOutput(
             width: size.map { Int($0.width) },
             height: size.map { Int($0.height) },
-            refreshRate: requested?.refreshRate ?? Double(screen.maximumFramesPerSecond),
-            dynamicRange: requested?.range
+            dynamicRange: requested?.range,
+            rangeRequested: true
         )
         #else
         guard let screen = window.windowScene?.screen else { return DisplayOutput() }
@@ -216,7 +213,6 @@ final class VideoSurface: UIView {
         return DisplayOutput(
             width: landscape ? long : short,
             height: landscape ? short : long,
-            refreshRate: Double(screen.maximumFramesPerSecond),
             dynamicRange: shownRange
         )
         #endif

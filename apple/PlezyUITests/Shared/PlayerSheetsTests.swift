@@ -222,8 +222,8 @@ final class PlayerSheetsTests: PlezyUITestCase {
         if !waitUntil(5, { !self.element("player.stillWatching").exists }) { fail("Continue leaves the question up") }
     }
 
-    /// The playback info's switch shows its card over the video; with auto-hide (on by default) the card fades with the
-    /// controls as they go down and the state says it is hidden, and the switch turns it off. Zoom 150 % from the
+    /// The playback info's switch shows its card over the video, keeps it after the controls hide, and turns it off.
+    /// Zoom 150 % from the
     /// options zooms; Reset goes back to 100 %. On iPhone and iPad a pinch on the video zooms too, with its message
     /// ("Zoom 150%"). On Apple TV Reset comes last: after its pick the focus system holds More (drawn focused,
     /// `player.state`'s uiFocus), which XCUITest's focus query doesn't report, so no step walks the remote after it.
@@ -237,10 +237,10 @@ final class PlayerSheetsTests: PlezyUITestCase {
         // The card's fade-in ends before the shot.
         sleep(2)
         shot("playback info")
-        // Played on, the controls go down by themselves, and the card with them.
+        // Played on, the controls go down by themselves.
         playPause()
         if !waitUntil(20, { self.state("controls") == "false" }) { fail("the controls never went down: \(stateReading)") }
-        if !waitUntil(5, { self.state("playbackInfo") == "hidden" }) { fail("the playback info stays up as the controls go: \(stateReading)") }
+        XCTAssertEqual(state("playbackInfo"), "visible", "The playback info stays visible as the controls go down")
         toggleOption(label: "Show Playback Info", id: "player.option.playbackInfo")
         if !waitUntil(5, { self.state("playbackInfo") == "off" }) { fail("the switch leaves the playback info on: \(stateReading)") }
         // Paused again, as the zoom steps below expect: playing, the controls and the menu go down under them, on their
@@ -346,13 +346,17 @@ final class PlayerSheetsTests: PlezyUITestCase {
         dismissMenu()
     }
 
-    /// The playback info's card (on from the launch, auto-hide off so it stays as the controls go) covers no control:
+    /// The playback info's card, enabled in the player's options, covers no control:
     /// with the controls up and down its frame meets none of the player's controls, takes at most a third of the window,
     /// its rows' text is no smaller than the idiom's floor (11 pt on an iPhone, 12 on an iPad and the Mac, 23 on Apple
     /// TV), and none of its data values is drawn cut short (only a file's name or a track's title may end in "…"). On an
     /// iPhone in landscape with the controls up (a short room beside the transport) it still shows the stream first.
     func testPlaybackInfoKeepsClearOfTheControls() throws {
-        try openPlayer(settings: ["show_performance_overlay=true", "auto_hide_performance_overlay=false"])
+        let mediaUrl = ProcessInfo.processInfo.environment["PLEZY_MEDIA_URL"]
+            ?? "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+        try openPlayer(mediaUrl: mediaUrl)
+        toggleOption(label: "Show Playback Info", id: "player.option.playbackInfo")
+        dismissMenu()
         checkInfoCard("info controls shown", controls: true)
         // Played on, the controls go down by themselves (on the Mac with the pointer off them).
         playPause()
@@ -773,17 +777,22 @@ final class PlayerSheetsTests: PlezyUITestCase {
 
     /// Opens the player (with this device's `settings` and the launch's extra `arguments`), waits for the first frame
     /// and the server's extras (chapters, markers, thumbnails), pauses and shoots the controls.
-    private func openPlayer(settings: [String] = [], arguments: [String] = []) throws {
+    private func openPlayer(settings: [String] = [], arguments: [String] = [], mediaUrl: String? = nil) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let server = env["PLEZY_SERVER"], let play = env["PLEZY_PLAY"]?.removingPercentEncoding else {
+        let source: [String]
+        if let mediaUrl {
+            source = ["--url", mediaUrl]
+        } else if let server = env["PLEZY_SERVER"], let play = env["PLEZY_PLAY"]?.removingPercentEncoding {
+            source = ["--dev-server", server, "--dev-play", play]
+        } else {
             throw XCTSkip("PLEZY_SERVER and PLEZY_PLAY name the server and the item to play")
         }
         #if os(iOS)
         // The player holds landscape on a phone: the device turned to match, so the shots come out upright.
         if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .landscapeLeft }
         #endif
-        launchDev(settings: settings, arguments: ["--dev-server", server, "--dev-play", play] + arguments)
-        require("player.video", timeout: 90, "the player opening on \(play)")
+        launchDev(settings: settings, arguments: source + arguments)
+        require("player.video", timeout: 90, "the player opening on the test video")
         // The first frame and the server's extras (chapters, markers, thumbnails) come in; the extras signal nothing.
         sleep(8)
         raiseControls()

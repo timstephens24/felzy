@@ -339,10 +339,11 @@ data class AudioInfo(
  * @param delayedFrames frames shown late (`vo-delayed-frame-count`).
  * @param displayWidth / [displayHeight] / [displayRefreshRate] the display's mode in pixels and Hz, as the platform
  *   or mpv (`display-width`, `display-height`, `display-fps`) reports it.
+ * @param displayRangeRequested whether the engine's output range is a display request, whose actual result is unknown.
  * @param channelLayout `audio-params/hr-channels`, the decoded audio's channel layout ("7.1", "5.1(side)", "stereo").
  * @param audioOutput mpv `current-ao`, the audio output driver ("coreaudio", "audiotrack", "wasapi").
- * @param passthroughFormat the compressed format going to the receiver undecoded: `audio-out-params/format` without
- *   its `spdif-` ("truehd", "eac3", "dtshd"); null while the audio is decoded.
+ * @param passthroughFormat the compressed format going to the audio driver: `audio-out-params/format` without its
+ *   `spdif-` ("truehd", "eac3", "dtshd"); null while mpv decodes the audio.
  * @param audioRendering how the system renders the audio it plays, where the platform says (Apple's audio session on
  *   iOS and tvOS); null where it doesn't, and while the system doesn't know: it knows only for routes it renders
  *   itself (headphones, AirPlay, CarPlay), not for HDMI.
@@ -398,6 +399,7 @@ data class PlaybackStats(
     val appHeapLimitBytes: Long? = null,
     val systemAvailableBytes: Long? = null,
     val systemTotalBytes: Long? = null,
+    val displayRangeRequested: Boolean = false,
 )
 
 /**

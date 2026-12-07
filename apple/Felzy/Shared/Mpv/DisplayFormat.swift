@@ -66,4 +66,5 @@ struct DisplayOutput: Equatable, Sendable {
     var height: Int?
     var refreshRate: Double?
     var dynamicRange: DynamicRange?
+    var rangeRequested = false
 }

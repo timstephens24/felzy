@@ -1292,7 +1292,8 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
                 display: MpvState.DisplayMode(
                     width: display.width.map { KotlinInt(int: Int32(clamping: $0)) },
                     height: display.height.map { KotlinInt(int: Int32(clamping: $0)) },
-                    refreshRate: display.refreshRate.map { KotlinDouble(double: $0) }
+                    refreshRate: display.refreshRate.map { KotlinDouble(double: $0) },
+                    rangeRequested: display.rangeRequested
                 ),
                 audioRendering: rendering
             ))
