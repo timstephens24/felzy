@@ -42,8 +42,8 @@ final class ShellChromeTests: FelzyUITestCase {
         pick("nav.libraries")
         #endif
         let picker = require("nav.libraries.picker", "the Libraries picker")
-        let library = picker.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
-            "nav.library.", "nav.library.browse")).firstMatch
+        let library = picker.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT (identifier IN %@)",
+            "nav.library.", ["nav.library.browse", "nav.library.manage"])).firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 20), "The picker lists connected libraries")
         #if os(tvOS)
         // The panel focuses its first row, though XCUI does not expose focus for these List rows.
@@ -53,6 +53,7 @@ final class ShellChromeTests: FelzyUITestCase {
         #endif
         XCTAssertTrue(picker.waitForNonExistence(timeout: 10), "Selecting a library closes the picker")
         require("libraries.screen", "the selected library")
+        XCTAssertFalse(element("libraries.library").exists, "Library switching lives in navigation")
         #if os(iOS)
         if ProcessInfo.processInfo.environment["PLEZY_EXPECT_LIVE_TV"] == "1" {
             _ = require("nav.liveTv", timeout: 30, "Live TV in the tab bar")
@@ -62,6 +63,66 @@ final class ShellChromeTests: FelzyUITestCase {
             require("home.screen", "Home after leaving the guide")
         }
         #endif
+    }
+    #endif
+
+    #if os(iOS)
+    func testManageLibrariesFromPhonePicker() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        try launch()
+        require("home.screen", timeout: 60, "Home")
+        pick("nav.libraries")
+        require("nav.library.manage", "Manage Libraries in the picker").tap()
+        require("settings.page.manage_libraries", "Manage Libraries settings")
+    }
+
+    func testHomeHeadingOpensSectionVisibilityEditor() throws {
+        try launch()
+        let row = "hub.continue_watching"
+        require(row, timeout: 30, "Continue Watching")
+        let heading = app.staticTexts["Continue Watching"]
+        XCTAssertTrue(heading.exists)
+        heading.press(forDuration: 1)
+        let visibility = app.switches["home.sections.visibility.continue_watching"]
+        XCTAssertTrue(visibility.waitForExistence(timeout: 10))
+        XCTAssertEqual(visibility.value as? String, "1")
+        let down = app.buttons["home.sections.down.continue_watching"]
+        if down.exists, down.isEnabled {
+            let original = down.frame.minY
+            down.tap()
+            XCTAssertGreaterThan(down.frame.minY, original)
+            app.buttons["home.sections.up.continue_watching"].tap()
+        }
+        visibility.tap()
+        XCTAssertEqual(visibility.value as? String, "0")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(element(row).waitForNonExistence(timeout: 10))
+
+        let home = element("home.screen")
+        let edit = element("home.sections.edit")
+        if !edit.isHittable { home.swipeUp() }
+        edit.tap()
+        XCTAssertEqual(visibility.value as? String, "0")
+        visibility.tap()
+        XCTAssertEqual(visibility.value as? String, "1")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(element(row).waitForExistence(timeout: 10))
+    }
+
+    func testIPadRailExpandsToChooseALibrary() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        try launch(settings: ["always_keep_sidebar_open=false"])
+        require("home.screen", timeout: 60, "Home")
+        require("nav.toggle", "the rail’s expand button").tap()
+        pick("nav.libraries")
+        let manage = require("nav.library.manage", "Manage Libraries under Libraries")
+        let library = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+            "nav.library.", manage.identifier)).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 20))
+        library.tap()
+        require("libraries.screen", "the selected library")
+        XCTAssertFalse(element("nav.library.manage").exists)
+        XCTAssertFalse(element("libraries.library").exists)
     }
     #endif
 
@@ -381,9 +442,9 @@ final class ShellChromeTests: FelzyUITestCase {
         launchDev(arguments: ["--dev-server", try server(), "--dev-open-music", "artist=Plezy Test Artist"])
         #endif
         require("music.artist", timeout: 90, "the artist")
-        require("nav.library.Music", timeout: 30, "the sidebar's Music row")
+        XCTAssertTrue(sidebarLibrary("Music").waitForExistence(timeout: 30))
         require("nav.home", "Home's row")
-        if !waitUntil(10, { selected("nav.library.Music") }) { fail("the artist over Home leaves Music's row unhighlighted") }
+        if !waitUntil(10, { sidebarLibrary("Music").isSelected }) { fail("the artist over Home leaves Music's row unhighlighted") }
         XCTAssertFalse(selected("nav.home"), "Home's row isn't highlighted over the artist")
         requireTabs("over the artist")
         // Lets the highlight's animation finish before the shot.
@@ -391,7 +452,7 @@ final class ShellChromeTests: FelzyUITestCase {
         shot("artist over home highlights music")
         pick("nav.home")
         require("home.screen", "Home's root once Home is picked")
-        let music = element("nav.library.Music")
+        let music = sidebarLibrary("Music")
         if !waitUntil(10, { selected("nav.home") && !(music.exists && music.isSelected) }) { fail("Home's row isn't highlighted at Home's root") }
         shot("home highlighted again")
     }
@@ -408,7 +469,7 @@ final class ShellChromeTests: FelzyUITestCase {
         launchDev(arguments: ["--dev-server", try server(), "--dev-open", "home"])
         #endif
         require("home.screen", timeout: 90, "Home")
-        require("nav.library.Movies", timeout: 30, "the sidebar's Movies row")
+        XCTAssertTrue(sidebarLibrary("Movies").waitForExistence(timeout: 30))
         let card = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'card.' AND label BEGINSWITH 'Two Versions'")).firstMatch
         if !card.exists(within: 60) { fail("no Two Versions card on Home") }
@@ -428,7 +489,7 @@ final class ShellChromeTests: FelzyUITestCase {
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         #endif
         require("detail.screen", timeout: 30, "the movie's detail")
-        if !waitUntil(10, { selected("nav.library.Movies") }) { fail("the movie over Home leaves Movies' row unhighlighted") }
+        if !waitUntil(10, { sidebarLibrary("Movies").isSelected }) { fail("the movie over Home leaves Movies' row unhighlighted") }
         XCTAssertFalse(selected("nav.home"), "Home's row isn't highlighted over the movie")
         requireTabs("over the movie")
         // Lets the highlight's animation finish before the shot.
@@ -447,7 +508,7 @@ final class ShellChromeTests: FelzyUITestCase {
         launchDev(arguments: ["--dev-server", try server(), "--dev-open", "downloads"])
         #endif
         require("downloads.screen", timeout: 90, "the Downloads screen")
-        require("nav.library.Movies", timeout: 30, "the sidebar's Movies row")
+        XCTAssertTrue(sidebarLibrary("Movies").waitForExistence(timeout: 30))
         // The libraries' section selects its first library meanwhile.
         sleep(3)
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.'")).allElementsBoundByIndex
@@ -468,10 +529,10 @@ final class ShellChromeTests: FelzyUITestCase {
         try launch()
         #endif
         require("home.screen", timeout: 90, "Home")
-        require("nav.library.Movies", timeout: 30, "the sidebar's Movies row")
-        pick("nav.library.Movies")
+        XCTAssertTrue(sidebarLibrary("Movies").waitForExistence(timeout: 30))
+        hit(sidebarLibrary("Movies"))
         require("libraries.grid", timeout: 30, "Movies' grid")
-        pick("nav.library.Shows")
+        hit(sidebarLibrary("Shows"))
         let show = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'card.' AND label BEGINSWITH 'Maestro Show'")).firstMatch
         if !show.exists(within: 30) { fail("no Maestro Show card in Shows") }
@@ -480,17 +541,27 @@ final class ShellChromeTests: FelzyUITestCase {
         require("detail.screen", timeout: 30, "Maestro Show's detail")
         pick("nav.home")
         require("home.screen", "Home")
-        pick("nav.library.Movies")
+        hit(sidebarLibrary("Movies"))
         require("libraries.grid", timeout: 20, "Movies' grid again")
         // The show came back from about half a second after the click and stayed.
         sleep(2)
         shot("movies again")
         XCTAssertFalse(element("detail.screen").exists, "Movies shows its grid, not the show left open under Shows")
-        let header = element("libraries.library")
-        let named = [header.label, header.title, (header.value as? String) ?? ""].joined(separator: " ")
-        XCTAssertTrue(named.contains("Movies"), "the grid is Movies', not that of \(named)")
-        XCTAssertTrue(selected("nav.library.Movies"), "Movies' row is highlighted")
-        XCTAssertFalse(selected("nav.library.Shows"), "Shows' row isn't highlighted")
+        #if os(iOS)
+        XCTAssertFalse(element("libraries.library").exists)
+        #endif
+        XCTAssertTrue(sidebarLibrary("Movies").isSelected, "Movies' row is highlighted")
+        XCTAssertFalse(sidebarLibrary("Shows").isSelected, "Shows' row isn't highlighted")
+    }
+
+    private func sidebarLibrary(_ title: String) -> XCUIElement {
+        #if os(iOS)
+        let steps = LibrarySteps(test: self)
+        if !element("nav.library.manage").exists { steps.openLibraryNavigation() }
+        return steps.libraryRow(title)
+        #else
+        return element("nav.library.\(title)")
+        #endif
     }
 
     /// Whether the sidebar row `id` names is the selected one (on the Mac the row's button, which the list's own

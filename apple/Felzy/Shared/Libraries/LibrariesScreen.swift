@@ -1,14 +1,6 @@
 import SwiftUI
 import FelzyKit
 
-#if !os(tvOS)
-/// The room a header row's layout reports for its first filter (`screenHeader`'s `leadRoom`), observed by the screen.
-@MainActor @Observable
-final class HeaderRoom {
-    var width: CGFloat?
-}
-#endif
-
 /// Libraries' views, the view menu's options (`LibraryViewMenu`): the selected library's tabs; `selected` is the one
 /// shown, `onSelect` shows another.
 struct LibraryViews {
@@ -75,21 +67,6 @@ struct LibrariesScreen: View {
     /// The safe area at the pager's sides, which its pages take inside them (`tabs`).
     @State private var pageSides = EdgeInsets()
     #endif
-    #if !os(tvOS)
-    /// On a phone what the row gives up to the ⋯ menu, the first of `overflowOrder`, the row's first entries there:
-    /// Shuffle, then the sort (a long name beside the picker's symbol, Codec Samples; a large text size), the view,
-    /// Filters and the type, one at a time, each where the row left the library's name fewer than its first twelve
-    /// characters (`placeOverflow`). iPad's and the Mac's rows show the other filters' symbols alone first
-    /// (`screenHeader`); there the row reported the picker's own width as its room, which kept Shuffle in the menu with
-    /// the row's room to spare.
-    @State private var overflow = 0
-    @Environment(\.formFactor) private var formFactor
-    /// The header row's room for the library picker beside the other filters, as the row reports it (`leadRoom`).
-    @State private var nameRoom = HeaderRoom()
-    /// The library picker's size showing the first twelve characters of the library's name (all of a shorter one),
-    /// without its symbol.
-    @State private var nameNeed = CGSize.zero
-    #endif
     /// The tab a controller's shoulder button changed to, focus on the view menu: its content takes no first focus.
     @State private var shoulderTab: LibraryTab?
     @FocusState private var viewMenuFocused: Bool
@@ -110,7 +87,6 @@ struct LibrariesScreen: View {
                 .environment(\.tabBarHoldsFocus, shoulderTab != nil && shoulderTab == state.tab)
                 .screenHeader(
                     scrolls: true,
-                    leadRoom: formFactor == .compact && state.selected != nil && state.load == .content ? reportNameRoom() : nil,
                     filters: { filters(state) },
                     actions: { actions(state) }
                 )
@@ -118,8 +94,6 @@ struct LibrariesScreen: View {
                 // The header row draws the scroll edge the system can't give the pager's pages (`tabs`).
                 .environment(\.drawnScrollEdge, scrolledTabs.contains(state.tab))
                 #endif
-                .onChange(of: nameRoom.width) { placeOverflow() }
-                .onChange(of: nameNeed) { placeOverflow() }
             #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -172,37 +146,16 @@ struct LibrariesScreen: View {
 
     @ViewBuilder
     private func filters(_ state: LibrariesUiState) -> some View {
-        #if os(tvOS)
+        #if os(macOS)
         if let selected = state.selected, state.load == .content {
-            libraryMenu(state, selected: selected)
+            libraryTitle(selected)
         }
+        #endif
         LibraryViewMenu(views: views(state))
             .focused($viewMenuFocused)
         if state.load == .content, state.tab == .browse, let browse = model.store.browse(), let browseState {
             BrowseFilters(browse: browse, observer: browseState, filtering: $filtering)
         }
-        #else
-        let moved = overflowed(state)
-        Group {
-            if let selected = state.selected, state.load == .content {
-                #if os(macOS)
-                libraryTitle(selected)
-                #else
-                libraryMenu(state, selected: selected)
-                #endif
-            }
-            if !moved.contains(.view) {
-                LibraryViewMenu(views: views(state))
-                    .focused($viewMenuFocused)
-            }
-            if state.load == .content, state.tab == .browse, let browse = model.store.browse(), let browseState {
-                BrowseFilters(browse: browse, observer: browseState, filtering: $filtering, moved: moved)
-            }
-        }
-        // With a filter in the ⋯ menu every other one shows its symbol: else the row could show a label again in the
-        // room the moved one freed, and give it back.
-        .transformEnvironment(\.compactFilters) { if moved.count > 1 { $0 = true } }
-        #endif
     }
 
     #if os(macOS)
@@ -215,95 +168,12 @@ struct LibrariesScreen: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("libraries.library")
     }
-    #else
-    /// The library picker, named in the row (`named`): the visible libraries in order, under their servers' names where
-    /// the list groups them by server (`state.entries`' headers), else each with its server's name where they come from
-    /// several. Its symbol shows while every filter of the row shows whole, the first thing the row gives up
-    /// (`FilterMenu.named`); its name is the last.
-    private func libraryMenu(_ state: LibrariesUiState, selected: MediaLibrary) -> some View {
-        var rows: [LibraryListEntryRow] = []
-        var options: [FilterOption] = []
-        var heading: String?
-        for entry in state.entries {
-            if let header = entry as? LibraryListEntryHeader {
-                heading = header.serverName
-            } else if let row = entry.libraryRow {
-                rows.append(row)
-                options.append(FilterOption(
-                    label: row.library.title, detail: row.showServerName ? row.library.serverName : nil,
-                    selected: row.library.globalKey == selected.globalKey, heading: heading
-                ))
-                heading = nil
-            }
-        }
-        let menu = FilterMenu(
-            chip: FilterChip(name: T.shared.libraries.selectLibrary, text: selected.title, spoken: selected.title),
-            symbol: selected.kind.librarySymbol,
-            options: options,
-            named: true,
-            id: "libraries.library"
-        ) { model.store.selectLibrary(globalKey: rows[$0].library.globalKey) }
-        #if os(tvOS)
-        return menu
-        #else
-        // The picker as it shows the name's first twelve characters, unseen, measured.
-        return menu.background {
-            FilterCapsule(text: String(selected.title.prefix(12)), symbol: selected.kind.librarySymbol, compact: true, named: true)
-                .roundGlassLabel(.capsule)
-                .fixedSize()
-                .hidden()
-                .accessibilityHidden(true)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { nameNeed = $0 }
-        }
-        #endif
-    }
     #endif
 
     #if !os(tvOS)
-    /// Keeps the header row's room for the library picker beside the other filters (`leadRoom`) in `nameRoom`, a
-    /// reference the row's layout writes to after it lays out (a copy of a `State` taken in `body` kept nothing).
-    private func reportNameRoom() -> @MainActor @Sendable (CGFloat) -> Void {
-        let nameRoom = nameRoom
-        return { room in
-            if nameRoom.width != room { nameRoom.width = room }
-        }
-    }
-
-    /// What the row gives up to the ⋯ menu, in order, of what it shows: Shuffle, the sort, the view, Filters, the type.
-    private func overflowOrder(_ state: LibrariesUiState) -> [HeaderOverflow] {
-        let browse = state.load == .content && state.tab == .browse ? browseState?.state : nil
-        var order: [HeaderOverflow] = []
-        if state.canShuffle { order.append(.shuffle) }
-        if browse?.showsSort == true { order.append(.sort) }
-        if views(state).labels.count > 1 { order.append(.view) }
-        if browse?.showsFilters == true { order.append(.filters) }
-        if (browse?.groupings.count ?? 0) > 1 { order.append(.type) }
-        return order
-    }
-
-    /// What is in the ⋯ menu now: on a phone, the first `overflow` of `overflowOrder`.
-    private func overflowed(_ state: LibrariesUiState) -> [HeaderOverflow] {
-        formFactor == .compact ? Array(overflowOrder(state).prefix(overflow)) : []
-    }
-
-    /// One more of the row goes into the ⋯ menu where the row's room for the library picker (`nameRoom`) is less than it
-    /// needs to show the name's first twelve characters (`nameNeed`); the last one moved comes back once the row has
-    /// that room beside it, a circle as tall as the picker (every one is by then), and the row's spacing.
-    private func placeOverflow() {
-        guard let room = nameRoom.width, nameNeed.width > 0 else { return }
-        if room < nameNeed.width, overflow < overflowOrder(model.state.state).count {
-            overflow += 1
-        } else if overflow > 0, room - nameNeed.height - HeaderMetrics.spacing >= nameNeed.width {
-            overflow -= 1
-        }
-    }
-
-    /// Shuffle, then the ⋯ menu: what the row has no room for (`overflowed`, each as the row's control would: a filter
-    /// a menu of its options, Filters the sheet), Manage libraries, Refresh.
     @ViewBuilder
     private func actions(_ state: LibrariesUiState) -> some View {
-        let moved = overflowed(state)
-        if state.canShuffle && !moved.contains(.shuffle) {
+        if state.canShuffle {
             Button { model.store.shuffle() } label: {
                 Label(T.shared.libraries.shuffleLibrary, systemImage: "shuffle")
             }
@@ -312,9 +182,6 @@ struct LibrariesScreen: View {
             .accessibilityIdentifier("libraries.shuffle")
         }
         Menu {
-            ForEach(moved, id: \.self) { item in
-                overflowEntry(item, state)
-            }
             if !state.libraries.isEmpty {
                 Button(action: manage) { Label(T.shared.libraries.manageLibraries, systemImage: "pencil") }
                     .accessibilityIdentifier("libraries.manage")
@@ -330,55 +197,7 @@ struct LibrariesScreen: View {
         .accessibilityIdentifier("libraries.more")
     }
 
-    /// The ⋯ menu's entry for `item`, under the row control's identifier and read as it.
-    @ViewBuilder
-    private func overflowEntry(_ item: HeaderOverflow, _ state: LibrariesUiState) -> some View {
-        let browse = model.store.browse()
-        let choices = browse.flatMap { browse in browseState.map { BrowseChoices(browse: browse, state: $0.state) } }
-        switch item {
-        case .shuffle:
-            Button { model.store.shuffle() } label: { Label(T.shared.libraries.shuffleLibrary, systemImage: "shuffle") }
-                .accessibilityIdentifier("libraries.shuffle")
-        case .view:
-            let views = views(state)
-            let shown = min(views.selected, views.labels.count - 1)
-            Menu {
-                FilterMenuOptions(
-                    options: views.labels.enumerated().map { FilterOption(label: $0.element, selected: $0.offset == views.selected) },
-                    id: "libraries.view",
-                    onSelect: views.onSelect
-                )
-            } label: {
-                Label(FilterChip(name: T.shared.libraries.title, text: views.labels[shown]).spoken, systemImage: "rectangle.3.group")
-            }
-            .accessibilityIdentifier("libraries.view")
-        case .sort:
-            if let choices {
-                Menu {
-                    FilterMenuOptions(options: choices.sortOptions, id: "libraries.sort", onSelect: choices.pickSort)
-                } label: {
-                    Label(choices.sortChip.spoken, systemImage: choices.sortSymbol)
-                }
-                .accessibilityIdentifier("libraries.sort")
-            }
-        case .filters:
-            if let choices {
-                Button { filtering = true } label: { Label(choices.filtersChip.spoken, systemImage: BrowseChoices.filtersSymbol) }
-                    .accessibilityIdentifier("libraries.filters")
-            }
-        case .type:
-            if let choices {
-                Menu {
-                    FilterMenuOptions(options: choices.typeOptions, id: "libraries.grouping", onSelect: choices.pickType)
-                } label: {
-                    Label(choices.typeChip.spoken, systemImage: BrowseChoices.typeSymbol)
-                }
-                .accessibilityIdentifier("libraries.grouping")
-            }
-        }
-    }
     #else
-    /// Apple TV's actions, a button each.
     @ViewBuilder
     private func tvActions(_ state: LibrariesUiState) -> some View {
         if state.canShuffle {
@@ -578,10 +397,9 @@ private struct BrowseFilters: View {
     let browse: LibraryBrowseStore
     let observer: StoreObserver<BrowseUiState>
     @Binding var filtering: Bool
-    var moved: [HeaderOverflow] = []
 
     var body: some View {
-        BrowseFilterControls(browse: browse, state: observer.state, filtering: $filtering, moved: moved)
+        BrowseFilterControls(browse: browse, state: observer.state, filtering: $filtering)
     }
 }
 
@@ -596,8 +414,6 @@ private struct BrowseFilterControls: View {
     let browse: LibraryBrowseStore
     let state: BrowseUiState
     @Binding var filtering: Bool
-    /// The filters the row gave up to its ⋯ menu (a phone's at a large text size), not drawn here.
-    var moved: [HeaderOverflow] = []
 
     #if os(iOS)
     @State private var sorting = false
@@ -605,7 +421,7 @@ private struct BrowseFilterControls: View {
 
     var body: some View {
         let choices = BrowseChoices(browse: browse, state: state)
-        if state.showsSort && !moved.contains(.sort) {
+        if state.showsSort {
             #if os(iOS)
             FilterButton(chip: choices.sortChip, symbol: choices.sortSymbol, fills: false, rank: HeaderRank.sort, id: "libraries.sort") { sorting = true }
                 .popover(isPresented: $sorting) {
@@ -618,7 +434,7 @@ private struct BrowseFilterControls: View {
             FilterMenu(chip: choices.sortChip, symbol: choices.sortSymbol, options: choices.sortOptions, rank: HeaderRank.sort, id: "libraries.sort", onSelect: choices.pickSort)
             #endif
         }
-        if state.showsFilters && !moved.contains(.filters) {
+        if state.showsFilters {
             #if os(tvOS)
             LibraryFiltersMenu(browse: browse, state: state)
             #else
@@ -630,7 +446,7 @@ private struct BrowseFilterControls: View {
             #endif
             #endif
         }
-        if state.groupings.count > 1 && !moved.contains(.type) {
+        if state.groupings.count > 1 {
             FilterMenu(
                 chip: choices.typeChip,
                 symbol: BrowseChoices.typeSymbol,
@@ -649,16 +465,10 @@ private struct BrowseFilterControls: View {
 extension BrowseFilterControls: @preconcurrency Equatable {
     static func == (lhs: BrowseFilterControls, rhs: BrowseFilterControls) -> Bool {
         let a = lhs.state, b = rhs.state
-        return lhs.browse === rhs.browse && lhs.moved == rhs.moved && a.grouping == b.grouping && a.groupings == b.groupings
+        return lhs.browse === rhs.browse && a.grouping == b.grouping && a.groupings == b.groupings
             && a.filters == b.filters && a.selectedFilters == b.selectedFilters && a.sorts == b.sorts && a.sort == b.sort
             && a.sortDescending == b.sortDescending
     }
-}
-
-/// What Libraries' header row gives up to its ⋯ menu on a phone where even its symbols leave the library's name too
-/// little room, in this order (`LibrariesScreen.overflow`).
-enum HeaderOverflow: Hashable {
-    case shuffle, sort, view, filters, type
 }
 
 /// Browse's choices as its filters show them, in the row (`BrowseFilters`) or in the ⋯ menu: the sort's chip, symbol

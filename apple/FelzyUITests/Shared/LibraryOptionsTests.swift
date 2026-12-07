@@ -90,9 +90,9 @@ final class LibraryOptionsTests: FelzyUITestCase {
             widths.insert(app.windows.firstMatch.frame.width)
             backButton.tap()
             XCTAssertTrue(alpha.exists(within: 10), "back on Browse")
-            _ = waitUntil(5) { abs(alpha.frame.minX - element("libraries.library").frame.minX) < 1 }
+            _ = waitUntil(5) { abs(alpha.frame.minX - element("libraries.view").frame.minX) < 1 }
             shot("browse turned to \(name)")
-            XCTAssertEqual(alpha.frame.minX, element("libraries.library").frame.minX, accuracy: 1, "\(name): the first card starts under the first chip")
+            XCTAssertEqual(alpha.frame.minX, element("libraries.view").frame.minX, accuracy: 1, "\(name): the first card starts under the first chip")
         }
         if widths.count < 2 { throw XCTSkip("the window keeps its width (\(widths)) as the device turns: no width change here") }
     }
@@ -143,11 +143,9 @@ final class LibraryOptionsTests: FelzyUITestCase {
         var types: Set<[String]> = []
         var views: Set<[String]> = []
         for library in ["Movies", "Shows", "Music", "Home Videos"] {
-            var forms: Set<Bool> = []
             steps.pickLibrary(library)
             steps.showLibraryTab("browse")
             requireHeader("\(library) on Browse", type: true)
-            forms.insert(!symbols(of: "libraries.library").isEmpty)
             let count = optionCount("libraries.grouping")
             XCTAssertGreaterThan(count, 1, "\(library) offers types")
             for index in Array(1..<count) + [0] {
@@ -157,9 +155,7 @@ final class LibraryOptionsTests: FelzyUITestCase {
                 shot("\(library) as \(label)")
                 let type = symbols(of: "libraries.grouping")
                 XCTAssertFalse(type.isEmpty, "\(library) as \(label): the type shows a symbol")
-                XCTAssertTrue(Set(type).isDisjoint(with: symbols(of: "libraries.library")), "\(library) as \(label): the type's symbol \(type) isn't the library menu's")
                 types.insert(type)
-                forms.insert(!symbols(of: "libraries.library").isEmpty)
             }
             XCTAssertTrue(waitUntil(30) { element("libraries.grid").exists }, "\(library): the first type shows the grid again")
             let labels = viewLabels()
@@ -173,11 +169,9 @@ final class LibraryOptionsTests: FelzyUITestCase {
                     XCTAssertTrue(Set(view).isDisjoint(with: types.first ?? []), "\(library) on \(label): the view menu's symbol \(view) isn't the type's")
                     views.insert(view)
                 }
-                forms.insert(!symbols(of: "libraries.library").isEmpty)
             }
             steps.showLibraryTab("browse")
             requireHeader("\(library) back on Browse", type: true)
-            XCTAssertEqual(forms.count, 1, "\(library): the library menu shows its symbol in some types and views only")
         }
         XCTAssertEqual(types.count, 1, "one symbol for every type: \(types)")
         XCTAssertLessThanOrEqual(views.count, 1, "one symbol for every view: \(views)")
@@ -185,7 +179,7 @@ final class LibraryOptionsTests: FelzyUITestCase {
 
     /// The header row's library menu, view menu and ⋯ (and on Browse the type), each drawn where it can be pressed.
     private func requireHeader(_ when: String, type: Bool) {
-        for id in ["libraries.library", "libraries.view", "libraries.more"] + (type ? ["libraries.grouping"] : []) {
+        for id in ["libraries.view", "libraries.more"] + (type ? ["libraries.grouping"] : []) {
             let control = element(id)
             XCTAssertTrue(waitUntil(20) { control.exists && control.isHittable }, "\(when): \(id) in the header row")
         }
@@ -902,7 +896,7 @@ final class LibraryOptionsTests: FelzyUITestCase {
         steps.pickLibrary("Movies")
         let retry = require("state.retry", timeout: 30, "Browse's error state")
         proxy.clearRules()
-        for (id, what) in [("libraries.library", "the library menu"), ("libraries.refresh", "Refresh")] {
+        for (id, what) in [("libraries.view", "the view menu"), ("libraries.refresh", "Refresh")] {
             steps.tvFocusHeader(require(id, what))
             shot("browse error, focus on \(id)")
             XCUIRemote.shared.press(.down)

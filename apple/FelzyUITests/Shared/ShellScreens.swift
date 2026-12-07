@@ -148,18 +148,15 @@ final class ShellScreens: FelzyUITestCase {
         shot("ipad sidebar library picked dark")
     }
 
-    /// iPad, in landscape and portrait, with the sidebar hidden (its toggle, where landscape shows it) and shown (Always
-    /// Keep Sidebar Open): under the floating tab bar each screen's header row starts below the tabs (Libraries,
-    /// Downloads, Search, Explore); each screen and Settings shot as `ipad <orientation> <tabs|sidebar> <screen>`. A row
-    /// under the tabs is reported and the test goes on.
-    func testHeaderRowsClearTheTabBar() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad's floating tab bar") }
+    /// In portrait and landscape, the collapsed and pinned rails leave the destination's controls clear.
+    func testHeaderRowsClearTheIPadRail() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad’s navigation rail") }
         if (ProcessInfo.processInfo.environment["PLEZY_DEV_SERVER"] ?? "").isEmpty {
             throw XCTSkip("needs the run's server (PLEZY_DEV_SERVER)")
         }
         let seerr = "\(ProcessInfo.processInfo.environment["PLEZY_SEERR_URL"] ?? "http://192.168.0.15:28099")/run/\(UUID().uuidString)"
         let screens: [(String, String, String?, [String])] = [
-            ("libraries", "libraries.screen", "libraries.library", []),
+            ("libraries", "libraries.screen", "libraries.view", []),
             ("downloads", "downloads.screen", "downloads.tab", []),
             ("search", "search.screen", "search.field", []),
             ("explore", "explore.screen", "explore.search", ["--dev-seerr", "maestro@plezy.test:maestro@\(seerr)"]),
@@ -170,33 +167,18 @@ final class ShellScreens: FelzyUITestCase {
             for sidebar in [false, true] {
                 for (destination, screen, row, extra) in screens {
                     open(destination, screen: screen, settings: ["theme_mode=dark", "always_keep_sidebar_open=\(sidebar)"], extra: extra)
-                    if !sidebar { hideSidebar() }
-                    shot("ipad \(turned) \(sidebar ? "sidebar" : "tabs") \(destination)")
-                    guard !sidebar, let row else { continue }
-                    let top = require(row, timeout: 30, "\(destination)'s header row").frame.minY
-                    let tabs = require("nav.home", "the floating tab bar's Home").frame.maxY
+                    shot("ipad \(turned) \(sidebar ? "open" : "collapsed") \(destination)")
+                    guard let row else { continue }
+                    let control = require(row, timeout: 30, "\(destination)'s header row")
+                    let rail = require("nav.ipad.rail", "the navigation rail")
                     continueAfterFailure = true
-                    XCTAssertGreaterThanOrEqual(top, tabs, "\(turned): \(destination)'s header row under the tabs")
+                    XCTAssertGreaterThanOrEqual(control.frame.minX, rail.frame.maxX, "\(turned): \(destination)'s header clears the rail")
                     continueAfterFailure = false
                 }
             }
         }
     }
 
-    /// Hides iPad's sidebar where it shows (landscape starts with it), for the floating tab bar, which holds Home on its
-    /// toggle's line.
-    private func hideSidebar() {
-        let home = require("nav.home", "the chrome's Home")
-        let toggle = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch
-        XCTAssertTrue(toggle.exists(within: 10), "the sidebar's toggle")
-        let onTabBar = { abs(home.frame.midY - toggle.frame.midY) < 3 }
-        if onTabBar() { return }
-        toggle.tap()
-        _ = waitUntil(10, every: 0.5, onTabBar)
-        XCTAssertTrue(onTabBar(), "the sidebar hidden by its toggle")
-        // Lets the sidebar's closing animation finish before the shot.
-        Thread.sleep(forTimeInterval: 1)
-    }
     #endif
 
     #if !os(tvOS)
@@ -227,7 +209,7 @@ final class ShellScreens: FelzyUITestCase {
         // Lets the ⋯ menu, where the sort was looked for, finish closing before the shot.
         sleep(2)
         shot("header libraries browse")
-        require("libraries.library", timeout: 30, "Libraries' library menu")
+        require("libraries.view", timeout: 30, "Libraries' view menu")
 
         open("downloads", screen: "downloads.screen", settings: ["theme_mode=dark"])
         shot("header downloads")

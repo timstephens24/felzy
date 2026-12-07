@@ -35,6 +35,20 @@ struct HomeView: View {
     @Environment(\.formFactor) private var formFactor
     @Environment(\.dimens) private var dimens
 
+    #if os(iOS)
+    @AppStorage("homeSectionLayouts") private var storedLayouts = Data()
+    @State private var editingSections = false
+    @Environment(\.screenSides) private var sides
+
+    private var profileKey: String { app.userMenu.state.active?.id ?? "" }
+
+    private var layouts: [String: HomeSectionLayout] {
+        (try? JSONDecoder().decode([String: HomeSectionLayout].self, from: storedLayouts)) ?? [:]
+    }
+
+    private var sectionLayout: HomeSectionLayout { layouts[profileKey] ?? HomeSectionLayout() }
+    #endif
+
     init(app: AppModel, route: any Route) {
         self.app = app
         self.route = route
@@ -93,6 +107,26 @@ struct HomeView: View {
     private func page(state: HomeUiState, store: HomeStore) -> some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: dimens.sectionSpacing) {
+                #if os(iOS)
+                if state.load == .loading, state.continueWatching == nil {
+                    LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
+                        .accessibilityIdentifier("home.continueWatching.loading")
+                }
+                let layout = sectionLayout
+                let visibleSections = layout.sorted(state.rows).filter { !layout.hidden.contains($0.id) }
+                ForEach(visibleSections, id: \.id) { hub in
+                    shelf(hub, store: store) { editingSections = true }
+                }
+                if !state.rows.isEmpty {
+                    Button {
+                        editingSections = true
+                    } label: {
+                        Label(T.shared.discover.editHomeSections, systemImage: "slider.horizontal.3")
+                    }
+                    .padding(sides.insets)
+                    .accessibilityIdentifier("home.sections.edit")
+                }
+                #else
                 if let continueWatching = state.continueWatching {
                     shelf(continueWatching, store: store)
                 } else if state.load == .loading {
@@ -107,11 +141,14 @@ struct HomeView: View {
                     onOpenLibrary: store.openLibrary(globalKey:)
                 )
                 #endif
+                #endif
                 switch state.load {
                 case .loading:
                     LoadingShelves()
                 case .content:
+                    #if !os(iOS)
                     ForEach(state.hubs, id: \.id) { hub in shelf(hub, store: store) }
+                    #endif
                     if state.hubsLoading { LoadingShelves(rows: state.hubs.isEmpty ? 3 : 1) }
                 default:
                     BrowsePlaceholder(load: state.load, error: state.error, onRetry: store.retry, emptyMessage: T.shared.discover.noContentAvailable)
@@ -127,6 +164,15 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .scrollMemory(ScrollMemory.of(store))
         #if os(iOS)
+        .environment(\.dimens, dimens.withShelfDensity(app.appearance.state.libraryDensity))
+        .sheet(isPresented: $editingSections) {
+            HomeSectionsEditor(rows: sectionLayout.sorted(state.rows), layout: sectionLayout) { layout in
+                var updated = layouts
+                updated[profileKey] = layout
+                if let encoded = try? JSONEncoder().encode(updated) { storedLayouts = encoded }
+            }
+            .id(profileKey)
+        }
         .refreshable {
             // The spinner holds until the refresh's pass ends; the rows stay meanwhile.
             store.refresh()
@@ -135,12 +181,13 @@ struct HomeView: View {
         #endif
     }
 
-    private func shelf(_ hub: HubUi, store: HomeStore) -> some View {
+    private func shelf(_ hub: HubUi, store: HomeStore, onEdit: (() -> Void)? = nil) -> some View {
         HubShelf(
             hub: hub, focus: $focus,
             onOpen: { card in store.open(hubId: hub.id, cardId: card.id) },
             onMenu: { card in store.menu(hubId: hub.id, cardId: card.id) },
-            onViewAll: { store.openHub(hubId: hub.id) }
+            onViewAll: { store.openHub(hubId: hub.id) },
+            onEditHomeSections: onEdit
         )
     }
 

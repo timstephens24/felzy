@@ -264,37 +264,19 @@ final class LibraryChoicesTests: FelzyUITestCase {
     #endif
 
     #if os(iOS)
-    /// At accessibility text size AX3 a phone's header row gives Shuffle, the sort and the view to the ⋯
-    /// menu, which offers them there, and what stays in the row fits it: no control runs past the row's strip, so the
-    /// row doesn't scroll.
-    func testLargeTextHeaderPutsShuffleSortAndViewInTheMoreMenu() throws {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("a phone's header row gives way to ⋯") }
+    func testLargeTextHeaderKeepsLibraryFiltersReachable() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("a phone's header row scrolls") }
         launchDev(arguments: [
             "--dev-server", try steps.libraryServer(), "--dev-open", "libraries",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL",
         ])
         require("libraries.screen", timeout: 60, "Libraries")
         steps.pickLibrary("Movies")
-        // A library opens on Browse; the view menu is in the ⋯ menu here.
         require("libraries.grid", timeout: 30, "the Browse grid")
-        // Lets the header finish laying out before the shot and the frames are read.
-        sleep(2)
-        shot("ax3 header")
-        let strip = require("header.filters", "the header's filters").frame
-        for id in ["libraries.library", "libraries.filters", "libraries.grouping"] {
-            let control = element(id)
-            guard control.exists else { continue }
-            XCTAssertTrue(strip.contains(control.frame), "\(id) \(control.frame) lies inside the row \(strip)")
-        }
-        let moved = ["libraries.shuffle", "libraries.sort", "libraries.view"]
-        for id in moved {
-            XCTAssertFalse(element(id).exists, "\(id) has left the row for the ⋯ menu")
-        }
-        require("libraries.more", "the ⋯ menu").tap()
-        for id in moved {
-            XCTAssertTrue(element(id).exists(within: 5), "the ⋯ menu offers \(id)")
-        }
-        shot("ax3 more menu")
+        XCTAssertFalse(element("libraries.library").exists)
+        steps.pressInHeader("libraries.view", "the view menu")
+        steps.dismissMenu()
+        steps.pressInHeader("libraries.sort", "the sort control")
         steps.dismissMenu()
     }
     #endif
@@ -317,7 +299,7 @@ final class LibraryChoicesTests: FelzyUITestCase {
             for library in ["Codec Samples", "Movies"] {
                 steps.pickLibrary(library)
                 require("libraries.grid", timeout: 30, "the Browse grid")
-                let frames = { (order + ["libraries.library"]).map { self.element($0).frame } }
+                let frames = { order.map { self.element($0).frame } }
                 let before = frames()
                 sleep(1)
                 let after = frames()

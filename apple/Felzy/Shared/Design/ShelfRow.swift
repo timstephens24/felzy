@@ -25,6 +25,7 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
     let items: Data
     let id: KeyPath<Data.Element, ID>
     var loading = false
+    var onEditHomeSections: (() -> Void)?
     @ViewBuilder var action: () -> Action
     @ViewBuilder var content: (Data.Element) -> Content
     @ViewBuilder var end: () -> End
@@ -45,6 +46,9 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
                     .foregroundStyle(Palette.onBackground)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityAddTraits(.isHeader)
+                    #if os(iOS)
+                    .modifier(HomeSectionHeading(action: onEditHomeSections))
+                    #endif
                 Spacer(minLength: dimens.gutter)
                 // A line of the title's font, which lines up with the title's, the spinner centred on it. A spinner's
                 // text baseline is its top, which would put its top on the title's baseline: moved to its bottom, under
@@ -126,6 +130,7 @@ struct HubShelf: View {
     var menu: ((MediaCardUi) -> [ItemMenuEntry])?
     var onMenu: ((MediaCardUi) -> Void)?
     var onViewAll: (() -> Void)?
+    var onEditHomeSections: (() -> Void)?
 
     /// A card's key in the screen's focus state.
     static func focusKey(hub: HubUi, card: MediaCardUi) -> String { "\(hub.id)|\(card.id)" }
@@ -136,7 +141,7 @@ struct HubShelf: View {
 
     var body: some View {
         let viewAll = hub.more ? onViewAll : nil
-        ShelfRow(title: hub.title, items: hub.items, id: \.id) {
+        ShelfRow(title: hub.title, items: hub.items, id: \.id, onEditHomeSections: onEditHomeSections) {
             HStack(spacing: 16) {
                 #if !os(tvOS)
                 if let totalResults = hub.totalResults {

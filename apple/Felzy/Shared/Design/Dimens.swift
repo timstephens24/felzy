@@ -60,6 +60,17 @@ struct Dimens: Sendable {
         }
     }
 
+    /// Size Home's shelves using the same scale as the library grid.
+    func withShelfDensity(_ density: Int32) -> Dimens {
+        var sized = self
+        sized.posterWidth *= Self.posterScale(CGFloat(min(max(density, 1), 5) - 1))
+        return sized
+    }
+
+    private static func posterScale(_ densityIndex: CGFloat) -> CGFloat {
+        0.7 + 0.15 * densityIndex
+    }
+
     /// A grid of `shape` cards across `width` points of content: as many columns of about the card width as fit, the
     /// library density (1–5, 3 the card width itself) scaling that minimum from 0.7 to 1.3 of it; on TV as few columns as
     /// keep each at most `gridPosterMaxWidth` (a square card as wide, an episode thumbnail 1.9 times), the density
@@ -82,7 +93,7 @@ struct Dimens: Sendable {
             let most = poster * (2 + density / 2) / 3 * (shape == .wide ? 1.9 : 1)
             columns = max(Int((available / (most + gutter)).rounded(.up)), 1)
         } else {
-            let minimum = cardWidth(shape) * (0.7 + 0.15 * density)
+            let minimum = cardWidth(shape) * Self.posterScale(density)
             columns = max(Int((available + gutter) / (minimum + gutter)), 1)
         }
         let cell = max((available - CGFloat(columns - 1) * gutter) / CGFloat(columns), 0)

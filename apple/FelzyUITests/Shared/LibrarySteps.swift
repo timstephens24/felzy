@@ -1,6 +1,6 @@
 import XCTest
 
-/// Steps on Libraries' header row (`LibrariesScreen`): its filter menus (`libraries.library`, `libraries.view`,
+/// Steps on Libraries' header row (`LibrariesScreen`): its filter menus (`libraries.view`,
 /// `libraries.grouping`, `libraries.sort`, each option `<id>.option.<i>`), Filters and the actions; and the waits and
 /// remote moves the Libraries tests share, for `test`.
 @MainActor
@@ -25,18 +25,63 @@ struct LibrarySteps {
         )
     }
 
-    /// Picks the library `title`: the library menu (iPhone, iPad, Apple TV) or the Mac's sidebar.
+    /// Picks the library `title` through the shell's navigation.
     func pickLibrary(_ title: String) {
         #if os(macOS)
         require("nav.library.\(title)", timeout: 20, "\(title) in the sidebar").click()
         #else
-        openFilterMenu("libraries.library")
-        shot("library picker")
-        pickOption("libraries.library", label: title)
+        openLibraryNavigation()
+        let row = libraryRow(title)
+        guard row.waitForExistence(timeout: 20) else { return fail("no library row for \(title)") }
+        #if os(iOS)
+        row.tap()
+        #else
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.'"))
+        for candidate in rows.allElementsBoundByIndex {
+            if candidate.identifier == row.identifier { break }
+            XCUIRemote.shared.press(.down)
+        }
+        XCUIRemote.shared.press(.select)
+        #endif
         #endif
         // Lets the library's screen swap in; callers press into it next and nothing marks the swap done.
         sleep(2)
     }
+
+    #if !os(macOS)
+    func openLibraryNavigation() {
+        let libraries = require("nav.libraries", timeout: 20, "Libraries navigation")
+        #if os(iOS)
+        libraries.tap()
+        #else
+        let picker = test.element("nav.libraries.picker")
+        for _ in 0..<8 where !tabBarFocused { XCUIRemote.shared.press(.up) }
+        for _ in 0..<10 where !libraries.hasFocus && !picker.exists {
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'nav.'")).firstMatch
+            guard focused.exists else { break }
+            XCUIRemote.shared.press(focused.frame.midX < libraries.frame.midX ? .right : .left)
+        }
+        if !picker.exists(within: 2) { XCUIRemote.shared.press(.select) }
+        #endif
+    }
+
+    func closeLibraryNavigation() {
+        #if os(iOS)
+        if test.element("nav.ipad.rail").exists {
+            test.element("nav.libraries").tap()
+        } else {
+            test.element("nav.picker.close").tap()
+        }
+        #else
+        XCUIRemote.shared.press(.menu)
+        #endif
+    }
+
+    func libraryRow(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND (label == %@ OR label BEGINSWITH %@)",
+            "nav.library.", title, title + ",")).firstMatch
+    }
+    #endif
 
     /// Shows the library's tab `key` (`recommended`, `browse`, `collections`, `playlists`, `genres`) from the view menu.
     func showLibraryTab(_ key: String) {
@@ -329,7 +374,7 @@ struct LibrarySteps {
     /// A control of Libraries' header row holds focus.
     var headerFocused: Bool {
         let buttons = ["libraries.filters", "libraries.shuffle", "libraries.manage", "libraries.refresh"]
-        let menus = ["libraries.library", "libraries.view", "libraries.grouping", "libraries.sort"]
+        let menus = ["libraries.view", "libraries.grouping", "libraries.sort"]
         return app.descendants(matching: .any)
             .matching(NSPredicate(format: "hasFocus == true AND (identifier IN %@)", buttons))
             .firstMatch.exists || menus.contains { inside(test.element($0)) }

@@ -55,16 +55,13 @@ private struct MiniPlayerInset: ViewModifier {
         if formFactor != .tv, !inAccessory {
             let state = chrome?.state.state
             content.safeAreaInset(edge: .bottom, spacing: 0) {
-                Group {
-                    if let cast, cast.senderState.state.casting {
-                        CastBar(cast: cast, docked: true)
-                    } else if let chrome, let state, state.visible, let track = state.track {
-                        MiniPlayerBar(track: track, state: state, chrome: chrome, docked: true)
-                    }
+                if let cast, cast.senderState.state.casting {
+                    CastBar(cast: cast, docked: true)
+                        .modifier(DockedPlayerBand())
+                } else if let chrome, let state, state.visible, let track = state.track {
+                    MiniPlayerBar(track: track, state: state, chrome: chrome, docked: true)
+                        .modifier(DockedPlayerBand())
                 }
-                .frame(height: 56)
-                .background(.bar)
-                .overlay(alignment: .top) { Divider() }
             }
         } else {
             content
@@ -76,6 +73,15 @@ private struct MiniPlayerInset: ViewModifier {
 }
 
 #if os(iOS)
+private struct DockedPlayerBand: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(height: 56)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+    }
+}
+
 /// The mini-player: the track's artwork, title and artist, then Play/Pause, Next and Stop (✕, which ends the session).
 /// Docked across the content, the played part of the track runs as a thin line along its foot; the tab bar's accessory
 /// shows none. A tap opens Now Playing (the buttons act alone), a long press or right click opens the track's item menu

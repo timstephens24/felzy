@@ -1140,6 +1140,7 @@
     "noContentAvailable": "No content available",
     "addMediaToLibraries": "Add some media to your libraries",
     "continueWatching": "Continue Watching",
+    "editHomeSections": "Edit Home Sections",
     "continueWatchingIn": "Continue Watching in ${library}",
     "selectVersion": "Select Version",
     "nextUp": "Next Up",

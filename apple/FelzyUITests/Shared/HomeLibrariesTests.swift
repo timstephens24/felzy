@@ -887,24 +887,16 @@ final class HomeLibrariesTests: FelzyUITestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         try launch("home")
         require("home.screen", timeout: 60, "Home")
-        func row(_ title: String) -> XCUIElement {
-            app.descendants(matching: .any).matching(identifier: "nav.library.\(title)").firstMatch
-        }
-        if !row("Movies").exists(within: 5) {
-            let toggle = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch
-            XCTAssertTrue(toggle.exists(within: 5), "the tab bar's sidebar button")
-            toggle.tap()
-        }
         var times: [String] = []
         var slowest: TimeInterval = 0
         for title in ["Movies", "Shows", "Codec Samples", "Movies", "Shows"] {
-            let entry = row(title)
+            steps.openLibraryNavigation()
+            let entry = steps.libraryRow(title)
             XCTAssertTrue(entry.exists(within: 15), "\(title) in the sidebar")
             let picked = Date()
             entry.tap()
-            let shown = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier == 'libraries.library' AND label == %@", title)).firstMatch
-            XCTAssertTrue(shown.exists(within: 30), "Libraries on \(title)")
+            XCTAssertTrue(element("nav.library.manage").waitForNonExistence(timeout: 10), "the rail collapses")
+            require("libraries.screen", timeout: 30, "Libraries on \(title)")
             let took = Date().timeIntervalSince(picked)
             times.append("\(title) \(String(format: "%.1f", took)) s")
             slowest = max(slowest, took)
@@ -1047,7 +1039,6 @@ final class HomeLibrariesTests: FelzyUITestCase {
     func testManageLibrariesHidesAndShows() throws {
         try launch("libraries")
         require("libraries.screen", timeout: 60, "Libraries")
-        require("libraries.library", timeout: 60, "the library menu")
         let library = "Home Videos"
         XCTAssertTrue(listed(library), "\(library) among the libraries")
         shot("library list")
@@ -1123,10 +1114,9 @@ final class HomeLibrariesTests: FelzyUITestCase {
         #if os(macOS)
         return element("nav.library.\(library)").exists(within: 5)
         #else
-        steps.openFilterMenu("libraries.library")
-        let shown = steps.option("libraries.library", label: library).exists(within: 3)
-        steps.dismissMenu()
-        XCTAssertTrue(steps.option("libraries.library").waitForNonExistence(timeout: 10), "the library menu closed")
+        steps.openLibraryNavigation()
+        let shown = steps.libraryRow(library).exists(within: 3)
+        steps.closeLibraryNavigation()
         return shown
         #endif
     }

@@ -56,7 +56,7 @@ final class ScreenTopsTests: FelzyUITestCase {
 
     func testLibraryMovies() {
         library("Movies")
-        requireLibraryNamed("Movies", whole: true)
+        requireNoLibraryPicker()
         requireShuffleReachable()
     }
 
@@ -68,18 +68,18 @@ final class ScreenTopsTests: FelzyUITestCase {
 
     func testLibraryMusic() {
         library("Music")
-        requireLibraryNamed("Music", whole: true)
+        requireNoLibraryPicker()
         requireShuffleReachable()
     }
 
     func testLibraryHomeVideos() {
         library("Home Videos")
-        requireLibraryNamed("Home Videos")
+        requireNoLibraryPicker()
     }
 
     func testLibraryCodecSamples() {
         library("Codec Samples")
-        requireLibraryNamed("Codec Samples", whole: true)
+        requireNoLibraryPicker()
     }
 
     #if os(iOS)
@@ -172,7 +172,7 @@ final class ScreenTopsTests: FelzyUITestCase {
     /// A control's frame is its smallest element of that identifier, and no bar: iPad's toolbar carries its items' too.
     private func requireHeaderUnclipped() {
         let row = ["libraries.library", "libraries.view", "libraries.sort", "libraries.filters", "libraries.grouping"]
-        require("libraries.library", timeout: 30, "Library's library menu")
+        require("libraries.view", timeout: 30, "Library's view menu")
         let frames = (row + ["libraries.shuffle", "libraries.more"]).compactMap { id -> (String, CGRect)? in
             let matches = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.map(\.frame)
                 .filter { !$0.isEmpty && $0.height < 100 }
@@ -206,6 +206,7 @@ final class ScreenTopsTests: FelzyUITestCase {
     /// Where iOS 27.1's vertical bar shows, Library's ⋯ is in its column, beside the tabs, not in the header row.
     private func requireActionsWhereThePlatformPutsThem() {
         #if os(iOS)
+        guard !element("nav.ipad.rail").exists else { return }
         let tabs = require("nav.home", "the tabs").frame
         let settings = require("nav.settings", "the tabs' Settings").frame
         guard abs(tabs.midX - settings.midX) < 1 else { return }
@@ -225,39 +226,11 @@ final class ScreenTopsTests: FelzyUITestCase {
         }
     }
 
-    /// The library picker names the library `title` in the header row, which stays at the top as the grid scrolls:
-    /// wider than the type, which shows its symbol alone; where `whole`, at least as wide as it takes to show all of
-    /// `title` (`pickerWidth`), not cut short. A control's frame is its widest element of that identifier in the row's
-    /// height (iPad's toolbar carries its items' too). On iOS: the Mac's menus report their labels' text alone.
-    private func requireLibraryNamed(_ title: String, whole: Bool = false) {
-        #if os(iOS)
-        require("libraries.library", timeout: 30, "the library picker")
-        func frame(_ id: String) -> CGRect? {
-            app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.map(\.frame)
-                .filter { !$0.isEmpty && $0.height < 100 }
-                .max { $0.width < $1.width }
-        }
-        guard let picker = frame("libraries.library"), let type = frame("libraries.grouping") else { return }
-        XCTAssertGreaterThan(picker.width, type.width + 16, "the library picker names \(title) (\(picker.size) beside the type's \(type.size))")
-        if whole {
-            let needed = pickerWidth(showing: title)
-            XCTAssertGreaterThanOrEqual(picker.width, needed - 1, "the library picker shows \(title) whole (\(picker.width) of \(needed) pt)")
-        }
+    private func requireNoLibraryPicker() {
+        #if !os(macOS)
+        XCTAssertFalse(element("libraries.library").exists)
         #endif
     }
-
-    #if os(iOS)
-    /// The narrowest the library picker shows `title` whole: the text in the row's font (subheadline, medium), the
-    /// capsule's 12 pt insets, then the 6 pt gap and the chevron (caption, bold) after it. Cut short it is narrower by
-    /// at least the cut letters' width less an ellipsis'.
-    private func pickerWidth(showing title: String) -> CGFloat {
-        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .medium)
-        let text = (title as NSString).size(withAttributes: [.font: font]).width
-        let chevronFont = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .bold)
-        let chevron = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(font: chevronFont))?.size.width ?? 0
-        return ceil(text) + 2 * 12 + 6 + chevron
-    }
-    #endif
 
     /// Library's Shuffle is in the header row (or the bar), else the ⋯ menu's first entry. The Mac leaves an open menu
     /// out of the element tree: on iOS.

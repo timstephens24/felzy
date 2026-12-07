@@ -170,41 +170,19 @@ struct Sidebar: View {
 }
 #endif
 
-#if os(iOS)
-/// The running profile in iPad's sidebar bottom bar, which centres what it holds: only its drawing moves, to the
-/// destinations' icons, so the bar lays out exactly as it does around the bare profile (a layout placing it at the
-/// bar's edge kept the sidebar laying out without end).
-struct SidebarBarProfile: View {
-    let app: AppModel
-
-    /// Where the bar placed the profile's leading edge, on screen.
-    @State private var placed: CGFloat?
-
-    /// The destinations' icons' leading edge, from the sidebar's.
-    private static let iconInset: CGFloat = 33
-
-    var body: some View {
-        ProfileHeader(app: app)
-            .padding(.trailing, Self.iconInset + 16)
-            .offset(x: placed.map { Self.iconInset - $0 } ?? 0)
-            // Read outside the offset: the place the bar gave it, which the offset doesn't move.
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { placed = $0 }
-            .padding(.bottom, 32)
-    }
-}
-#endif
-
 /// The running profile's avatar and name at the sidebar's foot (iPad, the Mac): a menu of the other profiles (a lock
 /// where a PIN guards one), then Manage profiles, Settings and Log out (`UserMenuStore`); off while a switch runs.
 /// Identifiers `nav.profile`, its entries `nav.profile.<i>`, `nav.profile.<manage|settings|logout>`.
 struct ProfileHeader: View {
     let app: AppModel
+    let expanded: Bool
 
     /// The avatar's side: 32 pt at the default text size, following Dynamic Type as the name beside it does.
     @ScaledMetric(relativeTo: .headline) private var avatarSide: CGFloat = 32
 
-    init(app: AppModel) {
+    init(app: AppModel, expanded: Bool = true) {
         self.app = app
+        self.expanded = expanded
     }
 
     var body: some View {
@@ -230,10 +208,10 @@ struct ProfileHeader: View {
             HStack(spacing: 10) {
                 if let active = state.active {
                     ProfileAvatar(name: active.name, url: active.avatarUrl, size: avatarSide)
-                    Text(active.name).font(.headline).lineLimit(1)
+                    if expanded { Text(active.name).font(.headline).lineLimit(1) }
                 } else {
                     Image(systemName: "person.crop.circle.fill").font(.system(size: avatarSide - 2))
-                    Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1)
+                    if expanded { Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1) }
                 }
             }
             .foregroundStyle(Palette.onBackground)

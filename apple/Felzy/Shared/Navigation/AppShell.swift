@@ -10,9 +10,7 @@ import FelzyKit
 ///
 /// - iPhone: the tab bar, which names the destination: its screen shows no navigation bar (`destinationChrome`). From
 ///   iOS 26 Search is the round button at the bar's trailing end (`searchRole`). Libraries and More open pickers.
-/// - iPad: the floating tab bar, which opens into a sidebar listing the destinations, then the libraries of Libraries
-///   (the visible ones, then Hidden libraries) and at its bottom the running profile (`SidebarBarProfile`). With Always
-///   Keep Sidebar Open the sidebar shows from the start and stays where it fits beside the screen (`keepsSidebarShown`).
+/// - iPad: a collapsible rail with a Libraries group and the running profile. Compact windows use the tab bar.
 /// - Mac: the window's sidebar (`NavigationSplitView`, `Sidebar`) with the destinations, the libraries and the running
 ///   profile at its bottom, which Always Keep Sidebar Open keeps shown; the toolbar is compact (the window's
 ///   `unifiedCompact` style) and holds navigation only.
@@ -48,7 +46,7 @@ struct AppShell: View {
     @State private var libraries: StoreModel<LibrariesScreenStore, LibrariesUiState>?
     /// The tab last picked, until the shell's state follows (`selectionBinding`).
     @State private var pickedTab: ShellTab?
-    #if !os(tvOS)
+    #if os(macOS)
     /// The split view's columns (`splitChrome`): the sidebar shown as each shell starts, a profile switch's new shell
     /// too, which the split view otherwise opened with its sidebar collapsed.
     @State private var columns = NavigationSplitViewVisibility.all
@@ -70,8 +68,11 @@ struct AppShell: View {
     @State private var coverWait: Task<Void, Never>?
     #endif
     #if os(iOS)
-    /// The tabs show as iPad's sidebar (not as a tab bar).
-    @State private var sidebarShown = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesPadRail: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
     #endif
     #if os(tvOS)
     /// The Now Playing tab is the selected one.
@@ -309,47 +310,41 @@ struct AppShell: View {
             #elseif os(tvOS)
             tabs(shell: shell, screens: screens)
             #else
-            if #available(iOS 18, *) {
+            if usesPadRail {
+                padChrome(shell: shell, screens: screens)
+            } else if #available(iOS 18, *) {
                 tabs(shell: shell, screens: screens)
             } else {
-                legacyChrome(shell: shell, screens: screens)
+                legacyTabs(shell: shell, screens: screens)
             }
             #endif
         }
     }
 
-    #if !os(tvOS)
-    /// The sidebar (`Sidebar`) beside the shown destination's stack: the Mac, and iPad before iOS 18. With Always Keep
+    #if os(macOS)
+    /// The sidebar (`Sidebar`) beside the shown destination's stack: on the Mac. With Always Keep
     /// Sidebar Open the sidebar stays shown: no toggle, and a collapse (View → Hide Sidebar, the divider dragged) is
     /// undone at once. On the Mac the music's playback bar floats over the detail and its side panel opens beside it
     /// (`macMusicPlayer`); while Now Playing (`nowPlaying`, on top of the stack) covers the window the toolbar hides.
     private func splitChrome(shell: ShellUiState, screens: [any Route], nowPlaying: Bool = false) -> some View {
         let keep = app.appearance.state.alwaysKeepSidebarOpen
-        #if os(macOS)
         let covered = screens.last is RoutePlayer
-        #else
-        let covered = false
-        #endif
         return NavigationSplitView(columnVisibility: $columns) {
             Sidebar(
                 app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
                 covered: covered
             )
             .toolbar(removing: keep ? .sidebarToggle : nil)
-            #if os(macOS)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
             // Wide enough for a library name of a dozen letters beside its symbol; a longer one shows whole on hover.
             .navigationSplitViewColumnWidth(min: 180, ideal: 230)
-            #endif
         } detail: {
             RouteStack(app: app, stack: screens, toasts: toasts)
         }
-        #if os(macOS)
         .macMusicPlayer(macPlayer, chrome: music, sidebarWidth: columns == .detailOnly ? 0 : sidebarWidth, nowPlaying: nowPlaying)
         .toolbar(nowPlaying ? .hidden : .visible, for: .windowToolbar)
         // In full screen the screens come down with the title bar the pointer brings down at the screen's top edge.
         .fullScreenTitleBarDrop()
-        #endif
         .onChange(of: keep, initial: true) { if keep { columns = .all } }
         // Not within the change: the split view is still collapsing.
         .onChange(of: columns) { if keep, columns != .all { DispatchQueue.main.async { columns = .all } } }
@@ -357,13 +352,22 @@ struct AppShell: View {
     #endif
 
     #if os(iOS)
-    /// Before iOS 18: the split view on iPad, a tab bar elsewhere.
-    @ViewBuilder
-    private func legacyChrome(shell: ShellUiState, screens: [any Route]) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            splitChrome(shell: shell, screens: screens)
-        } else {
-            legacyTabs(shell: shell, screens: screens)
+    /// The iPad rail and the selected destination’s stack.
+    private func padChrome(shell: ShellUiState, screens: [any Route]) -> some View {
+        let selected = showsLiveTv(shell, screens: screens) ? .liveTv : highlightedTab(shell, screens: screens) ?? .destination(shell.selected)
+        return HStack(spacing: 0) {
+            PadNavigationRail(
+                app: app, destinations: shell.destinations, liveTv: shell.liveTv,
+                selected: selected, libraries: libraries?.state.state,
+                onPick: { selectionBinding(shell, screens: screens).wrappedValue = $0 },
+                onManage: openManageLibraries
+            )
+            Divider()
+            VStack(spacing: 0) {
+                ShellNoticeLine(app: app)
+                RouteStack(app: app, stack: screens, toasts: toasts)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -394,7 +398,7 @@ struct AppShell: View {
     /// Tabs that move into More. Keep space for Live TV and Search on the compact bar.
     private func moreHeld(_ shell: ShellUiState) -> [TopLevelDestination] {
         #if os(iOS)
-        guard shell.destinations.contains(.home), UIDevice.current.userInterfaceIdiom == .phone else { return [] }
+        guard shell.destinations.contains(.home), !usesPadRail else { return [] }
         return shell.destinations.filter {
             $0 == .downloads || $0 == .settings || ($0 == .explore && shell.liveTv)
         }
@@ -409,22 +413,17 @@ struct AppShell: View {
 
     #if !os(macOS)
     /// The destinations as the system's tabs, a `Tab` carrying its accessibility identifier to the bar's button
-    /// (`nav.home`). iPad's sidebar adds the libraries, which the bars leave out. On iPhone Search is the round button
+    /// (`nav.home`). On iPhone Search is the round button
     /// apart from the others (`searchRole`), and More holds what the bar leaves to it (`moreHeld`).
     @available(iOS 18, *)
     private func tabs(shell: ShellUiState, screens: [any Route]) -> some View {
-        // In iPad's sidebar the row the screen on top belongs to is the selected tab: its tab shows the shown stack.
-        #if os(iOS)
-        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : (sidebarShown ? highlightedTab(shell, screens: screens) : nil)
-        #else
         let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : nil
-        #endif
         let searchRole = Self.searchRole
         let held = moreHeld(shell)
         return TabView(selection: selectionBinding(shell, screens: screens)) {
             ForEach(shell.destinations.filter { !held.contains($0) }, id: \.self) { destination in
                 Tab(value: ShellTab.destination(destination), role: destination == .search ? searchRole : nil) {
-                    tabPage(destination, shell: shell, screens: screens, host: host, tab: .destination(destination), held: held)
+                    tabPage(destination, shell: shell, screens: screens, host: host, tab: .destination(destination))
                 } label: {
                     Label(destination.label, systemImage: destination.systemImage)
                 }
@@ -432,7 +431,7 @@ struct AppShell: View {
             }
             if shell.liveTv {
                 Tab(value: ShellTab.liveTv) {
-                    tabPage(.home, shell: shell, screens: screens, host: host, tab: .liveTv, held: held)
+                    tabPage(.home, shell: shell, screens: screens, host: host, tab: .liveTv)
                 } label: {
                     Label(T.shared.navigation.liveTv, systemImage: "tv")
                 }
@@ -440,18 +439,12 @@ struct AppShell: View {
             }
             if shell.destinations.contains(.home) {
                 Tab(value: ShellTab.more) {
-                    tabPage(held.contains(shell.selected) ? shell.selected : held.first ?? .home, shell: shell, screens: screens, host: host, tab: .more, held: held)
+                    tabPage(held.contains(shell.selected) ? shell.selected : held.first ?? .home, shell: shell, screens: screens, host: host, tab: .more)
                 } label: {
                     Label(T.shared.navigation.more, systemImage: "ellipsis")
                 }
                 .accessibilityIdentifier("nav.more")
             }
-            #if os(iOS)
-            // iPad's sidebar alone: on iPhone the tabs past the bar's five went under a More tab.
-            if let libraries, shell.destinations.contains(.libraries), UIDevice.current.userInterfaceIdiom == .pad {
-                librarySections(libraries.state.state, shell: shell, screens: screens, host: host)
-            }
-            #endif
             #if os(tvOS)
             // A TV has no mini-player: while music plays, a Now Playing tab, whose page opens Now Playing.
             if music.state.state.railItem {
@@ -474,13 +467,9 @@ struct AppShell: View {
             #endif
         }
         #if os(iOS)
-        // iPhone: the tab bar. iPad: the floating tab bar, which opens into the sidebar, the running profile at its
-        // bottom.
-        .tabViewStyle(.sidebarAdaptable)
-        .tabViewSidebarBottomBar { SidebarBarProfile(app: app) }
-        // The mini-player over the tab bar while music plays.
+        .tabViewStyle(.tabBarOnly)
         .musicMiniPlayerAccessory(music, cast: app.cast)
-        .tint(sidebarShown ? Palette.onSurfaceVariant : Palette.primary)
+        .tint(Palette.primary)
         // Made anew when the destinations change (online again, Explore turned on): the bar's buttons for tabs added
         // to a shown tab view carry no accessibility identifiers.
         .id(shell.destinations.map(\.accessibilityId).joined(separator: ",") + String(shell.liveTv))
@@ -494,17 +483,14 @@ struct AppShell: View {
     /// identifiers (More's too), the kept sidebar and More's picker (`held`, `moreHeld`).
     @available(iOS 18, *)
     private func tabPage(
-        _ destination: TopLevelDestination, shell: ShellUiState, screens: [any Route], host: ShellTab?, tab: ShellTab,
-        held: [TopLevelDestination]
+        _ destination: TopLevelDestination, shell: ShellUiState, screens: [any Route], host: ShellTab?, tab: ShellTab
     ) -> some View {
         #if os(iOS)
         var ids = Dictionary(shell.destinations.map { ($0.label, $0.accessibilityId) }) { first, _ in first }
         if shell.destinations.contains(.home) { ids[T.shared.navigation.more] = "nav.more" }
         if shell.liveTv { ids[T.shared.navigation.liveTv] = "nav.liveTv" }
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
-            .modifier(TabBarPlacementReader { sidebarShown = $0 == .sidebar })
             .tabBarIdentifiers(ids)
-            .keepsSidebarShown(app.appearance.state.alwaysKeepSidebarOpen, shown: sidebarShown)
         #else
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
         #endif
@@ -527,45 +513,8 @@ struct AppShell: View {
     }
     #endif
 
-    #if os(iOS)
-    /// iPad's sidebar's libraries: the visible ones (under their servers' names where the list groups them by server,
-    /// `railSections`), then Hidden libraries; each shows Libraries with it selected.
-    @available(iOS 18, *)
-    @TabContentBuilder<ShellTab>
-    private func librarySections(_ state: LibrariesUiState, shell: ShellUiState, screens: [any Route], host: ShellTab?) -> some TabContent<ShellTab> {
-        ForEach(Array(state.railSections(hiddenOnes: false).enumerated()), id: \.offset) { _, section in
-            TabSection(section.heading ?? T.shared.libraries.title) {
-                ForEach(section.rows, id: \.library.globalKey) { row in
-                    libraryTab(row, shell: shell, screens: screens, host: host)
-                }
-            }
-            .tabPlacement(.sidebarOnly)
-        }
-        if !state.hidden.isEmpty {
-            TabSection(T.shared.libraries.hiddenLibrariesCount(count: String(state.hidden.count))) {
-                ForEach(state.railEntries(hiddenOnes: true).compactMap(\.libraryRow), id: \.library.globalKey) { row in
-                    libraryTab(row, shell: shell, screens: screens, host: host)
-                }
-            }
-            .tabPlacement(.sidebarOnly)
-        }
-    }
-
-    @available(iOS 18, *)
-    private func libraryTab(_ row: LibraryListEntryRow, shell: ShellUiState, screens: [any Route], host: ShellTab?) -> some TabContent<ShellTab> {
-        Tab(value: ShellTab.library(row.library.globalKey)) {
-            tabScreen(.libraries, shell: shell, screens: screens, host: host, tab: .library(row.library.globalKey))
-        } label: {
-            Label(row.library.title, systemImage: row.library.kind.librarySymbol)
-        }
-        .defaultVisibility(.hidden, for: .tabBar)
-        .accessibilityIdentifier("nav.library.\(row.library.title)")
-    }
-    #endif
-
     /// The screen of the tab `tab` of `destination`: the shown stack (`screens`) while `destination` is the shown one, its
-    /// kept stack while another is, its root alone before it first shows. In iPad's sidebar the highlighted row's tab
-    /// (`host`, `highlightedTab`) shows the shown stack instead, and the shown destination's own tab its root meanwhile.
+    /// kept stack while another is, its root alone before it first shows. Live TV hosts the Home stack while its guide shows.
     /// Each tab keeps its screens while another shows. One `RouteStack` throughout: a stand-in replaced by the stack as
     /// the tab showed took Apple TV's focus from the tab bar into the screen. On iOS the offline or refused-account line
     /// (`ShellNoticeLine`) goes above the stack, which starts under it, its navigation bar and its screens' header rows
@@ -602,7 +551,7 @@ struct AppShell: View {
                 if showsLiveTv(shell, screens: screens) { return .liveTv }
                 #endif
                 #if os(iOS)
-                let sidebar = sidebarShown
+                let sidebar = usesPadRail
                 #elseif os(macOS)
                 let sidebar = true
                 #else
@@ -628,7 +577,7 @@ struct AppShell: View {
                 switch tab {
                 case .destination(let destination):
                     #if !os(macOS)
-                    if destination == .libraries, !sidebarIsShowing {
+                    if destination == .libraries {
                         navigationPicker = .libraries
                         showingNavigationPicker = true
                         return
@@ -660,18 +609,11 @@ struct AppShell: View {
     }
 
     #if !os(macOS)
-    private var sidebarIsShowing: Bool {
-        #if os(iOS)
-        return sidebarShown || (UIDevice.current.userInterfaceIdiom == .pad && !Self.usesModernTabs)
-        #else
-        return false
-        #endif
+    #if os(iOS)
+    private func openManageLibraries() {
+        app.navigator.select(destination: .settings, screen: RouteSettingsPage(page: .manageLibraries, arg: nil))
     }
-
-    private static var usesModernTabs: Bool {
-        if #available(iOS 18, *) { return true }
-        return false
-    }
+    #endif
 
     private func pickFromNavigation(_ action: @escaping () -> Void) {
         afterNavigationPicker = action
@@ -702,10 +644,19 @@ struct AppShell: View {
                             }
                         }
                     }
+                    #if os(iOS)
+                    Button {
+                        pickFromNavigation(openManageLibraries)
+                    } label: {
+                        Label(T.shared.libraries.manageLibraries, systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("nav.library.manage")
+                    #else
                     Button(TopLevelDestination.libraries.label) {
                         pickFromNavigation { app.session.shell.openAtRoot(destination: .libraries) }
                     }
                     .accessibilityIdentifier("nav.library.browse")
+                    #endif
                 } else {
                     ForEach(moreHeld(shell), id: \.self) { destination in
                         Button {
