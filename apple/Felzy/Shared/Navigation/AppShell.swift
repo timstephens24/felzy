@@ -634,6 +634,7 @@ struct AppShell: View {
                         return
                     }
                     if destination == .home, app.stacks.state.stack(destination: .home)?.contains(where: { $0 is RouteLiveTv }) == true {
+                        pickedTab = nil
                         app.session.shell.openAtRoot(destination: .home)
                         return
                     }
@@ -649,6 +650,7 @@ struct AppShell: View {
                     showingNavigationPicker = true
                     #endif
                 case .liveTv:
+                    pickedTab = nil
                     app.session.shell.openLiveTv()
                 case .nowPlaying, .casting:
                     break
