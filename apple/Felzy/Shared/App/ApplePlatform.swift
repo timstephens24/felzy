@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PlezyKit
 
 #if os(macOS)
@@ -228,8 +229,16 @@ final class AppleAppPlatform: @preconcurrency AppPlatform {
         ApplePlatform.deviceFeatures
     }
 
-    func videoCapabilities() -> VideoCapabilities {
-        ApplePlatform.videoCapabilities
+    // Server negotiation calls this synchronously from Kotlin's background dispatcher.
+    private nonisolated let videoCapabilitySnapshot: OSAllocatedUnfairLock<VideoCapabilities>
+
+    nonisolated func videoCapabilities() -> VideoCapabilities {
+        videoCapabilitySnapshot.withLockUnchecked { $0 }
+    }
+
+    func refreshVideoCapabilities() {
+        let capabilities = ApplePlatform.videoCapabilities
+        videoCapabilitySnapshot.withLockUnchecked { $0 = capabilities }
     }
 
     /// External players on this device: plays hand off to the selected one while `use_external_player` is on.
@@ -247,6 +256,7 @@ final class AppleAppPlatform: @preconcurrency AppPlatform {
     /// The platform, Rich Presence on the Mac showing as the Discord application `discordApplicationId`: by default
     /// this build's (`BuildDiscordConfig`), a dev session's its `--dev-discord`.
     init(discordApplicationId: String? = BuildDiscordConfig.shared.config.applicationId) {
+        videoCapabilitySnapshot = OSAllocatedUnfairLock(uncheckedState: ApplePlatform.videoCapabilities)
         #if os(macOS)
         discordPresence = discordApplicationId.map { MacDiscordPresence(applicationId: $0) }
         #else

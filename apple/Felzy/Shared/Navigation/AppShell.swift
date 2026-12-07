@@ -206,7 +206,10 @@ struct AppShell: View {
             .gamepadInput(app, playerShown: playerShown && overPlayer == nil)
             .task { await app.observe() }
             // The start's work that waits for the app's first frame (`afterFirstFrame`): the shell is on screen.
-            .onAppear { AfterFirstFrameKt.afterFirstFrame(graph: app.session.graph, platform: app.platform) }
+            .onAppear {
+                app.platform.refreshVideoCapabilities()
+                AfterFirstFrameKt.afterFirstFrame(graph: app.session.graph, platform: app.platform)
+            }
             .task { for await value in app.session.notice { if let value { app.notice = value } } }
             .task { await music.observe() }
             .task { await libraries?.state.observe() }
