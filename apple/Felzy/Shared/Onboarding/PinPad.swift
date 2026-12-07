@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The PIN the app asks for (`Onboarding.pin`) while `request` is set: the PIN pad (`PinPad`) titled by the request,

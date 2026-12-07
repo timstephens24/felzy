@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A person's Seerr page, opened from a Seerr title's cast, laid out as the library's person page (`PersonScreen`):
 /// titled with their name in its header, their round portrait beside the name and what they are known for, the facts

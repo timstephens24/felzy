@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// What stands in for missing artwork, filling its frame: the raised surface with the kind's symbol in the middle, a
 /// third of the frame's shorter side; a circle for a person or an artist, the frame's own shape otherwise. No kind's

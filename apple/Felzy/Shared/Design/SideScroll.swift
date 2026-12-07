@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A row that scrolls sideways, its scroll bar hidden: a shelf (`ShelfRow`), a show's seasons, Home's shortcuts, a TV
 /// mode detail's episodes, the tag suggestions. Touch and focus scroll it as any scroll view (iPhone, iPad, Apple TV: a

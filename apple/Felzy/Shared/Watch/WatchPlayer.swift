@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 // Watch Together in the player (`PlayerUiState.watch`): the session indicator in the controls, which opens the session
 // sheet (`PlayerMenu.watchTogether`: a sheet on iOS and the Mac, the Options menu's page of the panel on Apple TV), the

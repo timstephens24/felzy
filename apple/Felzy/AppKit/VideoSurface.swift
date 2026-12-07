@@ -3,7 +3,7 @@ import OSLog
 import AVFoundation
 import QuartzCore
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The view mpv presents into (macOS): vo_avfoundation's `AVSampleBufferDisplayLayer`, mpv's `wid`, as on iOS
 /// (UIKit/VideoSurface.swift). The view's own layer is the plain container vo_avfoundation adds its subtitle layer to,

@@ -1,6 +1,6 @@
 import Foundation
 import OSLog
-import PlezyKit
+import FelzyKit
 
 private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "discord")
 

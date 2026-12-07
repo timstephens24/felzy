@@ -1,6 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import PlezyKit
+import FelzyKit
 
 #if os(iOS)
 import UIKit

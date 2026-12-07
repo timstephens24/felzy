@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 // Pieces Home, Explore and a hub's View all share: a screen's first focus on its first card (tvOS) and the focused
 // item's backdrop behind the top of the page.

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 // The parts of a Watch Together room (`WatchRoomUi`) that the screen stacks as cards and the player's session sheet
 // gives a row or a page each: the room code, the media and this user's copy, the offset, the participants, the host's

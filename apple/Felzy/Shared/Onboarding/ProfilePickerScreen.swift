@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The profile picker (`ProfilePickerStore`): a required pick (the app's start) asks "Who's watching?" over the tiles;
 /// one opened later is a page titled in its navigation bar for the entry that opened it (Manage profiles from Manage

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The ways to add a connection (`AppSession.addConnection`): Sign in with Plex, Connect to Jellyfin, Connect to Emby
 /// and, for a profile, Borrow from another profile, each a row with its mark, title and subtitle.

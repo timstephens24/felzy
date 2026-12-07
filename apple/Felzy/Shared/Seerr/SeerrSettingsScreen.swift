@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The profile's Seerr account: who is signed in and how, the instance and its address, and Disconnect (asked first).
 /// The screen closes once the account has no session, disconnected here or dropped in the background.

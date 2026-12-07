@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A detail screen's download button as `spec` draws it (`MediaDetailUiState.download`), a round glass control as
 /// Detail's other round buttons, its symbol in their square (`roundGlassLabel`): a spinner while the download is

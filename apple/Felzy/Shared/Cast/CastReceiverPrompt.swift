@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The receiver's pairing question (`CastReceiverUiState.prompt`) over everything while it waits, the player

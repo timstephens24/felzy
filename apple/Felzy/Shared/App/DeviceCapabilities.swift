@@ -1,5 +1,5 @@
 import AVFoundation
-import PlezyKit
+import FelzyKit
 import VideoToolbox
 
 #if os(macOS)

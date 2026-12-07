@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A hub's View all (`Route.HubDetail`): its spinner alone until the hub's items and sorts are in
 /// (`HubDetailState.settled`, `hubDetail.loading`); then the hub's title over the grid with its Sort (`FilterMenu`) at

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// What Play's tracks will be (`TrackStatusUi`), one line at `fontSize` semibold at the default text size, growing and
 /// shrinking with Dynamic Type as the footnote does: the picture labels ("4K", "HEVC"),

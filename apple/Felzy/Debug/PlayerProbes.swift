@@ -1,6 +1,6 @@
 import MediaPlayer
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if os(iOS)
 import AVFoundation

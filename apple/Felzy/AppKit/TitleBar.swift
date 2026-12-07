@@ -102,7 +102,7 @@ enum TitleBarDoubleClick {
 /// appearance), whatever `titlebarAppearsTransparent` and SwiftUI's toolbar background say: a band as tall as the
 /// toolbar across the whole screen, the content laid out under it hidden (macOS 27.2). AppKit's own switch for it,
 /// `NSWindow`'s `titlebarAppearsTransparentWhenFullscreen`, has no public API; the Mac app ships outside the Mac App
-/// Store, where private API is acceptable (Plezy-Bridging-Header.h). Where AppKit has no such switch nothing changes.
+/// Store, where private API is acceptable (Felzy-Bridging-Header.h). Where AppKit has no such switch nothing changes.
 /// AppKit reads it as it sets up the title bar's transparency: on the way into full screen, and in full screen as
 /// `titlebarAppearsTransparent` is set.
 @MainActor

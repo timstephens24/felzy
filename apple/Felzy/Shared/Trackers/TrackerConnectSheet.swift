@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A sign-in waiting for the user, as a form in a sheet titled by the service: the instructions over a device code's
 /// code, large, beside the sign-in link's QR code on wide screens (under the code on phones); the link to type; the

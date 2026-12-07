@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Sync rules, a settings page pushed from Downloads under its title and Back, over the session's `SyncRulesStore`: the
 /// profile's rules as one group of rows, each its symbol (a show or season, a collection, a playlist), title, what it

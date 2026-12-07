@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The theme picker: the themes in their groups (Built-in; Presets and Custom where the Supporter perks are offered),
 /// each with its swatch, a lock on a locked perk, its note and a check on the one that paints. Custom also opens the
@@ -177,8 +177,8 @@ private struct ThemeRow: View {
 /// `palette`'s and the right half `split`'s (System: light and dark); without a palette an empty slot with "+"
 /// (Custom not created yet).
 private struct ThemeSwatch: View {
-    let palette: PlezyKit.Palette?
-    let split: PlezyKit.Palette?
+    let palette: FelzyKit.Palette?
+    let split: FelzyKit.Palette?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10)
@@ -202,7 +202,7 @@ private struct ThemeSwatch: View {
         .accessibilityHidden(true)
     }
 
-    private func half(_ palette: PlezyKit.Palette) -> some View {
+    private func half(_ palette: FelzyKit.Palette) -> some View {
         VStack(spacing: 3) {
             RoundedRectangle(cornerRadius: 2).fill(Color(argb: palette.surface)).frame(height: 6)
             RoundedRectangle(cornerRadius: 1).fill(Color(argb: palette.text)).frame(height: 3).padding(.horizontal, 2)
@@ -492,7 +492,7 @@ private struct CustomThemeSlotPanel: View {
 /// The draft theme at work: two episode cards (one with its progress), a Play button, an Autoplay switch and a line of
 /// secondary text, in the draft's colours.
 private struct ThemePreview: View {
-    let palette: PlezyKit.Palette
+    let palette: FelzyKit.Palette
 
     var body: some View {
         let text = Color(argb: palette.text)

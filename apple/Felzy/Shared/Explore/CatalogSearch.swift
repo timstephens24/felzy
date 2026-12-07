@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// One catalog source's search (Explore's Search on a TV, where no field shares the spotlight): the field (as Search's:
 /// the system's on Apple TV, else `SearchField`), then the prompt, the results as a list of catalog cards, the failure or

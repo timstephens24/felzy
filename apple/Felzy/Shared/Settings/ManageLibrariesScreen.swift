@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Manage libraries (`SettingsPageId.MANAGE_LIBRARIES`) over the Libraries destination's store (`AppSession.libraries`):
 /// every library in the Libraries order, each a switch for whether it shows, its server under its name where they come

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// What the Apple TV's panel shows, from the store's state: the open menu's card (`PlayerMenu.parent`: a delay and an
 /// audio setting's page belong to their track menu, More subtitles, its languages and the subtitle search to the

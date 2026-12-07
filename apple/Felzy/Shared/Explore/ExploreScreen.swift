@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Explore: a header row of filters over the active catalog source's shelves (`HubShelf`). The
 /// row leads with the source switcher (`explore.source`, a `FilterMenu` of the connected sources, while two or more

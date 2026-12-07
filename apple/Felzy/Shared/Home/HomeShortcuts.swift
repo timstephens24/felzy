@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Home's shortcuts on every Apple platform: under Continue Watching (at the top without
 /// it) and above the hubs, in every state of Home (loading, failed, empty), so Home's actions are always reachable. In

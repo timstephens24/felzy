@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The download flows' dialogs over the app, wherever they are asked from (the Downloads screen, a detail screen,

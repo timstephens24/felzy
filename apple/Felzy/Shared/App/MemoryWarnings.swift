@@ -1,6 +1,6 @@
 import Darwin
 import Foundation
-import PlezyKit
+import FelzyKit
 #if os(iOS) || os(tvOS)
 import UIKit
 #endif

@@ -2,7 +2,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import OSLog
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if os(macOS)
 import AppKit

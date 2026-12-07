@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The first sign-in (`SignInStore`), an account page under Plezy's logo: Plex's PIN sign-in (`PlexPinPanel`), then
 /// Connect to Jellyfin and Connect to Emby, and the store's notice (why this device was signed out) under them.

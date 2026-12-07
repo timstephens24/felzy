@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Record Options sheet (`RecordOptionsUiState`), a modal settings form: "Record options" (or "Edit rule") over
 /// the airing's or rule's title; the rule entries as a choice (a checkmark on the picked one) when the template offers

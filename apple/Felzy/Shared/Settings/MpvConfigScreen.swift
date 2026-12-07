@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// mpv.conf: the one document, as a monospace text editor (iOS, macOS) or, on Apple TV, one field per line with
 /// Remove line and Add line; the Linux note; then the presets (Save as Preset..., each preset loading on a press, with

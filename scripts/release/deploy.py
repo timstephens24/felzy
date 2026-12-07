@@ -25,9 +25,9 @@ Phases (in order):
                 Google Play production
     amazon      build the Amazon APK (Gradle, -Pplezy.flavor=amazon), replace the APK in an Amazon Appstore edit
                 through the App Submission API, commit the edit
-    ios         archive Plezy-iOS (XcodeGen + xcodebuild), export the App Store IPA, upload its dSYMs, upload the
+    ios         archive Felzy-iOS (XcodeGen + xcodebuild), export the App Store IPA, upload its dSYMs, upload the
                 IPA to App Store Connect
-    tvos        the same for Plezy-tvOS (with its Top Shelf extension)
+    tvos        the same for Felzy-tvOS (with its Top Shelf extension)
     asc         App Store Connect metadata: wait for builds, set What's New,
                 attach builds to iOS + tvOS versions (submit with --submit)
     farm_wait   wait for the build workflow, download the Microsoft Store artifact
@@ -192,8 +192,8 @@ class ApplePlatform:
 
 
 APPLE_PLATFORMS = {
-    "ios": ApplePlatform("Plezy-iOS", "generic/platform=iOS", "IOS", "ios"),
-    "tvos": ApplePlatform("Plezy-tvOS", "generic/platform=tvOS", "TV_OS", "appletvos"),
+    "ios": ApplePlatform("Felzy-iOS", "generic/platform=iOS", "IOS", "ios"),
+    "tvos": ApplePlatform("Felzy-tvOS", "generic/platform=tvOS", "TV_OS", "appletvos"),
 }
 
 # The draft release build.yml makes: every public asset (the msixbundle is a workflow artifact only), the Sparkle
@@ -390,7 +390,7 @@ def apple_archive_command(platform: str, archive: Path, extra: list[str]) -> lis
     target = APPLE_PLATFORMS[platform]
     return [
         "xcodebuild", "archive",
-        "-project", str(ROOT / "apple" / "Plezy.xcodeproj"),
+        "-project", str(ROOT / "apple" / "Felzy.xcodeproj"),
         "-scheme", target.scheme,
         "-configuration", "Release",
         "-destination", target.destination,
@@ -403,26 +403,26 @@ def apple_archive_command(platform: str, archive: Path, extra: list[str]) -> lis
 def archive_problems(archive: Path, platform: str, version: str, build: int) -> list[str]:
     """What is wrong with an xcarchive for the App Store: the app's identity and version, and on tvOS its Top Shelf
     extension."""
-    app = archive / "Products" / "Applications" / "Plezy.app"
+    app = archive / "Products" / "Applications" / "Felzy Beta.app"
     info_path = app / "Info.plist"
     if not info_path.is_file():
-        return [f"{archive} holds no Products/Applications/Plezy.app"]
+        return [f"{archive} holds no Products/Applications/Felzy Beta.app"]
     info = plistlib.loads(info_path.read_bytes())
     problems = []
     found = (info.get("CFBundleIdentifier"), info.get("CFBundleShortVersionString"), info.get("CFBundleVersion"))
     wanted = (BUNDLE_ID, version, str(build))
     if found != wanted:
-        problems.append(f"Plezy.app is {found}, not {wanted}")
+        problems.append(f"Felzy Beta.app is {found}, not {wanted}")
     if platform == "tvos":
-        extension = app / "PlugIns" / "PlezyTopShelf.appex" / "Info.plist"
+        extension = app / "PlugIns" / "FelzyTopShelf.appex" / "Info.plist"
         if not extension.is_file():
-            problems.append("Plezy.app embeds no PlugIns/PlezyTopShelf.appex")
+            problems.append("Felzy Beta.app embeds no PlugIns/FelzyTopShelf.appex")
         else:
             ext = plistlib.loads(extension.read_bytes())
             ext_found = (ext.get("CFBundleIdentifier"), ext.get("CFBundleShortVersionString"), ext.get("CFBundleVersion"))
             ext_wanted = (TOP_SHELF_BUNDLE_ID, version, str(build))
             if ext_found != ext_wanted:
-                problems.append(f"PlezyTopShelf.appex is {ext_found}, not {ext_wanted}")
+                problems.append(f"FelzyTopShelf.appex is {ext_found}, not {ext_wanted}")
     return problems
 
 
@@ -1411,7 +1411,7 @@ def _find_single_ipa(directory: Path, label: str) -> Path:
 
 
 def generate_xcode_project() -> None:
-    """apple/Plezy.xcodeproj from apple/project.yml, with the XcodeGen release tools/install_xcodegen.sh pins."""
+    """apple/Felzy.xcodeproj from apple/project.yml, with the XcodeGen release tools/install_xcodegen.sh pins."""
     xcodegen = run([ROOT / "tools" / "install_xcodegen.sh", ROOT / "build" / "tools"], capture=True).stdout.strip()
     run([xcodegen, "generate", "--quiet"], cwd=ROOT / "apple")
 
@@ -1420,7 +1420,7 @@ def _archive(ctx: Context, platform: str) -> Path:
     archive = APPLE_DIR / f"{APPLE_PLATFORMS[platform].scheme}.xcarchive"
     if archive.exists():
         shutil.rmtree(archive)
-    # The Kotlin phase inside the archive builds PlezyKit with PLEZY_SENTRY_DSN from this environment (.env).
+    # The Kotlin phase inside the archive builds FelzyKit with PLEZY_SENTRY_DSN from this environment (.env).
     run(apple_archive_command(platform, archive, _asc_auth_args(ctx.env)))
     problems = archive_problems(archive, platform, ctx.version, ctx.build_number)
     if problems:
@@ -1474,13 +1474,13 @@ def phase_apple(ctx: Context, platform: str) -> None:
     if dry_guard(
         ctx,
         f"skip {platform} when App Store Connect already has {target.asc_platform} build {ctx.build_number}",
-        "generate apple/Plezy.xcodeproj with tools/install_xcodegen.sh's XcodeGen",
+        "generate apple/Felzy.xcodeproj with tools/install_xcodegen.sh's XcodeGen",
         shlex.join(apple_archive_command(platform, archive, [
             "-allowProvisioningUpdates", "-authenticationKeyPath", "<ASC_KEY_PATH>",
             "-authenticationKeyID", "<ASC_KEY_ID>", "-authenticationKeyIssuerID", "<ASC_ISSUER_ID>",
         ])),
         f"check the archive is {BUNDLE_ID} {ctx.version} ({ctx.build_number})"
-        + (f" embedding PlugIns/PlezyTopShelf.appex ({TOP_SHELF_BUNDLE_ID})" if platform == "tvos" else ""),
+        + (f" embedding PlugIns/FelzyTopShelf.appex ({TOP_SHELF_BUNDLE_ID})" if platform == "tvos" else ""),
         f"xcodebuild -exportArchive -exportOptionsPlist {EXPORT_OPTIONS.relative_to(ROOT)} "
         f"-exportPath {APPLE_DIR / f'export-{platform}'} -allowProvisioningUpdates (Xcode account, team {APPLE_TEAM_ID})",
         f"tools/upload_symbols.sh dsym {archive / 'dSYMs'}",

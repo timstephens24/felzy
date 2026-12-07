@@ -1,7 +1,7 @@
 import Accelerate
 import Nuke
 import NukeUI
-import PlezyKit
+import FelzyKit
 import SwiftUI
 
 /// A server's artwork (poster, thumbnail, background, logo) loaded and cached by Nuke (`ArtworkPipeline`; image loading

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Watch Together screen (`Route.WatchTogether`) over the active profile's store (`AppSession.watchTogether`, kept
 /// while the route is on a stack); nothing without a profile.

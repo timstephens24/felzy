@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Casting for the views: the session's sender (`CastSender`: the picker, the target Play plays on, its now-playing bar
 /// and controls) and receiver (`CastReceiver`: the pairing prompt, the player's "Casting from" line), their states

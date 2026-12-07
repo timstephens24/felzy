@@ -1,5 +1,5 @@
 import os
-import PlezyKit
+import FelzyKit
 
 /// One playback's output on Apple platforms (the shared `PlaybackOutput` drives it: the policy is shared, the switching
 /// native). tvOS's `AVDisplayManager` picks the TV's mode from the criteria the surface writes, and iOS hands an app no

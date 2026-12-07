@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An artist (`ArtistStore`): the circular portrait, name, genres and bio with Play, Shuffle and Instant Mix, then the
 /// discography as square album cards: one grid, or titled sections (Albums, Singles & EPs, Live, Compilations). A card

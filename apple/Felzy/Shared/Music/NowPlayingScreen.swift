@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Now Playing's store with its state, playhead, lyric line and volume mirrored for the views: each drawn by the view
 /// that needs it, so the playhead's ticks redraw the seek bar alone.

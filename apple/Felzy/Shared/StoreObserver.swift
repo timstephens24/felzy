@@ -1,5 +1,5 @@
 import Observation
-import PlezyKit
+import FelzyKit
 
 /// A shared store's `StateFlow` as SwiftUI state. SKIE exports the flow as an `AsyncSequence` (`SkieSwiftStateFlow`);
 /// this one generic wrapper mirrors it into an `@Observable` property, so no screen needs glue of its own. A view reads

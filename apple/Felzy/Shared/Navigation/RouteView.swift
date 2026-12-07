@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The screen of one route. The player and Now Playing are never in a `NavigationStack` (`RouteStack` leaves them out),
 /// so their routes have no screen here.

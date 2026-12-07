@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Where other features draw into Settings: the rows of the hub and of Appearance those features own (`SettingSlotRow`),
 /// the screens of other features the hub opens, and the App icon page, which the app icons' feature draws.

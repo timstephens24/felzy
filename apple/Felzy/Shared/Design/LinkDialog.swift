@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A `felzy://` link (an item's Show link, a profile's Show profile link) as a `SheetPage` for an `appSheet`: a QR
 /// code and the text, what opening it does (`hint`) and, where there is a clipboard, Copy (`onCopied` says so); Close

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A movie's, show's, season's or episode's detail (`MediaDetailStore`): a spinner until the item (or the card it was
 /// opened from) shows, the unavailable state when it fails (with Retry when the fetch may work again), then on a TV

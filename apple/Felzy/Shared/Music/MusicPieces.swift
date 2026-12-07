@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The "now playing" mark: three bars, 16 × 14, the bars rising and falling out of step while `animate` (the session
 /// plays), still at fixed heights otherwise, with Reduce Motion and on the reduced visual effects tier. Leads the

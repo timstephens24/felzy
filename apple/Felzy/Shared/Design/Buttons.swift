@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// How much a button stands out. Every button is a native one: Liquid Glass on iOS, macOS and tvOS 26 and later
 /// (`.glassProminent`, `.glass`), the bordered styles before.

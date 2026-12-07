@@ -3,7 +3,7 @@ import AVFoundation
 import MediaPlayer
 import OSLog
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 private let log = Logger(subsystem: "com.timstephens24.felzy", category: "player")
 

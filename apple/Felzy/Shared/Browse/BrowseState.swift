@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A browse screen with nothing to list: the error with Retry after a failure (`browse.error`), else the empty state.
 struct BrowsePlaceholder: View {

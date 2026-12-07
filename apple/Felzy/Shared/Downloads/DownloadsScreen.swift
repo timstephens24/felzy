@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Downloads (iPhone, iPad, the Mac; Apple TV keeps no files and shows no Downloads), its own destination, over the
 /// session's `DownloadsStore`: the screen's header row (`screenHeader`) of what shows (Manage, TV Shows,

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A show's upcoming airings (`Route.LiveTvShowSchedule`): its store (`AppSession.liveTvShowSchedule`, kept while the
 /// route is on a stack) and screen.

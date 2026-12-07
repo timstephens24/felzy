@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A music detail screen's frame: its content in a vertical scroll view inside the page's readable column, the screen's
 /// title in the system navigation bar (its back button going back on every platform; on the Mac a bar with the title

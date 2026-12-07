@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Scheduled tab (`RecordingsUiState`) as the platform's list (`rowList`): a spinner until the first load; the empty
 /// state under the record symbol when there is nothing to list; else the "Upcoming" section (each recording: its title,

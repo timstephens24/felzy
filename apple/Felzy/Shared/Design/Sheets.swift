@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The app's sheet, every one of them: `content` (a `SheetPage`, a settings form) while `isPresented`, sized by

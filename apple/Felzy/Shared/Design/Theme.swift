@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 #if os(macOS)
 import AppKit
 #else
@@ -25,7 +25,7 @@ final class ThemeState {
 
     private init() {
         #if os(tvOS)
-        let initial = AppTheme(mode: .oled, palette: PlezyKit.Palette.companion.OLED, lockedStored: nil)
+        let initial = AppTheme(mode: .oled, palette: FelzyKit.Palette.companion.OLED, lockedStored: nil)
         #else
         let initial = AppTheme(mode: .system, palette: nil, lockedStored: nil)
         #endif
@@ -98,7 +98,7 @@ extension ThemeColors {
         switch theme.mode {
         case .system: self = .system
         case .oled: self = .dark
-        case .dark: self = .dark.over(Color(argb: PlezyKit.Palette.companion.DARK.bg))
+        case .dark: self = .dark.over(Color(argb: FelzyKit.Palette.companion.DARK.bg))
         case .light: self = .light
         default:
             guard let palette = theme.palette else {
@@ -163,7 +163,7 @@ extension ThemeColors {
     }
 
     /// These surfaces and text with `palette`'s accent.
-    private func accented(_ palette: PlezyKit.Palette) -> ThemeColors {
+    private func accented(_ palette: FelzyKit.Palette) -> ThemeColors {
         ThemeColors(
             background: background, onBackground: onBackground, onSurfaceVariant: onSurfaceVariant,
             primary: Color(argb: palette.accent), onPrimary: Color(argb: palette.onAccent), outline: outline,
@@ -185,7 +185,7 @@ extension ThemeColors {
     }
 
     /// An accent palette's own background and surface, the steps above it toward its text.
-    private init(_ palette: PlezyKit.Palette) {
+    private init(_ palette: FelzyKit.Palette) {
         let surface = palette.surface, text = palette.text
         func step(_ amount: Double) -> Color {
             Color(Color(argb: Self.mix(surface, text, amount)), increased: Color(argb: Self.mix(surface, text, amount + 0.04)))

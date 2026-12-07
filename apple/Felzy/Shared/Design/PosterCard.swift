@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A media item's card (`MediaCardUi`) in a shelf or a grid: the artwork at `shape`'s aspect (a circle for an artist)
 /// with its badges, then the title and the caption, one line each (the title a grid's lines, two at the compact

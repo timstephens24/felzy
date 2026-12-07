@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 import Nuke
 import UniformTypeIdentifiers
 #if os(iOS)

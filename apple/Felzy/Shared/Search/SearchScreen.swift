@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Search across the servers (`SearchStore`): on iPhone, iPad and the Mac the header row's field (a glass capsule with
 /// the search symbol, a spinner while a search runs and, holding text, Clear; focused as the screen opens and on ⌘F,

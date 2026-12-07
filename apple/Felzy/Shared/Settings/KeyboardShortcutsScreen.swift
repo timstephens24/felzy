@@ -2,7 +2,7 @@
 import SwiftUI
 import AppKit
 import Carbon.HIToolbox
-import PlezyKit
+import FelzyKit
 
 /// Keyboard shortcuts (the Mac): one row per player action in default order, its id under its name and its keys in
 /// a chip; a press opens the recorder. Reset in the toolbar asks first, then puts back every default.

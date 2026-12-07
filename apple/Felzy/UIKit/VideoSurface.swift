@@ -1,7 +1,7 @@
 import AVFoundation
 import OSLog
 import SwiftUI
-import PlezyKit
+import FelzyKit
 import UIKit
 
 #if os(tvOS)

@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import PlezyKit
+import FelzyKit
 
 /// The running app for SwiftUI: the shared `AppSession` (`session`: its navigator, chrome, screens' stores and
 /// playbacks), with its back stacks, chrome, appearance and current playback mirrored for the views and a `PlayerModel`

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The file info sheet's content (`FileInfoSections.page`) for the item named `title`, in the foreground style of where
 /// it sits (the item menu's sheet, the player's page): the title, then each version's cards,

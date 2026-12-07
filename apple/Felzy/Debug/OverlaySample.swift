@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Debug builds started with `-overlaySample sheet|menu|confirm|toggle|text` (UserDefaults' argument domain; the UI
 /// tests' `ShellScreens.testOverlays`): 4 s after the shell shows (once a test has found its screen), one sample of the

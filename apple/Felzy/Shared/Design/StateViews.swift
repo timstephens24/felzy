@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Content is on its way: the large spinner in the middle of the space it is given, as pages show while they
 /// load, and, with a `caption`, that caption in the lower half just under it (the spinner stays where it is when the

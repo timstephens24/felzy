@@ -1,6 +1,6 @@
 import Foundation
 import os
-import PlezyKit
+import FelzyKit
 
 #if os(macOS)
 import AppKit
@@ -87,7 +87,7 @@ final class AppleAppPlatform: @preconcurrency AppPlatform {
     /// The kind of device the shared output policy decides for: a Mac is a desktop (the display mode switches only
     /// while the player is fullscreen), an iPhone or iPad a handheld, an Apple TV a TV. The app's own `FormFactor`
     /// (Design/Dimens.swift) is the layout's size class, hence the module prefix.
-    var formFactor: PlezyKit.FormFactor {
+    var formFactor: FelzyKit.FormFactor {
         #if os(tvOS)
         .tv
         #elseif os(macOS)

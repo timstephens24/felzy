@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The queue (`QueueUi`): the whole playback order as a `List`, the played rows dimmed, each row with its track's
 /// artwork (the album placeholder without, the current one darkened under the equalizer) and a bold title on the

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if !os(tvOS)
 /// A sheet's Close, which loses nothing, for its bar's cancellation slot: the system's close button on iOS and macOS 26

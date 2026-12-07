@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import PlezyKit
+import FelzyKit
 import SwiftUI
 
 /// Debug builds started with `-probeDisplayModes YES`: the Mac's refresh-rate switch on the window's real display, as a

@@ -1,7 +1,7 @@
 #if !os(tvOS)
 import Foundation
 import OSLog
-import PlezyKit
+import FelzyKit
 import UserNotifications
 
 private let log = Logger(subsystem: "com.timstephens24.felzy", category: "downloads")

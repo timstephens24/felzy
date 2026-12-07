@@ -4,7 +4,7 @@ import Network
 import Observation
 import os
 import OSLog
-import PlezyKit
+import FelzyKit
 
 private let log = Logger(subsystem: "com.timstephens24.felzy", category: "app")
 

@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Downloads screen's Manage tab, a plain list: the flattened tree (`DownloadsUiState.tree`: movies, then shows with
 /// their seasons and episodes, then albums with their tracks), each row indented a level deeper than its container. A

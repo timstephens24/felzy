@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A detail screen's action row (`ActionRow`): Play (its label, "S1E2", beside the symbol; Resume to accessibility when
 /// it resumes), split with the version menu's chevron when the item has several versions (`playControl`), the cast button

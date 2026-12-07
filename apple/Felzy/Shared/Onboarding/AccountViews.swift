@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A backend's brand mark (Plex's chevron, Jellyfin's and Emby's logos) in the text colour around it.
 struct BackendMark: View {

@@ -2,12 +2,12 @@ import AppKit
 import AVFoundation
 import Observation
 import OSLog
-import PlezyKit
+import FelzyKit
 
 private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "player")
 
 /// Picture in picture on the Mac (PiP is native, not shared): the system's picture in picture window from
-/// PIP.framework's `PIPViewController`, private API declared in Plezy-Bridging-Header.h. This file is its only user,
+/// PIP.framework's `PIPViewController`, private API declared in Felzy-Bridging-Header.h. This file is its only user,
 /// and the Mac app ships as a Developer ID–signed, notarized DMG outside the Mac App Store, where private API is
 /// acceptable. Over mpv's `AVSampleBufferDisplayLayer` the Mac's AVKit mirrors the layer into its window at the layer's
 /// size in the player, unscaled, so a window smaller than the player shows a corner of the picture (macOS 27).

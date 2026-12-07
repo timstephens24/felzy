@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The inline scores row (a detail page's scores, a spotlight's): one badge per score in order, each its source's logo
 /// `iconSize` tall in the logo's own aspect, or a star (people for the audience) without one, then the value `iconGap`

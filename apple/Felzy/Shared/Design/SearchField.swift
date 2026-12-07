@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The search field of Search and Explore on iPhone, iPad and the Mac: the search symbol, the text, a spinner while
 /// `searching`, and Clear once it holds text; a glass capsule as the system's search field is. Its width is the

@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The fixed colours of the download states, the same on every theme: queued and partial orange, downloading blue,
 /// paused amber or grey, failed red, completed green, a synced item's teal.

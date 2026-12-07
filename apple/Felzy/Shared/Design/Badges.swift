@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// How strongly a `BadgeView` stands out.
 enum BadgeEmphasis {

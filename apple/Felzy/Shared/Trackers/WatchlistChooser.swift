@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The detail's watchlist button: the bookmark, filled while the item is on any connected source's watchlist, its
 /// label what a press does; with several sources a press opens the watchlist sheet (`watchlistChooser`), on Apple TV

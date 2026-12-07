@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The screens of `stack` in a `NavigationStack`: its root is the stack's bottom (a destination's route; a development
 /// session's first screen), the routes above it are the path, the player and Now Playing excepted (Now Playing shows

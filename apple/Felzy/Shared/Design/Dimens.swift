@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// How a window is used, which decides its navigation and sizes: a phone (compact width), a regular-width window
 /// (iPad, Mac), or a TV (10-foot viewing, focus engine).

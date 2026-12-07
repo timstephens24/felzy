@@ -1,6 +1,6 @@
 import AppKit
 import OSLog
-import PlezyKit
+import FelzyKit
 
 /// The Mac's side of the forced frame-rate switch: the shared `OutputPolicy` picks a mode (with the MatchFrameRate
 /// setting on, and only while the player is full screen) among the modes read here, and one playback's switch

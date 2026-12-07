@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The feedback over the video that is no control: the transient message's symbols, the play/pause flash and the seek
 /// badge (both drawn as the transient message is, on the player's glass), and a scrub preview's thumbnail.

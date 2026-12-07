@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// Raises `store`'s rating sheet (`RatingSheet`) over the app while `store` is set, in an `appSheet`; `onDismiss`

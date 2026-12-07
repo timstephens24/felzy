@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Live TV destination's stores (`AppSession.liveTv`, kept while the route is on a stack) with their states mirrored
 /// for the views. Obtained once per appearance of the route.

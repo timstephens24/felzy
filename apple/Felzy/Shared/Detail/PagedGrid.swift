@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A paged grid of a server's items (`PagedGridUi`: a person's titles, a collection's items): the loaded cards, then a
 /// blank card for each item not loaded yet, whose showing asks for its page (`onReach`); the spinner while the first page

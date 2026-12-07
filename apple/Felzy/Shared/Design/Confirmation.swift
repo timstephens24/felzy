@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A question the store words before a change it can't undo (ending a watch-together room, deleting from the server),
 /// with the identifiers of its answers: confirm and cancel, and where the question offers one, an `alternative` before

@@ -1,6 +1,6 @@
 #if os(macOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Settings' Download location row, the Mac's (iPhone and iPad keep downloads in the app's own container): the folder
 /// downloads go to (`DownloadLocationModel`) under its title; it opens the location's dialog (`DownloadLocationOverlay`,

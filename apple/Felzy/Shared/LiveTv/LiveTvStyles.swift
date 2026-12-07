@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The system's clock as the Live TV stores take it (`use24HourClock`).
 enum LiveTvClock {

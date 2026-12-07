@@ -1,6 +1,6 @@
 #if os(tvOS)
 import OSLog
-import PlezyKit
+import FelzyKit
 import TVServices
 import UIKit
 

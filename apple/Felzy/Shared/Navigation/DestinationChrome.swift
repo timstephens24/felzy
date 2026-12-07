@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// A screen of `RouteStack` on the Mac, a top-level destination's or a pushed one's. The window's toolbar draws no

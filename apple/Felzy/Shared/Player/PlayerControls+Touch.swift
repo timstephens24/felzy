@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if os(iOS)
 /// The iOS and iPadOS controls (see `PlayerOverlay`). An iPad's pointer resting on them keeps them up

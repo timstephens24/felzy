@@ -1,4 +1,4 @@
-import PlezyKit
+import FelzyKit
 import SwiftUI
 
 #if os(macOS)

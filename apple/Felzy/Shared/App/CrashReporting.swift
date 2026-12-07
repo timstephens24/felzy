@@ -1,6 +1,6 @@
 import Foundation
 import Sentry
-import PlezyKit
+import FelzyKit
 
 /// Crash reports to Sentry. The SDK runs while the shared gate has a DSN (`CrashReports.active`: this device's setting
 /// is on, and the release build, or a dev session's setting, has one) and is closed while it has none. Closing removes
@@ -9,7 +9,7 @@ import PlezyKit
 /// Kotlin exceptions nothing caught reach the same crash handler: the shared hook (`UncaughtKotlinExceptions.record`)
 /// hands each over as an Objective-C exception whose return addresses are the Kotlin throw site's, and the handler
 /// records it as it records an uncaught Objective-C exception, before Kotlin/Native ends the process. The report is
-/// sent at the next launch with the setting on, its Kotlin frames symbolicated from the app's dSYM (PlezyKit is
+/// sent at the next launch with the setting on, its Kotlin frames symbolicated from the app's dSYM (FelzyKit is
 /// linked into the app's binary).
 ///
 /// The Kotlin exceptions the app survived (`CrashReports.failures`: a coroutine of the product that threw, which the
@@ -202,7 +202,7 @@ private final class SentrySink: CrashCaptureSink {
 
 /// The running Sentry's trail as the shared code's (`CrashCapture.breadcrumbs`).
 private final class SentryBreadcrumbs: CrashCaptureBreadcrumbSink {
-    func add(breadcrumb: PlezyKit.Breadcrumb) {
+    func add(breadcrumb: FelzyKit.Breadcrumb) {
         let crumb = Sentry.Breadcrumb(level: breadcrumb.warning ? .warning : .info, category: breadcrumb.category)
         crumb.message = breadcrumb.message
         if !breadcrumb.data.isEmpty { crumb.data = breadcrumb.data }

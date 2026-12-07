@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A collection's screen (`CollectionStore`), titled in its header (on iOS not in the navigation bar,
 /// `titleInContent`): its backgrounds in turn behind the top where it has any (`Backdrop`), its poster

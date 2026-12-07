@@ -1,7 +1,7 @@
 #if os(macOS)
 import AppKit
 import Observation
-import PlezyKit
+import FelzyKit
 
 /// Debug builds started with `-simulateDisplayModes YES` (UserDefaults' argument domain): a MacBook Pro's built-in
 /// display, whose current mode (ProMotion, 120 Hz) has the fixed-rate variants 60, 59.94, 50, 48 and 47.95 Hz at the

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A focus key of the guide (tvOS): a time navigation chip, a channel's cell, or a program's block (by its row's channel
 /// and its place across the grid).

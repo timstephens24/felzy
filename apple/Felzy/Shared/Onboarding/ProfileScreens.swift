@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A new local profile (`AddProfileStore`): its name, its optional PIN (Set PIN; once set, PIN set with Change and
 /// Remove), then Continue, which stores it and opens its Add connection, and Cancel. On Apple TV, once the PIN pad has

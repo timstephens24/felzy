@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension EnvironmentValues {
     /// The shell's music chrome (`MusicChromeModel`): the mini-player and Apple TV's Now Playing tab read it.

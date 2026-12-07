@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The lyrics pane, in place of the artwork on Now Playing (`NowPlayingUiState.lyrics`): a spinner while they load, the
 /// lyrics symbol and "No lyrics available" without any. Synced lyrics light the line playing (`active`, the store's

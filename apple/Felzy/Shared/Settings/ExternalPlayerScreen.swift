@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// External player: "Use External Player"; while it is on, the players found on this device and the custom ones,
 /// each with its check (a press selects it), a custom one with Delete, and "Add Custom Player", which asks for its

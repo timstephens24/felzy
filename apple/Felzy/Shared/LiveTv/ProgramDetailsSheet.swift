@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The program details of `store` in an `appSheet` while it is set (a `TrailingPanel` on Apple TV); closed by the

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A rating site's logo beside its score, `height` tall in the logo's own aspect (`RatingIcon.aspect`): the rating
 /// sites' logos in their own colours, the trackers' marks (`RatingIcon.trakt` and the others) in the foreground style.

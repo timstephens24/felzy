@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A playlist (`Route.PlaylistDetail`), titled in the navigation bar: "Smart Playlist" for a smart one, its action row
 /// (`ActionRow`: Play, the cast button (`CastButton`), Shuffle with its label, Delete; where the row has no room Shuffle

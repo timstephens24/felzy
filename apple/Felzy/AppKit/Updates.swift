@@ -2,7 +2,7 @@ import Combine
 import os
 import Sparkle
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 private let log = Logger(subsystem: "com.timstephens24.felzy.dev", category: "updates")
 

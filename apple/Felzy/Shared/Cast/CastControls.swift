@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// The cast control sheet while it is open (`CastSenderUiState.controlsOpen`, from the bar): a sheet on iPhone and

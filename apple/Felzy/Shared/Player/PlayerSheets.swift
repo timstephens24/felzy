@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if !os(tvOS)
 /// The sheets over the player on iOS and the Mac, each for the store's open menu (`PlayerUiState.menu`), each closed by

@@ -1,6 +1,6 @@
 import AVFoundation
 import OSLog
-import PlezyKit
+import FelzyKit
 
 /// The `AVSampleBufferDisplayLayer` mpv's avfoundation VO presents into, as every surface with one shows it: iOS's and
 /// tvOS's `VideoSurface` (UIKit) and the Mac's with the AVFoundation output (AppKit). Each surface keeps what its view

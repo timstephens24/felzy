@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 extension View {
     /// An item menu's Quick Tag and Unmatch confirmation (`MetadataEditing.quickTag`, `.unmatchPrompt`), over the screen

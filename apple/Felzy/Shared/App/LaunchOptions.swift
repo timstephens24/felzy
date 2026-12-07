@@ -1,5 +1,5 @@
 import Foundation
-import PlezyKit
+import FelzyKit
 
 /// How this launch starts: the product, or, in DEBUG builds only, a development session with the
 /// development options every platform takes (`DevLaunch`; `parseDev`).

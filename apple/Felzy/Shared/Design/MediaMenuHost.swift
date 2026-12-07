@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 #if os(macOS)
 import AppKit
 #endif

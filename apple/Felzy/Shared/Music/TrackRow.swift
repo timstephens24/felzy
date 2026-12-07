@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A track's row in an album, a playlist or the queue, built as Detail's episode rows are: a button on a plain surface
 /// (`SurfaceButtonStyle`), then the track's ⋯ beside it, which opens its item menu in the system's menu

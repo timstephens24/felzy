@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if os(tvOS)
 /// The Apple TV's transport bar, AVKit's (as measured): the chapters, the queue and the playback info open in the

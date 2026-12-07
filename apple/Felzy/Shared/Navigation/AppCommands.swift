@@ -1,6 +1,6 @@
 #if os(iOS) || os(macOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The app's commands: the Mac's menu bar, and on iPad the shortcuts listed while ⌘ is held (and iPadOS 26's menu
 /// bar).

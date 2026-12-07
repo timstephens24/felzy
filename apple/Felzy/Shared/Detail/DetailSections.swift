@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if !os(tvOS)
 /// The top of the details on a phone, a tablet or the Mac: the title (its logo where it has one), an episode's own

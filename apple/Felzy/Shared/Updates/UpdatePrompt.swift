@@ -1,6 +1,6 @@
 import Observation
 import os
-import PlezyKit
+import FelzyKit
 import SwiftUI
 
 private let log = Logger(subsystem: "com.timstephens24.felzy", category: "updates")

@@ -1,4 +1,4 @@
-import PlezyKit
+import FelzyKit
 
 extension SettingIcon {
     /// The SF Symbol drawn for the row icon the store names after a Material icon.

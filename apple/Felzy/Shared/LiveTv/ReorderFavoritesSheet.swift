@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Reorder favourites (`ReorderFavoritesUiState`) in a sheet: the favourites in their order as a list, each its logo
 /// (else the live TV symbol), name and number; Close in the bar. iPhone and iPad move a row by its reorder control (the

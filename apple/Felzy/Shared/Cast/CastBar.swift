@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// What the target plays, at a glance: the artwork (the receiver's kind's icon without one), the title (while nothing
 /// plays, "Ready to cast") over "Casting to <device>", Play/Pause while something plays, and Disconnect; a tap opens

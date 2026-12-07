@@ -1,6 +1,6 @@
 import Foundation
 import OSLog
-import PlezyKit
+import FelzyKit
 
 #if os(macOS)
 import AppKit

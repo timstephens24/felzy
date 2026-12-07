@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An actor's screen (`PersonStore`), titled with their name in its header, not in the navigation bar
 /// (`pageTitle(_:inContent:)`: on Apple TV the bar's title would take the room the header shows in): their round

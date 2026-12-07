@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Logs: the device block, then the app's log, newest first, each entry's time, level and tag over its message and
 /// error; Refresh, Copy, Upload and Clear in the toolbar (the last three while there is a log; on Apple TV, whose

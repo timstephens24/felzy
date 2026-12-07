@@ -1,5 +1,5 @@
 #if os(tvOS)
-import PlezyKit
+import FelzyKit
 import SwiftUI
 import UIKit
 

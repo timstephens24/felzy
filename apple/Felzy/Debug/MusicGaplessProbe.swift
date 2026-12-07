@@ -1,5 +1,5 @@
 import Foundation
-import PlezyKit
+import FelzyKit
 import SwiftUI
 
 /// Debug builds: the music player's gapless proof on this device's MPVKit, run once at launch when the launch argument

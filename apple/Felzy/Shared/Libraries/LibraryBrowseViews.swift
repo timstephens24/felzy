@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Browse: the items as the grid or the list (the View mode setting), the alphabet index in the grid's trailing
 /// margin, or the folder tree. Its grouping, sort and filters are in the screen's header row (`LibrariesScreen`).

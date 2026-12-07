@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Plex's match search (`PlexMatchStore`): the name and year fields (Return in the name moves to the year, Return in
 /// the year searches), Search, then the candidates or "No matches found".

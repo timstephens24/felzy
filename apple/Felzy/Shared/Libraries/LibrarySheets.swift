@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 #if !os(tvOS)
 /// Browse's filter editor: Clear all, then the library's fields. A yes/no field picks Any, Yes or No; every other

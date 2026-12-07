@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A short message at the bottom of the screen, as a capsule on the theme's highest surface, raised by a shadow: a
 /// watch-together room's latest event ("Anna joined"), or an error on the error colour (`isError`). Opaque: a material

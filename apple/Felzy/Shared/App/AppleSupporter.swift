@@ -1,6 +1,6 @@
 import Foundation
 import os
-import PlezyKit
+import FelzyKit
 import StoreKit
 #if !os(macOS)
 import UIKit

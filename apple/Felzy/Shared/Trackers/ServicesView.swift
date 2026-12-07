@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A sign-in opens its link in the browser at once where the user has a pointer or touch; on Apple TV, which has no
 /// browser, the dialog's QR code is the way.

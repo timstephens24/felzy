@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// What a filter's capsule shows: its `name` ("Library", "Sort by"), the `text` on the capsule (the name until the
 /// filter narrows what is shown, then the pick: "Movies"), the `spoken` label VoiceOver and the harness read ("Library:

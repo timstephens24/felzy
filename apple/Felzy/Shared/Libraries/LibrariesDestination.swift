@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Libraries destination: the servers' libraries (`LibrariesScreen`) over the libraries' store, whose state it
 /// mirrors while it shows. The Libraries tab picked again while it shows brings the shown lists back to their tops

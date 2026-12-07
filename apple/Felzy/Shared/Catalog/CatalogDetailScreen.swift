@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A catalog title's detail, laid out as a media item's detail page: the backdrop full
 /// bleed across the top (on iPhone, fading into the page under the title) or behind the whole page (iPad, the Mac,

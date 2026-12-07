@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The product app: the splash while the database opens, the startup failure screen when it can't or the earlier
 /// releases' data can't be imported (its Retry starts again), then the running app (`RootSession.screen`), with the

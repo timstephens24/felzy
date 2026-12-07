@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The player's sizes and fonts per platform: the touch targets of iOS, the Mac's denser bar, the TV seen from across
 /// the room.

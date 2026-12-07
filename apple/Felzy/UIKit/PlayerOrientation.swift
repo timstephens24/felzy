@@ -1,6 +1,6 @@
 #if os(iOS)
 import OSLog
-import PlezyKit
+import FelzyKit
 import SwiftUI
 import UIKit
 

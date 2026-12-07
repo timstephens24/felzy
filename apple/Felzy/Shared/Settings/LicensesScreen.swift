@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Open source licenses: every component the app ships, by name with its licence, each opening its detail (`name`:
 /// that component's) with its source link and its licence texts, reflowed to the width. Harness names:

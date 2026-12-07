@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An album (`AlbumStore`): its header (cover, title, the artist that opens the artist, "year · N tracks · length")
 /// with Play, Shuffle, Instant Mix and the album's ⋯, then its tracks as rows ("Disc N" over each disc's on

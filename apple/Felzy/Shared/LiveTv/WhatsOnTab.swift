@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The What's On tab (`WhatsOnUiState`): a spinner before the first rows, the empty text, else the servers' rows of
 /// airings under their titles (the live TV symbol), each a poster card (an episode as its series' poster) with its title

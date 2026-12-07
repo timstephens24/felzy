@@ -1,7 +1,7 @@
 import Foundation
 import Libmpv
 import os
-import PlezyKit
+import FelzyKit
 
 private let log = EngineLog(tag: "mpv")
 

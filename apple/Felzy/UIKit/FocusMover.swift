@@ -1,5 +1,5 @@
 #if os(iOS)
-import PlezyKit
+import FelzyKit
 import UIKit
 
 /// A controller's moves and presses on iPhone and iPad (`GamepadInput`), which UIKit hands to no focus engine there, as

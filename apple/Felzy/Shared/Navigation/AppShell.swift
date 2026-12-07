@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The running app: the navigation chrome over the shared navigator's back stacks, each route drawn by `RouteView` in a
 /// `RouteStack`, the chrome's destinations those the shell shows (`ShellStore`: which show, online or not; a pick goes

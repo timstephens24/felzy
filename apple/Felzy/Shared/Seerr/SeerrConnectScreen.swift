@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Connecting the profile's Seerr account, a form in steps: the instance's address (Continue probes it), then signing in
 /// to the instance that answered (its card with Change, Plex, the open credential form, the other methods) or the Quick

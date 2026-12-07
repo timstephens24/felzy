@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Requesting a title from Seerr, as a settings form in a sheet over the screen it was asked from: the title's name
 /// in the bar (Request is the bar's button), then a spinner while the instance's settings load, the

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The music chrome over every screen: the mini-player's store (`AppSession.musicMiniPlayer`: the floating card, Apple
 /// TV's rail item), its played fraction, the item menu its track opens (`MediaMenu`), and the music screens' snackbars

@@ -1,6 +1,6 @@
 #if !os(tvOS)
 import Foundation
-import PlezyKit
+import FelzyKit
 #if os(macOS)
 import AppKit
 #endif

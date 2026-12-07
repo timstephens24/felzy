@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// A connected service's settings: its account (and Simkl's Reconnect while the connection uses the sign-in Simkl is
 /// retiring), its switches and library filter, and Disconnect, which asks first. Once the service is no longer

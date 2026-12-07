@@ -1,6 +1,6 @@
 #if os(macOS)
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The Mac's music player, as Apple Music's on macOS 26: a floating playback bar at the foot of the content
 /// (`MacPlaybackBar`), the queue or the lyrics in a side panel beside the screen in use (`MacPlayerPanel`), and Now

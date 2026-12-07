@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The app's grid of cards (a library's, a View all's, a collection's, a person's, an artist's, the downloads'): lazy
 /// rows of `cells`' fixed columns (`Dimens.grid`), the rows half as far apart again as the columns, the cards'

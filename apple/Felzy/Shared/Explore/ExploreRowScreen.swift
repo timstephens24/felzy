@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An Explore shelf's View All, as a hub's View all (`HubDetailView`): its spinner alone
 /// while every item loads (`exploreRow.loading`), then the shelf's title over the grid with its Sort (`ViewAllSort`) at

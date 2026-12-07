@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Everything drawn over the video, all of it from `PlayerUiState`, in each platform's own player layout (as close to
 /// the system player as a custom mpv surface allows):

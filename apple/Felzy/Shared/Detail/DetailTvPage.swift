@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The detail page on a TV (Apple TV, Force TV mode): the backdrop across the whole screen, darkened from the leading
 /// side and the foot; the foreground column at the leading side (the information block: the logo or title, an

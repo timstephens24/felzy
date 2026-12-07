@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An audio playlist (`MusicPlaylistStore`): its header with Play, Shuffle, its download actions (Download, or Manage
 /// and Remove its sync rule; none on Apple TV or offline) and ⋯ with Delete Playlist (`music.playlist.delete`, which

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The cast button: the picker's opener (`CastSender.openPicker`), its symbol filled and tinted while this device casts.
 /// In the look of where it sits (`Look`): a detail's action row, a page's navigation bar (`castInTopBar`), the player's

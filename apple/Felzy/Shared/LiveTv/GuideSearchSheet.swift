@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// The guide search (`GuideSearchUiState`) in a sheet: the system's search field (active as the sheet opens; Return goes
 /// to the first result), then the "Channels" section (logo, name, "Channel {number}") and the "Programs" section (the

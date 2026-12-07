@@ -1,5 +1,5 @@
 import Observation
-import PlezyKit
+import FelzyKit
 
 /// The product's top level for SwiftUI: the shared `RootSession` (`root`: the splash while the database opens, the
 /// startup failure screen when it can't, then the app), with its screen and the start's status mirrored for the views,

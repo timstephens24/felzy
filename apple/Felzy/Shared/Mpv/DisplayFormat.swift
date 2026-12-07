@@ -1,4 +1,4 @@
-import PlezyKit
+import FelzyKit
 
 /// What the screen should be set up for while a video plays (display-mode and HDR switching are native, not shared).
 /// The engine derives it from mpv once a file's first frame is up and hands it to its `VideoSurface`, which shows it as

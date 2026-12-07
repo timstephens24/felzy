@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// Now Playing's seek bar (`MusicProgress`): a thin track in the text colour on the outline, the times under its ends,
 /// a thumb only while it is dragged. A drag seeks where it is let go. With a remote or a keyboard it takes focus (a

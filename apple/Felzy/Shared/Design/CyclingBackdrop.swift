@@ -1,5 +1,5 @@
 import SwiftUI
-import PlezyKit
+import FelzyKit
 
 /// An item's backgrounds (`backdrops`) filling the frame, the next every 10 s
 /// (`BackdropRotation.ROTATION_MILLIS`) while they can turn (`BackdropRotation.rotates`): the backdrop in sight,
