@@ -20,6 +20,50 @@ final class ShellChromeTests: PlezyUITestCase {
         launchDev(settings: settings, arguments: ["--dev-server", try server(), "--dev-open", destination] + extra)
     }
 
+    #if !os(macOS)
+    func testHomeUsesNavigationPickersInsteadOfShortcuts() throws {
+        guard ProcessInfo.processInfo.environment["PLEZY_DEV_SERVER"]?.isEmpty == false else {
+            throw XCTSkip("This check needs a connected test library")
+        }
+        #if os(iOS)
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("This check uses the iPhone tab bar") }
+        #endif
+        try launch()
+        require("home.screen", timeout: 60, "Home")
+        XCTAssertFalse(element("home.shortcuts").exists)
+        #if os(tvOS)
+        for _ in 0..<8 where !element("nav.home").hasFocus && !element("nav.libraries").hasFocus {
+            XCUIRemote.shared.press(.up)
+        }
+        if !element("nav.libraries").hasFocus { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(element("nav.libraries").hasFocus)
+        XCUIRemote.shared.press(.select)
+        #else
+        pick("nav.libraries")
+        #endif
+        let picker = require("nav.libraries.picker", "the Libraries picker")
+        let library = picker.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+            "nav.library.", "nav.library.browse")).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 20), "The picker lists connected libraries")
+        #if os(tvOS)
+        LibrarySteps(test: self).tvFocus([(.down, 8), (.up, 8)]) { library.hasFocus }
+        XCUIRemote.shared.press(.select)
+        #else
+        library.tap()
+        #endif
+        require("libraries.screen", "the selected library")
+        #if os(iOS)
+        if ProcessInfo.processInfo.environment["PLEZY_EXPECT_LIVE_TV"] == "1" {
+            _ = require("nav.liveTv", timeout: 30, "Live TV in the tab bar")
+            pick("nav.liveTv")
+            require("livetv.screen", "the Live TV guide")
+            pick("nav.home")
+            require("home.screen", "Home after leaving the guide")
+        }
+        #endif
+    }
+    #endif
+
     #if !os(tvOS)
     /// Home scrolled down, then Search, then Home again: Home is where it was left, not back at its top.
     func testADestinationKeepsItsScreenWhileAnotherShows() throws {

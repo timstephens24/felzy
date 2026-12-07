@@ -2,7 +2,7 @@
 import UIKit
 
 /// A UIKit button whose system menu (Liquid Glass on 26) is its primary action: the player's track and options menus
-/// (`NativeMenuButton`) and iPhone's More menu (`MoreMenuAnchor`). UIKit tells a button when its menu shows and goes,
+/// (`NativeMenuButton`). UIKit tells a button when its menu shows and goes,
 /// which a SwiftUI `Menu` doesn't: `onOpen` and `onClose` hear it, and `runAfterClose` holds what an entry opens (a
 /// popover, a sheet) until the menu has gone.
 class SystemMenuButton: UIButton {

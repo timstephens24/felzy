@@ -9,10 +9,7 @@ import PlezyKit
 /// which its tab shows in a `NavigationStack` and keeps while another tab shows:
 ///
 /// - iPhone: the tab bar, which names the destination: its screen shows no navigation bar (`destinationChrome`). From
-///   iOS 26 Search is the round button at the bar's trailing end (`searchRole`). While the destinations outnumber the
-///   bar's five tabs (Explore shown), Downloads and Settings leave the bar for its More tab, whose pick opens their menu
-///   (`MoreMenu`); the one picked there shows in More's tab, More selected (`moreHeld`). More picked again opens the
-///   menu again, where the shown destination picked again goes back to its root, as a selected tab picked again does.
+///   iOS 26 Search is the round button at the bar's trailing end (`searchRole`). Libraries and More open pickers.
 /// - iPad: the floating tab bar, which opens into a sidebar listing the destinations, then the libraries of Libraries
 ///   (the visible ones, then Hidden libraries) and at its bottom the running profile (`SidebarBarProfile`). With Always
 ///   Keep Sidebar Open the sidebar shows from the start and stays where it fits beside the screen (`keepsSidebarShown`).
@@ -66,14 +63,15 @@ struct AppShell: View {
     #if !os(macOS)
     /// The player's cover is up.
     @State private var coverShown = false
+    @State private var navigationPicker: NavigationPicker = .libraries
+    @State private var showingNavigationPicker = false
+    @State private var afterNavigationPicker: (() -> Void)?
     /// The player's cover waiting for a sheet over the shell to go (`showCover`).
     @State private var coverWait: Task<Void, Never>?
     #endif
     #if os(iOS)
     /// The tabs show as iPad's sidebar (not as a tab bar).
     @State private var sidebarShown = false
-    /// The picks of iPhone's More tab, each of which opens its menu (`MoreMenu`).
-    @State private var moreRequest = 0
     #endif
     #if os(tvOS)
     /// The Now Playing tab is the selected one.
@@ -213,6 +211,16 @@ struct AppShell: View {
             .task { for await value in app.session.notice { if let value { app.notice = value } } }
             .task { await music.observe() }
             .task { await libraries?.state.observe() }
+            #if !os(macOS)
+            .appSheet(isPresented: $showingNavigationPicker, id: "nav.picker", size: .list, onDismiss: {
+                app.session.serverTasks.close()
+                let action = afterNavigationPicker
+                afterNavigationPicker = nil
+                action?()
+            }) {
+                navigationPickerPage(navigationPicker, shell: shell)
+            }
+            #endif
             .onChange(of: shell.selected) { pickedTab = nil }
             .modifier(LibrarySelectionWatch(libraries: libraries) { pickedTab = nil })
             .onChange(of: highlightedTab(shell, screens: screens)) { pickedTab = nil }
@@ -359,48 +367,44 @@ struct AppShell: View {
         }
     }
 
-    /// iPhone's tab bar before iOS 18: Search a tab like the others, More's menu as from iOS 18 (`moreHeld`).
+    /// The compact tab bar before iOS 18.
     private func legacyTabs(shell: ShellUiState, screens: [any Route]) -> some View {
         let held = moreHeld(shell)
+        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : nil
         return TabView(selection: selectionBinding(shell, screens: screens)) {
             ForEach(shell.destinations.filter { !held.contains($0) }, id: \.self) { destination in
-                tabScreen(destination, shell: shell, screens: screens)
-                    .modifier(moreMenu(held, shell: shell))
-                    .tabItem {
-                        Label(destination.label, systemImage: destination.systemImage)
-                            .accessibilityIdentifier(destination.accessibilityId)
-                    }
+                tabScreen(destination, shell: shell, screens: screens, host: host, tab: .destination(destination))
+                    .tabItem { Label(destination.label, systemImage: destination.systemImage).accessibilityIdentifier(destination.accessibilityId) }
                     .tag(ShellTab.destination(destination))
             }
+            if shell.liveTv {
+                tabScreen(.home, shell: shell, screens: screens, host: host, tab: .liveTv)
+                    .tabItem { Label(T.shared.navigation.liveTv, systemImage: "tv").accessibilityIdentifier("nav.liveTv") }
+                    .tag(ShellTab.liveTv)
+            }
             if let first = held.first {
-                tabScreen(held.contains(shell.selected) ? shell.selected : first, shell: shell, screens: screens, tab: .more)
-                    .modifier(moreMenu(held, shell: shell))
-                    .tabItem {
-                        Label(T.shared.navigation.more, systemImage: "ellipsis")
-                            .accessibilityIdentifier("nav.more")
-                    }
+                tabScreen(held.contains(shell.selected) ? shell.selected : first, shell: shell, screens: screens, host: host, tab: .more)
+                    .tabItem { Label(T.shared.navigation.more, systemImage: "ellipsis").accessibilityIdentifier("nav.more") }
                     .tag(ShellTab.more)
             }
         }
     }
-
-    /// More's menu on a tab's screen: the destinations `held` under More, the shown one checked; a pick shows it.
-    private func moreMenu(_ held: [TopLevelDestination], shell: ShellUiState) -> MoreMenu {
-        MoreMenu(destinations: held, shown: shell.selected, request: moreRequest) { app.session.shell.select(destination: $0) }
-    }
     #endif
 
-    /// The destinations iPhone's tab bar leaves to its More tab (`NavigationTabs.moreHeld`: Downloads and Settings while
-    /// Explore shows), as past the five tabs UIKit's compact tab bar holds, Search's among them, it makes a More list of
-    /// its own. From iOS 17.4, which opens a menu from code (`MoreMenu`); before it that list holds the rest. None on
-    /// iPad, the Mac and Apple TV.
+    /// Tabs that move into More. Keep space for Live TV and Search on the compact bar.
     private func moreHeld(_ shell: ShellUiState) -> [TopLevelDestination] {
         #if os(iOS)
-        guard #available(iOS 17.4, *), UIDevice.current.userInterfaceIdiom == .phone else { return [] }
-        return NavigationTabs.shared.moreHeld(visible: shell.destinations)
+        guard shell.destinations.contains(.home), UIDevice.current.userInterfaceIdiom == .phone else { return [] }
+        return shell.destinations.filter {
+            $0 == .downloads || $0 == .settings || ($0 == .explore && shell.liveTv)
+        }
         #else
         return []
         #endif
+    }
+
+    private func showsLiveTv(_ shell: ShellUiState, screens: [any Route]) -> Bool {
+        shell.liveTv && screens.contains { $0 is RouteLiveTv }
     }
 
     #if !os(macOS)
@@ -411,9 +415,9 @@ struct AppShell: View {
     private func tabs(shell: ShellUiState, screens: [any Route]) -> some View {
         // In iPad's sidebar the row the screen on top belongs to is the selected tab: its tab shows the shown stack.
         #if os(iOS)
-        let host = sidebarShown ? highlightedTab(shell, screens: screens) : nil
+        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : (sidebarShown ? highlightedTab(shell, screens: screens) : nil)
         #else
-        let host: ShellTab? = nil
+        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : nil
         #endif
         let searchRole = Self.searchRole
         let held = moreHeld(shell)
@@ -426,15 +430,23 @@ struct AppShell: View {
                 }
                 .accessibilityIdentifier(destination.accessibilityId)
             }
-            #if os(iOS)
-            if let first = held.first {
+            if shell.liveTv {
+                Tab(value: ShellTab.liveTv) {
+                    tabPage(.home, shell: shell, screens: screens, host: host, tab: .liveTv, held: held)
+                } label: {
+                    Label(T.shared.navigation.liveTv, systemImage: "tv")
+                }
+                .accessibilityIdentifier("nav.liveTv")
+            }
+            if shell.destinations.contains(.home) {
                 Tab(value: ShellTab.more) {
-                    tabPage(held.contains(shell.selected) ? shell.selected : first, shell: shell, screens: screens, host: host, tab: .more, held: held)
+                    tabPage(held.contains(shell.selected) ? shell.selected : held.first ?? .home, shell: shell, screens: screens, host: host, tab: .more, held: held)
                 } label: {
                     Label(T.shared.navigation.more, systemImage: "ellipsis")
                 }
                 .accessibilityIdentifier("nav.more")
             }
+            #if os(iOS)
             // iPad's sidebar alone: on iPhone the tabs past the bar's five went under a More tab.
             if let libraries, shell.destinations.contains(.libraries), UIDevice.current.userInterfaceIdiom == .pad {
                 librarySections(libraries.state.state, shell: shell, screens: screens, host: host)
@@ -471,7 +483,7 @@ struct AppShell: View {
         .tint(sidebarShown ? Palette.onSurfaceVariant : Palette.primary)
         // Made anew when the destinations change (online again, Explore turned on): the bar's buttons for tabs added
         // to a shown tab view carry no accessibility identifiers.
-        .id(shell.destinations)
+        .id(shell.destinations.map(\.accessibilityId).joined(separator: ",") + String(shell.liveTv))
         #endif
         #if os(tvOS)
         .background(TabBarSelect { repick(shell, screens: screens) })
@@ -479,7 +491,7 @@ struct AppShell: View {
     }
 
     /// A tab's screen (`tabScreen`) with what each tab's carries on iOS: the bar's placement, the bar's buttons'
-    /// identifiers (More's too), the kept sidebar and More's menu (`held`, `moreHeld`).
+    /// identifiers (More's too), the kept sidebar and More's picker (`held`, `moreHeld`).
     @available(iOS 18, *)
     private func tabPage(
         _ destination: TopLevelDestination, shell: ShellUiState, screens: [any Route], host: ShellTab?, tab: ShellTab,
@@ -487,12 +499,12 @@ struct AppShell: View {
     ) -> some View {
         #if os(iOS)
         var ids = Dictionary(shell.destinations.map { ($0.label, $0.accessibilityId) }) { first, _ in first }
-        if !held.isEmpty { ids[T.shared.navigation.more] = "nav.more" }
+        if shell.destinations.contains(.home) { ids[T.shared.navigation.more] = "nav.more" }
+        if shell.liveTv { ids[T.shared.navigation.liveTv] = "nav.liveTv" }
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
             .modifier(TabBarPlacementReader { sidebarShown = $0 == .sidebar })
             .tabBarIdentifiers(ids)
             .keepsSidebarShown(app.appearance.state.alwaysKeepSidebarOpen, shown: sidebarShown)
-            .modifier(moreMenu(held, shell: shell))
         #else
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
         #endif
@@ -579,13 +591,16 @@ struct AppShell: View {
     /// The chrome's selection: the shown destination (More while it is one More holds, `moreHeld`), or in a sidebar the
     /// row the screen on top belongs to (`highlightedTab`), else the library selected in Libraries while it shows. A pick
     /// (the selected one too) goes through the shell (`ShellStore.select`); a library picks Libraries with it selected;
-    /// More opens its menu and leaves the selection as it was. The picked tab holds until the shell's state follows
+    /// More opens its picker and leaves the selection as it was. The picked tab holds until the shell's state follows
     /// (`pickedTab`): handed the old selection meanwhile, Apple TV's tab bar switched back and forth and its focus fell
     /// into the new tab's screen.
     private func selectionBinding(_ shell: ShellUiState, screens: [any Route]) -> Binding<ShellTab> {
         Binding(
             get: {
                 if let pickedTab { return pickedTab }
+                #if !os(macOS)
+                if showsLiveTv(shell, screens: screens) { return .liveTv }
+                #endif
                 #if os(iOS)
                 let sidebar = sidebarShown
                 #elseif os(macOS)
@@ -610,24 +625,119 @@ struct AppShell: View {
                 nowPlayingTab = tab == .nowPlaying
                 castingTab = tab == .casting
                 #endif
-                if tab != .nowPlaying, tab != .casting, tab != .more { pickedTab = tab }
                 switch tab {
                 case .destination(let destination):
+                    #if !os(macOS)
+                    if destination == .libraries, !sidebarIsShowing {
+                        navigationPicker = .libraries
+                        showingNavigationPicker = true
+                        return
+                    }
+                    if destination == .home, app.stacks.state.stack(destination: .home)?.contains(where: { $0 is RouteLiveTv }) == true {
+                        app.session.shell.openAtRoot(destination: .home)
+                        return
+                    }
+                    #endif
+                    pickedTab = tab
                     app.session.shell.select(destination: destination)
                 case .library(let key):
+                    pickedTab = tab
                     app.session.pickLibrary(globalKey: key)
                 case .more:
-                    #if os(iOS)
-                    moreRequest += 1
-                    #else
-                    break
+                    #if !os(macOS)
+                    navigationPicker = .more
+                    showingNavigationPicker = true
                     #endif
+                case .liveTv:
+                    app.session.shell.openLiveTv()
                 case .nowPlaying, .casting:
                     break
                 }
             }
         )
     }
+
+    #if !os(macOS)
+    private var sidebarIsShowing: Bool {
+        #if os(iOS)
+        return sidebarShown || (UIDevice.current.userInterfaceIdiom == .pad && !Self.usesModernTabs)
+        #else
+        return false
+        #endif
+    }
+
+    private static var usesModernTabs: Bool {
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+
+    private func pickFromNavigation(_ action: @escaping () -> Void) {
+        afterNavigationPicker = action
+        showingNavigationPicker = false
+    }
+
+    private func navigationPickerPage(_ picker: NavigationPicker, shell: ShellUiState) -> some View {
+        let title = picker == .libraries ? TopLevelDestination.libraries.label : T.shared.navigation.more
+        return SheetPage(id: picker == .libraries ? "nav.libraries.picker" : "nav.more.picker", title: title, close: SheetAction(title: T.shared.common.close, id: "nav.picker.close") {
+            showingNavigationPicker = false
+        }) {
+            List {
+                if picker == .libraries {
+                    if let state = libraries?.state.state {
+                        let sections = state.railSections(hiddenOnes: false)
+                        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                            Section {
+                                ForEach(section.rows, id: \.library.globalKey) { row in
+                                    Button {
+                                        pickFromNavigation { app.session.pickLibrary(globalKey: row.library.globalKey) }
+                                    } label: {
+                                        Label(row.library.title, systemImage: row.library.kind.librarySymbol)
+                                    }
+                                    .accessibilityIdentifier("nav.library.\(row.library.globalKey)")
+                                }
+                            } header: {
+                                if let heading = section.heading { Text(heading) }
+                            }
+                        }
+                    }
+                    Button(TopLevelDestination.libraries.label) {
+                        pickFromNavigation { app.session.shell.openAtRoot(destination: .libraries) }
+                    }
+                    .accessibilityIdentifier("nav.library.browse")
+                } else {
+                    ForEach(moreHeld(shell), id: \.self) { destination in
+                        Button {
+                            pickFromNavigation { app.session.shell.select(destination: destination) }
+                        } label: {
+                            Label(destination.label, systemImage: destination.systemImage)
+                        }
+                        .accessibilityAddTraits(destination == shell.selected ? .isSelected : [])
+                        .accessibilityIdentifier("nav.more.\(destination.accessibilityId)")
+                    }
+                    let room = app.watchToolbar.state
+                    Button {
+                        pickFromNavigation { app.navigator.navigate(route: RouteWatchTogether.shared) }
+                    } label: {
+                        Label(room.label, systemImage: room.inSession ? "person.2.fill" : "person.2")
+                    }
+                    .accessibilityIdentifier("nav.more.watchTogether")
+                    ServerTasksButton(app: app)
+                    HomeUserMenu(app: app)
+                    #if os(tvOS)
+                    Button(T.shared.common.refresh, systemImage: "arrow.clockwise") {
+                        pickFromNavigation { app.session.home(route: RouteHome.shared)?.refresh() }
+                    }
+                    .accessibilityIdentifier("home.refresh")
+                    #endif
+                }
+            }
+        }
+    }
+
+    private enum NavigationPicker: Equatable {
+        case libraries, more
+    }
+    #endif
 
     /// The row the screen on top of `screens` belongs to (`TopLevelDestination.highlightedIn`): under Libraries the
     /// library it stands for (`highlightedLibrary`: the library a title was opened under or belongs to, an artist's,
@@ -711,8 +821,9 @@ struct AppShell: View {
 enum ShellTab: Hashable {
     case destination(TopLevelDestination)
     case library(String)
-    /// iPhone's More tab, which shows the destination its menu picked (`MoreMenu`).
+    /// More shows a destination picked from its sheet.
     case more
+    case liveTv
     /// Apple TV's Now Playing tab, while music plays.
     case nowPlaying
     /// Apple TV's Casting tab, while this device casts (`CastTabPage`).

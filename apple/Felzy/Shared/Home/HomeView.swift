@@ -1,11 +1,11 @@
 import SwiftUI
 import PlezyKit
 
-/// Home: Continue Watching first, then Home's shortcuts (`HomeShortcuts`), then the hubs, each a
+/// Home: Continue Watching first, then the hubs, each a
 /// shelf (`HubShelf`). Nothing sits above the first shelf: no header and no bar buttons on any device; Refresh is also
 /// ⌘R and pull to refresh. While Home loads, a loading shelf in Continue Watching's place (titled, in its cards' shape,
 /// as tall as its row) and loading shelves in the hubs'; the error with Retry or the empty state in the hubs' place.
-/// The shortcuts stay above them in every state, their row's place kept until it shows whole. A card opens its item
+/// A card opens its item
 /// (Continue Watching's play directly, asking first which copy when the row merged several); its menu is the item's
 /// (`MediaMenu`); a hub with more opens its View all from its heading's link or its last card (`HubShelf`). On Apple TV
 /// and wide windows the focused item's backgrounds fade in and turn behind the top of the page (`Backdrop`).
@@ -101,10 +101,12 @@ struct HomeView: View {
                     LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
                         .accessibilityIdentifier("home.continueWatching.loading")
                 }
+                #if os(macOS)
                 HomeShortcuts(
                     app: app, focus: $focus, libraries: state.libraries, settled: state.shortcutsSettled, onRefresh: store.refresh,
                     onOpenLibrary: store.openLibrary(globalKey:)
                 )
+                #endif
                 switch state.load {
                 case .loading:
                     LoadingShelves()
