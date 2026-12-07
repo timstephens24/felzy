@@ -37,7 +37,7 @@ final class ShellChromeTests: PlezyUITestCase {
         }
         if !element("nav.libraries").hasFocus { XCUIRemote.shared.press(.right) }
         XCTAssertTrue(element("nav.libraries").hasFocus)
-        XCUIRemote.shared.press(.select)
+        if !element("nav.libraries.picker").exists(within: 2) { XCUIRemote.shared.press(.select) }
         #else
         pick("nav.libraries")
         #endif
@@ -46,11 +46,12 @@ final class ShellChromeTests: PlezyUITestCase {
             "nav.library.", "nav.library.browse")).firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 20), "The picker lists connected libraries")
         #if os(tvOS)
-        LibrarySteps(test: self).tvFocus([(.down, 8), (.up, 8)]) { library.hasFocus }
+        // The panel focuses its first row, though XCUI does not expose focus for these List rows.
         XCUIRemote.shared.press(.select)
         #else
         library.tap()
         #endif
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 10), "Selecting a library closes the picker")
         require("libraries.screen", "the selected library")
         #if os(iOS)
         if ProcessInfo.processInfo.environment["PLEZY_EXPECT_LIVE_TV"] == "1" {
