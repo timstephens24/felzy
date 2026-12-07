@@ -71,7 +71,15 @@ struct PlaybackInfoCard: View {
     /// The card's sections and columns, and its top-leading corner in `proxy`'s space: its room's.
     private func place(in proxy: GeometryProxy, sizes: Sizes) -> (layout: InfoCardLayout, origin: CGPoint)? {
         let area = CGRect(origin: .zero, size: proxy.size).insetBy(dx: Self.margin.width, dy: Self.margin.height)
+        #if os(macOS)
         let rooms = Self.rooms(in: area, clearing: obstacles.map { proxy[$0] }, gap: PlayerMetrics.overlayGap)
+        #else
+        let transformed = obstacles.map { anchor in
+            let frame = proxy[anchor]
+            return CGRect(x: frame.minX, y: area.minY + area.maxY - frame.maxY, width: frame.width, height: frame.height)
+        }
+        let rooms = Self.centeredRooms(in: area, clearing: transformed, gap: PlayerMetrics.overlayGap)
+        #endif
         let sections = playback.playbackInfo.state
         let layout = PlaybackInfoLayout.shared.arrange(
             sections: sections,
@@ -81,7 +89,13 @@ struct PlaybackInfoCard: View {
             widths: { sizes.width($0) }
         )
         guard let layout else { return nil }
-        return (layout, rooms[Int(layout.room)].origin)
+        let room = rooms[Int(layout.room)]
+        #if os(macOS)
+        return (layout, room.origin)
+        #else
+        return (layout, CGPoint(x: room.midX - CGFloat(layout.width) / 2,
+                                y: area.minY + area.maxY - room.minY - CGFloat(layout.height)))
+        #endif
     }
 
     /// The controls' own distance from the overlay's sides, and its top and bottom: the card keeps as far.
@@ -109,6 +123,23 @@ struct PlaybackInfoCard: View {
             }
         }
         return candidates.filter { room in !candidates.contains { $0 != room && $0.contains(room) } }
+    }
+
+    // Search from the bottom up in reflected coordinates, only where a centered card can fit.
+    private static func centeredRooms(in area: CGRect, clearing obstacles: [CGRect], gap: CGFloat) -> [CGRect] {
+        let blocks = obstacles.map { $0.insetBy(dx: -gap, dy: -gap) }.filter { $0.intersects(area) }
+        let tops = Set([area.minY] + blocks.map(\.maxY)).filter { $0 >= area.minY && $0 < area.maxY }.sorted()
+        let halfWidths = Set([area.width / 2] + blocks.map { max($0.minX - area.midX, area.midX - $0.maxX) })
+            .filter { $0 > 0 && $0 <= area.width / 2 }.sorted(by: >)
+        return tops.flatMap { top in
+            halfWidths.compactMap { halfWidth in
+                let left = area.midX - halfWidth
+                let right = area.midX + halfWidth
+                let bottom = blocks.filter { $0.minX < right && $0.maxX > left && $0.maxY > top }
+                    .map(\.minY).min() ?? area.maxY
+                return bottom > top ? CGRect(x: left, y: top, width: 2 * halfWidth, height: bottom - top) : nil
+            }
+        }
     }
 
     private func card(_ layout: InfoCardLayout, _ sizes: Sizes) -> some View {

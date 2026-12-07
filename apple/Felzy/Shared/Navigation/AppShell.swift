@@ -10,11 +10,11 @@ import FelzyKit
 ///
 /// - iPhone: the tab bar, which names the destination: its screen shows no navigation bar (`destinationChrome`). From
 ///   iOS 26 Search is the round button at the bar's trailing end (`searchRole`). Libraries and More open pickers.
-/// - iPad: a collapsible rail with a Libraries group and the running profile. Compact windows use the tab bar.
+/// - iPad: the same bottom tab bar and pickers as iPhone.
 /// - Mac: the window's sidebar (`NavigationSplitView`, `Sidebar`) with the destinations, the libraries and the running
 ///   profile at its bottom, which Always Keep Sidebar Open keeps shown; the toolbar is compact (the window's
 ///   `unifiedCompact` style) and holds navigation only.
-/// - Apple TV: the top tab bar.
+/// - Apple TV: a focus-driven side rail with libraries nested under Libraries.
 ///
 /// A stack with no top-level destination (the sign-in, the required profile picker, a `--dev-open` start on another
 /// screen) shows its screens without the chrome: the root switch between signing in and the running app. Offline, or
@@ -70,15 +70,12 @@ struct AppShell: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private var usesPadRail: Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
-    }
     #endif
+
     #if os(tvOS)
-    /// The Now Playing tab is the selected one.
-    @State private var nowPlayingTab = false
-    /// The Casting tab is the selected one.
-    @State private var castingTab = false
+    @Namespace private var tvContentFocus
+    @Environment(\.resetFocus) private var resetTVFocus
+    @State private var tvContentEntry = 0
     #endif
 
     init(app: AppModel) {
@@ -308,11 +305,9 @@ struct AppShell: View {
             // player's overlay loses the keyboard to it.
             splitChrome(shell: shell, screens: screens, nowPlaying: nowPlaying)
             #elseif os(tvOS)
-            tabs(shell: shell, screens: screens)
+            tvChrome(shell: shell, screens: screens)
             #else
-            if usesPadRail {
-                padChrome(shell: shell, screens: screens)
-            } else if #available(iOS 18, *) {
+            if #available(iOS 18, *) {
                 tabs(shell: shell, screens: screens)
             } else {
                 legacyTabs(shell: shell, screens: screens)
@@ -351,26 +346,49 @@ struct AppShell: View {
     }
     #endif
 
-    #if os(iOS)
-    /// The iPad rail and the selected destination’s stack.
-    private func padChrome(shell: ShellUiState, screens: [any Route]) -> some View {
-        let selected = showsLiveTv(shell, screens: screens) ? .liveTv : highlightedTab(shell, screens: screens) ?? .destination(shell.selected)
+    #if os(tvOS)
+    private func tvChrome(shell: ShellUiState, screens: [any Route]) -> some View {
+        let selected: ShellTab = showsLiveTv(shell, screens: screens) ? .liveTv :
+            (shell.selected == .libraries ? libraries?.state.state.selected.map { .library($0.globalKey) } : nil)
+            ?? .destination(shell.selected)
         return HStack(spacing: 0) {
-            PadNavigationRail(
+            TVNavigationRail(
                 app: app, destinations: shell.destinations, liveTv: shell.liveTv,
+                nowPlaying: music.state.state.railItem, casting: app.cast.senderState.state.casting,
                 selected: selected, libraries: libraries?.state.state,
-                onPick: { selectionBinding(shell, screens: screens).wrappedValue = $0 },
-                onManage: openManageLibraries
+                onPick: { tab in
+                    switch tab {
+                    case .nowPlaying: music.store.open()
+                    case .casting: app.cast.sender.openControls()
+                    default:
+                        selectionBinding(shell, screens: screens).wrappedValue = tab
+                        tvContentEntry += 1
+                    }
+                }
             )
-            Divider()
-            VStack(spacing: 0) {
-                ShellNoticeLine(app: app)
-                RouteStack(app: app, stack: screens, toasts: toasts)
+            Group {
+                if shell.selected == .settings {
+                    TVSettingsPanel(app: app) {
+                        RouteStack(app: app, stack: screens, toasts: toasts)
+                    }
+                } else {
+                    RouteStack(app: app, stack: screens, toasts: toasts)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .focusSection()
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .focusScope(tvContentFocus)
+            .task(id: tvContentEntry) {
+                guard tvContentEntry > 0 else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                resetTVFocus(in: tvContentFocus)
+            }
         }
     }
+    #endif
 
+    #if os(iOS)
     /// The compact tab bar before iOS 18.
     private func legacyTabs(shell: ShellUiState, screens: [any Route]) -> some View {
         let held = moreHeld(shell)
@@ -398,7 +416,7 @@ struct AppShell: View {
     /// Tabs that move into More. Keep space for Live TV and Search on the compact bar.
     private func moreHeld(_ shell: ShellUiState) -> [TopLevelDestination] {
         #if os(iOS)
-        guard shell.destinations.contains(.home), !usesPadRail else { return [] }
+        guard shell.destinations.contains(.home) else { return [] }
         return shell.destinations.filter {
             $0 == .downloads || $0 == .settings || ($0 == .explore && shell.liveTv)
         }
@@ -411,7 +429,7 @@ struct AppShell: View {
         shell.liveTv && screens.contains { $0 is RouteLiveTv }
     }
 
-    #if !os(macOS)
+    #if os(iOS)
     /// The destinations as the system's tabs, a `Tab` carrying its accessibility identifier to the bar's button
     /// (`nav.home`). On iPhone Search is the round button
     /// apart from the others (`searchRole`), and More holds what the bar leaves to it (`moreHeld`).
@@ -445,37 +463,15 @@ struct AppShell: View {
                 }
                 .accessibilityIdentifier("nav.more")
             }
-            #if os(tvOS)
-            // A TV has no mini-player: while music plays, a Now Playing tab, whose page opens Now Playing.
-            if music.state.state.railItem {
-                Tab(value: ShellTab.nowPlaying) {
-                    NowPlayingTabPage(music: music)
-                } label: {
-                    Label(T.shared.music.nowPlaying, systemImage: "waveform")
-                }
-                .accessibilityIdentifier("nav.nowPlaying")
-            }
-            // A TV has no cast bar: while this device casts, a Casting tab with the controls.
-            if app.cast.senderState.state.casting {
-                Tab(value: ShellTab.casting) {
-                    CastTabPage(cast: app.cast)
-                } label: {
-                    Label(T.shared.cast.title, systemImage: castSymbol(casting: true))
-                }
-                .accessibilityIdentifier("nav.casting")
-            }
-            #endif
         }
         #if os(iOS)
         .tabViewStyle(.tabBarOnly)
+        .environment(\.horizontalSizeClass, .compact)
         .musicMiniPlayerAccessory(music, cast: app.cast)
         .tint(Palette.primary)
         // Made anew when the destinations change (online again, Explore turned on): the bar's buttons for tabs added
         // to a shown tab view carry no accessibility identifiers.
         .id(shell.destinations.map(\.accessibilityId).joined(separator: ",") + String(shell.liveTv))
-        #endif
-        #if os(tvOS)
-        .background(TabBarSelect { repick(shell, screens: screens) })
         #endif
     }
 
@@ -491,6 +487,7 @@ struct AppShell: View {
         if shell.liveTv { ids[T.shared.navigation.liveTv] = "nav.liveTv" }
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
             .tabBarIdentifiers(ids)
+            .environment(\.horizontalSizeClass, horizontalSizeClass)
         #else
         return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
         #endif
@@ -551,7 +548,7 @@ struct AppShell: View {
                 if showsLiveTv(shell, screens: screens) { return .liveTv }
                 #endif
                 #if os(iOS)
-                let sidebar = usesPadRail
+                let sidebar = false
                 #elseif os(macOS)
                 let sidebar = true
                 #else
@@ -562,18 +559,10 @@ struct AppShell: View {
                    let key = libraries?.state.state.selected?.globalKey {
                     return .library(key)
                 }
-                #if os(tvOS)
-                if nowPlayingTab, music.state.state.railItem { return .nowPlaying }
-                if castingTab, app.cast.senderState.state.casting { return .casting }
-                #endif
                 if moreHeld(shell).contains(shell.selected) { return .more }
                 return .destination(shell.selected)
             },
             set: { tab in
-                #if os(tvOS)
-                nowPlayingTab = tab == .nowPlaying
-                castingTab = tab == .casting
-                #endif
                 switch tab {
                 case .destination(let destination):
                     #if !os(macOS)
@@ -717,16 +706,6 @@ struct AppShell: View {
         #endif
     }
 
-    #if os(tvOS)
-    /// Apple TV's Select on the tab bar: its focused tab, which is the selected one there, picked again (`selectionBinding`),
-    /// which the tab view doesn't tell. Now Playing's tab has no stack to go back to.
-    private func repick(_ shell: ShellUiState, screens: [any Route]) {
-        let selection = selectionBinding(shell, screens: screens)
-        let tab = selection.wrappedValue
-        if tab != .nowPlaying, tab != .casting { selection.wrappedValue = tab }
-    }
-    #endif
-
     /// Now Playing's cover (the Mac's sheet) while it is the top screen; dismissing it pops it.
     private func nowPlayingBinding(_ shown: Bool) -> Binding<Bool> {
         Binding(get: { shown }, set: { if !$0 { _ = app.navigator.pop(route: RouteNowPlaying.shared) } })
@@ -847,80 +826,7 @@ private struct LibrarySelectionWatch: ViewModifier {
     }
 }
 
-#if os(tvOS)
-/// Apple TV's Now Playing tab: the track playing and a button that opens Now Playing.
-private struct NowPlayingTabPage: View {
-    let music: MusicChromeModel
-
-    var body: some View {
-        let state = music.state.state
-        VStack(spacing: 24) {
-            if let track = state.track {
-                Text(track.title).font(.title2.weight(.semibold))
-            }
-            Button(T.shared.music.nowPlaying, systemImage: "waveform", action: music.store.open)
-                .accessibilityIdentifier("nowPlaying.open")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Calls `action` as the remote's Select is pressed while the tab bar has focus. On the window, beside the tab bar's own
-/// handling of the press, which goes on.
-private struct TabBarSelect: UIViewRepresentable {
-    let action: @MainActor () -> Void
-
-    func makeUIView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.isUserInteractionEnabled = false
-        return probe
-    }
-
-    func updateUIView(_ probe: Probe, context: Context) { probe.press.action = action }
-
-    final class Probe: UIView {
-        let press = TabBarSelectPress()
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            window?.removeGestureRecognizer(press.recognizer)
-            newWindow?.addGestureRecognizer(press.recognizer)
-        }
-    }
-}
-
-/// The Select press of `TabBarSelect`: taken only while the tab bar has focus as it begins, never cancelling it.
-@MainActor
-private final class TabBarSelectPress: NSObject, UIGestureRecognizerDelegate {
-    let recognizer = UITapGestureRecognizer()
-    var action: @MainActor () -> Void = {}
-
-    override init() {
-        super.init()
-        recognizer.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
-        recognizer.allowedTouchTypes = []
-        recognizer.cancelsTouchesInView = false
-        recognizer.delegate = self
-        recognizer.addTarget(self, action: #selector(pressed))
-    }
-
-    @objc private func pressed() { action() }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-        FocusRestore.focusInTabBar
-    }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        true
-    }
-}
-#endif
-
 extension LibraryListEntry {
-    /// The library row this entry is, nil for a server's header.
     var libraryRow: LibraryListEntryRow? { self as? LibraryListEntryRow }
 }
 

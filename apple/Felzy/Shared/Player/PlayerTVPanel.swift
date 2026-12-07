@@ -22,6 +22,15 @@ import FelzyKit
 /// Menu closes it. Focus stays inside while either is open (`TVControls` steps aside), and goes back to what opened it as
 /// it closes, as AVKit's does: the menu's button, the timeline for the tabs (`PlayerFocus.panelOpener`).
 struct PlayerTVPanel: View {
+    private var tvOptions: [PlayerOption] {
+        var options = state.menuOptions.filter { $0.id != .versions }
+        if let index = options.firstIndex(where: { $0.id == .playbackInfo }) {
+            let info = options.remove(at: index)
+            options.insert(info, at: options.firstIndex(where: { $0.id == .sleepTimer }) ?? min(index, options.count))
+        }
+        return options
+    }
+
     let tab: PlayerPanelTab
     let state: PlayerUiState
     let store: PlayerStore
@@ -148,9 +157,10 @@ struct PlayerTVPanel: View {
             CustomSpeedControl(speed: state.customSpeed, store: store, focus: focus)
         case .options:
             rows {
-                ForEach(Array(state.menuOptions.enumerated()), id: \.offset) { _, option in
+                ForEach(Array(tvOptions.enumerated()), id: \.offset) { _, option in
                     optionRow(option)
                 }
+                CastButton(look: .player, id: "player.cast")
             }
         case .watchTogether:
             if let watch = state.watch {
@@ -373,6 +383,7 @@ private extension PlayerPanelTab {
         case .subtitles: "subtitles"
         case .audio: "audio"
         case .options: "options"
+        case .versions: "versions"
         }
     }
 }

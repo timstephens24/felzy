@@ -12,8 +12,13 @@ enum PlayerPanelTab: Hashable {
     case subtitles
     case audio
     case options
+    case versions
 
     init?(_ state: PlayerUiState) {
+        if state.menu == .versions {
+            self = .versions
+            return
+        }
         switch state.menu?.parent {
         case .audio, .audioChannels, .audioOutput: self = .audio
         case .subtitles, .tracks, .subtitleSearch: self = .subtitles

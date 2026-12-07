@@ -5,6 +5,7 @@ import com.edde746.plezy.log.Redactor
 import com.edde746.plezy.playback.AudioDevice
 import com.edde746.plezy.playback.AudioInfo
 import com.edde746.plezy.playback.AudioRendering
+import com.edde746.plezy.playback.DolbyVisionStats
 import com.edde746.plezy.playback.Chapter
 import com.edde746.plezy.playback.DynamicRange
 import com.edde746.plezy.playback.EngineErrorKind
@@ -428,6 +429,7 @@ object MpvState {
         number: (String) -> Double?,
         display: DisplayMode?,
         audioRendering: AudioRendering? = null,
+        dolbyVision: DolbyVisionStats? = null,
     ): PlaybackStats {
         fun count(name: String): Long? = number(name)?.takeIf { it.isFinite() && it >= 0 }?.toLong()
         fun rate(name: String): Double? = number(name)?.takeIf { it.isFinite() && it >= 0 }
@@ -458,6 +460,7 @@ object MpvState {
             audioOutput = text("current-ao")?.takeIf { it.isNotBlank() },
             passthroughFormat = passthroughFormat(text("audio-out-params/format")),
             audioRendering = audioRendering,
+            dolbyVision = dolbyVision,
             cacheBytes = obj(text("demuxer-cache-state"))?.long("fw-bytes")?.takeIf { it >= 0 },
             downloadBytesPerSecond = count("cache-speed"),
             bufferingPercent = count("cache-buffering-state")?.toInt(),

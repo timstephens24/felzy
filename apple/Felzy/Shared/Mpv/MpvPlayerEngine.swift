@@ -78,6 +78,10 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
     private let lifecycle = MpvLifecycle()
     /// The load in flight's start gate, until it opens.
     private var gate: StartGate?
+    #if os(tvOS)
+    private var appleDolbyVisionRoute: DolbyVisionRoute?
+    private var logVerboseDecoderMessages = false
+    #endif
     /// What each facet of the state read when it was last logged (`logChanges`), and what it was built from.
     private var logged: [String: String] = [:]
     private var loggedFrom: LogSource?
@@ -261,6 +265,9 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
             fileStarts += 1
             seekTarget = nil
             lifecycle.load(id: id)
+            #if os(tvOS)
+            appleDolbyVisionRoute = nil
+            #endif
             // A load means play once the gate opens; `setPaused` behind it changes that. The gate takes over a display
             // hold.
             gate = StartGate(load: id)
@@ -761,7 +768,14 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
             startupFailure = "mpv_create failed"
             return fail("mpv_create failed")
         }
-        check(mpv_request_log_messages(handle, startup.logLevel), "request_log_messages")
+        #if os(tvOS)
+        // The decoder reports its confirmed Dolby Vision route at verbose level.
+        logVerboseDecoderMessages = !["warn", "info"].contains(startup.logLevel)
+        let level = logVerboseDecoderMessages ? startup.logLevel : "v"
+        #else
+        let level = startup.logLevel
+        #endif
+        check(mpv_request_log_messages(handle, level), "request_log_messages")
         var wid = wid
         check(mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &wid), "wid")
         for (name, value) in MpvOptionsKt.COMMON_MPV_OPTIONS {
@@ -1211,6 +1225,14 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
     private func logMessage(_ message: mpv_event_log_message) {
         let prefix = message.prefix.map(mpvString) ?? ""
         let text = (message.text.map(mpvString) ?? "").trimmingCharacters(in: .newlines)
+        #if os(tvOS)
+        if text.contains("Converting Dolby Vision profile 7 to profile 8.1 for VideoToolbox") {
+            appleDolbyVisionRoute = .dvDecoderP81
+        } else if text.contains("Using Dolby Vision HEVC VideoToolbox format") {
+            appleDolbyVisionRoute = .dvDecoder
+        }
+        if !logVerboseDecoderMessages, message.log_level == MPV_LOG_LEVEL_V { return }
+        #endif
         let failure = message.log_level == MPV_LOG_LEVEL_FATAL || message.log_level == MPV_LOG_LEVEL_ERROR
         lifecycle.logLine(
             text: text, error: failure, prefix: prefix,
@@ -1286,6 +1308,14 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
             #else
             let rendering = PlaybackAudioSession.rendering
             #endif
+            #if os(tvOS)
+            let sourceProfile = lifecycle.videoTracks.first { $0.selected }?.doviProfile
+            let dolbyVision = sourceProfile.map { profile in
+                DolbyVisionStats(sourceProfile: profile, route: appleDolbyVisionRoute, nativeBackend: nil, metadata: nil)
+            }
+            #else
+            let dolbyVision: DolbyVisionStats? = nil
+            #endif
             lifecycle.stats(reading: MpvState.shared.stats(
                 text: { reading.texts[$0] },
                 number: { reading.numbers[$0].map { KotlinDouble(double: $0) } },
@@ -1295,7 +1325,8 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
                     refreshRate: display.refreshRate.map { KotlinDouble(double: $0) },
                     rangeRequested: display.rangeRequested
                 ),
-                audioRendering: rendering
+                audioRendering: rendering,
+                dolbyVision: dolbyVision
             ))
         }
         let run = reading.run
@@ -1339,6 +1370,14 @@ final class MpvPlayerEngine: PlayerEngine, @unchecked Sendable {
         gate = shut
         let load = shut.load
         guard let format, format != presentedFormat else { return openGate(load) }
+        #if os(tvOS)
+        // A detached cover or a lost display callback must not leave the load paused indefinitely.
+        queue.asyncAfter(deadline: .now() + .seconds(16)) { [weak self] in
+            guard let self, self.gate?.load == load else { return }
+            log.error("start gate timed out waiting for display readiness")
+            self.openGate(load)
+        }
+        #endif
         present(format) { [weak self] in
             guard let self else { return }
             queue.async { self.openGate(load) }

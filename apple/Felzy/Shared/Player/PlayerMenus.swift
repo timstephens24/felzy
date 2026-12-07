@@ -31,9 +31,15 @@ struct PlayerMenuBar: View {
     var body: some View {
         HStack(spacing: PlayerMetrics.menuSpacing) {
             #if os(tvOS)
-            options.focused(focus, equals: .menuButton(.options)).reportsFrame(.options)
-            subtitles.focused(focus, equals: .menuButton(.subtitles)).reportsFrame(.subtitles)
             audio.focused(focus, equals: .menuButton(.audio)).reportsFrame(.audio)
+            subtitles.focused(focus, equals: .menuButton(.subtitles)).reportsFrame(.subtitles)
+            if let option = state.menuOptions.first(where: { $0.id == .versions }) {
+                menuButton(.versions, systemImage: "slider.horizontal.3", label: option.label,
+                           value: nil, id: "player.versions")
+                    .focused(focus, equals: .menuButton(.versions))
+                    .reportsFrame(.versions)
+            }
+            options.focused(focus, equals: .menuButton(.options)).reportsFrame(.options)
             #else
             audio
             subtitles
@@ -339,7 +345,7 @@ struct PlayerMenuButton: View {
     let store: PlayerStore
 
     var body: some View {
-        PlayerIconButton(systemImage: systemImage, label: label, value: value, id: id, selected: state.menu?.parent == menu, struck: struck) {
+        PlayerIconButton(systemImage: systemImage, label: label, value: value, id: id, selected: state.menu == menu || state.menu?.parent == menu, struck: struck) {
             store.dispatch(command: PlayerCommandOpenMenu(menu: menu))
         }
     }

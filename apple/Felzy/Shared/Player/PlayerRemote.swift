@@ -28,8 +28,8 @@ struct VideoLayerButtonStyle: ButtonStyle {
 }
 
 /// Swipes on the Siri Remote's touch surface, as the system player takes them. Horizontal: a drag along the timeline,
-/// the preview following the finger from where the bar stands (a swipe across the whole surface crosses the whole
-/// video), until Select commits it or Back drops it, as the store's scrub does; only while `scrubs`. Down: the panel
+/// the preview moves relative to its starting position, with a bounded travel distance. Releasing commits the seek
+/// and dismisses the controls after a pause. Down: the panel
 /// across the bottom on its first tab (the chapters or the queue), as Down from the timeline opens it; nothing where it
 /// has no tab; only while `opensPanel`. Everything else stays with the focus engine.
 struct RemoteSwipe: UIViewRepresentable {
@@ -53,6 +53,7 @@ struct RemoteSwipe: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: SwipeHost, coordinator: Coordinator) {
+        coordinator.cancelPendingHide()
         view.recognizers = []
     }
 
@@ -85,6 +86,9 @@ struct RemoteSwipe: UIViewRepresentable {
         var store: PlayerStore?
         /// The bar's position when the swipe began, as a fraction.
         private var start = 0.0
+        private var hideAfterScrub: Task<Void, Never>?
+
+        func cancelPendingHide() { hideAfterScrub?.cancel() }
 
         override init() {
             super.init()
@@ -104,11 +108,27 @@ struct RemoteSwipe: UIViewRepresentable {
             guard let store, let window = recognizer.view else { return }
             switch recognizer.state {
             case .began:
+                hideAfterScrub?.cancel()
                 let timeline = store.timeline.value
                 start = Double(timeline.scrub?.progress ?? timeline.progress)
             case .changed:
-                let fraction = start + Double(recognizer.translation(in: window).x / max(window.bounds.width, 1))
+                let timeline = store.timeline.value
+                let width = Double(max(window.bounds.width, 1))
+                let duration = max(timeline.durationSeconds, 1)
+                let travel = min(120 / duration, 0.25)
+                let fraction = start + Double(recognizer.translation(in: window).x) / width * travel
                 store.dispatch(command: PlayerCommandScrubTo(fraction: min(max(fraction, 0), 1)))
+            case .ended, .cancelled:
+                guard store.state.value.scrubbing else { return }
+                store.dispatch(command: PlayerCommandCommitScrub.shared)
+                hideAfterScrub = Task { [weak store] in
+                    try? await Task.sleep(for: .seconds(3))
+                    guard !Task.isCancelled, let store else { return }
+                    let state = store.state.value
+                    if state.menu == nil && !state.scrubbing {
+                        store.dispatch(command: PlayerCommandHideControls.shared)
+                    }
+                }
             default:
                 break
             }

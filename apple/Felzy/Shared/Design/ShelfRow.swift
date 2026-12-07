@@ -46,7 +46,7 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
                     .foregroundStyle(Palette.onBackground)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityAddTraits(.isHeader)
-                    #if os(iOS)
+                    #if !os(macOS)
                     .modifier(HomeSectionHeading(action: onEditHomeSections))
                     #endif
                 Spacer(minLength: dimens.gutter)

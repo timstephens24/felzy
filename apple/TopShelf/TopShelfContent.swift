@@ -64,9 +64,9 @@ struct TopShelfContent: Decodable, Equatable {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A poster file's name as the app writes it: `<64 hex>.art`; any other name (a path out of the folder) is refused.
+    /// Accept JPEG posters and legacy artwork names from the same owner’s folder.
     static func isArtworkFileName(_ name: String) -> Bool {
-        name.count == 68 && name.hasSuffix(".art") && name.dropLast(4).allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        name.count == 68 && (name.hasSuffix(".jpg") || name.hasSuffix(".art")) && name.dropLast(4).allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
     /// The row titled `sectionTitle` with the items in their order; nil when there is no owner or no item to show.

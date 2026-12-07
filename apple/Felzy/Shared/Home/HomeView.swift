@@ -35,18 +35,19 @@ struct HomeView: View {
     @Environment(\.formFactor) private var formFactor
     @Environment(\.dimens) private var dimens
 
-    #if os(iOS)
+    #if !os(macOS)
     @AppStorage("homeSectionLayouts") private var storedLayouts = Data()
     @State private var editingSections = false
     @Environment(\.screenSides) private var sides
 
-    private var profileKey: String { app.userMenu.state.active?.id ?? "" }
-
-    private var layouts: [String: HomeSectionLayout] {
-        (try? JSONDecoder().decode([String: HomeSectionLayout].self, from: storedLayouts)) ?? [:]
+    private var sectionLayout: HomeSectionLayout {
+        HomeSectionLayout.decode(storedLayouts)[app.userMenu.state.active?.id ?? ""] ?? HomeSectionLayout()
     }
 
-    private var sectionLayout: HomeSectionLayout { layouts[profileKey] ?? HomeSectionLayout() }
+    private func shownRows(_ state: HomeUiState) -> [HubUi] {
+        let layout = sectionLayout
+        return layout.sorted(state.rows).filter { !layout.hidden.contains($0.id) }
+    }
     #endif
 
     init(app: AppModel, route: any Route) {
@@ -94,7 +95,7 @@ struct HomeView: View {
                     await FocusRestore.restore($focus, to: followed, hold: 1, replacing: true)
                 }
                 #if os(tvOS)
-                .firstFocus(firstFocus, to: firstCard(state.rows), isTop: app.isTop(route), focus: $focus, hold: 1.5)
+                .firstFocus(firstFocus, to: firstCard(shownRows(state)), isTop: app.isTop(route), focus: $focus, hold: 1.5)
                 #endif
                 .task { await model.state.observe() }
                 // Home leaving closes the Server Tasks panel. Here, not on its chip: the shelves' lazy stack can make the
@@ -107,14 +108,12 @@ struct HomeView: View {
     private func page(state: HomeUiState, store: HomeStore) -> some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: dimens.sectionSpacing) {
-                #if os(iOS)
+                #if !os(macOS)
                 if state.load == .loading, state.continueWatching == nil {
                     LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
                         .accessibilityIdentifier("home.continueWatching.loading")
                 }
-                let layout = sectionLayout
-                let visibleSections = layout.sorted(state.rows).filter { !layout.hidden.contains($0.id) }
-                ForEach(visibleSections, id: \.id) { hub in
+                ForEach(shownRows(state), id: \.id) { hub in
                     shelf(hub, store: store) { editingSections = true }
                 }
                 if !state.rows.isEmpty {
@@ -146,7 +145,7 @@ struct HomeView: View {
                 case .loading:
                     LoadingShelves()
                 case .content:
-                    #if !os(iOS)
+                    #if os(macOS)
                     ForEach(state.hubs, id: \.id) { hub in shelf(hub, store: store) }
                     #endif
                     if state.hubsLoading { LoadingShelves(rows: state.hubs.isEmpty ? 3 : 1) }
@@ -163,16 +162,13 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .scrollMemory(ScrollMemory.of(store))
+        #if !os(macOS)
+        .sheet(isPresented: $editingSections) {
+            HomeSectionsSheet(app: app, storedLayouts: $storedLayouts)
+        }
+        #endif
         #if os(iOS)
         .environment(\.dimens, dimens.withShelfDensity(app.appearance.state.libraryDensity))
-        .sheet(isPresented: $editingSections) {
-            HomeSectionsEditor(rows: sectionLayout.sorted(state.rows), layout: sectionLayout) { layout in
-                var updated = layouts
-                updated[profileKey] = layout
-                if let encoded = try? JSONEncoder().encode(updated) { storedLayouts = encoded }
-            }
-            .id(profileKey)
-        }
         .refreshable {
             // The spinner holds until the refresh's pass ends; the rows stay meanwhile.
             store.refresh()

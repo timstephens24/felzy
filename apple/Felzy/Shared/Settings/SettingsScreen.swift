@@ -194,6 +194,11 @@ private struct SettingsRowsContent: View {
     let model: SettingsStoreModel<any SettingsPageStore, SettingsPageUiState>
     let page: SettingsPageId
 
+    #if !os(macOS)
+    @AppStorage("homeSectionLayouts") private var homeLayouts = Data()
+    @State private var editingHome = false
+    #endif
+
     @FocusState private var focused: String?
     #if os(iOS)
     /// iPad: the hub names itself at the top of its column, its bar empty (`settingsTitleInContent`).
@@ -241,6 +246,15 @@ private struct SettingsRowsContent: View {
                             ForEach(shown.rows, id: \.id) { row in
                                 SettingRowView(app: app, row: row, store: store)
                                     .focused($focused, equals: row.id)
+                                #if !os(macOS)
+                                if page == .hub && row.id == "manage_libraries" {
+                                    Button { editingHome = true } label: {
+                                        Label(T.shared.discover.editHomeSections, systemImage: "slider.horizontal.3")
+                                    }
+                                    .accessibilityIdentifier("settings.editHomeSections")
+                                    .focused($focused, equals: "edit_home_sections")
+                                }
+                                #endif
                             }
                         } header: {
                             if let header = shown.group.header { Text(header) }
@@ -253,6 +267,11 @@ private struct SettingsRowsContent: View {
                     }
                 }
                 .settingsForm()
+                #if !os(macOS)
+                .sheet(isPresented: $editingHome) {
+                    HomeSectionsSheet(app: app, storedLayouts: $homeLayouts)
+                }
+                #endif
                 #if os(tvOS)
                 // Focus coming down from the tab bar (the tab picked again after another) lands on the row that had it
                 // last, else the top row, not the row under the bar.
@@ -286,6 +305,9 @@ private struct SettingsRowsContent: View {
     private func shownGroups(_ state: SettingsPageUiState) -> [ShownGroup] {
         state.groups.compactMap { group in
             let rows = group.rows.filter { row in
+                #if os(iOS)
+                if row.id == "always_keep_sidebar_open" { return false }
+                #endif
                 guard let slot = row as? SettingSlotRow else { return true }
                 return SettingsSlots.shown(slot.slot, app: app)
             }

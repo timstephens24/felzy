@@ -13,7 +13,7 @@ import UIKit
 /// extension again (`TopShelfProvider`). A poster's source URL carries its media server's address and token: it is
 /// requested here and goes nowhere else, so the extension makes no network call and the container holds no credential.
 ///
-/// A download takes http(s) only, an ephemeral session, 2.5 s per image and 8 s for the whole shelf, at most 2 MiB per
+/// A download takes http(s) only, an ephemeral session, 2.5 s per image and 15 s for the whole shelf, at most 2 MiB per
 /// image and 8 MiB per shelf, read as it arrives and cut off at the first byte past either limit (`PosterByteCap`), and
 /// keeps an image only if it decodes with sides of 1 to 4096 pixels. A poster fetched once is reused while its source
 /// stays the same; one whose new source fails keeps the poster the shelf showed before for that item.
@@ -125,10 +125,10 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
     }
 
     /// Content id to the file name of `owner`'s poster in `folder`, for each of `sources` (content id, poster source)
-    /// that can be had within the shelf's limits (8 s, `ShelfByteBudget.SHELF_LIMIT`); stops at cancellation.
+    /// that can be had within the shelf's limits (15 s, `ShelfByteBudget.SHELF_LIMIT`); stops at cancellation.
     nonisolated private static func posters(owner: String, sources: [(String, String)], folder: URL) async -> [String: String] {
         let budget = ShelfByteBudget(bytesLeft: ShelfByteBudget.companion.SHELF_LIMIT)
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(15)
         var names: [String: String] = [:]
         for (contentId, source) in sources {
             if Task.isCancelled { break }
@@ -148,7 +148,7 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
     /// The file name of `owner`'s poster from `source` in `folder`, downloading it first when this source has none
     /// yet; nil when it can't be had within the shelf's `budget` and `deadline`.
     nonisolated private static func poster(owner: String, source: String, folder: URL, budget: ShelfByteBudget, deadline: Date) async -> String? {
-        let name = TopShelfContent.sha256(owner + "\u{0}" + source) + ".art"
+        let name = TopShelfContent.sha256(owner + "\u{0}" + source) + ".jpg"
         let file = folder.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: file.path) { return name }
         guard let url = URL(string: source), url.scheme == "http" || url.scheme == "https",
@@ -160,7 +160,6 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
             let (bytes, response) = try await session.bytes(for: request)
             let length = response.expectedContentLength
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  http.mimeType?.hasPrefix("image/") == true,
                   cap.acceptsLength(length: length >= 0 ? KotlinLong(value: length) : nil) else {
                 bytes.task.cancel()
                 log.warning("Top Shelf: a poster answered with no usable image")
@@ -193,7 +192,8 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
                 return nil
             }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return nil }
+            try jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return name
         } catch {
             // The URL carries a token: only the failure's kind is logged.

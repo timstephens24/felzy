@@ -20,53 +20,80 @@ final class ShellChromeTests: FelzyUITestCase {
         launchDev(settings: settings, arguments: ["--dev-server", try server(), "--dev-open", destination] + extra)
     }
 
-    #if !os(macOS)
-    func testHomeUsesNavigationPickersInsteadOfShortcuts() throws {
-        guard ProcessInfo.processInfo.environment["PLEZY_DEV_SERVER"]?.isEmpty == false else {
-            throw XCTSkip("This check needs a connected test library")
+    #if os(tvOS)
+    func testTVRailOpensNestedLibraries() throws {
+        try launch()
+        require("home.screen", timeout: 60, "Home")
+        require("nav.tv.rail", "the TV sidebar")
+        let libraries = require("nav.libraries", "Libraries in the sidebar")
+        let remote = XCUIRemote.shared
+        for _ in 0..<6 where !libraries.hasFocus {
+            let current = app.buttons.matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'nav.'")).firstMatch
+            if !current.exists {
+                remote.press(.left)
+            } else if current.frame.midY < libraries.frame.midY {
+                remote.press(.down)
+            } else {
+                remote.press(.up)
+            }
         }
-        #if os(iOS)
-        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("This check uses the iPhone tab bar") }
-        #endif
+        XCTAssertTrue(libraries.hasFocus)
+        remote.press(.select)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.' AND identifier != 'nav.library.manage'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
+        remote.press(.down)
+        remote.press(.select)
+        require("libraries.screen", "the selected library")
+        XCTAssertFalse(element("libraries.library").exists)
+    }
+
+    func testTVHomeEditorIsAvailableInSettings() throws {
+        try launch("settings")
+        require("settings.tvPanel", timeout: 60, "the TV settings panel")
+        let edit = element("settings.editHomeSections")
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        func editingRowFocused() -> Bool {
+            guard edit.exists else { return false }
+            if edit.hasFocus { return true }
+            return focused.exists && focused.frame.height < 140 && focused.frame.insetBy(dx: -4, dy: -4).contains(edit.frame)
+        }
+        for _ in 0..<22 where !editingRowFocused() {
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(editingRowFocused())
+        XCUIRemote.shared.press(.select)
+        require("home.sections.visibility.continue_watching", "Continue Watching in the editor")
+        require("home.sections.save", "Save in the TV editor")
+    }
+    #endif
+
+    #if os(iOS)
+    func testHomeUsesNavigationPickersInsteadOfShortcuts() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         try launch()
         require("home.screen", timeout: 60, "Home")
         XCTAssertFalse(element("home.shortcuts").exists)
-        #if os(tvOS)
-        for _ in 0..<8 where !element("nav.home").hasFocus && !element("nav.libraries").hasFocus {
-            XCUIRemote.shared.press(.up)
-        }
-        if !element("nav.libraries").hasFocus { XCUIRemote.shared.press(.right) }
-        XCTAssertTrue(element("nav.libraries").hasFocus)
-        if !element("nav.libraries.picker").exists(within: 2) { XCUIRemote.shared.press(.select) }
-        #else
         pick("nav.libraries")
-        #endif
-        let picker = require("nav.libraries.picker", "the Libraries picker")
-        let library = picker.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT (identifier IN %@)",
-            "nav.library.", ["nav.library.browse", "nav.library.manage"])).firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 20), "The picker lists connected libraries")
-        #if os(tvOS)
-        // The panel focuses its first row, though XCUI does not expose focus for these List rows.
-        XCUIRemote.shared.press(.select)
-        #else
-        library.tap()
-        #endif
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 10), "Selecting a library closes the picker")
-        require("libraries.screen", "the selected library")
-        XCTAssertFalse(element("libraries.library").exists, "Library switching lives in navigation")
-        #if os(iOS)
+        pickLibraryFromBottomBar()
         if ProcessInfo.processInfo.environment["PLEZY_EXPECT_LIVE_TV"] == "1" {
-            _ = require("nav.liveTv", timeout: 30, "Live TV in the tab bar")
+            require("nav.liveTv", timeout: 30, "Live TV in the tab bar")
             pick("nav.liveTv")
             require("livetv.screen", "the Live TV guide")
             pick("nav.home")
             require("home.screen", "Home after leaving the guide")
         }
-        #endif
     }
-    #endif
 
-    #if os(iOS)
+    private func pickLibraryFromBottomBar() {
+        let picker = require("nav.libraries.picker", "the Libraries picker")
+        let library = picker.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.' AND identifier != 'nav.library.manage'")).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 20))
+        library.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        require("libraries.screen", "the selected library")
+        XCTAssertFalse(element("libraries.library").exists)
+    }
+
     func testManageLibrariesFromPhonePicker() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         try launch()
@@ -109,20 +136,35 @@ final class ShellChromeTests: FelzyUITestCase {
         XCTAssertTrue(element(row).waitForExistence(timeout: 10))
     }
 
-    func testIPadRailExpandsToChooseALibrary() throws {
+    func testIPadUsesBottomNavigation() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
-        try launch(settings: ["always_keep_sidebar_open=false"])
+        try launch()
         require("home.screen", timeout: 60, "Home")
-        require("nav.toggle", "the rail’s expand button").tap()
+        let libraries = require("nav.libraries", "Libraries on the bottom bar")
+        XCTAssertGreaterThan(libraries.frame.midY, app.windows.firstMatch.frame.midY)
         pick("nav.libraries")
-        let manage = require("nav.library.manage", "Manage Libraries under Libraries")
-        let library = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
-            "nav.library.", manage.identifier)).firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 20))
-        library.tap()
-        require("libraries.screen", "the selected library")
-        XCTAssertFalse(element("nav.library.manage").exists)
-        XCTAssertFalse(element("libraries.library").exists)
+        pickLibraryFromBottomBar()
+    }
+
+    func testHomeEditorIsAvailableInSettings() throws {
+        try launch("settings")
+        require("settings.screen", timeout: 60, "Settings")
+        let edit = require("settings.editHomeSections", "Edit Home Sections below Manage Libraries")
+        if !edit.isHittable { app.windows.firstMatch.swipeUp() }
+        edit.tap()
+        let editOrder = app.buttons["Edit"]
+        XCTAssertTrue(editOrder.waitForExistence(timeout: 10), "Edit is available")
+        editOrder.tap()
+        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
+        XCTAssertTrue(waitUntil(15) { handles.count >= 2 }, "the sections have drag handles")
+        let firstLabel = handles.element(boundBy: 0).label
+        let lastLabel = handles.element(boundBy: handles.count - 1).label
+        let grip = app.buttons[firstLabel]
+        let destination = app.buttons[lastLabel].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: 36))
+        grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitUntil(5) { app.buttons[firstLabel].frame.midY > app.buttons[lastLabel].frame.midY })
     }
     #endif
 

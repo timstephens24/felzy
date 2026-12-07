@@ -156,7 +156,15 @@ struct HomeUserMenu: View {
             Section {
                 ForEach(Array(state.profiles.enumerated()), id: \.offset) { index, profile in
                     Button { store.switchTo(id: profile.id) } label: {
-                        Label(profile.name, systemImage: profile.locked ? "lock.fill" : "person.crop.circle")
+                        HStack {
+                            if let avatar = profile.avatarUrl {
+                                ProfileAvatar(name: profile.name, url: avatar, size: 28)
+                            } else {
+                                Image(systemName: "person.crop.circle")
+                            }
+                            Text(profile.name)
+                            if profile.locked { Image(systemName: "lock.fill") }
+                        }
                     }
                     .accessibilityIdentifier("home.userMenu.\(index)")
                 }
@@ -171,7 +179,14 @@ struct HomeUserMenu: View {
                 }
             }
         } label: {
-            ShortcutChipLabel(title: name, systemImage: "person.crop.circle")
+            if let avatar = state.active?.avatarUrl {
+                HStack(spacing: 8) {
+                    ProfileAvatar(name: name, url: avatar, size: 28)
+                    Text(name)
+                }
+            } else {
+                ShortcutChipLabel(title: name, systemImage: "person.crop.circle")
+            }
         }
         .modifier(ChipStyle())
         .menuIndicator(.hidden)

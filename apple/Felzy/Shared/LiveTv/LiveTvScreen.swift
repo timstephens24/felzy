@@ -205,7 +205,11 @@ struct LiveTvScreenView: View {
             if tabsShown(state) {
                 ForEach(state.tabs, id: \.tab) { tab in
                     LiveTvChip(tab.label, selected: tab.tab == state.selectedTab, id: "livetv.tab.\(tabId(tab.tab))") {
-                        model.screen.screen.selectTab(tab: tab.tab)
+                        if tab.tab == state.selectedTab {
+                            moveFocus(.content, state: state)
+                        } else {
+                            model.screen.screen.selectTab(tab: tab.tab)
+                        }
                     }
                     .focused($field, equals: .tab(tab.tab))
                 }
