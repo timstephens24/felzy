@@ -391,8 +391,8 @@ private struct AboutHeader: View {
         VStack(spacing: 6) {
             Text(verbatim: "Felzy Beta")
                 .font(.largeTitle.bold())
-            ForEach(Array(header.split(separator: "\n").enumerated()), id: \.offset) { _, line in
-                Text(line)
+            ForEach(Array(header.split(separator: "\n").enumerated()), id: \.offset) { index, line in
+                Text(index == 0 ? T.shared.about.versionLabel(version: ApplePlatform.buildLabel) : String(line))
                     .font(.subheadline)
                     .mutedForeground()
                     .multilineTextAlignment(.center)
