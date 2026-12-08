@@ -2969,7 +2969,8 @@ class PlayerStore(
      */
     private fun applyShaders() {
         val files = shaderFiles ?: return
-        val wanted = shader.files(engineState.video?.dynamicRange)
+        val preset = shader
+        val wanted = preset.files(engineState.video?.dynamicRange)
         if (wanted == appliedShaderFiles) return
         appliedShaderFiles = wanted
         shaderJob?.cancel()
@@ -2979,10 +2980,11 @@ class PlayerStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, e) { "Couldn't find the shader preset ${shader.id}'s files" }
+                Log.e(TAG, e) { "Couldn't find the shader preset ${preset.id}'s files" }
                 update { shader = ShaderPreset.Off }
                 return@launch
             }
+            Log.i(TAG) { "mpv shader preset: ${preset.id} (${paths.size} files)" }
             engine.setShaders(paths)
         }
     }
