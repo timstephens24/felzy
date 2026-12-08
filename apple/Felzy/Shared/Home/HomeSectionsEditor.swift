@@ -58,6 +58,29 @@ struct HomeSectionsEditor: View {
             List {
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     HStack(spacing: 8) {
+                        #if os(iOS)
+                        let visible = !layout.hidden.contains(section.id)
+                        Button {
+                            if visible { layout.hidden.insert(section.id) } else { layout.hidden.remove(section.id) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(section.title).foregroundStyle(Palette.onBackground)
+                                    if let server = section.serverName {
+                                        Text(server).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: visible ? "eye" : "eye.slash")
+                                    .foregroundStyle(visible ? Palette.primary : Palette.onSurfaceVariant)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityAddTraits(visible ? .isSelected : [])
+                        .accessibilityIdentifier("home.sections.visibility.\(section.id)")
+                        #else
                         SettingsToggleRow(
                             title: section.title, subtitle: section.serverName,
                             checked: !layout.hidden.contains(section.id),
@@ -69,6 +92,7 @@ struct HomeSectionsEditor: View {
                                 layout.hidden.insert(section.id)
                             }
                         }
+                        #endif
                         if sections.count > 1 {
                             moveButton(section, direction: -1, index: index, sections: sections)
                             moveButton(section, direction: 1, index: index, sections: sections)
@@ -91,9 +115,10 @@ struct HomeSectionsEditor: View {
             }
             .navigationTitle(T.shared.discover.editHomeSections)
             #if os(iOS)
+            .environment(\.editMode, .constant(.active))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .bottomBar) { EditButton() }
+
                 ToolbarItem(placement: .cancellationAction) {
                     Button(T.shared.common.cancel) { dismiss() }
                 }

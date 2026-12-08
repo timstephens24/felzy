@@ -42,7 +42,11 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
         VStack(alignment: .leading, spacing: dimens.headingGap) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
+                    #if os(iOS)
+                    .font(onEditHomeSections == nil ? shelfTitleFont : .title2.weight(.bold))
+                    #else
                     .font(shelfTitleFont)
+                    #endif
                     .foregroundStyle(Palette.onBackground)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityAddTraits(.isHeader)

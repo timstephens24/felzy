@@ -110,9 +110,9 @@ final class ShellChromeTests: FelzyUITestCase {
         let heading = app.staticTexts["Continue Watching"]
         XCTAssertTrue(heading.exists)
         heading.press(forDuration: 1)
-        let visibility = app.switches["home.sections.visibility.continue_watching"]
+        let visibility = app.buttons["home.sections.visibility.continue_watching"]
         XCTAssertTrue(visibility.waitForExistence(timeout: 10))
-        XCTAssertEqual(visibility.value as? String, "1")
+        XCTAssertTrue(visibility.isSelected)
         let down = app.buttons["home.sections.down.continue_watching"]
         if down.exists, down.isEnabled {
             let original = down.frame.minY
@@ -121,7 +121,7 @@ final class ShellChromeTests: FelzyUITestCase {
             app.buttons["home.sections.up.continue_watching"].tap()
         }
         visibility.tap()
-        XCTAssertEqual(visibility.value as? String, "0")
+        XCTAssertFalse(visibility.isSelected)
         app.buttons["Save"].tap()
         XCTAssertTrue(element(row).waitForNonExistence(timeout: 10))
 
@@ -129,9 +129,9 @@ final class ShellChromeTests: FelzyUITestCase {
         let edit = element("home.sections.edit")
         if !edit.isHittable { home.swipeUp() }
         edit.tap()
-        XCTAssertEqual(visibility.value as? String, "0")
+        XCTAssertFalse(visibility.isSelected)
         visibility.tap()
-        XCTAssertEqual(visibility.value as? String, "1")
+        XCTAssertTrue(visibility.isSelected)
         app.buttons["Save"].tap()
         XCTAssertTrue(element(row).waitForExistence(timeout: 10))
     }
@@ -149,12 +149,14 @@ final class ShellChromeTests: FelzyUITestCase {
     func testHomeEditorIsAvailableInSettings() throws {
         try launch("settings")
         require("settings.screen", timeout: 60, "Settings")
+        let search = require("settings.search", "search Settings")
+        search.tap()
+        search.typeText("Edit Home Sections\n")
+        XCTAssertFalse(element("settings.row.manage_libraries").exists)
         let edit = require("settings.editHomeSections", "Edit Home Sections below Manage Libraries")
         if !edit.isHittable { app.windows.firstMatch.swipeUp() }
         edit.tap()
-        let editOrder = app.buttons["Edit"]
-        XCTAssertTrue(editOrder.waitForExistence(timeout: 10), "Edit is available")
-        editOrder.tap()
+        XCTAssertFalse(app.buttons["Edit"].exists)
         let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
         XCTAssertTrue(waitUntil(15) { handles.count >= 2 }, "the sections have drag handles")
         let firstLabel = handles.element(boundBy: 0).label

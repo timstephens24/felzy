@@ -614,64 +614,129 @@ struct AppShell: View {
         return SheetPage(id: picker == .libraries ? "nav.libraries.picker" : "nav.more.picker", title: title, close: SheetAction(title: T.shared.common.close, id: "nav.picker.close") {
             showingNavigationPicker = false
         }) {
-            List {
-                if picker == .libraries {
-                    if let state = libraries?.state.state {
-                        let sections = state.railSections(hiddenOnes: false)
-                        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                            Section {
-                                ForEach(section.rows, id: \.library.globalKey) { row in
-                                    Button {
-                                        pickFromNavigation { app.session.pickLibrary(globalKey: row.library.globalKey) }
-                                    } label: {
-                                        Label(row.library.title, systemImage: row.library.kind.librarySymbol)
-                                    }
-                                    .accessibilityIdentifier("nav.library.\(row.library.globalKey)")
-                                }
-                            } header: {
-                                if let heading = section.heading { Text(heading) }
-                            }
-                        }
-                    }
-                    #if os(iOS)
-                    Button {
-                        pickFromNavigation(openManageLibraries)
-                    } label: {
-                        Label(T.shared.libraries.manageLibraries, systemImage: "pencil")
-                    }
-                    .accessibilityIdentifier("nav.library.manage")
-                    #else
-                    Button(TopLevelDestination.libraries.label) {
-                        pickFromNavigation { app.session.shell.openAtRoot(destination: .libraries) }
-                    }
-                    .accessibilityIdentifier("nav.library.browse")
-                    #endif
-                } else {
-                    ForEach(moreHeld(shell), id: \.self) { destination in
+            #if os(iOS)
+            if picker == .libraries {
+                touchLibraryPicker()
+            } else {
+                navigationPickerList(picker, shell: shell)
+            }
+            #else
+            navigationPickerList(picker, shell: shell)
+            #endif
+        }
+    }
+
+    #if os(iOS)
+    private func touchLibraryPicker() -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if let libraries {
+                    let rows = libraries.state.state.railEntries(hiddenOnes: false).compactMap(\.libraryRow)
+                    ForEach(rows, id: \.library.globalKey) { row in
+                        let library = row.library
                         Button {
-                            pickFromNavigation { app.session.shell.select(destination: destination) }
+                            pickFromNavigation { app.session.pickLibrary(globalKey: library.globalKey) }
                         } label: {
-                            Label(destination.label, systemImage: destination.systemImage)
+                            HStack(spacing: 14) {
+                                Image(systemName: library.kind.librarySymbol)
+                                    .font(.headline)
+                                    .foregroundStyle(Palette.primary)
+                                    .frame(width: 42, height: 42)
+                                    .background(Palette.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(library.title).font(.headline).foregroundStyle(Palette.onBackground)
+                                    if let server = library.serverName {
+                                        Text(server).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.forward").font(.caption.bold())
+                                    .foregroundStyle(Palette.onSurfaceVariant)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 17))
+                            .contentShape(Rectangle())
                         }
-                        .accessibilityAddTraits(destination == shell.selected ? .isSelected : [])
-                        .accessibilityIdentifier("nav.more.\(destination.accessibilityId)")
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("nav.library.\(library.globalKey)")
                     }
-                    let room = app.watchToolbar.state
-                    Button {
-                        pickFromNavigation { app.navigator.navigate(route: RouteWatchTogether.shared) }
-                    } label: {
-                        Label(room.label, systemImage: room.inSession ? "person.2.fill" : "person.2")
-                    }
-                    .accessibilityIdentifier("nav.more.watchTogether")
-                    ServerTasksButton(app: app)
-                    HomeUserMenu(app: app)
-                    #if os(tvOS)
-                    Button(T.shared.common.refresh, systemImage: "arrow.clockwise") {
-                        pickFromNavigation { app.session.home(route: RouteHome.shared)?.refresh() }
-                    }
-                    .accessibilityIdentifier("home.refresh")
-                    #endif
                 }
+                Button {
+                    pickFromNavigation(openManageLibraries)
+                } label: {
+                    Label(T.shared.libraries.manageLibraries, systemImage: "slider.horizontal.3")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("nav.library.manage")
+                .padding(.top, 6)
+            }
+            .frame(maxWidth: 620)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+    }
+    #endif
+
+    private func navigationPickerList(_ picker: NavigationPicker, shell: ShellUiState) -> some View {
+        List {
+            if picker == .libraries {
+                if let state = libraries?.state.state {
+                    let sections = state.railSections(hiddenOnes: false)
+                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                        Section {
+                            ForEach(section.rows, id: \.library.globalKey) { row in
+                                Button {
+                                    pickFromNavigation { app.session.pickLibrary(globalKey: row.library.globalKey) }
+                                } label: {
+                                    Label(row.library.title, systemImage: row.library.kind.librarySymbol)
+                                }
+                                .accessibilityIdentifier("nav.library.\(row.library.globalKey)")
+                            }
+                        } header: {
+                            if let heading = section.heading { Text(heading) }
+                        }
+                    }
+                }
+                #if os(iOS)
+                Button {
+                    pickFromNavigation(openManageLibraries)
+                } label: {
+                    Label(T.shared.libraries.manageLibraries, systemImage: "pencil")
+                }
+                .accessibilityIdentifier("nav.library.manage")
+                #else
+                Button(TopLevelDestination.libraries.label) {
+                    pickFromNavigation { app.session.shell.openAtRoot(destination: .libraries) }
+                }
+                .accessibilityIdentifier("nav.library.browse")
+                #endif
+            } else {
+                ForEach(moreHeld(shell), id: \.self) { destination in
+                    Button {
+                        pickFromNavigation { app.session.shell.select(destination: destination) }
+                    } label: {
+                        Label(destination.label, systemImage: destination.systemImage)
+                    }
+                    .accessibilityAddTraits(destination == shell.selected ? .isSelected : [])
+                    .accessibilityIdentifier("nav.more.\(destination.accessibilityId)")
+                }
+                let room = app.watchToolbar.state
+                Button {
+                    pickFromNavigation { app.navigator.navigate(route: RouteWatchTogether.shared) }
+                } label: {
+                    Label(room.label, systemImage: room.inSession ? "person.2.fill" : "person.2")
+                }
+                .accessibilityIdentifier("nav.more.watchTogether")
+                ServerTasksButton(app: app)
+                HomeUserMenu(app: app)
+                #if os(tvOS)
+                Button(T.shared.common.refresh, systemImage: "arrow.clockwise") {
+                    pickFromNavigation { app.session.home(route: RouteHome.shared)?.refresh() }
+                }
+                .accessibilityIdentifier("home.refresh")
+                #endif
             }
         }
     }

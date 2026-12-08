@@ -514,6 +514,8 @@ final class LibraryOptionsTests: FelzyUITestCase {
         #endif
         shot("alphabet index in the margin")
         #if os(iOS)
+        z.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(15) { zulu.isHittable }, "tapping Z takes the viewport to the Z titles")
         let m = require("libraries.alpha.M", "the index's M")
         m.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: z.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         XCTAssertTrue(zulu.exists(within: 15), "the drag ends on Z")

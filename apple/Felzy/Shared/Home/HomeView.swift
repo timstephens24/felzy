@@ -108,6 +108,21 @@ struct HomeView: View {
     private func page(state: HomeUiState, store: HomeStore) -> some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: dimens.sectionSpacing) {
+                #if os(iOS)
+                HStack(spacing: 10) {
+                    Image(systemName: "play.rectangle.fill")
+                        .font(.headline)
+                        .foregroundStyle(Palette.primary)
+                        .accessibilityHidden(true)
+                    Text(verbatim: "Felzy")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 12)
+                    CastButton(look: .detail, id: "home.cast")
+                    HomeUserMenu(app: app)
+                }
+                .padding(sides.insets)
+                #endif
                 #if !os(macOS)
                 if state.load == .loading, state.continueWatching == nil {
                     LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)

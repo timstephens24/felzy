@@ -147,10 +147,9 @@ struct PagedTab<Item: AnyObject>: View {
 /// as fit between the screen's sides (the density setting picks their width), or the list (the View mode setting).
 /// `trailingRoom`: how much of the trailing side lies past the grid's own frame (the alphabet index's lane), counted for
 /// the columns too; less than none where the frame reaches past the side.
-/// Cells and focus are keyed by the card's id, an unloaded slot by its index: a live refetch that moves the focused item
-/// to another shown cell keeps focus on it. The artwork two rows past the visible ones is fetched ahead. `jump` scrolls
-/// to an index (the alphabet's) over 300 ms, easing in and out, a newer jump taking over; the store's `jumps` (a live
-/// refetch keeping the first visible item in view) at once. Real scrolling, a drag or the deceleration after it,
+/// Scroll targets are keyed by slot index so a target survives loading its poster. Focus remains keyed by card ID
+/// so it can follow a card after a refetch. `jump` retries briefly while the target loads and cancels for a newer selection.
+/// The store's `jumps` keep the first visible item in view during a live refetch. Real scrolling, a drag or the deceleration after it,
 /// reaches `onScrolling` (iOS 18, macOS 15, Apple TV); `onMove` hears the user move the grid: a drag, or focus moving
 /// between its cards (Apple TV). Apple TV: focus enters on the first item once it loads, not while another
 /// control holds it; `focusRequest` changing puts it on a visible item.
@@ -182,10 +181,6 @@ struct LibraryPagedGrid: View {
     @State private var visiblePosters: Set<Int> = []
     /// The grid's focused cell, by its item's id: a live refetch that moves the item keeps focus on it.
     @FocusState private var cellFocus: String?
-    /// Jumps so far: a jump's settling scroll stands down once a newer one started.
-    @State private var jumpGeneration = 0
-    /// The newest jump once its animation ran: scrolled to exactly.
-    @State private var settled: GridJump?
     #if os(tvOS)
     /// The card a press opened a screen from, by its index and its item's id: back on top, focus goes back there.
     @State private var openedFrom: (index: Int, id: String)?
@@ -226,24 +221,20 @@ struct LibraryPagedGrid: View {
                 #else
                 .reportsScrolling(onScrolling, moved: onMove)
                 #endif
-                .onChange(of: jump) { _, jump in
-                    guard let jump else { return }
-                    jumpGeneration += 1
-                    let generation = jumpGeneration
-                    withAnimation(.easeInOut(duration: 0.3)) { scroller.scrollTo(key(jump.index), anchor: .top) }
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(300))
-                        if generation == jumpGeneration { settled = jump }
+                .task(id: jump) {
+                    guard let jump, (0..<total).contains(jump.index) else { return }
+                    // The slot keeps its scroll identity when the server fills in its poster.
+                    scroller.scrollTo(jump.index, anchor: .top)
+                    for _ in 0..<12 {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        guard !Task.isCancelled else { return }
+                        scroller.scrollTo(jump.index, anchor: .top)
+                        if shown.indices.contains(jump.index), card(jump.index) != nil { break }
                     }
-                }
-                // An animated scroll across a lazy grid can stop short of rows it hadn't laid out, and the target's page
-                // may have loaded meanwhile (its cell's id with it): the newest jump ends exactly on its row.
-                .onChange(of: settled) { _, jump in
-                    if let jump { scroller.scrollTo(key(jump.index), anchor: .top) }
                 }
                 .task(id: jumps.map { ObjectIdentifier($0) }) {
                     guard let jumps else { return }
-                    for await index in jumps.jumps { scroller.scrollTo(key(Int(truncating: index)), anchor: .top) }
+                    for await index in jumps.jumps { scroller.scrollTo(Int(truncating: index), anchor: .top) }
                 }
             }
 
@@ -279,9 +270,6 @@ struct LibraryPagedGrid: View {
         .accessibilityIdentifier("libraries.grid")
     }
 
-    /// The cell at `index`'s identity: its card's id, or its slot while it isn't loaded.
-    private func key(_ index: Int) -> String { card(index)?.id ?? "slot.\(index)" }
-
     @ViewBuilder
     private func cells(layout: GridCells, list: Bool) -> some View {
         ForEach(0..<total, id: \.self) { index in
@@ -304,7 +292,7 @@ struct LibraryPagedGrid: View {
                         .onAppear { onMissing(index) }
                 }
             }
-            .id(key(index))
+            .id(index)
             // A live refetch put another item in the focused cell, whose view goes with its id: focus follows the item
             // to where it went, if shown, once the system has let go of the cell.
             .onChange(of: item?.id) { old, _ in

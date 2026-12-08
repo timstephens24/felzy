@@ -203,6 +203,10 @@ private struct SettingsRowsContent: View {
     #if os(iOS)
     /// iPad: the hub names itself at the top of its column, its bar empty (`settingsTitleInContent`).
     @Environment(\.settingsTitleInContent) private var titleInContent
+    @State private var settingsQuery = ""
+    @FocusState private var settingsSearchFocused: Bool
+
+    private var query: String { settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
     #endif
 
     var body: some View {
@@ -234,7 +238,34 @@ private struct SettingsRowsContent: View {
                         }
                     }
                     #endif
+                    #if os(iOS)
+                    if page == .hub {
+                        Section {
+                            HStack(spacing: 12) {
+                                Image(systemName: "magnifyingglass").foregroundStyle(Palette.primary)
+                                TextField(T.shared.common.search, text: $settingsQuery)
+                                    .submitLabel(.search)
+                                    .focused($settingsSearchFocused)
+                                    .onSubmit { settingsSearchFocused = false }
+                                    .accessibilityIdentifier("settings.search")
+                                if !settingsQuery.isEmpty {
+                                    Button(T.shared.common.clear, systemImage: "xmark.circle.fill") { settingsQuery = "" }
+                                        .labelStyle(.iconOnly)
+                                        .buttonStyle(.borderless)
+                                }
+                            }
+                            .padding(.vertical, 5)
+                            .listRowBackground(Palette.surfaceContainer)
+                        }
+                        if query.isEmpty { SettingsProfileSection(app: app) }
+                        if !query.isEmpty && groups.isEmpty {
+                            Text(T.shared.discover.noContentAvailable)
+                                .foregroundStyle(Palette.onSurfaceVariant)
+                        }
+                    }
+                    #else
                     if page == .hub { SettingsProfileSection(app: app) }
+                    #endif
                     if let header = state.header {
                         Section {
                             if page == .about { AboutHeader(header: header) } else { SettingsNote(text: header) }
@@ -244,10 +275,12 @@ private struct SettingsRowsContent: View {
                     ForEach(groups, id: \.group.id) { shown in
                         Section {
                             ForEach(shown.rows, id: \.id) { row in
-                                SettingRowView(app: app, row: row, store: store)
-                                    .focused($focused, equals: row.id)
+                                if showsSetting(row, in: shown.group) {
+                                    SettingRowView(app: app, row: row, store: store)
+                                        .focused($focused, equals: row.id)
+                                }
                                 #if !os(macOS)
-                                if page == .hub && row.id == "manage_libraries" {
+                                if page == .hub && row.id == "manage_libraries" && showsHomeEditor(in: shown.group) {
                                     Button { editingHome = true } label: {
                                         Label(T.shared.discover.editHomeSections, systemImage: "slider.horizontal.3")
                                     }
@@ -257,7 +290,13 @@ private struct SettingsRowsContent: View {
                                 #endif
                             }
                         } header: {
-                            if let header = shown.group.header { Text(header) }
+                            if let header = shown.group.header {
+                                #if os(iOS)
+                                Text(header).font(.headline).textCase(nil)
+                                #else
+                                Text(header)
+                                #endif
+                            }
                         } footer: {
                             // What every row of the group does, said once.
                             if let footer = shown.group.footer {
@@ -300,6 +339,24 @@ private struct SettingsRowsContent: View {
         #endif
     }
 
+    private func showsSetting(_ row: any SettingRow, in group: SettingsGroup) -> Bool {
+        #if os(iOS)
+        page != .hub || query.isEmpty || row.title.localizedStandardContains(query)
+            || group.header?.localizedStandardContains(query) == true
+        #else
+        true
+        #endif
+    }
+
+    private func showsHomeEditor(in group: SettingsGroup) -> Bool {
+        #if os(iOS)
+        query.isEmpty || T.shared.discover.editHomeSections.localizedStandardContains(query)
+            || group.header?.localizedStandardContains(query) == true
+        #else
+        true
+        #endif
+    }
+
     /// The groups with the rows that show: a slot row whose provider draws nothing is left out, and a group left
     /// without rows with it, so the grouped corners stay right.
     private func shownGroups(_ state: SettingsPageUiState) -> [ShownGroup] {
@@ -307,6 +364,7 @@ private struct SettingsRowsContent: View {
             let rows = group.rows.filter { row in
                 #if os(iOS)
                 if row.id == "always_keep_sidebar_open" { return false }
+                if !showsSetting(row, in: group) && !(row.id == "manage_libraries" && showsHomeEditor(in: group)) { return false }
                 #endif
                 guard let slot = row as? SettingSlotRow else { return true }
                 return SettingsSlots.shown(slot.slot, app: app)
