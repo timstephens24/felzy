@@ -137,6 +137,13 @@ class MpvPlayerEngine(
         /** The GL vo's reason while ambient lighting is on: the plane runs no user shaders. */
         private const val REASON_AMBIENT_LIGHTING = "ambient-lighting"
 
+        /** Limits while the Cube uses copy-back frames for GPU shaders. */
+        private val CUBE_SHADER_BUDGET = DemuxerBudget(16 * MIB, 0)
+        private val CUBE_SHADER_QUEUE = mapOf(
+            "vd-queue-max-samples" to "4",
+            "vd-queue-max-bytes" to "12MiB",
+        )
+
         /** mpv's accepted `speed` range. */
         private const val MIN_SPEED = 0.01
         private const val MAX_SPEED = 100.0
@@ -639,7 +646,8 @@ class MpvPlayerEngine(
         val p = player ?: return
         val current = appliedBudget ?: return
         val steady = steadyBudget ?: return
-        val next = current.widenedToward(steady)
+        val ceiling = if (cubeShaderOutput) steady.narrowedTo(CUBE_SHADER_BUDGET) else steady
+        val next = current.widenedToward(ceiling)
         if (next == null) {
             budgetRestore?.cancel(false)
             budgetRestore = null
@@ -1642,8 +1650,31 @@ class MpvPlayerEngine(
     private fun setGpuVoRequirement(reason: String, active: Boolean) {
         val changed = if (active) gpuVoReasons.add(reason) else gpuVoReasons.remove(reason)
         if (!changed) return
+        if (reason == GpuVoPolicy.REASON_SHADERS && NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV) {
+            player?.let { applyCubeShaderBuffers(it, active) }
+        }
         Log.i(TAG, "Video route: ${appliedGpuVo ?: "mediacodec"} -> ${targetVideoOutput() ?: "mediacodec"} (reasons=$gpuVoReasons)")
         applyGpuVoTarget()
+    }
+
+    /** Frees read-ahead and decoded-frame headroom before starting the Cube's shader renderer. */
+    private fun applyCubeShaderBuffers(p: MpvPlayer, active: Boolean) {
+        for ((name, value) in DECODER_QUEUE_OPTIONS) {
+            val limit = CUBE_SHADER_QUEUE[name] ?: continue
+            if (name !in extraOptions) p.setAppProperty(name, if (active) limit else value)
+        }
+        Log.i(TAG, "Cube shader decoder queue: ${if (active) "4 frames / 12 MiB" else "defaults"}")
+        val current = appliedBudget ?: return
+        if (!active) {
+            scheduleBudgetRestore()
+            return
+        }
+        if (budgetOptions(current).keys.any { it in extraOptions || !userConfig.appWrites(it) }) return
+        val smaller = current.narrowedTo(CUBE_SHADER_BUDGET)
+        if (smaller != current) {
+            writeBudget(p, smaller, "Cube shader headroom")
+            lastNarrowAtMs = SystemClock.elapsedRealtime()
+        }
     }
 
     /**
