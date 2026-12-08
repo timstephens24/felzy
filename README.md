@@ -31,6 +31,13 @@ Please include the device, app version, selected video
 and audio formats, and relevant logs when [reporting a problem](https://github.com/timstephens24/felzy/issues).
 Remove tokens and personal server information before sharing logs.
 
+## Recover from a saved shader
+
+If playback flashes after you select an mpv shader, exit playback. In Settings,
+open **Video & Audio** and find **Remember Player Changes**. Set **Shader Preset**
+to **Don't save**, then reopen the video. Felzy starts playback with no saved preset
+applied. You can still select a shader for that playback.
+
 ## Credits and license
 
 Thanks to **edde746** and the Plezy contributors, **signde** and the libdvfelplay

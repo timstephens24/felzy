@@ -5,6 +5,7 @@ import com.edde746.plezy.data.settings.DeviceSettingsRepository
 import com.edde746.plezy.model.MediaItem
 import com.edde746.plezy.model.ServerId
 import com.edde746.plezy.model.buildGlobalKey
+import com.edde746.plezy.playback.ShaderPreset
 import com.edde746.plezy.playback.VideoFit
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -95,8 +96,22 @@ object ScopedPlayerPrefs {
     )
 
     /** The value [pref] has for [item]: its entry in the configured scope, else the global setting. */
-    suspend fun <T> resolve(settings: DeviceSettingsRepository, pref: ScopedPlayerPref<T>, item: MediaItem?): T {
-        val key = scopeKeyFor(settings.value(pref.scope), item)
+    suspend fun <T> resolve(settings: DeviceSettingsRepository, pref: ScopedPlayerPref<T>, item: MediaItem?): T =
+        resolve(settings, pref, item, settings.value(pref.scope))
+
+    /** With remembering off, open playback without a shader so a bad preset can be bypassed from Settings. */
+    suspend fun resolveShaderPreset(settings: DeviceSettingsRepository, item: MediaItem?): String {
+        val scope = settings.value(shaderPreset.scope)
+        return if (scope == PlayerSettingScope.OFF) ShaderPreset.Off.id else resolve(settings, shaderPreset, item, scope)
+    }
+
+    private suspend fun <T> resolve(
+        settings: DeviceSettingsRepository,
+        pref: ScopedPlayerPref<T>,
+        item: MediaItem?,
+        scope: PlayerSettingScope,
+    ): T {
+        val key = scopeKeyFor(scope, item)
         if (key != null) {
             val entry = entriesOf(settings.value(AppSettings.scopedPlayerPrefValues), pref.id)[key] as? JsonObject
             entry?.get("v")?.let(pref::decodeEntry)?.let { return it }
