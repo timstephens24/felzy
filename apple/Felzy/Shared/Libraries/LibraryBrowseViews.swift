@@ -175,11 +175,11 @@ struct LibraryPagedGrid: View {
 
     @Environment(\.dimens) private var dimens
     @Environment(\.screenSides) private var sides
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.libraryTabActive) private var active
     @Environment(\.tabBarHoldsFocus) private var tabBarHoldsFocus
     /// The cells shown now, out of the view's state: a cell coming or going redraws no other.
     @State private var shown = ShownCells()
+    @State private var visiblePosters: Set<Int> = []
     /// The grid's focused cell, by its item's id: a live refetch that moves the item keeps focus on it.
     @FocusState private var cellFocus: String?
     /// Jumps so far: a jump's settling scroll stands down once a newer one started.
@@ -215,6 +215,11 @@ struct LibraryPagedGrid: View {
                     .scrollsBackToTop()
                 }
                 .scrollIndicators(.hidden)
+                .prefetchArtwork(nearbyArtwork(layout: layout, list: list),
+                    size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)))
+                .onChange(of: nearbyIndices(columns: layout.columns, list: list)) { _, indices in
+                    for index in indices where card(index) == nil { onMissing(index) }
+                }
                 #if os(iOS)
                 .reportsScrolling(onScrolling, moved: onMove) { fullRate.running = $0 }
                 .onDisappear { fullRate.running = false }
@@ -316,11 +321,12 @@ struct LibraryPagedGrid: View {
             #endif
             .onAppear {
                 shown.indices.insert(index)
-                guard let first = shown.indices.min(), let last = shown.indices.max() else { return }
-                onVisible(first, shown.indices.count)
-                prefetch(first: first, last: last, layout: layout, list: list)
+                if let first = shown.indices.min() { onVisible(first, shown.indices.count) }
             }
             .onDisappear { shown.indices.remove(index) }
+            .artworkVisibility { visible in
+                if visible, !list { visiblePosters.insert(index) } else { visiblePosters.remove(index) }
+            }
         }
     }
 
@@ -332,26 +338,26 @@ struct LibraryPagedGrid: View {
         onOpen(item)
     }
 
-    /// The artwork from the first visible item to two rows past the visible ones, at the cell's size: of the loaded items
-    /// there, those not asked for as the last cell showed.
-    private func prefetch(first: Int, last: Int, layout: GridCells, list: Bool) {
-        guard !list else { return }
-        let loaded = (first..<min(total, last + 1 + layout.columns * 2)).filter { card($0) != nil }
-        let artworks = loaded.filter { !shown.prefetched.contains($0) }.compactMap { card($0)?.artwork }
-        shown.prefetched = Set(loaded)
-        guard !artworks.isEmpty else { return }
-        let appearance = app.appearance.state
-        ArtworkPrefetch.start(
-            artworks, size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)), displayScale: displayScale,
-            tv: appearance.tv, visualEffects: appearance.visualEffects
-        )
+    private func nearbyIndices(columns: Int, list: Bool) -> [Int] {
+        guard active, !list, let first = visiblePosters.min(), let last = visiblePosters.max(), first < total else { return [] }
+        #if os(macOS)
+        let before = 0
+        let after = 2 * columns
+        #else
+        let before = 6 * columns
+        let after = before
+        #endif
+        return (max(0, first - before)..<min(total, last + 1 + after)).filter { !visiblePosters.contains($0) }
+    }
+
+    private func nearbyArtwork(layout: GridCells, list: Bool) -> [Artwork] {
+        nearbyIndices(columns: layout.columns, list: list).compactMap { card($0)?.artwork }
     }
 }
 
-/// A grid's shown cells by index, and the items whose artwork it last fetched ahead (`LibraryPagedGrid`).
+/// The indices mounted by the lazy grid.
 private final class ShownCells {
     var indices: Set<Int> = []
-    var prefetched: Set<Int> = []
 }
 
 #if os(iOS)

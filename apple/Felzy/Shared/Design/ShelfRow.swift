@@ -135,6 +135,12 @@ struct HubShelf: View {
     /// A card's key in the screen's focus state.
     static func focusKey(hub: HubUi, card: MediaCardUi) -> String { "\(hub.id)|\(card.id)" }
 
+    #if !os(macOS)
+    @State private var visibleCards: Set<String> = []
+    @State private var shelfVisible = false
+    @Environment(\.dimens) private var dimens
+    #endif
+
     #if os(iOS)
     @State private var keyboard = KeyboardPresence.shared
     #endif
@@ -172,6 +178,11 @@ struct HubShelf: View {
                 onOpen: onOpen.map { open in { open(card) } }, menu: menu?(card) ?? [],
                 onMenu: onMenu.map { open in { open(card) } }
             )
+            #if !os(macOS)
+            .artworkVisibility { visible in
+                if visible { visibleCards.insert(card.id) } else { visibleCards.remove(card.id) }
+            }
+            #endif
         } end: {
             if let viewAll, showsSeeAllCard {
                 SeeAllCard(shape: hub.shape, focus: focus.map { CardFocus(binding: $0, key: "\(hub.id)|seeAll") }, action: viewAll)
@@ -179,7 +190,28 @@ struct HubShelf: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hub.\(hub.id)")
+        #if !os(macOS)
+        .artworkVisibility(threshold: 0.1) { shelfVisible = $0 }
+        .prefetchArtwork(neighboringPosters, size: CGSize(
+            width: dimens.cardWidth(hub.shape),
+            height: dimens.cardWidth(hub.shape) / CGFloat(hub.shape.aspect)
+        ))
+        #endif
     }
+
+    #if !os(macOS)
+    private var neighboringPosters: [Artwork] {
+        guard shelfVisible else { return [] }
+        #if os(tvOS)
+        guard focus?.wrappedValue?.hasPrefix("\(hub.id)|") == true else { return [] }
+        #endif
+        let visible = hub.items.indices.filter { visibleCards.contains(hub.items[$0].id) }
+        guard let first = visible.first, let last = visible.last else { return [] }
+        return (1...6).flatMap { [last + $0, first - $0] }.compactMap { index in
+            hub.items.indices.contains(index) ? hub.items[index].artwork : nil
+        }
+    }
+    #endif
 
     /// The View all card shows where keys move focus: always on tvOS and the Mac, on iPhone and iPad with a keyboard.
     private var showsSeeAllCard: Bool {

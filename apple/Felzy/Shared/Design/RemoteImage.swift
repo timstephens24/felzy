@@ -184,21 +184,90 @@ enum ArtworkScreen {
     }()
 }
 
-/// Artwork fetched ahead of its cards (a grid's next rows), asked for and made as `RemoteImage` asks for and makes it
-/// for a centred, filled frame of `size` points on this display, so the cards find it in Nuke's caches.
+/// All rolling windows share two low-priority slots. A request stays alive while any window needs it.
 @MainActor
-enum ArtworkPrefetch {
-    private static let prefetcher = ImagePrefetcher()
+private enum ArtworkPrefetch {
+    struct Key: Hashable {
+        let image: String
+        let width: CGFloat
+        let height: CGFloat
+    }
 
-    static func start(_ artworks: [Artwork], size: CGSize, displayScale: CGFloat, tv: Bool, visualEffects: VisualEffects) {
-        let pixels = CGSize(width: (size.width * displayScale).rounded(), height: (size.height * displayScale).rounded())
-        guard ArtworkResize.drawable(pixels), !artworks.isEmpty else { return }
-        let display = ArtworkScreen.display(scale: displayScale, tv: tv, visualEffects: visualEffects)
+    private static let prefetcher = ImagePrefetcher(maxConcurrentRequestCount: 2)
+    private static var windows: [UUID: [Key: ImageRequest]] = [:]
+    private static var started: [Key: ImageRequest] = [:]
+    private static var pending: Task<Void, Never>?
+
+    static func update(_ owner: UUID, urls: [URL] = [], pixels: CGSize = .zero) {
+        var requests: [Key: ImageRequest] = [:]
         let resize = ArtworkResize(pixels: pixels, fill: true)
-        prefetcher.startPrefetching(with: artworks.compactMap { artwork in
-            let url = artwork.url(width: Double(size.width), height: Double(size.height), display: display)
-            return (url.hasPrefix("/") ? URL(fileURLWithPath: url) : URL(string: url)).map(resize.request)
-        })
+        for url in urls {
+            let key = Key(image: ArtworkPipeline.key(url), width: pixels.width, height: pixels.height)
+            if requests[key] == nil { requests[key] = resize.request(url) }
+        }
+        windows[owner] = requests.isEmpty ? nil : requests
+
+        var wanted: [Key: ImageRequest] = [:]
+        for window in windows.values { wanted.merge(window) { current, _ in current } }
+        let stale = started.filter { wanted[$0.key] == nil }
+        prefetcher.stopPrefetching(with: Array(stale.values))
+        for key in stale.keys { started.removeValue(forKey: key) }
+
+        pending?.cancel()
+        let next = wanted.filter { started[$0.key] == nil }
+        guard !next.isEmpty else { return }
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            started.merge(next) { current, _ in current }
+            prefetcher.startPrefetching(with: Array(next.values))
+        }
+    }
+}
+
+private struct ArtworkWindow: ViewModifier {
+    let artworks: [Artwork]
+    let size: CGSize
+
+    @State private var owner = UUID()
+    @Environment(\.displayScale) private var scale
+    @Environment(\.formFactor) private var formFactor
+    @Environment(\.visualEffects) private var effects
+    @Environment(\.appActive) private var active
+
+    private struct Window: Equatable {
+        let urls: [URL]
+        let pixels: CGSize
+    }
+
+    func body(content: Content) -> some View {
+        let pixels = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let display = ArtworkScreen.display(scale: scale, tv: formFactor == .tv, visualEffects: effects)
+        let urls: [URL] = active && ArtworkResize.drawable(pixels) ? artworks.compactMap { artwork in
+            let address = artwork.url(width: Double(size.width), height: Double(size.height), display: display)
+            return address.hasPrefix("/") ? URL(fileURLWithPath: address) : URL(string: address)
+        } : []
+        let window = Window(urls: urls, pixels: pixels)
+        content
+            .onAppear { ArtworkPrefetch.update(owner, urls: window.urls, pixels: window.pixels) }
+            .onChange(of: window) { ArtworkPrefetch.update(owner, urls: window.urls, pixels: window.pixels) }
+            .onDisappear { ArtworkPrefetch.update(owner) }
+    }
+}
+
+extension View {
+    func prefetchArtwork(_ artworks: [Artwork], size: CGSize) -> some View {
+        modifier(ArtworkWindow(artworks: artworks, size: size))
+    }
+
+    @ViewBuilder
+    func artworkVisibility(threshold: Double = 0.5, _ changed: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, tvOS 18, macOS 15, *) {
+            onScrollVisibilityChange(threshold: threshold, changed)
+                .onDisappear { changed(false) }
+        } else {
+            onAppear { changed(true) }.onDisappear { changed(false) }
+        }
     }
 }
 
