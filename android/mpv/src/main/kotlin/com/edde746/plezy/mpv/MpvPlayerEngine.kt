@@ -409,6 +409,13 @@ class MpvPlayerEngine(
     /** The `hwdec` the file loaded last asked for (the session's own value). */
     private var requestedHwdec: String? = null
     private var cubeShaderCopy = false
+
+    private val cubeShaderOutput: Boolean
+        get() = NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV &&
+            GpuVoPolicy.REASON_SHADERS in gpuVoReasons
+
+    private fun targetVideoOutput(): String? =
+        if (cubeShaderOutput) "gpu-next" else GpuVoPolicy.targetFor(gpuVoReasons)
     @Volatile private var nativeFelExit = false
     private val nativeFelControlLock = Any()
 
@@ -1246,7 +1253,7 @@ class MpvPlayerEngine(
         submit("OSD attach") {
             syncSurfaces()
             // A return to the plane waits for its OSD Surface.
-            if (appliedGpuVo != GpuVoPolicy.targetFor(gpuVoReasons)) applyGpuVoTarget()
+            if (appliedGpuVo != targetVideoOutput()) applyGpuVoTarget()
         }
     }
 
@@ -1366,6 +1373,7 @@ class MpvPlayerEngine(
                 // The options every engine sets first; Android's own and a test run's after them win.
                 for ((name, value) in COMMON_MPV_OPTIONS) setOption(name, value)
                 setOption("vo", VIDEO_OUTPUT)
+                if (NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV) setOption("gpu-api", "opengl")
                 setOption("gpu-context", "android")
                 setOption("opengl-es", "yes")
                 setOption(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT)))
@@ -1634,7 +1642,7 @@ class MpvPlayerEngine(
     private fun setGpuVoRequirement(reason: String, active: Boolean) {
         val changed = if (active) gpuVoReasons.add(reason) else gpuVoReasons.remove(reason)
         if (!changed) return
-        Log.i(TAG, "Video route: ${appliedGpuVo ?: "mediacodec"} -> ${GpuVoPolicy.targetFor(gpuVoReasons) ?: "mediacodec"} (reasons=$gpuVoReasons)")
+        Log.i(TAG, "Video route: ${appliedGpuVo ?: "mediacodec"} -> ${targetVideoOutput() ?: "mediacodec"} (reasons=$gpuVoReasons)")
         applyGpuVoTarget()
     }
 
@@ -1644,12 +1652,10 @@ class MpvPlayerEngine(
      * plane again retries from [attachOsdSurface].
      */
     private fun applyGpuVoTarget() {
-        val target = GpuVoPolicy.targetFor(gpuVoReasons)
+        val target = targetVideoOutput()
         if (videoOutputFailed) return
         val p = player ?: return
-        val copyForShaders = target != null && GpuVoPolicy.REASON_SHADERS in gpuVoReasons &&
-            NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV &&
-            "hwdec" !in extraOptions && userConfig.appWrites("hwdec")
+        val copyForShaders = cubeShaderOutput && "hwdec" !in extraOptions && userConfig.appWrites("hwdec")
         val outputChanged = target != appliedGpuVo
         if (!outputChanged && copyForShaders == cubeShaderCopy) return
         // A GL output cannot feed Fire TV AV's video composer. Update before
@@ -1856,7 +1862,7 @@ class MpvPlayerEngine(
             !softwareChosen && profile == 7 && (dvRouting().displaySupportsDv || NativeFelControl.backend == NativeFelBackend.ONN_DVFEL) &&
             dv.dolbyVision && dv.p7Mode == "auto" &&
             NativeFelControl.backend != NativeFelBackend.NONE &&
-            GpuVoPolicy.targetFor(gpuVoReasons) == null &&
+            targetVideoOutput() == null &&
             (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
             // hwdec is a preference list, not the active decoder. The default
             // "mediacodec,mediacodec-copy" still prefers direct surface output.
