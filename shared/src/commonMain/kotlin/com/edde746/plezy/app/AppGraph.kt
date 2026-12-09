@@ -284,7 +284,7 @@ class AppGraph internal constructor(
         override suspend fun picture(item: MediaItem?) = PictureChoices(
             fit = ScopedPlayerPrefs.resolve(settings, ScopedPlayerPrefs.boxFitMode, item),
             zoom = ScopedPlayerPrefs.resolve(settings, ScopedPlayerPrefs.videoZoom, item),
-            shaderPreset = ScopedPlayerPrefs.resolve(settings, ScopedPlayerPrefs.shaderPreset, item),
+            shaderPreset = ScopedPlayerPrefs.resolveShaderPreset(settings, item),
         )
 
         override fun setVideoFit(item: MediaItem?, fit: VideoFit) = saveScoped(ScopedPlayerPrefs.boxFitMode, item, fit)

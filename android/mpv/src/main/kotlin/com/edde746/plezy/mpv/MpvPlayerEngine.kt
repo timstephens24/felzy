@@ -40,6 +40,7 @@ import com.edde746.plezy.playback.EngineErrorKind
 import com.edde746.plezy.playback.EngineFeatures
 import com.edde746.plezy.playback.EngineState
 import com.edde746.plezy.playback.LoadRequest
+import com.edde746.plezy.playback.HardwareDecoder
 import com.edde746.plezy.playback.PlaybackOptions
 import com.edde746.plezy.playback.PlayerEngine
 import com.edde746.plezy.playback.PlayerEngineListener
@@ -135,6 +136,13 @@ class MpvPlayerEngine(
 
         /** The GL vo's reason while ambient lighting is on: the plane runs no user shaders. */
         private const val REASON_AMBIENT_LIGHTING = "ambient-lighting"
+
+        /** Limits while the Cube uses copy-back frames for GPU shaders. */
+        private val CUBE_SHADER_BUDGET = DemuxerBudget(16 * MIB, 0)
+        private val CUBE_SHADER_QUEUE = mapOf(
+            "vd-queue-max-samples" to "4",
+            "vd-queue-max-bytes" to "12MiB",
+        )
 
         /** mpv's accepted `speed` range. */
         private const val MIN_SPEED = 0.01
@@ -407,6 +415,14 @@ class MpvPlayerEngine(
 
     /** The `hwdec` the file loaded last asked for (the session's own value). */
     private var requestedHwdec: String? = null
+    private var cubeShaderCopy = false
+
+    private val cubeShaderOutput: Boolean
+        get() = NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV &&
+            GpuVoPolicy.REASON_SHADERS in gpuVoReasons
+
+    private fun targetVideoOutput(): String? =
+        if (cubeShaderOutput) "gpu-next" else GpuVoPolicy.targetFor(gpuVoReasons)
     @Volatile private var nativeFelExit = false
     private val nativeFelControlLock = Any()
 
@@ -575,6 +591,10 @@ class MpvPlayerEngine(
             when {
                 name in extraOptions -> Unit
                 name == "hwdec" && parkedHwdec != null -> parkedHwdec = value
+                name == "hwdec" -> {
+                    val effective = shaderHwdec(value)
+                    if (p.getString(name) != effective) p.setAppProperty(name, effective)
+                }
                 p.getString(name) != value -> p.setAppProperty(name, value)
             }
         }
@@ -626,7 +646,8 @@ class MpvPlayerEngine(
         val p = player ?: return
         val current = appliedBudget ?: return
         val steady = steadyBudget ?: return
-        val next = current.widenedToward(steady)
+        val ceiling = if (cubeShaderOutput) steady.narrowedTo(CUBE_SHADER_BUDGET) else steady
+        val next = current.widenedToward(ceiling)
         if (next == null) {
             budgetRestore?.cancel(false)
             budgetRestore = null
@@ -1240,7 +1261,7 @@ class MpvPlayerEngine(
         submit("OSD attach") {
             syncSurfaces()
             // A return to the plane waits for its OSD Surface.
-            if (appliedGpuVo != GpuVoPolicy.targetFor(gpuVoReasons)) applyGpuVoTarget()
+            if (appliedGpuVo != targetVideoOutput()) applyGpuVoTarget()
         }
     }
 
@@ -1360,6 +1381,7 @@ class MpvPlayerEngine(
                 // The options every engine sets first; Android's own and a test run's after them win.
                 for ((name, value) in COMMON_MPV_OPTIONS) setOption(name, value)
                 setOption("vo", VIDEO_OUTPUT)
+                if (NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV) setOption("gpu-api", "opengl")
                 setOption("gpu-context", "android")
                 setOption("opengl-es", "yes")
                 setOption(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT)))
@@ -1628,8 +1650,31 @@ class MpvPlayerEngine(
     private fun setGpuVoRequirement(reason: String, active: Boolean) {
         val changed = if (active) gpuVoReasons.add(reason) else gpuVoReasons.remove(reason)
         if (!changed) return
-        Log.i(TAG, "Video route: ${appliedGpuVo ?: "mediacodec"} -> ${GpuVoPolicy.targetFor(gpuVoReasons) ?: "mediacodec"} (reasons=$gpuVoReasons)")
+        if (reason == GpuVoPolicy.REASON_SHADERS && NativeFelControl.backend == NativeFelBackend.FIRE_TV_AV) {
+            player?.let { applyCubeShaderBuffers(it, active) }
+        }
+        Log.i(TAG, "Video route: ${appliedGpuVo ?: "mediacodec"} -> ${targetVideoOutput() ?: "mediacodec"} (reasons=$gpuVoReasons)")
         applyGpuVoTarget()
+    }
+
+    /** Frees read-ahead and decoded-frame headroom before starting the Cube's shader renderer. */
+    private fun applyCubeShaderBuffers(p: MpvPlayer, active: Boolean) {
+        for ((name, value) in DECODER_QUEUE_OPTIONS) {
+            val limit = CUBE_SHADER_QUEUE[name] ?: continue
+            if (name !in extraOptions) p.setAppProperty(name, if (active) limit else value)
+        }
+        Log.i(TAG, "Cube shader decoder queue: ${if (active) "4 frames / 12 MiB" else "defaults"}")
+        val current = appliedBudget ?: return
+        if (!active) {
+            scheduleBudgetRestore()
+            return
+        }
+        if (budgetOptions(current).keys.any { it in extraOptions || !userConfig.appWrites(it) }) return
+        val smaller = current.narrowedTo(CUBE_SHADER_BUDGET)
+        if (smaller != current) {
+            writeBudget(p, smaller, "Cube shader headroom")
+            lastNarrowAtMs = SystemClock.elapsedRealtime()
+        }
     }
 
     /**
@@ -1638,9 +1683,12 @@ class MpvPlayerEngine(
      * plane again retries from [attachOsdSurface].
      */
     private fun applyGpuVoTarget() {
-        val target = GpuVoPolicy.targetFor(gpuVoReasons)
-        if (target == appliedGpuVo || videoOutputFailed) return
+        val target = targetVideoOutput()
+        if (videoOutputFailed) return
         val p = player ?: return
+        val copyForShaders = cubeShaderOutput && "hwdec" !in extraOptions && userConfig.appWrites("hwdec")
+        val outputChanged = target != appliedGpuVo
+        if (!outputChanged && copyForShaders == cubeShaderCopy) return
         // A GL output cannot feed Fire TV AV's video composer. Update before
         // the output switch recreates the decoder (shaders, tone mapping, etc.).
         if (BuildConfig.NATIVE_FEL && pendingDoviProfile == 7) {
@@ -1659,7 +1707,18 @@ class MpvPlayerEngine(
             return
         }
         try {
-            parkingVideoForRebuild(p) { p.attachSurfaces(video, osd, attachedVideoGeneration, osdGeneration, target ?: "mediacodec") }
+            val changeShaderDecoder = copyForShaders != cubeShaderCopy
+            parkingVideoForRebuild(p, forcePark = changeShaderDecoder) {
+                if (changeShaderDecoder) {
+                    cubeShaderCopy = copyForShaders
+                    if (parkedHwdec == null) {
+                        val hwdec = shaderHwdec(requestedHwdec ?: HardwareDecoder.ANDROID.hwdec)
+                        if (p.getString("hwdec") != hwdec) p.setAppProperty("hwdec", hwdec)
+                        Log.i(TAG, "Cube shader handoff: hwdec=$hwdec")
+                    }
+                }
+                if (outputChanged) p.attachSurfaces(video, osd, attachedVideoGeneration, osdGeneration, target ?: "mediacodec")
+            }
         } catch (e: Exception) {
             failVideoOutput(e)
             return
@@ -1689,11 +1748,11 @@ class MpvPlayerEngine(
      * falls back to copying or software decoding, which the plane can't show. Deselecting closes the
      * decoder before the rebuild; selecting the track again afterwards creates the next one on the finished output.
      */
-    private fun parkingVideoForRebuild(p: MpvPlayer, rebuild: () -> Unit) {
-        val park = GpuVoPolicy.needsParkedRebuild(p.getString("current-tracks/video/codec"), p.getString("hwdec"), MediaCodecQuery.bigOceanAv1)
+    private fun parkingVideoForRebuild(p: MpvPlayer, forcePark: Boolean = false, rebuild: () -> Unit) {
+        val park = forcePark || GpuVoPolicy.needsParkedRebuild(p.getString("current-tracks/video/codec"), p.getString("hwdec"), MediaCodecQuery.bigOceanAv1)
         val vid = if (park) p.getString("vid")?.toLongOrNull() else null
         if (vid == null) return rebuild()
-        Log.i(TAG, "Video track $vid parked across the output rebuild (BigOcean AV1)")
+        Log.i(TAG, "Video track $vid parked across the output rebuild (${if (forcePark) "Cube shader handoff" else "BigOcean AV1"})")
         p.setProperty("vid", "no")
         try {
             rebuild()
@@ -1834,7 +1893,7 @@ class MpvPlayerEngine(
             !softwareChosen && profile == 7 && (dvRouting().displaySupportsDv || NativeFelControl.backend == NativeFelBackend.ONN_DVFEL) &&
             dv.dolbyVision && dv.p7Mode == "auto" &&
             NativeFelControl.backend != NativeFelBackend.NONE &&
-            GpuVoPolicy.targetFor(gpuVoReasons) == null &&
+            targetVideoOutput() == null &&
             (configuredVo == null || configuredVo == "mediacodec" || configuredVo == VIDEO_OUTPUT) &&
             // hwdec is a preference list, not the active decoder. The default
             // "mediacodec,mediacodec-copy" still prefers direct surface output.
@@ -1989,13 +2048,19 @@ class MpvPlayerEngine(
         if (!changed) return
         applyFramedrop(p)
         if (hold && parkedHwdec == null) {
-            parkedHwdec = p.getString("hwdec") ?: requestedHwdec ?: PlaybackOptions.SOFTWARE
+            val current = p.getString("hwdec")
+            parkedHwdec = if (cubeShaderCopy && current == "mediacodec-copy") HardwareDecoder.ANDROID.hwdec
+            else current ?: requestedHwdec ?: PlaybackOptions.SOFTWARE
             p.setProperty("hwdec", "no")
         } else if (!hold && hwdecHoldReasons.isEmpty()) {
-            parkedHwdec?.let { p.setProperty("hwdec", it) }
+            parkedHwdec?.let { p.setProperty("hwdec", shaderHwdec(it)) }
             parkedHwdec = null
         }
     }
+
+    /** The Cube's direct decoder rejects the output buffers requested by the shader GL route. */
+    private fun shaderHwdec(requested: String): String =
+        if (cubeShaderCopy && requested == HardwareDecoder.ANDROID.hwdec) "mediacodec-copy" else requested
 
     // State
 
@@ -2105,6 +2170,8 @@ class MpvPlayerEngine(
                     if (GpuVoPolicy.needsSoftwareRender(value)) {
                         val dvReshape = GpuVoPolicy.softwareDecodeNeedsDvReshaping(pendingDoviProfile, dvRouting().conversionMode, value)
                         submit("software render route") {
+                            // The shader route already requires GL while this copy decoder is in use.
+                            if (value == "mediacodec-copy" && cubeShaderCopy) return@submit
                             // mpv settled on software: its hardware decoders failed or none takes the codec. Held
                             // before the vo switch, so the GL vo's rebuilt chain doesn't probe MediaCodec again.
                             if (value == "no") player?.let { holdHwdec(it, GpuVoPolicy.REASON_HW_DECODE_FAILURE, true) }

@@ -113,6 +113,24 @@ class ScopedPlayerPrefsTest {
     }
 
     @Test
+    fun turningOffShaderRememberingBypassesSavedPresets() = runTest {
+        val item = movie(library = "anime")
+        ScopedPlayerPrefs.setScope(settings, AppSettings.shaderPresetScope, PlayerSettingScope.LIBRARY)
+        settings.set(AppSettings.globalShaderPreset, "nvscaler")
+        write(ScopedPlayerPrefs.shaderPreset, item, "anime4k_fast_modeA")
+
+        ScopedPlayerPrefs.setScope(settings, AppSettings.shaderPresetScope, PlayerSettingScope.OFF)
+
+        assertEquals("none", ScopedPlayerPrefs.resolveShaderPreset(settings, item))
+        assertEquals("none", ScopedPlayerPrefs.resolveShaderPreset(settings, null))
+
+        ScopedPlayerPrefs.setScope(settings, AppSettings.shaderPresetScope, PlayerSettingScope.GLOBAL)
+        assertEquals("nvscaler", ScopedPlayerPrefs.resolveShaderPreset(settings, item))
+        ScopedPlayerPrefs.setScope(settings, AppSettings.shaderPresetScope, PlayerSettingScope.LIBRARY)
+        assertEquals("anime4k_fast_modeA", ScopedPlayerPrefs.resolveShaderPreset(settings, item))
+    }
+
+    @Test
     fun anItemWithoutALibraryWritesTheGlobalSetting() = runTest {
         ScopedPlayerPrefs.setScope(settings, AppSettings.shaderPresetScope, PlayerSettingScope.LIBRARY)
         val download = MediaItem(id = "ep-1", backend = BackendKind.JELLYFIN, kind = MediaKind.EPISODE, serverId = "server-a")
