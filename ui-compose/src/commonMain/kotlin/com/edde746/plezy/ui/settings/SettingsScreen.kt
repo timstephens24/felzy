@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
+import com.edde746.plezy.ui.components.TvOverlayOpacity
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -178,12 +179,11 @@ internal fun SettingsContainer(
     var panelBounds by remember { mutableStateOf<Rect?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         background()
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
         val panelWidth = (maxWidth - 44.dp).coerceAtMost(400.dp)
         val shape = RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = 28.dp, top = 16.dp, end = 16.dp, bottom = 16.dp).width(panelWidth).fillMaxHeight().clip(shape)
-                .background(Color.Black.copy(alpha = 0.92f)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
                 CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }

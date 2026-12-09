@@ -126,10 +126,10 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
         val bounds = if (LocalAppearance.current.tv) with(density) {
             val left = 68.dp.toPx()
             val top = 16.dp.toPx()
-            Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
+            Rect(left, top, minOf(left + (if (televisionMenu) 260.dp else 400.dp).toPx(), window.width - top), window.height - top)
         } else null
         CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = if (televisionMenu) active?.name else T.screens.switchProfile)
+            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = if (televisionMenu) active?.name else T.screens.switchProfile, wrapTvPanel = televisionMenu)
         }
     }
     UserMenuNotices(app)

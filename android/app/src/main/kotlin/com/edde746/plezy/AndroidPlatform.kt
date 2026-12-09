@@ -27,7 +27,11 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.LocalActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -468,20 +472,24 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
 
     @Composable
     override fun SidebarBrand(expanded: Boolean) {
-        if (!expanded) {
-            super<PlezyPlatform>.SidebarBrand(false)
-            return
+        val bitmap = ImageBitmap.imageResource(R.drawable.sidebar_felzy_mark)
+        val mark = remember(bitmap) {
+            BitmapPainter(bitmap, srcOffset = IntOffset(81, 70), srcSize = IntSize(1127, 1134))
         }
-        val bitmap = ImageBitmap.imageResource(R.drawable.banner)
-        // Crop the launcher banner's surrounding black padding in the sidebar.
-        val logo = remember(bitmap) {
-            BitmapPainter(
-                bitmap,
-                srcOffset = IntOffset(bitmap.width * 28 / 100, bitmap.height * 32 / 100),
-                srcSize = IntSize(bitmap.width * 45 / 100, bitmap.height * 34 / 100),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(mark, contentDescription = "Felzy", Modifier.size(26.dp))
+            if (expanded) {
+                val banner = ImageBitmap.imageResource(R.drawable.sidebar_felzy)
+                val word = remember(banner) {
+                    BitmapPainter(
+                        banner,
+                        srcOffset = IntOffset(banner.width * 44 / 100, banner.height * 37 / 100),
+                        srcSize = IntSize(banner.width * 28 / 100, banner.height * 26 / 100),
+                    )
+                }
+                Image(word, contentDescription = null, Modifier.height(17.dp).aspectRatio(word.intrinsicSize.width / word.intrinsicSize.height))
+            }
         }
-        Image(logo, contentDescription = "Felzy", Modifier.size(width = 100.dp, height = 42.dp))
     }
 
     override fun saveFile(fileName: String, text: String, done: (SaveResult) -> Unit) = files.save(fileName, text, done)

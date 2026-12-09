@@ -730,6 +730,7 @@ fun PlezySheet(
     header: (@Composable RowScope.() -> Unit)? = null,
     dockInLandscape: Boolean = false,
     compactTv: Boolean = true,
+    wrapTvPanel: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -748,9 +749,9 @@ fun PlezySheet(
     HostedOverlay { isTop, pass ->
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
-                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, content)
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, content)
             }
-        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, content)
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, content)
     }
     DisposableEffect(host) {
         onDispose {
@@ -781,8 +782,10 @@ private fun SheetFrame(
     pass: OverlayPass,
     compact: Boolean,
     settingsBounds: Rect?,
+    wrapTvPanel: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val tvPanelColor = if (wrapTvPanel) PlezyColors.Background.copy(alpha = TvOverlayOpacity) else Color.Black
     val layout = LocalWindowLayout.current
     val back by rememberUpdatedState(onBack)
     val press = LocalBackPress.current
@@ -805,7 +808,8 @@ private fun SheetFrame(
     val after = with(density) { (if (direction == LayoutDirection.Ltr) insets.getRight(this, direction) else insets.getLeft(this, direction)).toDp() }
     BoxWithConstraints(Modifier.fillMaxSize().beyond(WindowInsets.appArea)) {
         transition.AnimatedVisibility(visible = { it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-            Box(Modifier.fillMaxSize().background(PlezyColors.Scrim).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            val scrim = if (wrapTvPanel) Color.Transparent else PlezyColors.Scrim
+            Box(Modifier.fillMaxSize().background(scrim).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
         }
         val trap = Modifier
             // Clicks on the sheet stay on it; directional and Tab moves never leave it while it is open and on top. Once
@@ -844,10 +848,10 @@ private fun SheetFrame(
                 val top = if (tv && !compact) 32.dp else 16.dp
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
-                val panel = if (compact) modifier.compactTvPanel(settingsBounds) else modifier.sidePanel()
-                Box(panel.then(trap).background(if (compact) Color.Black else PlezyColors.Surface)) {
+                val panel = if (compact) modifier.compactTvPanel(settingsBounds, wrapTvPanel) else modifier.sidePanel()
+                Box(panel.then(trap).background(if (compact) tvPanelColor else PlezyColors.Surface)) {
                     Column(
-                        Modifier.fillMaxSize().padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
+                        (if (wrapTvPanel) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
                     ) {
                         val style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge

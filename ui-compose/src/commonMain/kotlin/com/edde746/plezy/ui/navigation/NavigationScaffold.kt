@@ -64,6 +64,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.edde746.plezy.ui.components.TvOverlayOpacity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -954,7 +955,7 @@ private fun TelevisionSidebar(
 ) {
     val open = nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
-    val opacity = animateFloatAsState(if (open) 0.93f else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
+    val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
     val primary = listOf(TopLevelDestination.EXPLORE, TopLevelDestination.SEARCH, TopLevelDestination.HOME)
         .filter { it in destinations }
@@ -982,41 +983,45 @@ private fun TelevisionSidebar(
             }
             .backToScreen(nav),
     ) {
-        Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
             brand(open)
         }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            profile?.invoke(open)
-            for (destination in primary) {
-                TvItem(
-                    destination.label,
-                    "nav.${destination.probeName}",
-                    { tint -> Icon(destination.icon(null), null, tint = tint) },
-                    selected == destination,
-                    open,
-                    nav.itemModifier(destination, entered ?: destination),
-                ) { nav.showContent { onSelect(destination) } }
-            }
-            if (open) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = PlezyColors.Hairline)
-                if (TopLevelDestination.LIBRARIES in destinations) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val primaryHeight = (if (profile != null) 48.dp else 0.dp) + 34.dp * primary.size
+            val primaryTop = ((maxHeight - primaryHeight) / 2 - 30.dp).coerceAtLeast(4.dp)
+            Column(Modifier.fillMaxWidth().padding(top = primaryTop).verticalScroll(rememberScrollState())) {
+                profile?.invoke(open)
+                for (destination in primary) {
                     TvItem(
-                        T.navigation.libraries, "nav.libraries",
-                        { tint -> Icon(PlezyIcons.Tv, null, tint = tint) },
-                        selected == TopLevelDestination.LIBRARIES && selectedLibrary == null,
-                        open = true,
-                        modifier = Modifier,
-                    ) { nav.showContent { onSelect(TopLevelDestination.LIBRARIES) } }
-                    for (library in libraries) key(library.probe) {
-                        TvItem(
-                            library.label, library.probe, library.icon,
-                            selected = library.probe == selectedLibrary, open = true,
-                            modifier = Modifier.padding(start = 12.dp), subtitle = library.subtitle,
-                        ) { nav.showContent(library.onClick) }
-                    }
+                        destination.label,
+                        "nav.${destination.probeName}",
+                        { tint -> Icon(destination.icon(null), null, tint = tint) },
+                        selected == destination,
+                        open,
+                        nav.itemModifier(destination, entered ?: destination),
+                        showSelection = destination != TopLevelDestination.HOME,
+                    ) { nav.showContent { onSelect(destination) } }
                 }
-                TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+                if (open) {
+                    HorizontalDivider(Modifier.padding(vertical = 3.dp), color = PlezyColors.Hairline)
+                    if (TopLevelDestination.LIBRARIES in destinations) {
+                        TvItem(
+                            T.navigation.libraries, "nav.libraries",
+                            { tint -> Icon(PlezyIcons.Tv, null, tint = tint) },
+                            selected == TopLevelDestination.LIBRARIES && selectedLibrary == null,
+                            open = true,
+                            modifier = Modifier,
+                        ) { nav.showContent { onSelect(TopLevelDestination.LIBRARIES) } }
+                        for (library in libraries) key(library.probe) {
+                            TvItem(
+                                library.label, library.probe, library.icon,
+                                selected = library.probe == selectedLibrary, open = true,
+                                modifier = Modifier.padding(start = 12.dp), subtitle = library.subtitle,
+                            ) { nav.showContent(library.onClick) }
+                        }
+                    }
+                    TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+                }
             }
         }
     }
@@ -1080,6 +1085,7 @@ private fun TvItem(
     modifier: Modifier,
     subtitle: String? = null,
     expanded: Boolean? = null,
+    showSelection: Boolean = true,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1092,7 +1098,7 @@ private fun TvItem(
             .onFocusChanged { focused = it.hasFocus }.layoutProbe(probe)
             .then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
         shape = CircleShape,
-        color = if (selected) PlezyColors.SurfaceHigh else Color.Transparent,
+        color = if (selected && showSelection) PlezyColors.SurfaceHigh else Color.Transparent,
         contentColor = Color.White,
         role = Role.Tab,
         selected = selected,

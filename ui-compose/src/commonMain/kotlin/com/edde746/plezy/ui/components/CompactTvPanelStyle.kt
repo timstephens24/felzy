@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,14 +47,17 @@ internal fun CompactTvPanelStyle(content: @Composable () -> Unit) {
 /** Bounds of the TV settings panel; its editors occupy the same panel instead of a second flyout. */
 internal val LocalSettingsPanelBounds = compositionLocalOf<Rect?> { null }
 
+internal const val TvOverlayOpacity = 0.93f
+
 @Composable
-internal fun Modifier.compactTvPanel(bounds: Rect? = null): Modifier {
+internal fun Modifier.compactTvPanel(bounds: Rect? = null, wrapContent: Boolean = false): Modifier {
     val density = LocalDensity.current
     val shape = RoundedCornerShape(12.dp)
     val placed = if (bounds != null) {
+        val height = with(density) { bounds.height.toDp() }
         offset { IntOffset(bounds.left.toInt(), bounds.top.toInt()) }
             .width(with(density) { bounds.width.toDp() })
-            .height(with(density) { bounds.height.toDp() })
+            .then(if (wrapContent) Modifier.heightIn(max = height) else Modifier.height(height))
     } else padding(16.dp).width(400.dp).fillMaxHeight()
     return placed.clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
 }
