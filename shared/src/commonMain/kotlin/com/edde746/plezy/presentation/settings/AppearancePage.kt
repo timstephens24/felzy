@@ -47,9 +47,7 @@ internal class AppearancePage(
     override fun build(rows: Rows): List<SettingsGroup> {
         val facts = facts.value
         val tv = facts.tv
-        // Android, Windows and Linux draw poster cards, which space grids by their width and focus with a ring: no
-        // glow, and grid spacing only for the TV rails. The stored values stay.
-        val posterCards = facts.android || facts.windows || facts.linux
+        val desktopPosterCards = facts.windows || facts.linux
         val custom = value(AppSettings.customThemePalette)?.let(Palette::of)
         val theme = AppTheme.resolve(value(AppSettings.themeMode), custom, unlocked, tv).mode
         val display = listOfNotNull(
@@ -86,7 +84,7 @@ internal class AppearancePage(
                 steps = 4, valueLabel = density.toString(), startLabel = T.settings.compact, endLabel = T.settings.comfortable,
                 icon = SettingIcon.VIEW_LIST,
             ) { write(AppSettings.libraryDensity, kotlin.math.round(it).toInt()) },
-            if (posterCards && !tv) {
+            if (desktopPosterCards && !tv) {
                 null
             } else {
                 rows.choice(
@@ -103,10 +101,10 @@ internal class AppearancePage(
             if (tv) null else rows.toggle(SHOW_SEASON_POSTERS, AppSettings.showSeasonPostersOnTabs, T.settings.showSeasonPostersOnTabs, T.settings.showSeasonPostersOnTabsDescription, SettingIcon.IMAGE),
             rows.toggle(HIDE_SPOILERS, AppSettings.hideSpoilers, T.settings.hideSpoilers, T.settings.hideSpoilersDescription, SettingIcon.BLUR),
             rows.toggle(SHOW_WATCHED_INDICATORS, AppSettings.showWatchedIndicators, T.settings.showWatchedIndicators, T.settings.showWatchedIndicatorsDescription, SettingIcon.CHECK),
-            if (tv) rows.toggle(TV_FULL_CARDS, AppSettings.tvFullCardLayout, T.settings.tvFullCardLayout, T.settings.tvFullCardLayoutDescription, SettingIcon.GRID) else null,
+            if (tv && !facts.android) rows.toggle(TV_FULL_CARDS, AppSettings.tvFullCardLayout, T.settings.tvFullCardLayout, T.settings.tvFullCardLayoutDescription, SettingIcon.GRID) else null,
         )
         val home = listOfNotNull(
-            if (tv && posterCards) rows.slider(
+            if (tv && desktopPosterCards) rows.slider(
                 HOME_DENSITY, T.settings.homeDensity, value(AppSettings.homeDensity).toDouble(),
                 1.0, 5.0, steps = 4, valueLabel = value(AppSettings.homeDensity).toString(),
                 startLabel = T.settings.compact, endLabel = T.settings.comfortable, icon = SettingIcon.HOME,

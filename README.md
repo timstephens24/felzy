@@ -22,6 +22,10 @@ Download the Android APK from [GitHub Releases](https://github.com/timstephens24
 Files are named `Felzy-android-<architecture>-<version>.apk`. A device with a
 64-bit processor can still run a 32-bit OS; select an architecture its OS supports.
 
+On Android and Android TV, Settings → Appearance → Library & Cards controls
+poster and thumbnail sizing on Home and in libraries. Library Density changes
+card size, and Grid Spacing adjusts the gaps between cards.
+
 Settings → About shows the app version and build number. GitHub APK updates
 are installed manually. Felzy Beta is a separate app with its own settings.
 Maintainers can run the Android beta workflow manually from main or a trusted

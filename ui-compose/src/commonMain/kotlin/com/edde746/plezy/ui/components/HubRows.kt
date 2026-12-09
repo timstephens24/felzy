@@ -70,9 +70,11 @@ fun HubRow(
     onCardClick: ((MediaCardUi) -> Unit)? = null,
     onCardLongClick: ((MediaCardUi) -> Unit)? = null,
     onViewAll: (() -> Unit)? = null,
+    useBrowseSizing: Boolean = false,
 ) {
     val open = onViewAll?.takeIf { hub.more }
-    val cardWidth = LocalPlezyDimens.current.shelfCardWidth(hub.shape, appearance.libraryDensity)
+    val dimens = LocalPlezyDimens.current
+    val cardWidth = dimens.shelfCardWidth(hub.shape, appearance.libraryDensity, android = useBrowseSizing && appearance.android)
     val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     ShelfRow(
         title = hub.title,
@@ -108,9 +110,10 @@ fun HubRow(
             }
         },
         end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card"), width = cardWidth) }) else null,
+        spacing = if (useBrowseSizing) dimens.browseCardSpacing(appearance) else null,
         follow = ::followFocus,
         prefetchArtwork = { it.artwork },
-        prefetchAspect = LocalPlezyDimens.current.artworkAspectRatio(hub.shape),
+        prefetchAspect = dimens.artworkAspectRatio(hub.shape),
     ) { _, item ->
         PosterCard(
             item,

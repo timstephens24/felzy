@@ -17,6 +17,7 @@ import com.edde746.plezy.presentation.home.HomeUiState
 import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.presentation.theme.AppearanceSettings
+import com.edde746.plezy.settings.GridSpacing
 import com.edde746.plezy.ui.app.LocalPlezyPlatform
 import com.edde746.plezy.ui.app.LaunchFocusTest.TestPlatform
 import com.edde746.plezy.ui.TvFrame
@@ -29,8 +30,13 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class HomeDensityTest {
     @Test
-    fun homePostersUseTheirOwnSliderAndExactArtworkDimensions() = runComposeUiTest {
-        var appearance by mutableStateOf(Appearance.of(AppearanceSettings(libraryDensity = 1, homeDensity = 2), FormFactor.TV, false))
+    fun androidTvHomePostersUseLibraryDensityAndGridSpacing() = checkPosters(android = true)
+
+    @Test
+    fun desktopTvModeHomePostersKeepTheirOwnDensity() = checkPosters(android = false)
+
+    private fun checkPosters(android: Boolean) = runComposeUiTest {
+        var appearance by mutableStateOf(Appearance.of(AppearanceSettings(libraryDensity = 2, homeDensity = 2), FormFactor.TV, false, android = android))
         val state = HomeUiState(load = LoadState.CONTENT, continueWatching = null,
             hubs = listOf(HubUi("recent", "Recent", listOf(movieCard("One"), movieCard("Two")), CardShape.POSTER)),
             hubsLoading = false, error = null)
@@ -46,16 +52,24 @@ class HomeDensityTest {
         val initial = onNode(card("Two")).getUnclippedBoundsInRoot()
         assertEquals(98f, (initial.right - initial.left).value, 0.1f)
         assertEquals(137.2f, (initial.bottom - initial.top).value, 0.51f)
-        appearance = appearance.copy(libraryDensity = 5)
+        appearance = if (android) appearance.copy(homeDensity = 5) else appearance.copy(libraryDensity = 5)
         waitForIdle()
         assertEquals(initial, onNode(card("Two")).getUnclippedBoundsInRoot())
         for ((index, width) in listOf(84f, 98f, 118f, 144f, 184f).withIndex()) {
-            appearance = appearance.copy(homeDensity = index + 1)
+            appearance = if (android) appearance.copy(libraryDensity = index + 1) else appearance.copy(homeDensity = index + 1)
             waitForIdle()
             val bounds = onNode(card("Two")).getUnclippedBoundsInRoot()
             assertEquals(width, (bounds.right - bounds.left).value, 0.1f, "Home level ${index + 1} width")
             assertEquals(width * 1.4f, (bounds.bottom - bounds.top).value, 0.51f, "Home level ${index + 1} height")
             assertTrue(bounds.bottom <= onRoot().getBoundsInRoot().bottom, "Home poster stays on screen at level ${index + 1}")
+        }
+        if (android) {
+            fun gap() = (onNode(card("Two")).getUnclippedBoundsInRoot().left -
+                onNode(card("One")).getUnclippedBoundsInRoot().right).value
+            val normal = gap()
+            appearance = appearance.copy(gridSpacing = GridSpacing.SPACIOUS)
+            waitForIdle()
+            assertEquals(normal + 6f, gap(), 0.51f)
         }
     }
 }

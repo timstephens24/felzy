@@ -101,6 +101,7 @@ fun HubDetailScreen(app: AppSession, route: Route.HubDetail, modifier: Modifier 
                     hubGridPadding(),
                     onClick = { card -> store.item(card.id)?.let { app.mediaActions.open(it, playDirectly) } },
                     state = grid,
+                    spacing = LocalPlezyDimens.current.browseCardSpacing(appearance),
                     // The library's view mode: its list, else its grid.
                     list = appearance.viewMode == ViewMode.LIST,
                     cardModifier = { _, card -> cardFocus(card) },

@@ -16,6 +16,7 @@ import com.edde746.plezy.presentation.layout.CardShape
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.presentation.theme.AppearanceSettings
 import com.edde746.plezy.ui.adaptive.AdaptiveLayout
+import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,14 +33,18 @@ class MediaGridColumnsTest {
         for ((level, width) in listOf(84, 98, 118, 144, 184).withIndex()) {
             val state = LazyGridState()
             runComposeUiTest {
-                val appearance = Appearance.of(AppearanceSettings(libraryDensity = level + 1), FormFactor.TV, supporterUnlocked = false)
+                val appearance = Appearance.of(AppearanceSettings(libraryDensity = level + 1), FormFactor.TV, supporterUnlocked = false, android = true)
                 val items = (0..11).map { MediaCardUi(id = "$it", title = "$it", caption = null, shape = CardShape.POSTER, placeholder = PlaceholderKind.MOVIE, artwork = null) }
                 setContent {
                     PlezyTheme {
                         Box(Modifier.size(960.dp, 540.dp)) {
                             AdaptiveLayout(FormFactor.TV) {
                                 Box(Modifier.size(792.dp, 500.dp)) {
-                                    MediaGrid(items.size, items::getOrNull, CardShape.POSTER, PaddingValues(0.dp), onClick = {}, state = state, appearance = appearance)
+                                    MediaGrid(
+                                        items.size, items::getOrNull, CardShape.POSTER, PaddingValues(0.dp),
+                                        onClick = {}, state = state, appearance = appearance,
+                                        spacing = LocalPlezyDimens.current.browseCardSpacing(appearance),
+                                    )
                                 }
                             }
                         }

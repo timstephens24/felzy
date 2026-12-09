@@ -8,6 +8,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.layout.CardShape
+import com.edde746.plezy.presentation.layout.gap
+import com.edde746.plezy.presentation.theme.Appearance
+import com.edde746.plezy.settings.AppSettings
 import com.edde746.plezy.presentation.layout.densityFactor
 import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.adaptive.WindowLayout
@@ -61,9 +64,19 @@ data class PlezyDimens(
         CardShape.WIDE -> posterWidth * 1.9f
     }
 
-    /** TV portrait targets, shared by shelves and adaptive library grids. */
-    fun shelfCardWidth(shape: CardShape, density: Int): Dp =
-        if (focusGrows && shape == CardShape.POSTER) tvPosterWidth(density) else cardWidth(shape)
+    /** TV portrait targets are shared by shelves and adaptive library grids. Android also scales other shelves. */
+    fun shelfCardWidth(shape: CardShape, density: Int, android: Boolean = false): Dp = when {
+        focusGrows && shape == CardShape.POSTER -> tvPosterWidth(density)
+        android -> gridCardWidth(shape, density)
+        else -> cardWidth(shape)
+    }
+
+    /** The device's default keeps its established gutter. Other choices adjust it by one step per level. */
+    fun browseCardSpacing(appearance: Appearance): Dp? = if (appearance.android) {
+        gutter + (appearance.gridSpacing.gap - AppSettings.defaultGridSpacing(appearance.tv).gap).dp
+    } else {
+        null
+    }
 
     /**
      * A grid's least column width for [shape] at the library density setting ([density], 1 most compact to 5 most

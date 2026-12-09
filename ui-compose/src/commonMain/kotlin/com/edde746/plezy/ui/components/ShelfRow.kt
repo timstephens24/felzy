@@ -378,11 +378,19 @@ const val SHELF_LOAD_AHEAD: Int = 8
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoadingShelf(title: String, modifier: Modifier = Modifier, shape: CardShape = CardShape.POSTER) {
-    val width = LocalPlezyDimens.current.shelfCardWidth(shape, LocalAppearance.current.libraryDensity)
+fun LoadingShelf(
+    title: String,
+    modifier: Modifier = Modifier,
+    shape: CardShape = CardShape.POSTER,
+    useBrowseSizing: Boolean = false,
+) {
+    val dimens = LocalPlezyDimens.current
+    val appearance = LocalAppearance.current
+    val width = dimens.shelfCardWidth(shape, appearance.libraryDensity, android = useBrowseSizing && appearance.android)
     ShelfRow(
         title = title,
         items = BLANK_CARDS,
+        spacing = if (useBrowseSizing) dimens.browseCardSpacing(appearance) else null,
         key = { it },
         modifier = modifier,
         action = { CircularProgressIndicator(Modifier.size(24.dp)) },

@@ -14,19 +14,28 @@ def save(image: Image.Image, relative: Path) -> None:
     image.save(target)
 
 
+def launcher_layer(icon: Image.Image, size: int, mark_size: int) -> Image.Image:
+    # Center the visible artwork, including the Beta badge, inside the launcher mask.
+    left, top, right, bottom = icon.convert("L").point(lambda value: 255 if value > 30 else 0).getbbox()
+    x = round(size / 2 - (left + right) / 2 * mark_size / icon.width)
+    y = round(size / 2 - (top + bottom) / 2 * mark_size / icon.height)
+    layer = Image.new("RGBA", (size, size), "black")
+    layer.alpha_composite(icon.resize((mark_size, mark_size), Image.Resampling.LANCZOS), (x, y))
+    return layer
+
+
 def main() -> None:
     icon = Image.open(ROOT / "assets/branding/felzy-beta-app-icon.png").convert("RGBA")
     banner = Image.open(ROOT / "assets/branding/felzy-beta-tv-banner.png").convert("RGB")
     for density, scale in [("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)]:
         legacy_size = Image.open(MAIN / f"mipmap-{density}/ic_launcher.png").size
-        legacy = icon.resize(legacy_size, Image.Resampling.LANCZOS)
+        legacy = launcher_layer(icon, legacy_size[0], round(legacy_size[0] * 0.9))
         save(legacy, Path(f"mipmap-{density}/ic_launcher.png"))
         save(legacy, Path(f"mipmap-{density}/ic_launcher_round.png"))
         size = round(108 * scale)
         foreground = Image.new("RGBA", (size, size), "black")
-        mark_size = round(72 * scale)
-        inset = (size - mark_size) // 2
-        foreground.alpha_composite(icon.resize((mark_size, mark_size), Image.Resampling.LANCZOS), (inset, inset))
+        # Adaptive launchers can crop the 108 dp layer to a 66 dp safe zone.
+        foreground = launcher_layer(icon, size, round(64 * scale))
         mask = foreground.convert("L").point(lambda value: 255 if value > 30 else 0)
         monochrome = Image.new("RGBA", foreground.size, "white")
         monochrome.putalpha(mask)
