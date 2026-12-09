@@ -52,6 +52,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import com.edde746.plezy.ui.components.TvOverlayOpacity
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
+import com.edde746.plezy.ui.components.TvSidebarPanelStart
+import com.edde746.plezy.ui.components.TvSidebarPanelWidth
+import com.edde746.plezy.ui.components.TvSidebarPanelInset
+import com.edde746.plezy.ui.navigation.navigationInset
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -177,12 +182,15 @@ internal fun SettingsContainer(
         return
     }
     var panelBounds by remember { mutableStateOf<Rect?>(null) }
+    val overlay = LocalTvSettingsOverlay.current
+    val panelStart = if (overlay) (TvSidebarPanelStart - navigationInset).coerceAtLeast(0.dp) else 28.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
-        background()
-        val panelWidth = (maxWidth - 44.dp).coerceAtMost(400.dp)
+        if (!overlay) background()
+        val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
+            .coerceIn(0.dp, if (overlay) TvSidebarPanelWidth else 400.dp)
         val shape = RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
-            Box(Modifier.padding(start = 28.dp, top = 16.dp, end = 16.dp, bottom = 16.dp).width(panelWidth).fillMaxHeight().clip(shape)
+            Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
                 .background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
@@ -223,7 +231,8 @@ internal fun SettingsSplit(app: AppSession, route: Route, content: @Composable (
         } else {
             content()
         }
-        if (beside || route == Route.Settings) {
+        val overlayHub = LocalTvSettingsOverlay.current && (route as? Route.SettingsPage)?.page == SettingsPageId.HUB
+        if (beside || route == Route.Settings || overlayHub) {
             app.downloadLocation?.let { DownloadLocationOverlay(it, Modifier.align(Alignment.BottomCenter).padding(24.dp)) }
         }
     }
@@ -427,8 +436,8 @@ internal fun SettingsPageFrame(
  */
 @Composable
 private fun RowsPage(app: AppSession, route: Route, id: SettingsPageId, arg: String?, beside: Boolean = false, restore: Boolean = true) {
-    val prepared = preparedPages(app)
-    val store = retainedStore(app, route, "settings.page", { prepared.take(route) ?: app.settings.page(id, arg) }, SettingsPageStore::release) ?: return
+    val prepared = if (LocalTvSettingsOverlay.current) null else preparedPages(app)
+    val store = retainedStore(app, route, "settings.page", { prepared?.take(route) ?: app.settings.page(id, arg) }, SettingsPageStore::release) ?: return
     RowsPageContent(app, route, id, store, beside, restore = restore)
 }
 

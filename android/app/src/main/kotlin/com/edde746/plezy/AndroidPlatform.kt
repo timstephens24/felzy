@@ -28,6 +28,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.res.imageResource
@@ -487,7 +490,20 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
                         srcSize = IntSize(banner.width * 28 / 100, banner.height * 26 / 100),
                     )
                 }
-                Image(word, contentDescription = null, Modifier.height(17.dp).aspectRatio(word.intrinsicSize.width / word.intrinsicSize.height))
+                val ink = remember {
+                    // The banner has white letters, black padding and an orange mark. Keep only the word's white ink.
+                    ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 3f, 0f, -510f,
+                    )))
+                }
+                Image(
+                    word, contentDescription = null,
+                    Modifier.offset(x = (-4).dp).height(17.dp).aspectRatio(word.intrinsicSize.width / word.intrinsicSize.height),
+                    colorFilter = ink,
+                )
             }
         }
     }

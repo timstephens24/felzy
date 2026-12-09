@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -151,7 +152,7 @@ private val TvCollapsedWidth = 72.dp
 private val TvContentGap = 16.dp
 
 /** The width of the TV column while focus is in it (icons and labels, over the screen). */
-private val TvExpandedWidth = 200.dp
+internal val TvExpandedWidth = 200.dp
 
 /** The height of the [NavigationScaffold]'s footer (the profile's avatar in its round 4 dp frame). */
 private val FooterHeight = 48.dp
@@ -219,6 +220,7 @@ fun NavigationScaffold(
     tvSelectedLibrary: String? = null,
     tvBrand: @Composable (expanded: Boolean) -> Unit = {},
     tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
+    tvKeepExpanded: Boolean = false,
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -329,7 +331,7 @@ fun NavigationScaffold(
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
-                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions)
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded)
                     } else {
                         TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     }
@@ -958,9 +960,10 @@ private fun TelevisionSidebar(
     selectedLibrary: String?,
     brand: @Composable (expanded: Boolean) -> Unit,
     libraryOptions: List<ItemMenuEntry>,
+    keepExpanded: Boolean,
 ) {
     var managingLibraries by remember { mutableStateOf(false) }
-    val open = managingLibraries || nav.focused && nav.expansionAllowed
+    val open = keepExpanded || managingLibraries || nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
     val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
@@ -968,7 +971,7 @@ private fun TelevisionSidebar(
         .filter { it in destinations }
     val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
 
-    SystemBackHandler(enabled = open && !managingLibraries) {
+    SystemBackHandler(enabled = nav.focused && open && !managingLibraries && !keepExpanded) {
         nav.showContent {}
     }
     Column(
@@ -988,14 +991,19 @@ private fun TelevisionSidebar(
                 if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
                 false
             }
-            .backToScreen(nav),
+            .backToScreen(nav, afterChild = true),
     ) {
         Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
             brand(open)
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val primaryHeight = TvSidebarRowHeight * (primary.size + if (profile == null) 0 else 1)
-            val primaryTop = if (open) 4.dp else ((maxHeight - primaryHeight - 28.dp) / 2).coerceAtLeast(4.dp)
+            val libraryHeight = if (open) {
+                TvSidebarRowHeight * (libraries.size + actions.count { it.after == TopLevelDestination.LIBRARIES } +
+                    if (libraryOptions.isEmpty()) 0 else 1) +
+                    if (TopLevelDestination.LIBRARIES in destinations) 22.dp else 0.dp
+            } else 0.dp
+            val primaryTop = ((maxHeight - primaryHeight - libraryHeight - 28.dp) / 2).coerceAtLeast(4.dp)
             Column(Modifier.fillMaxSize().padding(top = primaryTop)) {
                 profile?.invoke(open)
                 for (destination in primary) {
@@ -1020,7 +1028,7 @@ private fun TelevisionSidebar(
                             HorizontalDivider(Modifier.weight(1f), color = PlezyColors.Hairline)
                         }
                     }
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         if (TopLevelDestination.LIBRARIES in destinations) {
                             for (library in libraries) key(library.probe) {
                                 TvItem(
@@ -1060,12 +1068,13 @@ private fun Modifier.screenGroup(nav: SideFocus): Modifier =
  * from: the open column covers the screen's start, so a move by geometry finds nothing there.
  */
 @Composable
-private fun Modifier.backToScreen(nav: SideFocus): Modifier {
+private fun Modifier.backToScreen(nav: SideFocus, afterChild: Boolean = false): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return onPreviewKeyEvent { event ->
+    val handle: (KeyEvent) -> Boolean = { event ->
         event.type == KeyEventType.KeyDown && event.key == (if (rtl) Key.DirectionLeft else Key.DirectionRight) &&
             (nav.screen.restoreFocusedChild() || nav.screen.requestFocus(FocusDirection.Enter))
     }
+    return if (afterChild) onKeyEvent(handle) else onPreviewKeyEvent(handle)
 }
 
 /**

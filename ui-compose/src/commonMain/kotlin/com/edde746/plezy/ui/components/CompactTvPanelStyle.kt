@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.edde746.plezy.ui.navigation.TvExpandedWidth
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 
 /** Shared typography and control sizes for TV settings and context-menu panels. */
@@ -49,6 +50,10 @@ internal fun CompactTvPanelStyle(content: @Composable () -> Unit) {
 internal val LocalSettingsPanelBounds = compositionLocalOf<Rect?> { null }
 
 internal const val TvOverlayOpacity = 0.93f
+internal val TvSidebarPanelStart = TvExpandedWidth + 8.dp
+internal val TvSidebarPanelWidth = 260.dp
+internal val TvSidebarPanelInset = 16.dp
+internal val LocalTvSettingsOverlay = compositionLocalOf { false }
 
 @Composable
 internal fun Modifier.compactTvPanel(bounds: Rect? = null, wrapContent: Boolean = false): Modifier {
@@ -71,14 +76,15 @@ internal fun TvSidebarMenu(
     entries: List<ItemMenuEntry>,
     probe: String,
     title: String?,
+    preview: Boolean = false,
 ) {
     val window = LocalWindowInfo.current.containerSize
     val bounds = with(LocalDensity.current) {
-        val left = 68.dp.toPx()
-        val top = 16.dp.toPx()
-        Rect(left, top, minOf(left + 260.dp.toPx(), window.width - top), window.height - top)
+        val left = TvSidebarPanelStart.toPx()
+        val top = TvSidebarPanelInset.toPx()
+        Rect(left, top, minOf(left + TvSidebarPanelWidth.toPx(), window.width - top), window.height - top)
     }
     CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-        ItemMenu(open, onDismiss, entries, probe, title, wrapTvPanel = true)
+        ItemMenu(open, onDismiss, entries, probe, title, wrapTvPanel = true, preview = preview)
     }
 }

@@ -30,6 +30,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import com.edde746.plezy.presentation.settings.SettingsPageId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,34 +75,46 @@ import com.edde746.plezy.ui.theme.LocalPlezyDimens
  * `nav.offline`.
  */
 @Composable
-internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean, televisionMenu: Boolean = false) {
+internal fun ProfileButton(
+    app: AppSession,
+    offline: Boolean,
+    expanded: Boolean,
+    televisionMenu: Boolean = false,
+    settingsOverlay: Boolean = false,
+    onTvMenuEntered: (Boolean) -> Unit = {},
+) {
     val state by app.userMenu.state.collectAsState()
     var open by remember { mutableStateOf(false) }
-    var openedFromFocus by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val enterDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
+    val enterMenu = {
+        open = true
+        if (televisionMenu) onTvMenuEntered(true)
+    }
     val active = state.active
     val avatarSize = if (televisionMenu) TvSidebarIconSize else AvatarSize
     val avatarStart = if (televisionMenu) (48.dp - avatarSize) / 2 else AvatarInset
     val avatarTop = if (televisionMenu) (TvSidebarRowHeight - avatarSize) / 2 else AvatarInset
     Box {
         PlezySurface(
-            onClick = { open = true },
+            onClick = enterMenu,
             enabled = !state.switching,
             shape = CircleShape,
             color = Color.Transparent,
-            modifier = Modifier.layoutProbe("nav.profile").onFocusChanged { focus ->
-                if (televisionMenu && focus.isFocused && !openedFromFocus && !state.switching) {
-                    openedFromFocus = true
-                    open = true
-                } else if (!focus.isFocused && !open) {
-                    openedFromFocus = false
-                }
-            }.semantics { contentDescription = T.screens.switchProfile },
+            modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
+                .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (televisionMenu && expanded && focused && event.type == KeyEventType.KeyDown && event.key == enterDirection) {
+                        enterMenu()
+                        true
+                    } else false
+                }.semantics { contentDescription = T.screens.switchProfile },
         ) {
             Row(
                 (if (televisionMenu) Modifier.height(TvSidebarRowHeight) else Modifier.padding(AvatarInset))
                     .then(if (expanded) Modifier.padding(end = 12.dp) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (televisionMenu) 8.dp else 12.dp),
             ) {
                 Box(if (televisionMenu) Modifier.width(48.dp) else Modifier, contentAlignment = Alignment.Center) {
                     if (active != null) {
@@ -103,7 +124,16 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
                     }
                 }
                 if (expanded && active != null) {
-                    Text(active.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val nameStyle = if (televisionMenu) MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp)
+                        else MaterialTheme.typography.titleSmall
+                    Text(
+                        active.name,
+                        if (televisionMenu) Modifier.weight(1f) else Modifier,
+                        style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (televisionMenu && !focused && !open && !settingsOverlay) {
+                        Icon(PlezyIcons.ChevronRight, null, Modifier.size(TvSidebarIconSize))
+                    }
                 }
             }
         }
@@ -123,7 +153,7 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
         val entries = if (televisionMenu) listOf(
             ItemMenuEntry(T.screens.switchProfile, probe = "switchProfile") { app.navigator.navigate(Route.ProfilePicker(required = false)) },
             ItemMenuEntry(T.watchTogether.title, probe = "watchTogether") { app.navigator.navigate(Route.WatchTogether) },
-            ItemMenuEntry(T.common.settings, probe = "settings") { app.userMenu.act(UserMenuAction.SETTINGS) },
+            ItemMenuEntry(T.common.settings, probe = "settings") { app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB)) },
             ItemMenuEntry(T.common.logout, probe = "logout", destructive = true) { app.userMenu.act(UserMenuAction.LOGOUT) },
         ) else state.profiles.map { profile ->
             ItemMenuEntry(profile.name, probe = "profile.${profile.id}", contentLabel = true, icon = if (profile.locked) PlezyIcons.Lock else null) {
@@ -133,7 +163,12 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
             ItemMenuEntry(action.label, probe = action.name.lowercase(), destructive = action == UserMenuAction.LOGOUT) { app.userMenu.act(action) }
         }
         if (televisionMenu) {
-            TvSidebarMenu(open, { open = false }, entries, "nav.profile.menu", active?.name)
+            val preview = expanded && focused && !state.switching && !open
+            TvSidebarMenu(
+                !settingsOverlay && (open || preview),
+                { open = false; onTvMenuEntered(false) },
+                entries, "nav.profile.menu", active?.name, preview = preview,
+            )
         } else {
             val density = LocalDensity.current
             val window = LocalWindowInfo.current.containerSize

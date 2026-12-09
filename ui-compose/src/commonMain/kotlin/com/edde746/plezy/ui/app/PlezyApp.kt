@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +56,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+import androidx.navigation3.scene.SceneStrategyScope
+import com.edde746.plezy.presentation.settings.SettingsPageId
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import androidx.navigation3.ui.NavDisplay
 import com.edde746.plezy.app.AppGraph
 import com.edde746.plezy.app.AppSession
@@ -347,6 +352,8 @@ private fun ChromeContent(app: AppSession) {
     // focus moves.
     val focusScreen by rememberUpdatedState(screen.takeIf { layout.sheet == null && layout.overPlayer == null })
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val tvSettingsOpen = tv && TvSettingsRoute in layout.screens
+    var tvProfileEntered by remember { mutableStateOf(false) }
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
     val expandableSidebar = LocalWindowLayout.current.navigation == NavigationKind.TV_SIDE
     val banner by app.authErrorBanner.collectAsState()
@@ -428,6 +435,7 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen,
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
@@ -445,7 +453,9 @@ private fun ChromeContent(app: AppSession) {
                 }
             },
             atRoot = backStack.size == 1,
-            footer = { expanded -> ProfileButton(app, shell.offline, expanded, televisionMenu = tv) },
+            footer = { expanded ->
+                ProfileButton(app, shell.offline, expanded, tv, tvSettingsOpen, onTvMenuEntered = { tvProfileEntered = it })
+            },
         ) {
             if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
                 ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)
@@ -469,6 +479,7 @@ private fun ChromeContent(app: AppSession) {
                 }
                 NavDisplay(
                     backStack = layout.screens,
+                    sceneStrategies = if (tv) listOf(TvSettingsSceneStrategy) else emptyList(),
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -497,7 +508,8 @@ private fun ChromeContent(app: AppSession) {
                             NavEntry(route, contentKey = screenKey(route), metadata = mapOf(ScreenRoute to route)) {
                                 // Focus that drops on the screen goes back into it (the player has a home of its own).
                                 val screenFocus = remember { ScreenFocus { focusScreen == route } }
-                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(screenFocus.modifier).then(focusGate)) {
+                                val background = if (LocalTvSettingsOverlay.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background)
+                                Box(Modifier.fillMaxSize().then(background).then(screenFocus.modifier).then(focusGate)) {
                                     CompositionLocalProvider(
                                         LocalScreenFocus provides screenFocus,
                                         LocalOpenRoute provides openRoute,
@@ -579,6 +591,32 @@ private fun ExitPrompt(shown: Boolean, modifier: Modifier) {
             shadowElevation = 6.dp,
         ) {
             Text(T.common.pressBackAgainToExit, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private val TvSettingsRoute = Route.SettingsPage(SettingsPageId.HUB)
+
+private object TvSettingsSceneStrategy : SceneStrategy<Route> {
+    override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
+        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == TvSettingsRoute }
+        if (hub < 1) return null
+        return TvSettingsScene(entries[hub - 1], entries.last(), entries.dropLast(1))
+    }
+}
+
+/** Keep the screen that opened TV Settings under its translucent panel. */
+private data class TvSettingsScene(
+    val underlay: NavEntry<Route>,
+    val panel: NavEntry<Route>,
+    override val previousEntries: List<NavEntry<Route>>,
+) : Scene<Route> {
+    override val key = panel.contentKey
+    override val entries = listOf(underlay, panel)
+    override val content: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().clearAndSetSemantics {}) { underlay.Content() }
+            CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
         }
     }
 }

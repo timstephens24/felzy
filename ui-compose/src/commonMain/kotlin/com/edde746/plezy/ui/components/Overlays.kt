@@ -71,6 +71,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.edde746.plezy.ui.focus.focusGate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -731,6 +732,7 @@ fun PlezySheet(
     dockInLandscape: Boolean = false,
     compactTv: Boolean = true,
     wrapTvPanel: Boolean = false,
+    preview: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -746,12 +748,17 @@ fun PlezySheet(
     // window's first element, the navigation, where it would stay.
     if (closing && focus.held && host != null) SideEffect { host.closed(focus.opener, held = true) }
     if (!visible && !shown.currentState && shown.isIdle) return
-    HostedOverlay { isTop, pass ->
+    val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
-                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, content)
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, content)
             }
-        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, content)
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, content)
+    }
+    if (preview) {
+        TopOverlay(focus = null, onBack = onDismiss) { layer({ false }, InPlacePass) }
+    } else {
+        HostedOverlay(layer)
     }
     DisposableEffect(host) {
         onDispose {
@@ -783,6 +790,7 @@ private fun SheetFrame(
     compact: Boolean,
     settingsBounds: Rect?,
     wrapTvPanel: Boolean,
+    preview: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tvPanelColor = if (wrapTvPanel) PlezyColors.Background.copy(alpha = TvOverlayOpacity) else Color.Black
@@ -793,7 +801,7 @@ private fun SheetFrame(
     val (sideStart, sideEnd) = layout.sheetSides(bottom)
     val start = if (compact) 16.dp else sideStart
     val end = if (compact) 16.dp else sideEnd
-    if (shown.targetState) SystemBackHandler { back() }
+    if (shown.targetState && !preview) SystemBackHandler { back() }
     // One transition for the scrim and the sheet, so the sheet counts as gone once both are.
     val transition = rememberTransition(shown, label = "sheet")
     // The window keeps the app clear of the system bars and a display cutout (Android; [appArea]): the scrim covers the
@@ -865,7 +873,11 @@ private fun SheetFrame(
                             closeRoom = close,
                             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         )
-                        ForPass(pass) { content() }
+                        if (preview) {
+                            Column(Modifier.weight(1f, fill = false).focusGate { false }, content = content)
+                        } else {
+                            ForPass(pass) { content() }
+                        }
                     }
                     if (close != null) {
                         PlezyIconButton(
@@ -911,7 +923,7 @@ private fun SheetFrame(
             }
         }
     }
-    if (shown.targetState) HoldFocus(focus, initialFocus, isTop)
+    if (shown.targetState && !preview) HoldFocus(focus, initialFocus, isTop)
 }
 
 /**
