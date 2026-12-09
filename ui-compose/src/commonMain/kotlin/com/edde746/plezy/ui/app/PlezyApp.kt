@@ -426,6 +426,7 @@ private fun ChromeContent(app: AppSession) {
                 }, { app.pickLibrary(library.globalKey) }, library.serverName)
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
+            tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
             bottomAccessory = {
                 Column {
@@ -434,7 +435,7 @@ private fun ChromeContent(app: AppSession) {
                 }
             },
             atRoot = backStack.size == 1,
-            footer = { expanded -> ProfileButton(app, shell.offline, expanded) },
+            footer = { expanded -> ProfileButton(app, shell.offline, expanded, televisionMenu = tv) },
         ) {
             if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
                 ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)

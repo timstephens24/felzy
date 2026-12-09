@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -26,12 +25,11 @@ import com.edde746.plezy.ui.TvFrame
 import com.edde746.plezy.ui.components.PlezyButton
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TvLibrarySidebarTest {
     @Test
-    fun librariesExpandWithoutSelectingAndHomeSlidesAside() = runComposeUiTest {
+    fun librariesAppearWhenSidebarExpandsWithoutMovingHome() = runComposeUiTest {
         var picked: String? = null
         var selected by mutableStateOf(TopLevelDestination.HOME)
         var moviesVisible by mutableStateOf(true)
@@ -52,30 +50,23 @@ class TvLibrarySidebarTest {
         onNodeWithText("Resume film").requestFocus()
         waitForIdle()
         val before = onNodeWithText("Resume film").getBoundsInRoot().left
-        onNodeWithContentDescription(T.navigation.libraries).requestFocus()
-        waitForIdle()
-        onNodeWithContentDescription(T.navigation.libraries).performClick()
+        onNodeWithContentDescription(T.navigation.libraries).assertDoesNotExist()
+        onNodeWithText("Resume film").performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(T.navigation.libraries).assertIsDisplayed()
         onNodeWithText("Movies").assertIsDisplayed()
         onNodeWithText("Shows").assertIsDisplayed()
         assertEquals(TopLevelDestination.HOME, selected)
         assertEquals(null, picked)
-        assertTrue(onNodeWithText("Resume film").getBoundsInRoot().left > before)
+        assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)
         onNodeWithText("Shows").performClick()
         assertEquals("shows", picked)
         onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithContentDescription(T.navigation.libraries).performClick()
+        onNodeWithText("Resume film").performKeyInput { pressKey(Key.DirectionLeft) }
         moviesVisible = false
         onNodeWithText("Movies").assertDoesNotExist()
         onNodeWithText("Shows").requestFocus()
-        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
-        onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithText(T.navigation.libraries).assertIsFocused()
-        onNodeWithText(T.navigation.libraries).performClick()
-        onNodeWithText("Shows").requestFocus()
         runOnIdle { back.backCompleted() }
         onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithText(T.navigation.libraries).assertIsFocused()
-        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         onNodeWithText("Resume film").assertIsFocused()
         waitForIdle()
         assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)

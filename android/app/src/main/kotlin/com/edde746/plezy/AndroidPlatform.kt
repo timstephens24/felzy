@@ -26,13 +26,22 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.LocalActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.edde746.plezy.app.BrowserMode
@@ -456,6 +465,24 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
     /** The icon picker's thumbnails ([AppIconPreviews]). */
     @Composable
     override fun AppIconPreview(id: String, modifier: Modifier) = appIconPreviews.Preview(id, modifier)
+
+    @Composable
+    override fun SidebarBrand(expanded: Boolean) {
+        if (!expanded) {
+            super<PlezyPlatform>.SidebarBrand(false)
+            return
+        }
+        val bitmap = ImageBitmap.imageResource(R.drawable.banner)
+        // Crop the launcher banner's surrounding black padding in the sidebar.
+        val logo = remember(bitmap) {
+            BitmapPainter(
+                bitmap,
+                srcOffset = IntOffset(bitmap.width * 28 / 100, bitmap.height * 32 / 100),
+                srcSize = IntSize(bitmap.width * 45 / 100, bitmap.height * 34 / 100),
+            )
+        }
+        Image(logo, contentDescription = "Felzy", Modifier.size(width = 100.dp, height = 42.dp))
+    }
 
     override fun saveFile(fileName: String, text: String, done: (SaveResult) -> Unit) = files.save(fileName, text, done)
 

@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.presentation.home.UserMenuAction
 import com.edde746.plezy.presentation.navigation.AuthErrorBannerUi
+import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.ConfirmDialog
@@ -59,9 +61,10 @@ import com.edde746.plezy.ui.theme.LocalPlezyDimens
  * `nav.offline`.
  */
 @Composable
-internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean) {
+internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean, televisionMenu: Boolean = false) {
     val state by app.userMenu.state.collectAsState()
     var open by remember { mutableStateOf(false) }
+    var openedFromFocus by remember { mutableStateOf(false) }
     val active = state.active
     Box {
         PlezySurface(
@@ -69,7 +72,14 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean)
             enabled = !state.switching,
             shape = CircleShape,
             color = Color.Transparent,
-            modifier = Modifier.layoutProbe("nav.profile").semantics { contentDescription = T.screens.switchProfile },
+            modifier = Modifier.layoutProbe("nav.profile").onFocusChanged { focus ->
+                if (televisionMenu && focus.isFocused && !openedFromFocus && !state.switching) {
+                    openedFromFocus = true
+                    open = true
+                } else if (!focus.isFocused && !open) {
+                    openedFromFocus = false
+                }
+            }.semantics { contentDescription = T.screens.switchProfile },
         ) {
             Row(
                 Modifier.padding(AvatarInset).then(if (expanded) Modifier.padding(end = 12.dp) else Modifier),
@@ -99,7 +109,12 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean)
                 Box(contentAlignment = Alignment.Center) { Icon(PlezyIcons.CloudOff, contentDescription = null, Modifier.size(14.dp), tint = PlezyColors.TextMuted) }
             }
         }
-        val entries = state.profiles.map { profile ->
+        val entries = if (televisionMenu) listOf(
+            ItemMenuEntry(T.screens.switchProfile, probe = "switchProfile") { app.navigator.navigate(Route.ProfilePicker(required = false)) },
+            ItemMenuEntry(T.watchTogether.title, probe = "watchTogether") { app.navigator.navigate(Route.WatchTogether) },
+            ItemMenuEntry(T.common.settings, probe = "settings") { app.userMenu.act(UserMenuAction.SETTINGS) },
+            ItemMenuEntry(T.common.logout, probe = "logout", destructive = true) { app.userMenu.act(UserMenuAction.LOGOUT) },
+        ) else state.profiles.map { profile ->
             ItemMenuEntry(profile.name, probe = "profile.${profile.id}", contentLabel = true, icon = if (profile.locked) PlezyIcons.Lock else null) {
                 app.userMenu.switchTo(profile.id)
             }
@@ -114,7 +129,7 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean)
             Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
         } else null
         CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = T.screens.switchProfile)
+            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = if (televisionMenu) active?.name else T.screens.switchProfile)
         }
     }
     UserMenuNotices(app)

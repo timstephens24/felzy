@@ -183,7 +183,7 @@ internal fun SettingsContainer(
         val shape = RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = 28.dp, top = 16.dp, end = 16.dp, bottom = 16.dp).width(panelWidth).fillMaxHeight().clip(shape)
-                .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .background(Color.Black.copy(alpha = 0.92f)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
                 CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }

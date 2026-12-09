@@ -212,6 +212,7 @@ fun NavigationScaffold(
     tvActions: List<RailExtra> = emptyList(),
     tvLibraries: List<RailExtra> = emptyList(),
     tvSelectedLibrary: String? = null,
+    tvBrand: @Composable (expanded: Boolean) -> Unit = {},
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -245,9 +246,10 @@ fun NavigationScaffold(
     val nav = remember { SideFocus() }
     val entry = nav.entry
     val tv = side != null && kind == NavigationKind.TV_SIDE
+    val television = LocalWindowLayout.current.formFactor == FormFactor.TV
     var tvExpanded by remember { mutableStateOf(false) }
     val slide = animateDpAsState(
-        if (tv && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
+        if (tv && !television && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
         tween(effectMillis(180)), label = "homeSidebarSlide",
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -320,7 +322,11 @@ fun NavigationScaffold(
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
-                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
+                    NavigationKind.TV_SIDE -> if (television) {
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand)
+                    } else {
+                        TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
+                    }
                     NavigationKind.BAR -> Unit
                 }
             }
@@ -930,6 +936,88 @@ private fun TvSideNavigation(
         // The screen under the open column dims towards it, eased so the dim shows no edge.
         AnimatedVisibility(open, enter = fadeIn(tween(effectMillis(180))), exit = fadeOut(tween(effectMillis(180)))) {
             Box(Modifier.width(32.dp).fillMaxHeight().background(Brush.horizontalGradient(*fadeStops(background, 0f, 1f, from = 1f))))
+        }
+    }
+}
+
+@Composable
+private fun TelevisionSidebar(
+    destinations: List<TopLevelDestination>,
+    selected: TopLevelDestination?,
+    onSelect: (TopLevelDestination) -> Unit,
+    profile: (@Composable (expanded: Boolean) -> Unit)?,
+    nav: SideFocus,
+    actions: List<RailExtra>,
+    libraries: List<RailExtra>,
+    selectedLibrary: String?,
+    brand: @Composable (expanded: Boolean) -> Unit,
+) {
+    val open = nav.focused && nav.expansionAllowed
+    val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
+    val opacity = animateFloatAsState(if (open) 0.93f else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
+    val background = PlezyColors.Background
+    val primary = listOf(TopLevelDestination.EXPLORE, TopLevelDestination.SEARCH, TopLevelDestination.HOME)
+        .filter { it in destinations }
+    val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
+
+    SystemBackHandler(enabled = open) {
+        nav.showContent {}
+    }
+    Column(
+        Modifier
+            .zIndex(1f)
+            .layout { measurable, constraints ->
+                val px = constraints.constrainWidth(width.value.roundToPx())
+                val placeable = measurable.measure(constraints.copy(minWidth = px, maxWidth = px))
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .fillMaxHeight()
+            .drawBehind { drawRect(background, alpha = opacity.value) }
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .onFocusChanged { nav.focused = it.hasFocus }
+            .focusEntry(nav.entry.takeIf { entered != null })
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
+                false
+            }
+            .backToScreen(nav),
+    ) {
+        Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
+            brand(open)
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            profile?.invoke(open)
+            for (destination in primary) {
+                TvItem(
+                    destination.label,
+                    "nav.${destination.probeName}",
+                    { tint -> Icon(destination.icon(null), null, tint = tint) },
+                    selected == destination,
+                    open,
+                    nav.itemModifier(destination, entered ?: destination),
+                ) { nav.showContent { onSelect(destination) } }
+            }
+            if (open) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = PlezyColors.Hairline)
+                if (TopLevelDestination.LIBRARIES in destinations) {
+                    TvItem(
+                        T.navigation.libraries, "nav.libraries",
+                        { tint -> Icon(PlezyIcons.Tv, null, tint = tint) },
+                        selected == TopLevelDestination.LIBRARIES && selectedLibrary == null,
+                        open = true,
+                        modifier = Modifier,
+                    ) { nav.showContent { onSelect(TopLevelDestination.LIBRARIES) } }
+                    for (library in libraries) key(library.probe) {
+                        TvItem(
+                            library.label, library.probe, library.icon,
+                            selected = library.probe == selectedLibrary, open = true,
+                            modifier = Modifier.padding(start = 12.dp), subtitle = library.subtitle,
+                        ) { nav.showContent(library.onClick) }
+                    }
+                }
+                TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+            }
         }
     }
 }
