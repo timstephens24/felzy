@@ -684,6 +684,15 @@ class AppSession(
         )
     }, LibrariesScreenStore::close)
 
+    fun setLibraryHidden(globalKey: String, hide: Boolean) {
+        val store = libraries()
+        if (store != null) {
+            store.setHidden(globalKey, hide)
+        } else {
+            scope.launch { servers.hiddenLibraries.setLibraryHidden(globalKey, hide) }
+        }
+    }
+
     /**
      * The user picked the library [globalKey] (a sidebar's library row, Home's library shortcut): it is selected and
      * Libraries shows, its stack as it was left only while that stands for this library ([ShellStore.selectLibrary]).

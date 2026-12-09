@@ -428,13 +428,13 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
-            tvLibraryOptions = if (tv && librariesStore != null && hiddenLibraries.isInitialized) {
+            tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
                     ItemMenuEntry(
                         library.title, probe = library.globalKey, selected = shown, contentLabel = true,
                         detail = library.serverName, keepsOpen = true,
-                    ) { librariesStore.setHidden(library.globalKey, hide = shown) }
+                    ) { app.setLibraryHidden(library.globalKey, hide = shown) }
                 }
             } else emptyList(),
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
