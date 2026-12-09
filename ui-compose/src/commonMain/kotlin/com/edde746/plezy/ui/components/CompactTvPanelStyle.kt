@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.MaterialTheme
@@ -60,4 +61,24 @@ internal fun Modifier.compactTvPanel(bounds: Rect? = null, wrapContent: Boolean 
             .then(if (wrapContent) Modifier.heightIn(max = height) else Modifier.height(height))
     } else padding(16.dp).width(400.dp).fillMaxHeight()
     return placed.clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+}
+
+/** The content-sized flyouts beside the TV navigation. */
+@Composable
+internal fun TvSidebarMenu(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    entries: List<ItemMenuEntry>,
+    probe: String,
+    title: String?,
+) {
+    val window = LocalWindowInfo.current.containerSize
+    val bounds = with(LocalDensity.current) {
+        val left = 68.dp.toPx()
+        val top = 16.dp.toPx()
+        Rect(left, top, minOf(left + 260.dp.toPx(), window.width - top), window.height - top)
+    }
+    CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
+        ItemMenu(open, onDismiss, entries, probe, title, wrapTvPanel = true)
+    }
 }

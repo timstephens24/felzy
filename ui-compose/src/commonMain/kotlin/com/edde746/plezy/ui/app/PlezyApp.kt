@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import com.edde746.plezy.ui.icons.PlezyIcons
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.navigation.RailExtra
 import com.edde746.plezy.ui.home.ServerTasksPanel
 import com.edde746.plezy.presentation.home.libraryShortcuts
@@ -427,6 +428,15 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
+            tvLibraryOptions = if (tv && librariesStore != null && hiddenLibraries.isInitialized) {
+                libraryShortcuts(serverLibraries, emptySet()).map { library ->
+                    val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
+                    ItemMenuEntry(
+                        library.title, probe = library.globalKey, selected = shown, contentLabel = true,
+                        detail = library.serverName, keepsOpen = true,
+                    ) { librariesStore.setHidden(library.globalKey, hide = shown) }
+                }
+            } else emptyList(),
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
             bottomAccessory = {
                 Column {

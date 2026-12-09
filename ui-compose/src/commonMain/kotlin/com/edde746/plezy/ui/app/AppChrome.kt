@@ -2,6 +2,8 @@ package com.edde746.plezy.ui.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +18,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
+import com.edde746.plezy.ui.components.TvSidebarMenu
+import com.edde746.plezy.ui.navigation.TvSidebarIconSize
+import com.edde746.plezy.ui.navigation.TvSidebarRowHeight
 import com.edde746.plezy.ui.onboarding.ProfileSwitchLoading
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -66,6 +71,9 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
     var open by remember { mutableStateOf(false) }
     var openedFromFocus by remember { mutableStateOf(false) }
     val active = state.active
+    val avatarSize = if (televisionMenu) TvSidebarIconSize else AvatarSize
+    val avatarStart = if (televisionMenu) (48.dp - avatarSize) / 2 else AvatarInset
+    val avatarTop = if (televisionMenu) (TvSidebarRowHeight - avatarSize) / 2 else AvatarInset
     Box {
         PlezySurface(
             onClick = { open = true },
@@ -82,14 +90,17 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
             }.semantics { contentDescription = T.screens.switchProfile },
         ) {
             Row(
-                Modifier.padding(AvatarInset).then(if (expanded) Modifier.padding(end = 12.dp) else Modifier),
+                (if (televisionMenu) Modifier.height(TvSidebarRowHeight) else Modifier.padding(AvatarInset))
+                    .then(if (expanded) Modifier.padding(end = 12.dp) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (active != null) {
-                    ProfileAvatar(active.name, active.avatarUrl, AvatarSize, locked = false)
-                } else {
-                    Icon(PlezyIcons.Person, contentDescription = null, Modifier.size(AvatarSize))
+                Box(if (televisionMenu) Modifier.width(48.dp) else Modifier, contentAlignment = Alignment.Center) {
+                    if (active != null) {
+                        ProfileAvatar(active.name, active.avatarUrl, avatarSize, locked = false)
+                    } else {
+                        Icon(PlezyIcons.Person, contentDescription = null, Modifier.size(avatarSize))
+                    }
                 }
                 if (expanded && active != null) {
                     Text(active.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -100,7 +111,7 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
             // Over the avatar's lower trailing corner, outside the button's circle (which would cut it).
             Surface(
                 Modifier
-                    .padding(start = AvatarInset + AvatarSize - MarkSize + MarkOverhang, top = AvatarInset + AvatarSize - MarkSize + MarkOverhang)
+                    .padding(start = avatarStart + avatarSize - MarkSize + MarkOverhang, top = avatarTop + avatarSize - MarkSize + MarkOverhang)
                     .size(MarkSize)
                     .layoutProbe("nav.offline"),
                 shape = CircleShape,
@@ -121,15 +132,19 @@ internal fun ProfileButton(app: AppSession, offline: Boolean, expanded: Boolean,
         } + state.actions.map { action ->
             ItemMenuEntry(action.label, probe = action.name.lowercase(), destructive = action == UserMenuAction.LOGOUT) { app.userMenu.act(action) }
         }
-        val density = LocalDensity.current
-        val window = LocalWindowInfo.current.containerSize
-        val bounds = if (LocalAppearance.current.tv) with(density) {
-            val left = 68.dp.toPx()
-            val top = 16.dp.toPx()
-            Rect(left, top, minOf(left + (if (televisionMenu) 260.dp else 400.dp).toPx(), window.width - top), window.height - top)
-        } else null
-        CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-            ItemMenu(open, onDismiss = { open = false }, entries = entries, probe = "nav.profile.menu", title = if (televisionMenu) active?.name else T.screens.switchProfile, wrapTvPanel = televisionMenu)
+        if (televisionMenu) {
+            TvSidebarMenu(open, { open = false }, entries, "nav.profile.menu", active?.name)
+        } else {
+            val density = LocalDensity.current
+            val window = LocalWindowInfo.current.containerSize
+            val bounds = if (LocalAppearance.current.tv) with(density) {
+                val left = 68.dp.toPx()
+                val top = 16.dp.toPx()
+                Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
+            } else null
+            CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
+                ItemMenu(open, { open = false }, entries, "nav.profile.menu", T.screens.switchProfile)
+            }
         }
     }
     UserMenuNotices(app)

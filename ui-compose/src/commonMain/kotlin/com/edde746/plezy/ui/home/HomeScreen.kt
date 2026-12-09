@@ -436,7 +436,7 @@ private class FirstKey(var key: Any?, var card: String?)
  * the shown card's first picture.
  */
 @Composable
-internal fun Backdrop(card: () -> MediaCardUi?) {
+internal fun Backdrop(behindPanel: Boolean = false, card: () -> MediaCardUi?) {
     var shown by remember { mutableStateOf<MediaCardUi?>(null) }
     LaunchedEffect(Unit) {
         snapshotFlow(card).collectLatest {
@@ -455,7 +455,7 @@ internal fun Backdrop(card: () -> MediaCardUi?) {
         Modifier
             .extendStart(navigationInset)
             .fillMaxWidth()
-            .fillMaxHeight(0.7f)
+            .fillMaxHeight(if (behindPanel) 1f else 0.7f)
             .onSizeChanged { area = it }
             .layoutProbe("home.backdrop", reportsFocus = false)
             .testTag("home.backdrop")
@@ -463,11 +463,11 @@ internal fun Backdrop(card: () -> MediaCardUi?) {
     ) {
         if (area != IntSize.Zero) {
             CyclingBackdrop(shown?.id, art, Modifier.fillMaxSize(), fill = Color.Transparent) { artwork, layer, onResult ->
-                val request = remember(artwork, area, background, rtl) {
+                val request = remember(artwork, area, background, rtl, behindPanel) {
                     ImageRequest.Builder(context)
                         .data(SizedArtwork(artwork, display, density))
                         .size(area.width / BACKDROP_SCALE, area.height / BACKDROP_SCALE)
-                        .transformations(BackdropArtwork(background, rtl))
+                        .transformations(BackdropArtwork(background, rtl, behindPanel))
                         .build()
                 }
                 AsyncImage(
@@ -494,8 +494,8 @@ private fun backdropArt(card: MediaCardUi): List<Artwork> =
  * to fill it from its top end (left in [rtl]), fading into [background] towards the bottom (from 30 % of the height)
  * and towards the start (across [BACKDROP_FADE] of the width).
  */
-private class BackdropArtwork(private val background: Color, private val rtl: Boolean) : Transformation() {
-    override val cacheKey = "backdrop(${background.toArgb()},$rtl)"
+private class BackdropArtwork(private val background: Color, private val rtl: Boolean, private val behindPanel: Boolean) : Transformation() {
+    override val cacheKey = "backdrop(${background.toArgb()},$rtl,$behindPanel)"
 
     override suspend fun transform(input: Bitmap, size: ImageSize): Bitmap {
         val width = size.width.pxOrElse { input.width }
@@ -514,6 +514,7 @@ private class BackdropArtwork(private val background: Color, private val rtl: Bo
                 topLeft = Offset(0f, fadeTop),
                 size = Size(area.width, area.height - fadeTop),
             )
+            if (behindPanel) return@draw
             val fade = area.width * BACKDROP_FADE
             val across = fadeStops(background, 0f, 1f, from = 1f)
             if (rtl) {

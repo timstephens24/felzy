@@ -9,10 +9,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -22,6 +24,7 @@ import androidx.navigationevent.DirectNavigationEventInput
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.PlezyButton
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -52,7 +55,7 @@ class TvLibrarySidebarTest {
         val before = onNodeWithText("Resume film").getBoundsInRoot().left
         onNodeWithContentDescription(T.navigation.libraries).assertDoesNotExist()
         onNodeWithText("Resume film").performKeyInput { pressKey(Key.DirectionLeft) }
-        onNodeWithText(T.navigation.libraries).assertIsDisplayed()
+        onNodeWithText(T.navigation.libraries).assertIsDisplayed().assertHasNoClickAction()
         onNodeWithText("Movies").assertIsDisplayed()
         onNodeWithText("Shows").assertIsDisplayed()
         assertEquals(TopLevelDestination.HOME, selected)
@@ -70,5 +73,33 @@ class TvLibrarySidebarTest {
         onNodeWithText("Resume film").assertIsFocused()
         waitForIdle()
         assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)
+    }
+
+    @Test
+    fun dpadScrollsLongLibraryListWithoutMovingTheSidebarHeaderOrFooter() = runComposeUiTest {
+        val libraryCount = 30
+        setContent {
+            TvFrame(DirectNavigationEventInput()) {
+                NavigationScaffold(
+                    TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
+                    tvLibraries = (1..libraryCount).map { index ->
+                        RailExtra("Library $index", "test.library.$index", {}, {})
+                    },
+                    tvLibraryOptions = listOf(ItemMenuEntry("Library 1")),
+                ) {
+                    Box(Modifier.fillMaxSize()) { PlezyButton("Resume film", {}) }
+                }
+            }
+        }
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        val header = onNodeWithText(T.navigation.libraries).getBoundsInRoot()
+        val footer = onNodeWithText(T.libraries.manageLibraries).getBoundsInRoot()
+        repeat(libraryCount) { onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
+        onNodeWithText("Library $libraryCount").assertIsFocused().assertIsDisplayed()
+        assertEquals(header, onNodeWithText(T.navigation.libraries).getBoundsInRoot())
+        assertEquals(footer, onNodeWithText(T.libraries.manageLibraries).getBoundsInRoot())
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText(T.libraries.manageLibraries).assertIsFocused()
     }
 }

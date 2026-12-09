@@ -161,7 +161,7 @@ internal fun SettingsContainer(app: AppSession, modifier: Modifier = Modifier, c
         val home = remember { app.home(Route.Home) }
         val homeState = home?.state?.collectAsState()?.value
         val card by rememberUpdatedState(homeState?.rows?.firstOrNull()?.items?.firstOrNull())
-        Backdrop { card }
+        Backdrop(behindPanel = true) { card }
     }, content = content)
 }
 

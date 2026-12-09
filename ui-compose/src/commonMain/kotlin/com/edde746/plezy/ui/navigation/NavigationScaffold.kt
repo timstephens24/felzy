@@ -64,7 +64,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.edde746.plezy.ui.components.TvOverlayOpacity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -118,7 +117,10 @@ import com.edde746.plezy.presentation.probeName
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.adaptive.LocalWindowSize
 import com.edde746.plezy.ui.adaptive.NavigationKind
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.LocalOverlayOpeners
+import com.edde746.plezy.ui.components.TvOverlayOpacity
+import com.edde746.plezy.ui.components.TvSidebarMenu
 import com.edde746.plezy.ui.components.PlezySheet
 import com.edde746.plezy.ui.components.SheetOption
 import com.edde746.plezy.ui.components.PlezySurface
@@ -141,6 +143,8 @@ import com.edde746.plezy.ui.theme.PlezyColors
 private val RailWidth = 80.dp
 
 /** The width of the TV column while it is collapsed (icons only); the screens begin right after it. */
+internal val TvSidebarIconSize = 16.dp
+internal val TvSidebarRowHeight = 34.dp
 private val TvCollapsedWidth = 72.dp
 
 /** Between the collapsed TV column and the screen's content: room for a focused card's growth. */
@@ -214,6 +218,7 @@ fun NavigationScaffold(
     tvLibraries: List<RailExtra> = emptyList(),
     tvSelectedLibrary: String? = null,
     tvBrand: @Composable (expanded: Boolean) -> Unit = {},
+    tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -324,7 +329,7 @@ fun NavigationScaffold(
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
-                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand)
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions)
                     } else {
                         TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     }
@@ -952,8 +957,10 @@ private fun TelevisionSidebar(
     libraries: List<RailExtra>,
     selectedLibrary: String?,
     brand: @Composable (expanded: Boolean) -> Unit,
+    libraryOptions: List<ItemMenuEntry>,
 ) {
-    val open = nav.focused && nav.expansionAllowed
+    var managingLibraries by remember { mutableStateOf(false) }
+    val open = managingLibraries || nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
     val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
@@ -961,7 +968,7 @@ private fun TelevisionSidebar(
         .filter { it in destinations }
     val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
 
-    SystemBackHandler(enabled = open) {
+    SystemBackHandler(enabled = open && !managingLibraries) {
         nav.showContent {}
     }
     Column(
@@ -987,9 +994,9 @@ private fun TelevisionSidebar(
             brand(open)
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val primaryHeight = (if (profile != null) 48.dp else 0.dp) + 34.dp * primary.size
-            val primaryTop = ((maxHeight - primaryHeight) / 2 - 30.dp).coerceAtLeast(4.dp)
-            Column(Modifier.fillMaxWidth().padding(top = primaryTop).verticalScroll(rememberScrollState())) {
+            val primaryHeight = TvSidebarRowHeight * (primary.size + if (profile == null) 0 else 1)
+            val primaryTop = if (open) 4.dp else ((maxHeight - primaryHeight - 28.dp) / 2).coerceAtLeast(4.dp)
+            Column(Modifier.fillMaxSize().padding(top = primaryTop)) {
                 profile?.invoke(open)
                 for (destination in primary) {
                     TvItem(
@@ -1003,28 +1010,45 @@ private fun TelevisionSidebar(
                     ) { nav.showContent { onSelect(destination) } }
                 }
                 if (open) {
-                    HorizontalDivider(Modifier.padding(vertical = 3.dp), color = PlezyColors.Hairline)
                     if (TopLevelDestination.LIBRARIES in destinations) {
-                        TvItem(
-                            T.navigation.libraries, "nav.libraries",
-                            { tint -> Icon(PlezyIcons.Tv, null, tint = tint) },
-                            selected == TopLevelDestination.LIBRARIES && selectedLibrary == null,
-                            open = true,
-                            modifier = Modifier,
-                        ) { nav.showContent { onSelect(TopLevelDestination.LIBRARIES) } }
-                        for (library in libraries) key(library.probe) {
-                            TvItem(
-                                library.label, library.probe, library.icon,
-                                selected = library.probe == selectedLibrary, open = true,
-                                modifier = Modifier.padding(start = 12.dp), subtitle = library.subtitle,
-                            ) { nav.showContent(library.onClick) }
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(T.navigation.libraries, style = MaterialTheme.typography.labelSmall, color = PlezyColors.TextMuted)
+                            HorizontalDivider(Modifier.weight(1f), color = PlezyColors.Hairline)
                         }
                     }
-                    TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                        if (TopLevelDestination.LIBRARIES in destinations) {
+                            for (library in libraries) key(library.probe) {
+                                TvItem(
+                                    library.label, library.probe, library.icon,
+                                    selected = library.probe == selectedLibrary, open = true,
+                                    modifier = Modifier, subtitle = library.subtitle,
+                                ) { nav.showContent(library.onClick) }
+                            }
+                        }
+                        TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+                    }
+                    if (libraryOptions.isNotEmpty()) {
+                        CompositionLocalProvider(LocalOverlayOpeners provides true) {
+                            TvItem(
+                                T.libraries.manageLibraries, "nav.manageLibraries",
+                                { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
+                                selected = false, open = true, modifier = Modifier,
+                            ) { managingLibraries = true }
+                        }
+                    }
                 }
             }
         }
     }
+    TvSidebarMenu(
+        managingLibraries, { managingLibraries = false }, libraryOptions,
+        "nav.manageLibraries.menu", T.libraries.manageLibraries,
+    )
 }
 
 /** The screen's place as a focus group whose last focused element [backToScreen] returns to. */
@@ -1090,8 +1114,8 @@ private fun TvItem(
 ) {
     var focused by remember { mutableStateOf(false) }
     val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
-    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else 34.dp
-    val iconSize = if (handheld) 22.dp else 16.dp
+    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else TvSidebarRowHeight
+    val iconSize = if (handheld) 22.dp else TvSidebarIconSize
     PlezySurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(rowHeight)
