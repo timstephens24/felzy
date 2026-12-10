@@ -551,6 +551,9 @@ internal fun MenuSectionTitle(text: String) {
  * has focus (Esc, an entry picked), it gives focus back to the control that had it as it opened ([OverlayHost.closed]),
  * as a sheet does.
  */
+@Composable
+internal fun handheldChromeColor() = PlezyColors.SurfaceHighest.copy(alpha = 0.94f)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlezyDropdownMenu(
@@ -580,7 +583,7 @@ fun PlezyDropdownMenu(
         TvDropdownStyle {
         val color = when {
             LocalAppearance.current.tv -> Color.Black
-            translucent -> PlezyColors.Background.copy(alpha = TvOverlayOpacity)
+            translucent -> handheldChromeColor()
             else -> PlezyColors.SurfaceHighest
         }
         Surface(shape = MaterialTheme.shapes.medium, color = color, shadowElevation = MenuDefaults.ShadowElevation) {

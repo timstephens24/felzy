@@ -35,6 +35,7 @@ import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.PlezyDropdownMenu
 import com.edde746.plezy.ui.components.PlezyMenuItem
 import com.edde746.plezy.ui.components.PlezySurface
+import com.edde746.plezy.ui.components.handheldChromeColor
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.libraries.libraryIcon
 import com.edde746.plezy.ui.probe.layoutProbe
@@ -58,7 +59,7 @@ internal fun HandheldNavigation(
     val explore = TopLevelDestination.EXPLORE in destinations
     val hasLibraries = TopLevelDestination.LIBRARIES in destinations
     val count = listOf(home, hasLibraries, onLiveTv != null, explore).count { it }
-    val background = PlezyColors.SurfaceHighest.copy(alpha = 0.94f)
+    val background = handheldChromeColor()
     val foreground = PlezyColors.Text
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
         val available = (maxWidth - if (search) 62.dp else 0.dp).coerceAtLeast(0.dp)

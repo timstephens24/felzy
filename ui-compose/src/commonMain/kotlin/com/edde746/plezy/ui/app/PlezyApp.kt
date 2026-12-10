@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import com.edde746.plezy.ui.icons.PlezyIcons
@@ -362,18 +365,21 @@ private fun ChromeContent(app: AppSession) {
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
     val handheld = appearance.android && LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
     var editingHome by remember { mutableStateOf(false) }
-    val tvSettingsOpen = tv && TvSettingsRoute in layout.screens
+    val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
     var tvProfileRestored by remember { mutableStateOf(false) }
     val profileFocus = remember { FocusRequester() }
+    val homeSidebarFocus = remember { FocusRequester() }
+    val handheldSettingsOpen = handheld && SettingsHubRoute in layout.screens
+    val handheldSettingsStrategy = remember(navigator) { HandheldSettingsSceneStrategy(navigator) }
     val settingsFocus = remember { FocusHolder() }
     if (tv) {
         DisposableEffect(navigator) {
             val stop = navigator.onBeforeRouteChange { from, to ->
-                if (TvSettingsRoute in from && TvSettingsRoute in to) {
+                if (SettingsHubRoute in from && SettingsHubRoute in to) {
                     settingsFocus.take()
-                } else if (from.last() == TvSettingsRoute && from.dropLast(1) == to) {
-                    tvProfileRestored = profileFocus.requestFocus()
+                } else if (from.last() == SettingsHubRoute && from.dropLast(1) == to) {
+                    tvProfileRestored = homeSidebarFocus.requestFocus()
                 } else {
                     tvProfileRestored = false
                 }
@@ -450,7 +456,7 @@ private fun ChromeContent(app: AppSession) {
             selected = highlighted,
             onSelect = app.shell::select,
             // Phones keep the bar to top-level screens; wider windows keep the rail beside every screen.
-            showNavigation = screen != Route.Player && screen != Route.NowPlaying && TopLevelDestination.of(backStack.first()) != null &&
+            showNavigation = !handheldSettingsOpen && screen != Route.Player && screen != Route.NowPlaying && TopLevelDestination.of(backStack.first()) != null &&
                 (if (handheld) TopLevelDestination.of(screen) != null || screen == Route.LiveTv
                 else !compact || TopLevelDestination.of(screen) != null),
             libraryKind = libraryKind,
@@ -464,6 +470,7 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
+            tvHomeFocus = homeSidebarFocus,
             tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored || tv && editingHome,
             onTvSidebarFocusChanged = { focused -> if (!focused) tvProfileRestored = false },
             onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
@@ -487,7 +494,10 @@ private fun ChromeContent(app: AppSession) {
             footer = { expanded ->
                 ProfileButton(
                     app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
-                    tvFocus = profileFocus, onTvMenuEntered = { tvProfileEntered = it }, onEditHome = { editingHome = true },
+                    tvFocus = profileFocus, onTvMenuEntered = { entered ->
+                        if (!entered && tvProfileEntered && !tvSettingsOpen) tvProfileRestored = true
+                        tvProfileEntered = entered
+                    }, onEditHome = { editingHome = true },
                 )
             },
             handheldBar = if (handheld) {
@@ -507,7 +517,7 @@ private fun ChromeContent(app: AppSession) {
             val offlineLine = lined && shell.offline
             val authLine = banner?.takeIf { lined && !shell.offline }
             Column(Modifier.fillMaxSize()) {
-                if (handheld && screen == Route.Home) {
+                if (handheld && (screen == Route.Home || handheldSettingsOpen)) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -531,11 +541,16 @@ private fun ChromeContent(app: AppSession) {
                 // screen opened from Settings' list beside it in place of the one there ([swapsSettingsPane]).
                 val besideList = listBeside(maxWidth, tv)
                 val atOnce: AnimatedContentTransitionScope<Scene<Route>>.() -> Boolean = {
-                    still || besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
+                    still || tv && (SettingsHubRoute in initialState.routes() || SettingsHubRoute in targetState.routes()) ||
+                        besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
                 }
                 NavDisplay(
                     backStack = layout.screens,
-                    sceneStrategies = if (tv) listOf(TvSettingsSceneStrategy) else emptyList(),
+                    sceneStrategies = when {
+                        tv -> listOf(TvSettingsSceneStrategy)
+                        handheld -> listOf(handheldSettingsStrategy)
+                        else -> emptyList()
+                    },
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -659,11 +674,11 @@ private fun ExitPrompt(shown: Boolean, modifier: Modifier) {
     }
 }
 
-private val TvSettingsRoute = Route.SettingsPage(SettingsPageId.HUB)
+private val SettingsHubRoute = Route.SettingsPage(SettingsPageId.HUB)
 
 private object TvSettingsSceneStrategy : SceneStrategy<Route> {
     override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
-        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == TvSettingsRoute }
+        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == SettingsHubRoute }
         if (hub < 1) return null
         return TvSettingsScene(entries.last(), entries.take(hub), entries.dropLast(1), onBack)
     }
@@ -681,6 +696,39 @@ private data class TvSettingsScene(
     override val content: @Composable () -> Unit = {
         SystemBackHandler(onBack = onBack)
         CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
+    }
+}
+
+private class HandheldSettingsSceneStrategy(private val navigator: PlezyNavigator) : SceneStrategy<Route> {
+    override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
+        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == SettingsHubRoute }
+        if (hub < 1) return null
+        return HandheldSettingsScene(entries[hub], entries.last(), entries.take(hub), entries.dropLast(1)) {
+            val stack = navigator.backStack.value
+            val settings = stack.indexOfLast { it == SettingsHubRoute }
+            if (settings > 0) navigator.replaceStack(stack.take(settings))
+        }
+    }
+}
+
+private data class HandheldSettingsScene(
+    val hub: NavEntry<Route>,
+    val panel: NavEntry<Route>,
+    override val overlaidEntries: List<NavEntry<Route>>,
+    override val previousEntries: List<NavEntry<Route>>,
+    val dismiss: () -> Unit,
+) : OverlayScene<Route> {
+    override val key = hub.contentKey
+    override val entries = listOf(panel)
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    override val content: @Composable () -> Unit = {
+        ModalBottomSheet(
+            onDismissRequest = dismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Box(Modifier.fillMaxSize()) { panel.Content() }
+        }
     }
 }
 

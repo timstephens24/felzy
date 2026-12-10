@@ -1,6 +1,8 @@
 package com.edde746.plezy.ui.home
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -57,8 +59,12 @@ internal fun HomeSectionsEditor(app: AppSession, open: Boolean, onDismiss: () ->
         PlezySheet(
             onDismiss = onDismiss, title = T.discover.editHomeSections, visible = open,
             probe = "home.editSections", initialFocus = first, dismissFocus = returnFocus,
+            wrapTvPanel = tv, dismissTowardSidebar = tv,
         ) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (tv) 4.dp else 0.dp),
+            ) {
                 rows.forEachIndexed { index, row ->
                     androidx.compose.runtime.key(row.id) {
                         val shown = row.id !in state.sections.hidden
@@ -77,7 +83,7 @@ internal fun HomeSectionsEditor(app: AppSession, open: Boolean, onDismiss: () ->
                             ),
                             title = row.title, moreLabel = T.libraries.moreActionsNamed(row.title),
                             probe = "home.editSection.${row.id}", index = index,
-                            shape = groupShape(index, rows.size), onClick = toggle,
+                            shape = if (tv) CircleShape else groupShape(index, rows.size), onClick = toggle,
                             surfaceModifier = Modifier.layoutProbe("home.editSection.${row.id}")
                                 .then(if (index == 0) Modifier.focusRequester(first) else Modifier),
                             trailing = {
