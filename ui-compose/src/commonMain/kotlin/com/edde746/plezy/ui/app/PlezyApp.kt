@@ -11,6 +11,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import com.edde746.plezy.ui.cast.CastButton
+import com.edde746.plezy.ui.home.HomeSectionsEditor
+import com.edde746.plezy.ui.navigation.HandheldNavigation
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -355,6 +360,8 @@ private fun ChromeContent(app: AppSession) {
     // focus moves.
     val focusScreen by rememberUpdatedState(screen.takeIf { layout.sheet == null && layout.overPlayer == null })
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val handheld = appearance.android && LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    var editingHome by remember { mutableStateOf(false) }
     val tvSettingsOpen = tv && TvSettingsRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
     var tvProfileRestored by remember { mutableStateOf(false) }
@@ -444,7 +451,8 @@ private fun ChromeContent(app: AppSession) {
             onSelect = app.shell::select,
             // Phones keep the bar to top-level screens; wider windows keep the rail beside every screen.
             showNavigation = screen != Route.Player && screen != Route.NowPlaying && TopLevelDestination.of(backStack.first()) != null &&
-                (!compact || TopLevelDestination.of(screen) != null),
+                (if (handheld) TopLevelDestination.of(screen) != null || screen == Route.LiveTv
+                else !compact || TopLevelDestination.of(screen) != null),
             libraryKind = libraryKind,
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
@@ -456,9 +464,9 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
-            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored,
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored || tv && editingHome,
             onTvSidebarFocusChanged = { focused -> if (!focused) tvProfileRestored = false },
-            onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered) platform::exit else null,
+            onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
@@ -477,8 +485,20 @@ private fun ChromeContent(app: AppSession) {
             },
             atRoot = backStack.size == 1,
             footer = { expanded ->
-                ProfileButton(app, shell.offline, expanded, tv, tvSettingsOpen, profileFocus, onTvMenuEntered = { tvProfileEntered = it })
+                ProfileButton(
+                    app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
+                    tvFocus = profileFocus, onTvMenuEntered = { tvProfileEntered = it }, onEditHome = { editingHome = true },
+                )
             },
+            handheldBar = if (handheld) {
+                {
+                    HandheldNavigation(
+                        shell.destinations, highlighted, sidebarLibraries, serverLibraries.isNotEmpty(), screen == Route.LiveTv,
+                        app.shell::select, app::pickLibrary, (app.shell::openLiveTv).takeIf { shell.liveTv },
+                        onManage = { navigator.navigate(Route.SettingsPage(SettingsPageId.MANAGE_LIBRARIES)) },
+                    )
+                }
+            } else null,
         ) {
             if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
                 ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)
@@ -487,6 +507,19 @@ private fun ChromeContent(app: AppSession) {
             val offlineLine = lined && shell.offline
             val authLine = banner?.takeIf { lined && !shell.offline }
             Column(Modifier.fillMaxSize()) {
+                if (handheld && screen == Route.Home) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        platform.SidebarBrand(false)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CastButton()
+                            ProfileButton(app, shell.offline, expanded = false, handheldMenu = true, onEditHome = { editingHome = true })
+                        }
+                    }
+                }
                 if (offlineLine) OfflineLine(reconnect.reconnecting, app.reconnect::reconnect, Modifier.padding(top = statusBarOverlap))
                 authLine?.let { AuthLine(it, app::signInAgain, Modifier.padding(top = statusBarOverlap)) }
                 // Under a line the screen starts below the status bar.
@@ -550,6 +583,7 @@ private fun ChromeContent(app: AppSession) {
                 }
             }
         }
+        HomeSectionsEditor(app, editingHome, { editingHome = false }, profileFocus.takeIf { tv })
         // The required profile picker a return to the app asked for, over the player: the player stays up, paused, under
         // it, its video surface kept. The player's video reaches under the display cutout and system bars the app keeps
         // clear of (Android), so the picker's background does too; its content stays inside.

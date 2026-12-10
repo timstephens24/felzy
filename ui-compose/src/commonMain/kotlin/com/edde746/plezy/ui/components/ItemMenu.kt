@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -315,6 +316,9 @@ fun ItemMenu(
     wrapTvPanel: Boolean = false,
     preview: Boolean = false,
     dismissFocus: FocusRequester? = null,
+    header: (@Composable RowScope.() -> Unit)? = null,
+    translucent: Boolean = false,
+    dismissTowardSidebar: Boolean = false,
 ) {
     // Destructive entries at the end (Delete from server) sit apart, under a divider.
     val trailing = entries.takeLastWhile { it.destructive }.size
@@ -323,7 +327,7 @@ fun ItemMenu(
     } else {
         listOf(ItemMenuSection(null, entries.dropLast(trailing)), ItemMenuSection(null, entries.takeLast(trailing)))
     }
-    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv, wrapTvPanel, preview, dismissFocus)
+    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv, wrapTvPanel, preview, dismissFocus, header, translucent, dismissTowardSidebar)
 }
 
 /**
@@ -345,6 +349,9 @@ fun SectionedItemMenu(
     wrapTvPanel: Boolean = false,
     preview: Boolean = false,
     dismissFocus: FocusRequester? = null,
+    header: (@Composable RowScope.() -> Unit)? = null,
+    translucent: Boolean = false,
+    dismissTowardSidebar: Boolean = false,
 ) {
     val pages = remember { MenuPages() }
     // Each opening starts at the top level.
@@ -383,6 +390,8 @@ fun SectionedItemMenu(
             wrapTvPanel = wrapTvPanel,
             preview = preview,
             dismissFocus = dismissFocus.takeUnless { picked.closing },
+            header = header.takeIf { page.parent == null },
+            dismissTowardSidebar = dismissTowardSidebar,
         ) {
             // A long menu (a series' download choices) scrolls; focus brings the entry it moves to into view.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -419,8 +428,11 @@ fun SectionedItemMenu(
         if (picked.closing) SideEffect { picked.run() }
         return
     }
-    PlezyDropdownMenu(expanded = expanded && !picked.closing, onDismiss = onDismiss) {
+    PlezyDropdownMenu(expanded = expanded && !picked.closing, onDismiss = onDismiss, translucent = translucent) {
         DisposableEffect(Unit) { onDispose { picked.run() } }
+        if (header != null && page.parent == null) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, content = header)
+        }
         page.parent?.let { parent ->
             PlezyMenuItem(
                 label = parent.label,
@@ -541,7 +553,12 @@ internal fun MenuSectionTitle(text: String) {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun PlezyDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    translucent: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit) {
     val window = LocalWindowSize.current
     val host = LocalOverlayHost.current
     val focus = remember { MenuFocus() }
@@ -561,7 +578,12 @@ fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifi
         popupPositionProvider = rememberInSafeArea(MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAtAnchor), focus.pin),
     ) {
         TvDropdownStyle {
-        Surface(shape = MaterialTheme.shapes.medium, color = if (LocalAppearance.current.tv) Color.Black else PlezyColors.SurfaceHighest, shadowElevation = MenuDefaults.ShadowElevation) {
+        val color = when {
+            LocalAppearance.current.tv -> Color.Black
+            translucent -> PlezyColors.Background.copy(alpha = TvOverlayOpacity)
+            else -> PlezyColors.SurfaceHighest
+        }
+        Surface(shape = MaterialTheme.shapes.medium, color = color, shadowElevation = MenuDefaults.ShadowElevation) {
             val scroll = rememberScrollState()
             Column(
                 modifier

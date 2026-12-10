@@ -89,6 +89,7 @@ import com.edde746.plezy.presentation.browse.HubUi
 import com.edde746.plezy.presentation.browse.LoadState
 import com.edde746.plezy.presentation.browse.MediaCardUi
 import com.edde746.plezy.presentation.home.HomeUiState
+import com.edde746.plezy.presentation.home.HomeStore
 import com.edde746.plezy.presentation.home.LibraryShortcutUi
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
@@ -213,15 +214,14 @@ internal fun HomeContent(
     // The shelf below the screen (half a screen ahead) is composed and measured while the list rests, not in the frames
     // of the scroll that brings it in; the one scrolled off above stays composed for the way back.
     val list = rememberLazyListState(remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.5f) })
-    val showShortcuts = !appearance.tv && layout.navigation != NavigationKind.TV_SIDE
-    val showsBackdrop = layout.formFactor == FormFactor.TV || layout.widthClass == WidthClass.EXPANDED
+    val showShortcuts = !appearance.tv && !appearance.android && layout.navigation != NavigationKind.TV_SIDE
+    val showsBackdrop = layout.formFactor == FormFactor.TV || !appearance.android && layout.widthClass == WidthClass.EXPANDED
     // The focused card's id, not a copy of it: the backdrop shows its latest copy ([backdropCard]).
     var focusedCard by remember { mutableStateOf<String?>(null) }
     // Whether a key has reached Home since it opened (kept while a screen pushed over it shows).
     var keyed by rememberSaveable { mutableStateOf(false) }
-    val continueWatching = state.continueWatching
-    val hubs = state.hubs
-    val shelves = listOfNotNull(continueWatching) + hubs
+    val shelves = state.rows
+    val loadingContinue = state.continueWatching == null && HomeStore.CONTINUE_WATCHING_ID !in state.sections.hidden
     val currentShelves by rememberUpdatedState(shelves)
     val firstCard = shelves.firstOrNull()?.let(::firstKey)
     val loading = state.load == LoadState.LOADING
@@ -243,9 +243,13 @@ internal fun HomeContent(
         val platformScroll = LocalBringIntoViewSpec.current
         val stayInView = remember(platformScroll) { StayInViewSpec(platformScroll) }
         val keys = buildList {
-            if (continueWatching != null || loading) add(CONTINUE_WATCHING)
-            if (showShortcuts) add(SHORTCUTS)
-            hubs.forEach { add(it.id) }
+            if (loading && loadingContinue) add(CONTINUE_WATCHING)
+            shelves.forEachIndexed { index, hub ->
+                if (index == 0 && showShortcuts && !hub.continueWatching) add(SHORTCUTS)
+                add(if (hub.continueWatching) CONTINUE_WATCHING else hub.id)
+                if (index == 0 && showShortcuts && hub.continueWatching) add(SHORTCUTS)
+            }
+            if (shelves.isEmpty() && showShortcuts) add(SHORTCUTS)
         }
         KeepAtTop(list, keys.firstOrNull() ?: STATE, memory, firstCard) { key -> keys.indexOf(key).takeIf { it >= 0 } }
         val cardModifier = @Composable { hub: HubUi, card: MediaCardUi ->
@@ -285,17 +289,24 @@ internal fun HomeContent(
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
-                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing),
+                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing + (if (appearance.android && !appearance.tv) 76.dp else 0.dp)),
                         verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
                     ) {
-                        when {
-                            continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, useBrowseSizing = true) } }
-                        }
-                        if (showShortcuts) item(key = SHORTCUTS, contentType = SHORTCUTS) {
-                            // Down from the row: the first hub's first card, not the card under the chip.
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
-                                shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))
+                        val byKey = shelves.associateBy { if (it.continueWatching) CONTINUE_WATCHING else it.id }
+                        for ((index, key) in keys.withIndex()) {
+                            val hub = byKey[key]
+                            when {
+                                hub != null -> item(key = key, contentType = SHELF) { shelf(hub, index) }
+                                key == CONTINUE_WATCHING -> item(key = key, contentType = LOADING) {
+                                    CompositionLocalProvider(LocalAppearance provides homeAppearance) {
+                                        LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, useBrowseSizing = true)
+                                    }
+                                }
+                                key == SHORTCUTS -> item(key = key, contentType = SHORTCUTS) {
+                                    CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
+                                        shortcuts(memory, shelves.firstOrNull { !it.continueWatching }?.let(::firstKey), navigation.item(index))
+                                    }
+                                }
                             }
                         }
                         when (state.load) {
@@ -306,9 +317,6 @@ internal fun HomeContent(
                                 EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
                             }
                             else -> {
-                                itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
-                                    shelf(hub, keys.size - hubs.size + index)
-                                }
                                 if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf("", useBrowseSizing = true) } }
                             }
                         }

@@ -109,6 +109,7 @@ import com.edde746.plezy.ui.focus.rememberFocusMemory
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.PlezyColors
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -470,7 +471,10 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
     val prepared = preparedPages(app)
     SettingsEvents(app, store.events, toasts, dialogs, store, place, prepare = if (beside) { page -> prepared.prepare(app, page) } else null)
     ResumeOnReturn(app, route, store::resumed)
-    val shown = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
+    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android)
+    val groups = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
+    val support = if (moveSupport) groups.flatMap { it.second }.filterIsInstance<SettingSlotRow>().firstOrNull { it.slot == SettingSlot.SUPPORTER } else null
+    val shown = if (support == null) groups else groups.map { (group, rows) -> group to (rows - support) }.filter { it.second.isNotEmpty() }
     val list = if (selection != null) remember { LazyListState(selection.firstItem, selection.firstItemOffset) } else rememberLazyListState()
     if (selection != null) {
         LaunchedEffect(list) {
@@ -488,7 +492,7 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                 empty.retryLabel?.let { PlezyButton(it, { store.activate(SettingsEmptyState.RETRY_ID) }, Modifier.layoutProbe("settings.retry"), style = ButtonStyle.PRIMARY) }
             }
             else -> SettingsList(state = list) {
-                if (id == SettingsPageId.HUB) {
+                if (id == SettingsPageId.HUB && !moveSupport) {
                     item(key = "profile") {
                         val card: (show: () -> Unit) -> Unit = { show ->
                             place {
@@ -517,6 +521,11 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         group.footer,
                     )
                 }
+                if (support != null) settingsGroup("support", null, listOf(SettingsItem(support.id) { shape ->
+                    SettingRowItem(support, store, shape, memory, onOpen = { dialogs.row = it }) { slot, slotShape, slotModifier ->
+                        SettingSlotContent(slot.slot, app, slotShape, toasts, slotModifier)
+                    }
+                }))
             }
         }
     }

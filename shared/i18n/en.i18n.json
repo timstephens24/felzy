@@ -1136,6 +1136,7 @@
     }
   },
   "discover": {
+    "editHomeSections": "Edit Home Sections",
     "title": "Discover",
     "noContentAvailable": "No content available",
     "addMediaToLibraries": "Add some media to your libraries",

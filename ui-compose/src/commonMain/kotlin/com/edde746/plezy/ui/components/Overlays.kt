@@ -1,6 +1,8 @@
 package com.edde746.plezy.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.rememberTransition
@@ -734,6 +736,7 @@ fun PlezySheet(
     wrapTvPanel: Boolean = false,
     preview: Boolean = false,
     dismissFocus: FocusRequester? = null,
+    dismissTowardSidebar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -754,9 +757,9 @@ fun PlezySheet(
     val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
-                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, content)
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, dismissTowardSidebar, content)
             }
-        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, content)
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, false, content)
     }
     if (preview) {
         TopOverlay(focus = null, onBack = onDismiss) { layer({ false }, InPlacePass) }
@@ -794,6 +797,7 @@ private fun SheetFrame(
     settingsBounds: Rect?,
     wrapTvPanel: Boolean,
     preview: Boolean,
+    dismissTowardSidebar: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tvPanelColor = if (wrapTvPanel) PlezyColors.Background.copy(alpha = TvOverlayOpacity) else Color.Black
@@ -834,6 +838,13 @@ private fun SheetFrame(
             .then(if (probe != null) Modifier.layoutProbe(probe) else Modifier)
             .ignoreHeldSelect()
             .onFocusChanged { focus.held = it.hasFocus }
+            .onPreviewKeyEvent { event ->
+                val towardSidebar = if (direction == LayoutDirection.Ltr) Key.DirectionLeft else Key.DirectionRight
+                if (dismissTowardSidebar && !preview && shown.targetState && event.type == KeyEventType.KeyDown && event.key == towardSidebar) {
+                    back()
+                    true
+                } else false
+            }
             .onKeyEvent { event -> shown.targetState && press.handle(event, back) }
             // The sheet itself, which holds focus while none of its controls can take it; moves from it enter them.
             .focusRequester(focus.sheet)
@@ -848,8 +859,8 @@ private fun SheetFrame(
             transition.AnimatedVisibility(
                 visible = { it },
                 modifier = Modifier.align(if (settingsBounds != null) Alignment.TopStart else Alignment.CenterEnd),
-                enter = if (wrapTvPanel) fadeIn(tween(150)) else slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
-                exit = if (wrapTvPanel) fadeOut(tween(120)) else slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
+                enter = if (wrapTvPanel) EnterTransition.None else slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
+                exit = if (wrapTvPanel) ExitTransition.None else slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
             ) {
                 // On the desktop and a handheld a close button at the header's end (TV remotes have Back), composed
                 // after the content so focus still enters the content first. The panel reaches the display's edges
@@ -866,7 +877,7 @@ private fun SheetFrame(
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
                     ) {
                         val style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
-                        if (settingsBounds != null) ScreenHeader(title.orEmpty(), onBack = onBack)
+                        if (settingsBounds != null && !dismissTowardSidebar) ScreenHeader(title.orEmpty(), onBack = onBack)
                         else SheetHeader(
                             title,
                             contentTitle,

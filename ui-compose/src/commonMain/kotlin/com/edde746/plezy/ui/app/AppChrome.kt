@@ -54,6 +54,7 @@ import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.presentation.home.UserMenuAction
 import com.edde746.plezy.presentation.navigation.AuthErrorBannerUi
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.ConfirmDialog
@@ -82,9 +83,11 @@ internal fun ProfileButton(
     offline: Boolean,
     expanded: Boolean,
     televisionMenu: Boolean = false,
+    handheldMenu: Boolean = false,
     settingsOverlay: Boolean = false,
     tvFocus: FocusRequester? = null,
     onTvMenuEntered: (Boolean) -> Unit = {},
+    onEditHome: () -> Unit = {},
 ) {
     val state by app.userMenu.state.collectAsState()
     var open by remember { mutableStateOf(false) }
@@ -154,25 +157,41 @@ internal fun ProfileButton(
                 Box(contentAlignment = Alignment.Center) { Icon(PlezyIcons.CloudOff, contentDescription = null, Modifier.size(14.dp), tint = PlezyColors.TextMuted) }
             }
         }
-        val entries = if (televisionMenu) listOf(
-            ItemMenuEntry(T.screens.switchProfile, probe = "switchProfile") { app.navigator.navigate(Route.ProfilePicker(required = false)) },
-            ItemMenuEntry(T.watchTogether.title, probe = "watchTogether") { app.navigator.navigate(Route.WatchTogether) },
-            ItemMenuEntry(T.common.settings, probe = "settings") { app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB)) },
-            ItemMenuEntry(T.common.logout, probe = "logout", destructive = true) { app.userMenu.act(UserMenuAction.LOGOUT) },
-        ) else state.profiles.map { profile ->
+        val entries = if (televisionMenu || handheldMenu) buildList {
+            add(ItemMenuEntry(T.discover.editHomeSections, "editHome", icon = PlezyIcons.Edit, onClick = onEditHome))
+            if (app.downloads != null) add(ItemMenuEntry(T.navigation.downloads, "downloads", icon = PlezyIcons.Download) {
+                app.shell.openAtRoot(TopLevelDestination.DOWNLOADS)
+            })
+            add(ItemMenuEntry(T.watchTogether.title, "watchTogether", icon = PlezyIcons.Group) { app.navigator.navigate(Route.WatchTogether) })
+            add(ItemMenuEntry(UserMenuAction.MANAGE_PROFILES.label, "manageProfiles", icon = PlezyIcons.Groups) { app.userMenu.act(UserMenuAction.MANAGE_PROFILES) })
+            add(ItemMenuEntry(T.common.settings, "settings", icon = PlezyIcons.Settings) {
+                if (televisionMenu) app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB))
+                else app.userMenu.act(UserMenuAction.SETTINGS)
+            })
+            add(ItemMenuEntry(T.screens.switchProfile, "switchProfile", icon = PlezyIcons.SwapHoriz) { app.navigator.navigate(Route.ProfilePicker(required = false)) })
+            add(ItemMenuEntry(T.common.logout, "logout", destructive = true, icon = PlezyIcons.Logout) { app.userMenu.act(UserMenuAction.LOGOUT) })
+        } else state.profiles.map { profile ->
             ItemMenuEntry(profile.name, probe = "profile.${profile.id}", contentLabel = true, icon = if (profile.locked) PlezyIcons.Lock else null) {
                 app.userMenu.switchTo(profile.id)
             }
         } + state.actions.map { action ->
             ItemMenuEntry(action.label, probe = action.name.lowercase(), destructive = action == UserMenuAction.LOGOUT) { app.userMenu.act(action) }
         }
+        val header: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = active?.let { profile ->
+            {
+                ProfileAvatar(profile.name, profile.avatarUrl, 42.dp, locked = false)
+                Text(profile.name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+            }
+        }
         if (televisionMenu) {
             val preview = expanded && focused && !state.switching && !open
             TvSidebarMenu(
                 !settingsOverlay && (open || preview),
                 { open = false; onTvMenuEntered(false) },
-                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus,
+                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header,
             )
+        } else if (handheldMenu) {
+            ItemMenu(open, { open = false }, entries, "nav.profile.menu", active?.name, header = header, translucent = true)
         } else {
             val density = LocalDensity.current
             val window = LocalWindowInfo.current.containerSize

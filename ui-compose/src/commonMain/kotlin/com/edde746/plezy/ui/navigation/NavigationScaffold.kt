@@ -223,6 +223,7 @@ fun NavigationScaffold(
     tvKeepExpanded: Boolean = false,
     onTvSidebarFocusChanged: (Boolean) -> Unit = {},
     onTvSidebarBack: (() -> Unit)? = null,
+    handheldBar: (@Composable () -> Unit)? = null,
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -231,7 +232,7 @@ fun NavigationScaffold(
     // The content keeps one call site whatever the layout, so neither hiding the chrome (entering the player) nor a
     // change of layout (a phone turned to landscape, a window resized across a width class) recreates the screens.
     val show = showNavigation && destinations.isNotEmpty()
-    val kind = LocalWindowLayout.current.navigation
+    val kind = if (handheldBar != null) NavigationKind.BAR else LocalWindowLayout.current.navigation
     val screenPadding = LocalPlezyDimens.current.screenPadding
     val start = when {
         !show -> 0.dp
@@ -251,7 +252,7 @@ fun NavigationScaffold(
     // A phone's top-level screen reaches up under the status bar (the window pads the app below the system bars, as
     // far whether they show or not: [appArea]).
     val density = LocalDensity.current
-    val statusBar = if (show && kind == NavigationKind.BAR) with(density) { WindowInsets.appArea.getTop(this).toDp() } else 0.dp
+    val statusBar = if (show && kind == NavigationKind.BAR && handheldBar == null) with(density) { WindowInsets.appArea.getTop(this).toDp() } else 0.dp
     val overlap = remember(statusBar) { if (statusBar > 0.dp) StatusBarOverlap(statusBar) else null }
     val nav = remember { SideFocus() }
     val entry = nav.entry
@@ -326,7 +327,10 @@ fun NavigationScaffold(
             }
             bottomAccessory()
             // The keyboard covers the bar, as it does the screen's foot: the screen keeps the room above the keyboard.
-            if (show && kind == NavigationKind.BAR && LocalKeyboardHeight.current() == 0) BottomBar(destinations, selected, libraryKind, onSelect, barLabels, Modifier)
+            if (show && kind == NavigationKind.BAR && handheldBar == null && LocalKeyboardHeight.current() == 0) BottomBar(destinations, selected, libraryKind, onSelect, barLabels, Modifier)
+        }
+        if (show && handheldBar != null && LocalKeyboardHeight.current() == 0) {
+            Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) { handheldBar() }
         }
         if (side != null) {
             // Focus that sat on the navigation as an overlay opened goes to the screen as it closes.
