@@ -319,6 +319,7 @@ fun ItemMenu(
     header: (@Composable RowScope.() -> Unit)? = null,
     translucent: Boolean = false,
     dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
 ) {
     // Destructive entries at the end (Delete from server) sit apart, under a divider.
     val trailing = entries.takeLastWhile { it.destructive }.size
@@ -327,7 +328,7 @@ fun ItemMenu(
     } else {
         listOf(ItemMenuSection(null, entries.dropLast(trailing)), ItemMenuSection(null, entries.takeLast(trailing)))
     }
-    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv, wrapTvPanel, preview, dismissFocus, header, translucent, dismissTowardSidebar)
+    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv, wrapTvPanel, preview, dismissFocus, header, translucent, dismissTowardSidebar, keepPreviewMounted)
 }
 
 /**
@@ -352,6 +353,7 @@ fun SectionedItemMenu(
     header: (@Composable RowScope.() -> Unit)? = null,
     translucent: Boolean = false,
     dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
 ) {
     val pages = remember { MenuPages() }
     // Each opening starts at the top level.
@@ -392,6 +394,7 @@ fun SectionedItemMenu(
             dismissFocus = dismissFocus.takeUnless { picked.closing },
             header = header.takeIf { page.parent == null },
             dismissTowardSidebar = dismissTowardSidebar,
+            keepPreviewMounted = keepPreviewMounted,
         ) {
             // A long menu (a series' download choices) scrolls; focus brings the entry it moves to into view.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {

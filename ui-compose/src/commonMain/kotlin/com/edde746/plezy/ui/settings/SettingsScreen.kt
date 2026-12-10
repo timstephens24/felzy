@@ -412,7 +412,18 @@ internal fun SettingsPageFrame(
 ) {
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV && !LocalHandheldSettingsRoot.current) {
+            if (hub && LocalHandheldSettingsRoot.current) {
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
+                    Text(
+                        title,
+                        Modifier.align(Alignment.Center).layoutProbe("settings.title", reportsFocus = false),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Row(Modifier.align(Alignment.CenterEnd).padding(end = LocalPlezyDimens.current.screenPadding)) {
+                        actions?.invoke(this)
+                    }
+                }
+            } else if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = statusBarOverlap + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),

@@ -737,6 +737,7 @@ fun PlezySheet(
     preview: Boolean = false,
     dismissFocus: FocusRequester? = null,
     dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -761,7 +762,11 @@ fun PlezySheet(
             }
         } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, false, content)
     }
-    if (preview) {
+    if (keepPreviewMounted) {
+        // The preview and active panel share a composition, including the asynchronously loaded avatar image.
+        val active by rememberUpdatedState(!preview)
+        TopOverlay(focus = null, onBack = onBack) { layer({ active }, InPlacePass) }
+    } else if (preview) {
         TopOverlay(focus = null, onBack = onDismiss) { layer({ false }, InPlacePass) }
     } else {
         HostedOverlay(layer)
@@ -887,9 +892,7 @@ private fun SheetFrame(
                             closeRoom = close,
                             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         )
-                        if (preview) {
-                            Column(Modifier.weight(1f, fill = false).focusGate { false }, content = content)
-                        } else {
+                        Column(Modifier.weight(1f, fill = false).focusGate { !preview }) {
                             ForPass(pass) { content() }
                         }
                     }

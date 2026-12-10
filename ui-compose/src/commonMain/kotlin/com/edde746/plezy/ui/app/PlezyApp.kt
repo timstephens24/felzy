@@ -13,6 +13,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.cast.CastButton
 import com.edde746.plezy.ui.home.HomeSectionsEditor
 import com.edde746.plezy.ui.navigation.HandheldNavigation
@@ -729,6 +731,11 @@ private fun HandheldSettingsSheet(route: Route, root: Route, onDismiss: () -> Un
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = handheldChromeColor(),
+        dragHandle = {
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 32.dp, height = 4.dp).background(PlezyColors.Text.copy(alpha = 0.38f), CircleShape))
+            }
+        },
     ) {
         OverlayHostBox(Modifier.fillMaxSize()) {
             CompositionLocalProvider(

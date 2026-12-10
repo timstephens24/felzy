@@ -83,6 +83,7 @@ internal fun TvSidebarMenu(
     preview: Boolean = false,
     dismissFocus: FocusRequester? = null,
     header: (@Composable RowScope.() -> Unit)? = null,
+    keepPreviewMounted: Boolean = false,
 ) {
     val window = LocalWindowInfo.current.containerSize
     val bounds = with(LocalDensity.current) {
@@ -92,6 +93,7 @@ internal fun TvSidebarMenu(
     }
     CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
         ItemMenu(open, onDismiss, entries, probe, title, media = true,
-            wrapTvPanel = true, preview = preview, dismissFocus = dismissFocus, header = header, dismissTowardSidebar = true)
+            wrapTvPanel = true, preview = preview, dismissFocus = dismissFocus, header = header, dismissTowardSidebar = true,
+            keepPreviewMounted = keepPreviewMounted)
     }
 }

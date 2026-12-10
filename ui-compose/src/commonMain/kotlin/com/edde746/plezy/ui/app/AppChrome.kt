@@ -107,7 +107,8 @@ internal fun ProfileButton(
             enabled = !state.switching,
             shape = CircleShape,
             color = Color.Transparent,
-            drawnFocused = televisionMenu && open && !settingsOverlay,
+            grows = !televisionMenu,
+            drawnFocused = televisionMenu && (focused || open && !settingsOverlay),
             modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
                 .then(if (televisionMenu && tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier)
                 .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }
@@ -188,7 +189,7 @@ internal fun ProfileButton(
             TvSidebarMenu(
                 !settingsOverlay && (open || preview),
                 { open = false; onTvMenuEntered(false) },
-                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header,
+                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header, keepPreviewMounted = true,
             )
         } else if (handheldMenu) {
             ItemMenu(open, { open = false }, entries, "nav.profile.menu", active?.name, header = header, translucent = true)
