@@ -496,11 +496,11 @@ internal val DirectionalMoves = setOf(FocusDirection.Left, FocusDirection.Right,
  * for an element in the group, and Tab, go where they would. The group competes as one rectangle in a move's search.
  */
 @Composable
-fun Modifier.focusEntry(entry: FocusRequester?): Modifier {
+fun Modifier.focusEntry(entry: FocusRequester?, preferEntry: Boolean = false): Modifier {
     val group = remember { FocusRequester() }
     return focusRequester(group).focusProperties {
         onExit = { group.saveFocusedChild() }
-        onEnter = { if (requestedFocusDirection in DirectionalMoves && !group.restoreFocusedChild()) entry?.requestFocus() }
+        onEnter = { if (requestedFocusDirection in DirectionalMoves && (preferEntry || !group.restoreFocusedChild())) entry?.requestFocus() }
     }.focusGroup()
 }
 

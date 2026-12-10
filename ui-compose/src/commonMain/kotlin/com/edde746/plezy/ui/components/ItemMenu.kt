@@ -552,7 +552,7 @@ internal fun MenuSectionTitle(text: String) {
  * as a sheet does.
  */
 @Composable
-internal fun handheldChromeColor() = PlezyColors.SurfaceHighest.copy(alpha = 0.94f)
+internal fun handheldChromeColor() = androidx.compose.ui.graphics.lerp(PlezyColors.SurfaceHighest, PlezyColors.Text, 0.045f).copy(alpha = 0.94f)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -107,6 +107,7 @@ internal fun ProfileButton(
             enabled = !state.switching,
             shape = CircleShape,
             color = Color.Transparent,
+            drawnFocused = televisionMenu && open && !settingsOverlay,
             modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
                 .then(if (televisionMenu && tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier)
                 .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }

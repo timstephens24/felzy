@@ -25,6 +25,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.edde746.plezy.ui.components.LocalPaneRoot
+import com.edde746.plezy.ui.components.handheldChromeColor
+import com.edde746.plezy.ui.settings.LocalHandheldSettingsRoot
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import com.edde746.plezy.ui.icons.PlezyIcons
@@ -372,8 +375,9 @@ private fun ChromeContent(app: AppSession) {
     var tvSidebarRestored by remember { mutableStateOf(false) }
     val profileFocus = remember { FocusRequester() }
     val homeSidebarFocus = remember { FocusRequester() }
-    val handheldSettingsOpen = handheld && SettingsHubRoute in layout.screens
-    val handheldSettingsStrategy = remember(navigator) { HandheldSettingsSceneStrategy(navigator) }
+    val handheldSettingsStart = if (handheld) layout.screens.indexOfFirst { it == SettingsHubRoute || it == ManageLibrariesRoute } else -1
+    val handheldSettingsOpen = handheldSettingsStart > 0
+    val baseScreens = if (handheldSettingsOpen) layout.screens.take(handheldSettingsStart) else layout.screens
     val settingsFocus = remember { FocusHolder() }
     if (tv) {
         DisposableEffect(navigator) {
@@ -480,6 +484,7 @@ private fun ChromeContent(app: AppSession) {
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             tvHomeFocus = homeSidebarFocus,
+            tvReturnFromSettings = tvSettingsOpen,
             tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || tv && editingHome,
             onTvSidebarFocusChanged = { focused ->
                 tvSidebarFocused = focused
@@ -518,7 +523,7 @@ private fun ChromeContent(app: AppSession) {
                     HandheldNavigation(
                         shell.destinations, highlighted, sidebarLibraries, serverLibraries.isNotEmpty(), screen == Route.LiveTv,
                         app.shell::select, app::pickLibrary, (app.shell::openLiveTv).takeIf { shell.liveTv },
-                        onManage = { navigator.navigate(Route.SettingsPage(SettingsPageId.MANAGE_LIBRARIES)) },
+                        onManage = { navigator.navigate(ManageLibrariesRoute) },
                     )
                 }
             } else null,
@@ -558,12 +563,8 @@ private fun ChromeContent(app: AppSession) {
                         besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
                 }
                 NavDisplay(
-                    backStack = layout.screens,
-                    sceneStrategies = when {
-                        tv -> listOf(TvSettingsSceneStrategy)
-                        handheld -> listOf(handheldSettingsStrategy)
-                        else -> emptyList()
-                    },
+                    backStack = baseScreens,
+                    sceneStrategies = if (tv) listOf(TvSettingsSceneStrategy) else emptyList(),
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -611,6 +612,14 @@ private fun ChromeContent(app: AppSession) {
                 }
             }
         }
+        if (handheldSettingsOpen) {
+            HandheldSettingsSheet(screen, layout.screens[handheldSettingsStart], { navigator.replaceStack(baseScreens) }) {
+                CompositionLocalProvider(LocalOpenRoute provides openRoute, LocalAppVisible provides visible) {
+                    RouteContent(app, screen)
+                    layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
+                }
+            }
+        }
         HomeSectionsEditor(app, editingHome, { editingHome = false }, profileFocus.takeIf { tv })
         // The required profile picker a return to the app asked for, over the player: the player stays up, paused, under
         // it, its video surface kept. The player's video reaches under the display cutout and system bars the app keeps
@@ -625,7 +634,7 @@ private fun ChromeContent(app: AppSession) {
             }
         }
         // A sheet's parting message ("Request submitted") is the app's notice, shown over the screen it closed back to.
-        layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
+        if (!handheldSettingsOpen) layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
         ExitPrompt(shell.exitPrompt, Modifier.align(Alignment.BottomCenter))
         reconnect.message?.let { TimedToast(it, "offline.message", app.reconnect::messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp)) }
         app.downloads?.let { DownloadOverlays(it.dialogs, it.deletion, it.warning, menuAnchor) }
@@ -688,6 +697,7 @@ private fun ExitPrompt(shown: Boolean, modifier: Modifier) {
 }
 
 private val SettingsHubRoute = Route.SettingsPage(SettingsPageId.HUB)
+private val ManageLibrariesRoute = Route.SettingsPage(SettingsPageId.MANAGE_LIBRARIES)
 
 private object TvSettingsSceneStrategy : SceneStrategy<Route> {
     override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
@@ -712,35 +722,21 @@ private data class TvSettingsScene(
     }
 }
 
-private class HandheldSettingsSceneStrategy(private val navigator: PlezyNavigator) : SceneStrategy<Route> {
-    override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
-        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == SettingsHubRoute }
-        if (hub < 1) return null
-        return HandheldSettingsScene(entries[hub], entries.last(), entries.take(hub), entries.dropLast(1)) {
-            val stack = navigator.backStack.value
-            val settings = stack.indexOfLast { it == SettingsHubRoute }
-            if (settings > 0) navigator.replaceStack(stack.take(settings))
-        }
-    }
-}
-
-private data class HandheldSettingsScene(
-    val hub: NavEntry<Route>,
-    val panel: NavEntry<Route>,
-    override val overlaidEntries: List<NavEntry<Route>>,
-    override val previousEntries: List<NavEntry<Route>>,
-    val dismiss: () -> Unit,
-) : OverlayScene<Route> {
-    override val key = hub.contentKey
-    override val entries = listOf(panel)
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    override val content: @Composable () -> Unit = {
-        ModalBottomSheet(
-            onDismissRequest = dismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Box(Modifier.fillMaxSize()) { panel.Content() }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HandheldSettingsSheet(route: Route, root: Route, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = handheldChromeColor(),
+    ) {
+        OverlayHostBox(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalPaneRoot provides (route == root),
+                LocalHandheldSettingsRoot provides (route == root),
+            ) {
+                key(route) { content() }
+            }
         }
     }
 }

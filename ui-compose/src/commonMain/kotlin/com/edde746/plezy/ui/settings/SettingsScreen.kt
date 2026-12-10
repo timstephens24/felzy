@@ -397,6 +397,8 @@ internal fun SettingsPageFrame(
  * bar. Then [content] and the page's [toasts] at its foot; [modifier] on the whole page. Harness names:
  * `settings.title`, `settings.toast`.
  */
+internal val LocalHandheldSettingsRoot = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 internal fun SettingsPageFrame(
     title: String,
@@ -410,7 +412,7 @@ internal fun SettingsPageFrame(
 ) {
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV) {
+            if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV && !LocalHandheldSettingsRoot.current) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = statusBarOverlap + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
@@ -511,7 +513,7 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         rows.map { row ->
                             SettingsItem(row.id) { shape ->
                                 SettingRowItem(
-                                    if (id == SettingsPageId.HUB && LocalCompactGroupRows.current && row is SettingLinkRow) row.copy(caption = null, icon = null) else row,
+                                    if (id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current) && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) row.copy(caption = null, icon = null) else row,
                                     store, shape, memory, onOpen = { dialogs.row = it },
                                     selected = selection != null && row.id == (if (stack.size > 1) selection.id else HubGeneral),
                                     onActivated = { selection?.id = row.id },

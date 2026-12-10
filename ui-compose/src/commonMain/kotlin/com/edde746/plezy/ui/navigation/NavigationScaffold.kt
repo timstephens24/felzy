@@ -222,6 +222,7 @@ fun NavigationScaffold(
     tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
     tvKeepExpanded: Boolean = false,
     tvHomeFocus: FocusRequester? = null,
+    tvReturnFromSettings: Boolean = false,
     onTvSidebarFocusChanged: (Boolean) -> Unit = {},
     onTvSidebarBack: (() -> Unit)? = null,
     handheldBar: (@Composable () -> Unit)? = null,
@@ -339,7 +340,7 @@ fun NavigationScaffold(
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
-                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, tvHomeFocus, onTvSidebarFocusChanged, onTvSidebarBack)
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, tvHomeFocus, tvReturnFromSettings, onTvSidebarFocusChanged, onTvSidebarBack)
                     } else {
                         TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     }
@@ -970,6 +971,7 @@ private fun TelevisionSidebar(
     libraryOptions: List<ItemMenuEntry>,
     keepExpanded: Boolean,
     homeFocus: FocusRequester?,
+    returnFromSettings: Boolean,
     onFocusChanged: (Boolean) -> Unit,
     onSidebarBack: (() -> Unit)?,
 ) {
@@ -1009,7 +1011,7 @@ private fun TelevisionSidebar(
                 nav.focused = it.hasFocus
                 onFocusChanged(it.hasFocus)
             }
-            .focusEntry(nav.entry.takeIf { entered != null })
+            .focusEntry(if (returnFromSettings) homeFocus else nav.entry.takeIf { entered != null }, preferEntry = returnFromSettings)
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
                 false
