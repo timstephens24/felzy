@@ -23,6 +23,8 @@ import com.edde746.plezy.ui.navigation.TvSidebarIconSize
 import com.edde746.plezy.ui.navigation.TvSidebarRowHeight
 import com.edde746.plezy.ui.onboarding.ProfileSwitchLoading
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +94,15 @@ internal fun ProfileButton(
     val state by app.userMenu.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    var restoringFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(restoringFocus) {
+        if (restoringFocus) {
+            // Let the TV panel release focus and the sidebar avatar receive it before removing the highlight.
+            withFrameNanos { }
+            withFrameNanos { }
+            restoringFocus = false
+        }
+    }
     val enterDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
     val enterMenu = {
         open = true
@@ -108,7 +119,7 @@ internal fun ProfileButton(
             shape = CircleShape,
             color = Color.Transparent,
             grows = !televisionMenu,
-            drawnFocused = televisionMenu && (focused || open && !settingsOverlay),
+            drawnFocused = televisionMenu && (focused || (open || restoringFocus) && !settingsOverlay),
             modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
                 .then(if (televisionMenu && tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier)
                 .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }
@@ -188,7 +199,11 @@ internal fun ProfileButton(
             val preview = expanded && focused && !state.switching && !open
             TvSidebarMenu(
                 !settingsOverlay && (open || preview),
-                { open = false; onTvMenuEntered(false) },
+                {
+                    restoringFocus = open
+                    open = false
+                    onTvMenuEntered(false)
+                },
                 entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header, keepPreviewMounted = true,
             )
         } else if (handheldMenu) {
