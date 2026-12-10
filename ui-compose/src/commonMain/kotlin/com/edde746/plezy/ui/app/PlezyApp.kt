@@ -367,7 +367,9 @@ private fun ChromeContent(app: AppSession) {
     var editingHome by remember { mutableStateOf(false) }
     val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
-    var tvProfileRestored by remember { mutableStateOf(false) }
+    var tvProfileOpener by remember { mutableStateOf<Route?>(null) }
+    var tvSidebarFocused by remember { mutableStateOf(false) }
+    var tvSidebarRestored by remember { mutableStateOf(false) }
     val profileFocus = remember { FocusRequester() }
     val homeSidebarFocus = remember { FocusRequester() }
     val handheldSettingsOpen = handheld && SettingsHubRoute in layout.screens
@@ -378,13 +380,20 @@ private fun ChromeContent(app: AppSession) {
             val stop = navigator.onBeforeRouteChange { from, to ->
                 if (SettingsHubRoute in from && SettingsHubRoute in to) {
                     settingsFocus.take()
-                } else if (from.last() == SettingsHubRoute && from.dropLast(1) == to) {
-                    tvProfileRestored = homeSidebarFocus.requestFocus()
+                } else if (SettingsHubRoute in from) {
+                    tvSidebarRestored = homeSidebarFocus.requestFocus()
                 } else {
-                    tvProfileRestored = false
+                    tvSidebarRestored = false
                 }
             }
             onDispose(stop)
+        }
+    }
+    LaunchedEffect(tvSidebarFocused) {
+        // Left can enter the sidebar directly from a settings control. Close the whole panel on that handoff.
+        if (tvSidebarFocused && tvSettingsOpen) {
+            val hub = backStack.indexOf(SettingsHubRoute)
+            navigator.replaceStack(backStack.take(hub))
         }
     }
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
@@ -471,8 +480,11 @@ private fun ChromeContent(app: AppSession) {
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             tvHomeFocus = homeSidebarFocus,
-            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored || tv && editingHome,
-            onTvSidebarFocusChanged = { focused -> if (!focused) tvProfileRestored = false },
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || tv && editingHome,
+            onTvSidebarFocusChanged = { focused ->
+                tvSidebarFocused = focused
+                if (!focused) tvSidebarRestored = false
+            },
             onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
@@ -495,7 +507,8 @@ private fun ChromeContent(app: AppSession) {
                 ProfileButton(
                     app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
                     tvFocus = profileFocus, onTvMenuEntered = { entered ->
-                        if (!entered && tvProfileEntered && !tvSettingsOpen) tvProfileRestored = true
+                        if (entered) tvProfileOpener = navigator.backStack.value.last()
+                        else if (tvProfileEntered && tvProfileOpener == navigator.backStack.value.last()) tvSidebarRestored = true
                         tvProfileEntered = entered
                     }, onEditHome = { editingHome = true },
                 )
@@ -578,7 +591,7 @@ private fun ChromeContent(app: AppSession) {
                         } else {
                             NavEntry(route, contentKey = screenKey(route), metadata = mapOf(ScreenRoute to route)) {
                                 // Focus that drops on the screen goes back into it (the player has a home of its own).
-                                val screenFocus = remember { ScreenFocus { focusScreen == route && !tvProfileRestored } }
+                                val screenFocus = remember { ScreenFocus { focusScreen == route && !tvSidebarRestored } }
                                 val background = if (LocalTvSettingsOverlay.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background)
                                 Box(Modifier.fillMaxSize().then(background).then(screenFocus.modifier).then(focusGate)) {
                                     CompositionLocalProvider(
