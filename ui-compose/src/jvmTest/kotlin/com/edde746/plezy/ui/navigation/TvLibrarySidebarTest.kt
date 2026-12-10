@@ -121,14 +121,14 @@ class TvLibrarySidebarTest {
         onNodeWithText("Resume film").requestFocus()
         onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         val header = onNodeWithText(T.navigation.libraries).getBoundsInRoot()
-        val footer = onNodeWithText(T.libraries.manageLibraries).getBoundsInRoot()
+        val footer = onNodeWithText(T.libraries.editLibraries).getBoundsInRoot()
         repeat(libraryCount) { onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
         onNodeWithText("Library $libraryCount").assertIsFocused().assertIsDisplayed()
         assertEquals(header, onNodeWithText(T.navigation.libraries).getBoundsInRoot())
-        assertEquals(footer, onNodeWithText(T.libraries.manageLibraries).getBoundsInRoot())
+        assertEquals(footer, onNodeWithText(T.libraries.editLibraries).getBoundsInRoot())
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        onNodeWithText(T.libraries.manageLibraries).assertIsFocused().performClick()
+        onNodeWithText(T.libraries.editLibraries).assertIsFocused().performClick()
         runOnIdle { back.backCompleted() }
-        onNodeWithText(T.libraries.manageLibraries).assertIsFocused()
+        onNodeWithText(T.libraries.editLibraries).assertIsFocused()
     }
 }

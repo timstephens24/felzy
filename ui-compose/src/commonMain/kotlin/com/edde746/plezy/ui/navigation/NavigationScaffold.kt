@@ -1069,7 +1069,7 @@ private fun TelevisionSidebar(
                     if (libraryOptions.isNotEmpty()) {
                         CompositionLocalProvider(LocalOverlayOpeners provides true) {
                             TvItem(
-                                T.libraries.manageLibraries, "nav.manageLibraries",
+                                T.libraries.editLibraries, "nav.manageLibraries",
                                 { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
                                 selected = false, open = true, modifier = Modifier.focusRequester(manageFocus),
                                 submenuChevron = true, submenuActive = managingLibraries || returningToManage,
