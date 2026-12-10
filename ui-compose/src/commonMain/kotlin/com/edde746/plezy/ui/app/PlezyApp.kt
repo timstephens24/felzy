@@ -53,12 +53,17 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -373,7 +378,6 @@ private fun ChromeContent(app: AppSession) {
     val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
     var tvProfileOpener by remember { mutableStateOf<Route?>(null) }
-    var tvSidebarFocused by remember { mutableStateOf(false) }
     var tvSidebarRestored by remember { mutableStateOf(false) }
     val profileFocus = remember { FocusRequester() }
     val homeSidebarFocus = remember { FocusRequester() }
@@ -381,6 +385,7 @@ private fun ChromeContent(app: AppSession) {
     val handheldSettingsOpen = handheldSettingsStart > 0
     val baseScreens = if (handheldSettingsOpen) layout.screens.take(handheldSettingsStart) else layout.screens
     val settingsFocus = remember { FocusHolder() }
+    val tvSettingsScene = remember(navigator) { TvSettingsSceneStrategy(navigator) }
     if (tv) {
         DisposableEffect(navigator) {
             val stop = navigator.onBeforeRouteChange { from, to ->
@@ -393,13 +398,6 @@ private fun ChromeContent(app: AppSession) {
                 }
             }
             onDispose(stop)
-        }
-    }
-    LaunchedEffect(tvSidebarFocused) {
-        // Left can enter the sidebar directly from a settings control. Close the whole panel on that handoff.
-        if (tvSidebarFocused && tvSettingsOpen) {
-            val hub = backStack.indexOf(SettingsHubRoute)
-            navigator.replaceStack(backStack.take(hub))
         }
     }
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
@@ -488,10 +486,7 @@ private fun ChromeContent(app: AppSession) {
             tvHomeFocus = homeSidebarFocus,
             tvReturnFromSettings = tvSettingsOpen,
             tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || tv && editingHome,
-            onTvSidebarFocusChanged = { focused ->
-                tvSidebarFocused = focused
-                if (!focused) tvSidebarRestored = false
-            },
+            onTvSidebarFocusChanged = { focused -> if (!focused) tvSidebarRestored = false },
             onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
@@ -566,7 +561,7 @@ private fun ChromeContent(app: AppSession) {
                 }
                 NavDisplay(
                     backStack = baseScreens,
-                    sceneStrategies = if (tv) listOf(TvSettingsSceneStrategy) else emptyList(),
+                    sceneStrategies = if (tv) listOf(tvSettingsScene) else emptyList(),
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -701,11 +696,15 @@ private fun ExitPrompt(shown: Boolean, modifier: Modifier) {
 private val SettingsHubRoute = Route.SettingsPage(SettingsPageId.HUB)
 private val ManageLibrariesRoute = Route.SettingsPage(SettingsPageId.MANAGE_LIBRARIES)
 
-private object TvSettingsSceneStrategy : SceneStrategy<Route> {
+private class TvSettingsSceneStrategy(private val navigator: PlezyNavigator) : SceneStrategy<Route> {
     override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
         val hub = entries.indexOfLast { it.metadata[ScreenRoute] == SettingsHubRoute }
         if (hub < 1) return null
-        return TvSettingsScene(entries.last(), entries.take(hub), entries.dropLast(1), onBack)
+        return TvSettingsScene(entries.last(), entries.take(hub), entries.dropLast(1), onBack) {
+            val stack = navigator.backStack.value
+            val settings = stack.indexOf(SettingsHubRoute)
+            if (settings > 0) navigator.replaceStack(stack.take(settings))
+        }
     }
 }
 
@@ -715,12 +714,26 @@ private data class TvSettingsScene(
     override val overlaidEntries: List<NavEntry<Route>>,
     override val previousEntries: List<NavEntry<Route>>,
     val onBack: () -> Unit,
+    val dismiss: () -> Unit,
 ) : OverlayScene<Route> {
     override val key = panel.contentKey
     override val entries = listOf(panel)
     override val content: @Composable () -> Unit = {
         SystemBackHandler(onBack = onBack)
-        CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
+        val scope = rememberCoroutineScope()
+        val towardSidebar = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
+        // Only a directional exit from the settings panel is a dismissal. Focus can pass through the
+        // avatar while the profile menu hands off to Settings.
+        Box(Modifier.focusProperties {
+            onExit = {
+                if (requestedFocusDirection == towardSidebar) {
+                    cancelFocusChange()
+                    scope.launch { dismiss() }
+                }
+            }
+        }.focusGroup()) {
+            CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
+        }
     }
 }
 
