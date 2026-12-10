@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -79,6 +80,7 @@ internal fun TvSidebarMenu(
     probe: String,
     title: String?,
     preview: Boolean = false,
+    dismissFocus: FocusRequester? = null,
 ) {
     val window = LocalWindowInfo.current.containerSize
     val bounds = with(LocalDensity.current) {
@@ -87,6 +89,6 @@ internal fun TvSidebarMenu(
         Rect(left, top, minOf(left + TvSidebarPanelWidth.toPx(), window.width - top), window.height - top)
     }
     CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-        ItemMenu(open, onDismiss, entries, probe, title, wrapTvPanel = true, preview = preview)
+        ItemMenu(open, onDismiss, entries, probe, title, wrapTvPanel = true, preview = preview, dismissFocus = dismissFocus)
     }
 }

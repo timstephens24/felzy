@@ -221,6 +221,7 @@ fun NavigationScaffold(
     tvBrand: @Composable (expanded: Boolean) -> Unit = {},
     tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
     tvKeepExpanded: Boolean = false,
+    onTvSidebarFocusChanged: (Boolean) -> Unit = {},
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -332,7 +333,7 @@ fun NavigationScaffold(
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
-                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded)
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, onTvSidebarFocusChanged)
                     } else {
                         TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     }
@@ -962,9 +963,19 @@ private fun TelevisionSidebar(
     brand: @Composable (expanded: Boolean) -> Unit,
     libraryOptions: List<ItemMenuEntry>,
     keepExpanded: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
 ) {
     var managingLibraries by remember { mutableStateOf(false) }
-    val open = keepExpanded || managingLibraries || nav.focused && nav.expansionAllowed
+    var returningToManage by remember { mutableStateOf(false) }
+    val manageFocus = remember { FocusRequester() }
+    LaunchedEffect(returningToManage) {
+        if (returningToManage) {
+            withFrameNanos { }
+            if (libraryOptions.isNotEmpty()) manageFocus.requestFocus()
+            returningToManage = false
+        }
+    }
+    val open = keepExpanded || managingLibraries || returningToManage || nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
     val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
@@ -986,7 +997,10 @@ private fun TelevisionSidebar(
             .fillMaxHeight()
             .drawBehind { drawRect(background, alpha = opacity.value) }
             .padding(horizontal = 12.dp, vertical = 16.dp)
-            .onFocusChanged { nav.focused = it.hasFocus }
+            .onFocusChanged {
+                nav.focused = it.hasFocus
+                onFocusChanged(it.hasFocus)
+            }
             .focusEntry(nav.entry.takeIf { entered != null })
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
@@ -1046,7 +1060,7 @@ private fun TelevisionSidebar(
                             TvItem(
                                 T.libraries.manageLibraries, "nav.manageLibraries",
                                 { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
-                                selected = false, open = true, modifier = Modifier,
+                                selected = false, open = true, modifier = Modifier.focusRequester(manageFocus),
                             ) { managingLibraries = true }
                         }
                     }
@@ -1055,8 +1069,9 @@ private fun TelevisionSidebar(
         }
     }
     TvSidebarMenu(
-        managingLibraries, { managingLibraries = false }, libraryOptions,
-        "nav.manageLibraries.menu", T.libraries.manageLibraries,
+        managingLibraries,
+        { returningToManage = true; managingLibraries = false },
+        libraryOptions, "nav.manageLibraries.menu", T.libraries.manageLibraries, dismissFocus = manageFocus,
     )
 }
 

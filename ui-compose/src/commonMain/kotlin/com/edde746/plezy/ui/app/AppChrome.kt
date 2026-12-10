@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -81,6 +83,7 @@ internal fun ProfileButton(
     expanded: Boolean,
     televisionMenu: Boolean = false,
     settingsOverlay: Boolean = false,
+    tvFocus: FocusRequester? = null,
     onTvMenuEntered: (Boolean) -> Unit = {},
 ) {
     val state by app.userMenu.state.collectAsState()
@@ -102,6 +105,7 @@ internal fun ProfileButton(
             shape = CircleShape,
             color = Color.Transparent,
             modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
+                .then(if (televisionMenu && tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier)
                 .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (televisionMenu && expanded && focused && event.type == KeyEventType.KeyDown && event.key == enterDirection) {
@@ -167,7 +171,7 @@ internal fun ProfileButton(
             TvSidebarMenu(
                 !settingsOverlay && (open || preview),
                 { open = false; onTvMenuEntered(false) },
-                entries, "nav.profile.menu", active?.name, preview = preview,
+                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus,
             )
         } else {
             val density = LocalDensity.current

@@ -733,6 +733,7 @@ fun PlezySheet(
     compactTv: Boolean = true,
     wrapTvPanel: Boolean = false,
     preview: Boolean = false,
+    dismissFocus: FocusRequester? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -746,7 +747,9 @@ fun PlezySheet(
     // Closing with focus (an entry picked, Back): focus goes back now, while the sheet's focused control is still there
     // to leave. Left to go with the control once the sheet has slid away, it drops, and Android hands it to the
     // window's first element, the navigation, where it would stay.
-    if (closing && focus.held && host != null) SideEffect { host.closed(focus.opener, held = true) }
+    if (closing && focus.held) SideEffect {
+        if (dismissFocus?.requestFocus() != true) host?.closed(focus.opener, held = true)
+    }
     if (!visible && !shown.currentState && shown.isIdle) return
     val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {

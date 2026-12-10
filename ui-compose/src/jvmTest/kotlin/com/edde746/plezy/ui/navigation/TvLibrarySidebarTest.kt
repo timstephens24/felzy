@@ -104,8 +104,9 @@ class TvLibrarySidebarTest {
     @Test
     fun dpadScrollsLongLibraryListWithoutMovingTheSidebarHeaderOrFooter() = runComposeUiTest {
         val libraryCount = 30
+        val back = DirectNavigationEventInput()
         setContent {
-            TvFrame(DirectNavigationEventInput()) {
+            TvFrame(back) {
                 NavigationScaffold(
                     TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
                     tvLibraries = (1..libraryCount).map { index ->
@@ -126,6 +127,8 @@ class TvLibrarySidebarTest {
         assertEquals(header, onNodeWithText(T.navigation.libraries).getBoundsInRoot())
         assertEquals(footer, onNodeWithText(T.libraries.manageLibraries).getBoundsInRoot())
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText(T.libraries.manageLibraries).assertIsFocused().performClick()
+        runOnIdle { back.backCompleted() }
         onNodeWithText(T.libraries.manageLibraries).assertIsFocused()
     }
 }

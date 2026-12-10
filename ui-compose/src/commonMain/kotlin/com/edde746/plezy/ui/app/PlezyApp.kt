@@ -45,6 +45,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,6 +106,7 @@ import com.edde746.plezy.ui.components.OverlayHostBox
 import com.edde746.plezy.ui.components.appArea
 import com.edde746.plezy.ui.components.beyond
 import com.edde746.plezy.ui.components.SystemBackHandler
+import com.edde746.plezy.ui.components.FocusHolder
 import com.edde746.plezy.ui.components.backOnKeyUp
 import com.edde746.plezy.ui.components.TimedToast
 import com.edde746.plezy.ui.focus.FocusVisibility
@@ -354,6 +356,23 @@ private fun ChromeContent(app: AppSession) {
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
     val tvSettingsOpen = tv && TvSettingsRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
+    var tvProfileRestored by remember { mutableStateOf(false) }
+    val profileFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusHolder() }
+    if (tv) {
+        DisposableEffect(navigator) {
+            val stop = navigator.onBeforeRouteChange { from, to ->
+                if (TvSettingsRoute in from && TvSettingsRoute in to) {
+                    settingsFocus.take()
+                } else if (from.last() == TvSettingsRoute && from.dropLast(1) == to) {
+                    tvProfileRestored = profileFocus.requestFocus()
+                } else {
+                    tvProfileRestored = false
+                }
+            }
+            onDispose(stop)
+        }
+    }
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
     val expandableSidebar = LocalWindowLayout.current.navigation == NavigationKind.TV_SIDE
     val banner by app.authErrorBanner.collectAsState()
@@ -396,6 +415,7 @@ private fun ChromeContent(app: AppSession) {
         selectedLibrary,
     )?.kind
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
+        if (tv) Box(settingsFocus.modifier)
         // The navigation container hands Back on only at a stack's root.
         SystemBackHandler(enabled = backStack.size == 1) {
             appBack()
@@ -435,7 +455,8 @@ private fun ChromeContent(app: AppSession) {
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
-            tvKeepExpanded = tvProfileEntered || tvSettingsOpen,
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored,
+            onTvSidebarFocusChanged = { focused -> if (!focused) tvProfileRestored = false },
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
@@ -454,7 +475,7 @@ private fun ChromeContent(app: AppSession) {
             },
             atRoot = backStack.size == 1,
             footer = { expanded ->
-                ProfileButton(app, shell.offline, expanded, tv, tvSettingsOpen, onTvMenuEntered = { tvProfileEntered = it })
+                ProfileButton(app, shell.offline, expanded, tv, tvSettingsOpen, profileFocus, onTvMenuEntered = { tvProfileEntered = it })
             },
         ) {
             if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
@@ -507,7 +528,7 @@ private fun ChromeContent(app: AppSession) {
                         } else {
                             NavEntry(route, contentKey = screenKey(route), metadata = mapOf(ScreenRoute to route)) {
                                 // Focus that drops on the screen goes back into it (the player has a home of its own).
-                                val screenFocus = remember { ScreenFocus { focusScreen == route } }
+                                val screenFocus = remember { ScreenFocus { focusScreen == route && !tvProfileRestored } }
                                 val background = if (LocalTvSettingsOverlay.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background)
                                 Box(Modifier.fillMaxSize().then(background).then(screenFocus.modifier).then(focusGate)) {
                                     CompositionLocalProvider(
