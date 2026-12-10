@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
+import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
@@ -601,23 +601,22 @@ private object TvSettingsSceneStrategy : SceneStrategy<Route> {
     override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
         val hub = entries.indexOfLast { it.metadata[ScreenRoute] == TvSettingsRoute }
         if (hub < 1) return null
-        return TvSettingsScene(entries[hub - 1], entries.last(), entries.dropLast(1))
+        return TvSettingsScene(entries.last(), entries.take(hub), entries.dropLast(1), onBack)
     }
 }
 
 /** Keep the screen that opened TV Settings under its translucent panel. */
 private data class TvSettingsScene(
-    val underlay: NavEntry<Route>,
     val panel: NavEntry<Route>,
+    override val overlaidEntries: List<NavEntry<Route>>,
     override val previousEntries: List<NavEntry<Route>>,
-) : Scene<Route> {
+    val onBack: () -> Unit,
+) : OverlayScene<Route> {
     override val key = panel.contentKey
-    override val entries = listOf(underlay, panel)
+    override val entries = listOf(panel)
     override val content: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().clearAndSetSemantics {}) { underlay.Content() }
-            CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
-        }
+        SystemBackHandler(onBack = onBack)
+        CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
     }
 }
 

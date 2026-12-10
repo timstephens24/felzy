@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -73,6 +74,31 @@ class TvLibrarySidebarTest {
         onNodeWithText("Resume film").assertIsFocused()
         waitForIdle()
         assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)
+    }
+
+    @Test
+    fun leftFromHomeContentReturnsToHomeAfterFocusingAnotherSidebarRow() = runComposeUiTest {
+        setContent {
+            TvFrame(DirectNavigationEventInput()) {
+                NavigationScaffold(
+                    TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
+                    footer = { PlezyButton("Profile", {}) },
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        PlezyButton("Resume film", {})
+                    }
+                }
+            }
+        }
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(TopLevelDestination.HOME.label).assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        onNodeWithText(TopLevelDestination.SEARCH.label).assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        onNodeWithText("Resume film").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(TopLevelDestination.HOME.label).assertIsFocused()
     }
 
     @Test

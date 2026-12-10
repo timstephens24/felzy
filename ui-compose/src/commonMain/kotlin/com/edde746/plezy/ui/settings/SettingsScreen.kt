@@ -54,7 +54,8 @@ import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import com.edde746.plezy.ui.components.TvOverlayOpacity
 import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.components.TvSidebarPanelStart
-import com.edde746.plezy.ui.components.TvSidebarPanelWidth
+import com.edde746.plezy.ui.components.TvSettingsPanelWidth
+import com.edde746.plezy.ui.components.TvPanelBorderOpacity
 import com.edde746.plezy.ui.components.TvSidebarPanelInset
 import com.edde746.plezy.ui.navigation.navigationInset
 import androidx.compose.ui.focus.onFocusChanged
@@ -187,11 +188,11 @@ internal fun SettingsContainer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (!overlay) background()
         val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
-            .coerceIn(0.dp, if (overlay) TvSidebarPanelWidth else 400.dp)
+            .coerceIn(0.dp, if (overlay) TvSettingsPanelWidth else 400.dp)
         val shape = RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
-                .background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)).border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
                 CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }

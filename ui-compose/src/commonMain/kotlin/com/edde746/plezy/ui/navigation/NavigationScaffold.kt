@@ -318,7 +318,8 @@ fun NavigationScaffold(
         Column(Modifier.fillMaxSize().padding(start = start).graphicsLayer {
             translationX = slide.value.toPx() * if (rtl) -1f else 1f
         }) {
-            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
+            val homeEntry = television && selected == TopLevelDestination.HOME
+            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav, homeEntry) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
                 CompositionLocalProvider(LocalStatusBarOverlap provides overlap, LocalSideNavigation provides side) { content() }
             }
             bottomAccessory()
@@ -1082,7 +1083,7 @@ private fun Modifier.backToScreen(nav: SideFocus, afterChild: Boolean = false): 
  * into the column through [nav].
  */
 @Composable
-private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
+private fun Modifier.towardTvColumn(nav: SideFocus, homeEntry: Boolean): Modifier {
     val focusManager = LocalFocusManager.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return onKeyEvent { event ->
@@ -1090,7 +1091,11 @@ private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
         val direction = if (rtl) FocusDirection.Right else FocusDirection.Left
         if (focusManager.moveFocus(direction)) {
             nav.expansionAllowed = nav.focused
+            if (homeEntry && nav.focused) nav.entry.requestFocus()
             true
+        } else if (homeEntry) {
+            nav.expansionAllowed = true
+            nav.entry.requestFocus()
         } else nav.enter()
     }
 }

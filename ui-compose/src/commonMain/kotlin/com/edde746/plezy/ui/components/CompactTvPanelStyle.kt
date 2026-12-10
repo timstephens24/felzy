@@ -52,6 +52,8 @@ internal val LocalSettingsPanelBounds = compositionLocalOf<Rect?> { null }
 internal const val TvOverlayOpacity = 0.93f
 internal val TvSidebarPanelStart = TvExpandedWidth + 8.dp
 internal val TvSidebarPanelWidth = 260.dp
+internal val TvSettingsPanelWidth = 330.dp
+internal const val TvPanelBorderOpacity = 0.07f
 internal val TvSidebarPanelInset = 16.dp
 internal val LocalTvSettingsOverlay = compositionLocalOf { false }
 
@@ -65,7 +67,7 @@ internal fun Modifier.compactTvPanel(bounds: Rect? = null, wrapContent: Boolean 
             .width(with(density) { bounds.width.toDp() })
             .then(if (wrapContent) Modifier.heightIn(max = height) else Modifier.height(height))
     } else padding(16.dp).width(400.dp).fillMaxHeight()
-    return placed.clip(shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+    return placed.clip(shape).border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
 }
 
 /** The content-sized flyouts beside the TV navigation. */
