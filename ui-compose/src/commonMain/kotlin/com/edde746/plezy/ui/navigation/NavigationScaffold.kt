@@ -1072,6 +1072,7 @@ private fun TelevisionSidebar(
                                 T.libraries.manageLibraries, "nav.manageLibraries",
                                 { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
                                 selected = false, open = true, modifier = Modifier.focusRequester(manageFocus),
+                                submenuChevron = true, submenuActive = managingLibraries || returningToManage,
                             ) { managingLibraries = true }
                         }
                     }
@@ -1150,6 +1151,8 @@ private fun TvItem(
     subtitle: String? = null,
     expanded: Boolean? = null,
     showSelection: Boolean = true,
+    submenuChevron: Boolean = false,
+    submenuActive: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1181,6 +1184,12 @@ private fun TvItem(
                     if (subtitle != null) {
                         Text(subtitle, Modifier.focusedTextMarquee(focused), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = PlezyColors.MutedContent, maxLines = 1, softWrap = false, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
                     }
+                }
+                if (submenuChevron) {
+                    Icon(
+                        PlezyIcons.ChevronRight, null, Modifier.size(TvSidebarIconSize),
+                        tint = if (focused || submenuActive) Color.Transparent else Color.White,
+                    )
                 }
                 if (expanded != null) Icon(if (expanded) PlezyIcons.KeyboardArrowDown else PlezyIcons.ChevronRight,
                     null, Modifier.size(20.dp), tint = LocalContentColor.current)

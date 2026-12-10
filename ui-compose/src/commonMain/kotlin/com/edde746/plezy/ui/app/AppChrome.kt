@@ -151,8 +151,10 @@ internal fun ProfileButton(
                         if (televisionMenu) Modifier.weight(1f) else Modifier,
                         style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (televisionMenu && !focused && !open && !settingsOverlay) {
-                        Icon(PlezyIcons.ChevronRight, null, Modifier.size(TvSidebarIconSize))
+                    if (televisionMenu) {
+                        val showChevron = !focused && !open && !restoringFocus && !settingsOverlay
+                        Icon(PlezyIcons.ChevronRight, null, Modifier.size(TvSidebarIconSize),
+                            tint = if (showChevron) Color.White else Color.Transparent)
                     }
                 }
             }
