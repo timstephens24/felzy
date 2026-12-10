@@ -848,8 +848,8 @@ private fun SheetFrame(
             transition.AnimatedVisibility(
                 visible = { it },
                 modifier = Modifier.align(if (settingsBounds != null) Alignment.TopStart else Alignment.CenterEnd),
-                enter = slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
-                exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
+                enter = if (wrapTvPanel) fadeIn(tween(150)) else slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
+                exit = if (wrapTvPanel) fadeOut(tween(120)) else slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
             ) {
                 // On the desktop and a handheld a close button at the header's end (TV remotes have Back), composed
                 // after the content so focus still enters the content first. The panel reaches the display's edges

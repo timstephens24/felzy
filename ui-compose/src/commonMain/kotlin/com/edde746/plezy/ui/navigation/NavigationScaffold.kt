@@ -222,6 +222,7 @@ fun NavigationScaffold(
     tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
     tvKeepExpanded: Boolean = false,
     onTvSidebarFocusChanged: (Boolean) -> Unit = {},
+    onTvSidebarBack: (() -> Unit)? = null,
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -333,7 +334,7 @@ fun NavigationScaffold(
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
-                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, onTvSidebarFocusChanged)
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, onTvSidebarFocusChanged, onTvSidebarBack)
                     } else {
                         TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
                     }
@@ -964,6 +965,7 @@ private fun TelevisionSidebar(
     libraryOptions: List<ItemMenuEntry>,
     keepExpanded: Boolean,
     onFocusChanged: (Boolean) -> Unit,
+    onSidebarBack: (() -> Unit)?,
 ) {
     var managingLibraries by remember { mutableStateOf(false) }
     var returningToManage by remember { mutableStateOf(false) }
@@ -983,8 +985,8 @@ private fun TelevisionSidebar(
         .filter { it in destinations }
     val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
 
-    SystemBackHandler(enabled = nav.focused && open && !managingLibraries && !keepExpanded) {
-        nav.showContent {}
+    SystemBackHandler(enabled = nav.focused && !managingLibraries && (onSidebarBack != null || open && !keepExpanded)) {
+        if (onSidebarBack != null) onSidebarBack() else nav.showContent {}
     }
     Column(
         Modifier

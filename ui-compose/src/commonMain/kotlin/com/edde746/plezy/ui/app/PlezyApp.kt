@@ -77,6 +77,7 @@ import com.edde746.plezy.model.ServerId
 import com.edde746.plezy.presentation.navigation.BackStackLayout
 import com.edde746.plezy.presentation.navigation.PlezyNavigator
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.presentation.navigation.ShellBack
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.presentation.theme.Palette
@@ -457,6 +458,7 @@ private fun ChromeContent(app: AppSession) {
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvProfileRestored,
             onTvSidebarFocusChanged = { focused -> if (!focused) tvProfileRestored = false },
+            onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered) platform::exit else null,
             tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
@@ -598,6 +600,13 @@ private fun ChromeContent(app: AppSession) {
     WatchNotices(app, playerOnTop = screen == Route.Player)
     // Over every screen, the sign-in and the picker too.
     PinPrompt(app.onboarding.pin)
+}
+
+@Composable
+private fun rememberAppBack(app: AppSession): () -> Unit {
+    val platform = LocalPlezyPlatform.current
+    val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    return { if (app.shell.back(exitImmediately = tv) == ShellBack.EXIT) platform.exit() }
 }
 
 /** "Press back again to exit", floating at the window's foot while [shown]. Harness name `app.exitPrompt`. */

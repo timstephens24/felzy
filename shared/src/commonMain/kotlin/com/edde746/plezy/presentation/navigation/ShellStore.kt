@@ -167,7 +167,7 @@ class ShellStore(
     }
 
     /** Back, from the chrome's or the system's back ([ShellBack] says what it did). */
-    fun back(): ShellBack {
+    fun back(exitImmediately: Boolean = false): ShellBack {
         when {
             navigator.backStack.value.size > 1 -> {
                 navigator.back()
@@ -179,7 +179,7 @@ class ShellStore(
                 return ShellBack.FIRST_DESTINATION
             }
             appleTv -> return ShellBack.SYSTEM
-            exitWindow?.isActive == true -> {
+            exitImmediately || exitWindow?.isActive == true -> {
                 disarmExit()
                 return ShellBack.EXIT
             }
@@ -193,12 +193,6 @@ class ShellStore(
                 return ShellBack.EXIT_PROMPT
             }
         }
-    }
-
-    /** A TV confirmation dialog takes over from the timed double-Back prompt. */
-    fun dismissExitPrompt() {
-        disarmExit()
-        publish()
     }
 
     fun close() {
