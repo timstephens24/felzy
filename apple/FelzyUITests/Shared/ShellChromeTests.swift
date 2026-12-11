@@ -138,7 +138,7 @@ final class ShellChromeTests: FelzyUITestCase {
         ).firstMatch
         XCTAssertTrue(waitUntil(5) { focusedPoster.exists && rail.frame.width < 125 })
         remote.press(.menu)
-        XCTAssertTrue(waitUntil(5) { library.hasFocus && rail.frame.width > 180 })
+        XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 })
         remote.press(.right)
         XCTAssertTrue(waitUntil(5) { focusedPoster.exists && rail.frame.width < 125 })
     }
