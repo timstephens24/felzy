@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
-import com.edde746.plezy.ui.theme.PlezyColors
 import com.edde746.plezy.ui.cast.CastButton
 import com.edde746.plezy.ui.home.HomeSectionsEditor
 import com.edde746.plezy.ui.navigation.HandheldNavigation
@@ -754,17 +753,18 @@ private fun HandheldSettingsSheet(route: Route, root: Route, onDismiss: () -> Un
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.chromeSurface(AndroidChrome.panel),
         containerColor = Color.Transparent,
         contentColor = AndroidChrome.primary,
         shape = AndroidChrome.panel,
         dragHandle = {
-            Box(Modifier.fillMaxWidth().chromeSurface(androidx.compose.ui.graphics.RectangleShape).padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 32.dp, height = 4.dp).background(PlezyColors.Text.copy(alpha = 0.38f), CircleShape))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 32.dp, height = 4.dp).background(AndroidChrome.secondary.copy(alpha = 0.60f), CircleShape))
             }
         },
     ) {
         ColorsTheme(AndroidChrome.colors) {
-            OverlayHostBox(Modifier.fillMaxSize().chromeSurface(androidx.compose.ui.graphics.RectangleShape)) {
+            OverlayHostBox(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(
                     LocalPaneRoot provides (route == root),
                     LocalAndroidSettingsRows provides true,
