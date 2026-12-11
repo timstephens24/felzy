@@ -136,7 +136,9 @@ struct HubDetailView: View {
                                     )
                                 }
                             }
+                            #if os(tvOS)
                             .environment(\.tvHomeShelf, matchesHome)
+                            #endif
                         }
                     }
                     .padding(sides.insets)

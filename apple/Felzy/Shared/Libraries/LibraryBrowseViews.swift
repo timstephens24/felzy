@@ -212,8 +212,8 @@ struct LibraryPagedGrid: View {
                             CardGrid(cells: layout) { cells(layout: layout, list: false) }
                                 #if os(tvOS)
                                 .scrollTargetLayout()
-                                #endif
                                 .environment(\.tvHomeShelf, matchesHome)
+                                #endif
                         }
                     }
                     .padding(EdgeInsets(top: 0, leading: sides.leading, bottom: 0, trailing: sides.trailing - trailingRoom))
