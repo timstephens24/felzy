@@ -231,14 +231,6 @@ struct LibraryPagedGrid: View {
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { indices in
                     if !list { visiblePosters = Set(indices) }
                 }
-                .task(id: nearbyIndices(columns: layout.columns, list: list)) {
-                    // Keep loading mounted placeholders immediately, but coalesce speculative paging during a swipe.
-                    try? await Task.sleep(for: .milliseconds(65))
-                    guard !Task.isCancelled else { return }
-                    for index in nearbyIndices(columns: layout.columns, list: list) where card(index) == nil {
-                        onMissing(index)
-                    }
-                }
                 #else
                 .onChange(of: nearbyIndices(columns: layout.columns, list: list)) { _, indices in
                     for index in indices where card(index) == nil { onMissing(index) }
@@ -368,6 +360,7 @@ struct LibraryPagedGrid: View {
         let before = 0
         let after = 2 * columns
         #else
+        // Match Android TV artwork warm-up. Missing pages load through the mounted grid.
         let before = 6 * columns
         let after = before
         #endif
@@ -569,23 +562,21 @@ private struct AlphabetIndex: View {
         #if os(tvOS)
         .focusSection()
         .onMoveCommand { direction in
-            switch direction {
-            case .up, .down:
-                settle?.cancel()
-                settle = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(150))
-                    // Focus coming to rest on the current letter picks nothing: picked, Jellyfin's would clear.
-                    guard !Task.isCancelled, let letter = focus, letter != current else { return }
-                    jump(letter)
-                }
-            case .left:
-                onLeave()
-            default:
-                break
+            if direction == .left { leaveIndex() }
+        }
+        .onExitCommand(perform: leaveIndex)
+        .onChange(of: focus) { previous, letter in
+            focused = letter != nil
+            settle?.cancel()
+            // Entering the index only highlights a letter. Subsequent moves restart the Android TV dwell.
+            guard previous != nil, let letter, letter != current else { return }
+            settle = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, focus == letter else { return }
+                jump(letter)
             }
         }
-        .onExitCommand(perform: onLeave)
-        .onChange(of: focus) { _, letter in focused = letter != nil }
+        .onDisappear { settle?.cancel() }
         #else
         .contentShape(Rectangle())
         .gesture(
@@ -636,6 +627,13 @@ private struct AlphabetIndex: View {
         .accessibilityLabel(T.shared.accessibility.alphabetNavigation)
         .accessibilityIdentifier("libraries.alpha")
     }
+
+    #if os(tvOS)
+    private func leaveIndex() {
+        settle?.cancel()
+        onLeave()
+    }
+    #endif
 
     /// Picks `letter`, the current one too: Jellyfin and Emby clear their letter when it is picked again.
     private func jump(_ letter: String) {
