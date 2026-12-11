@@ -61,7 +61,7 @@ Source: "$($AppDirs['arm64'])\*"; DestDir: "{app}"; Flags: ignoreversion recurse
     return @"
 #define Name "Felzy"
 #define Version "$Version"
-#define Publisher "edde746"
+#define Publisher "Tim Stephens"
 #define ExeName "Felzy.exe"
 
 [Setup]

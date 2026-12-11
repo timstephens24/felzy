@@ -74,7 +74,7 @@ fun HubRow(
 ) {
     val open = onViewAll?.takeIf { hub.more }
     val dimens = LocalPlezyDimens.current
-    val cardWidth = dimens.shelfCardWidth(hub.shape, appearance.libraryDensity, android = useBrowseSizing && appearance.android)
+    val cardWidth = dimens.shelfCardWidth(hub.shape, appearance.libraryDensity, android = useBrowseSizing && (appearance.android || LocalWindowLayout.current.desktopSidebar))
     val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     ShelfRow(
         title = hub.title,

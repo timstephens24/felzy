@@ -59,7 +59,7 @@ EARLIER_RELEASE_FILES = (
 # Partner Center reserves these identity values and derives the package family name from them.
 IDENTITY_NAME = "edde746.Plezy"
 PUBLISHER = "CN=AA9C53CB-AD3C-48DA-B3E3-D1E8986D4E25"
-PUBLISHER_DISPLAY_NAME = "edde746"
+PUBLISHER_DISPLAY_NAME = "Tim Stephens"
 PACKAGE_FAMILY_SUFFIX = "13q3sv6jzathm"
 FOUNDATION = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"
 UAP = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -173,7 +173,7 @@ class InstallerTest(unittest.TestCase):
     def test_identity_and_install_location_are_the_earlier_releases(self) -> None:
         setup = self.iss.setup()
         self.assertEqual(self.iss.expand(setup["AppName"]), "Felzy")
-        self.assertEqual(self.iss.expand(setup["AppPublisher"]), "edde746")
+        self.assertEqual(self.iss.expand(setup["AppPublisher"]), "Tim Stephens")
         self.assertEqual(self.iss.expand(setup["AppVersion"]), "2.26.0")
         self.assertEqual(self.iss.expand(setup["VersionInfoVersion"]), "2.26.0")
         self.assertEqual(self.iss.expand(setup["DefaultDirName"]), r"{autopf}\Felzy")

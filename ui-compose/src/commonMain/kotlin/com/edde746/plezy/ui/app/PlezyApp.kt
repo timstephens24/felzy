@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -190,6 +192,7 @@ import com.edde746.plezy.ui.watch.WatchNotices
 import com.edde746.plezy.ui.watch.WatchTogetherRoute
 import com.edde746.plezy.ui.settings.SettingsScreen
 import com.edde746.plezy.ui.settings.listBeside
+import com.edde746.plezy.ui.settings.LocalSettingsFlyoutDismiss
 import com.edde746.plezy.ui.settings.swapsSettingsPane
 
 /**
@@ -387,7 +390,7 @@ private fun ChromeContent(app: AppSession) {
     val sidebarMenus = tv || desktopSidebar
     val handheld = appearance.android && LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
     var editingHome by remember { mutableStateOf(false) }
-    val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
+    val tvSettingsOpen = sidebarMenus && SettingsHubRoute in layout.screens
     var tvProfileEntered by remember { mutableStateOf(false) }
     var tvProfileOpener by remember { mutableStateOf<Route?>(null) }
     var tvSidebarRestored by remember { mutableStateOf(false) }
@@ -400,13 +403,13 @@ private fun ChromeContent(app: AppSession) {
     val backdropRoute = if (tvSettingsOpen) layout.screens.takeWhile { it != SettingsHubRoute }.lastOrNull() else baseScreens.last()
     val settingsFocus = remember { FocusHolder() }
     val tvSettingsScene = remember(navigator) { TvSettingsSceneStrategy(navigator) }
-    if (tv) {
+    if (sidebarMenus) {
         DisposableEffect(navigator) {
             val stop = navigator.onBeforeRouteChange { from, to ->
                 if (SettingsHubRoute in from && SettingsHubRoute in to) {
                     settingsFocus.take()
                 } else if (SettingsHubRoute in from) {
-                    tvSidebarRestored = homeSidebarFocus.requestFocus()
+                    tvSidebarRestored = tv && homeSidebarFocus.requestFocus()
                 } else {
                     tvSidebarRestored = false
                 }
@@ -429,7 +432,7 @@ private fun ChromeContent(app: AppSession) {
     val visible by app.graph.visible.collectAsState(true)
     // A desktop keyboard's Escape at the first destination's root (outside TV mode, where Escape is the remote's Back)
     // never asks to exit: it only takes the window out of fullscreen.
-    val backKeys = Modifier.backOnKeyUp(escapeIsBack = { tv || !app.shell.atFirstRoot }, onEscape = { platform.setFullscreen(false) })
+    val backKeys = Modifier.backOnKeyUp(escapeIsBack = { tv || tvSettingsOpen || tvProfileEntered || !app.shell.atFirstRoot }, onEscape = { platform.setFullscreen(false) })
     val cast by app.castSender.state.collectAsState()
     val castActions = remember(app) { castIntents(app.castSender) }
     val castRail = castRailItem(cast, castActions.openControls)
@@ -457,7 +460,7 @@ private fun ChromeContent(app: AppSession) {
     )?.kind
     CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides (appearance.android || desktopSidebar)) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
-        if (tv) Box(settingsFocus.modifier)
+        if (sidebarMenus) Box(settingsFocus.modifier)
         // The navigation container hands Back on only at a stack's root.
         SystemBackHandler(enabled = backStack.size == 1) {
             appBack()
@@ -500,7 +503,7 @@ private fun ChromeContent(app: AppSession) {
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             tvHomeFocus = homeSidebarFocus,
-            tvReturnFromSettings = tvSettingsOpen,
+            tvReturnFromSettings = tv && tvSettingsOpen,
             tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || sidebarMenus && editingHome,
             onTvSidebarFocusChanged = { focused -> if (!focused) tvSidebarRestored = false },
             onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
@@ -570,14 +573,14 @@ private fun ChromeContent(app: AppSession) {
                 // that one layer (the pushed screen fades in, the popped one fades out); elsewhere the two cross-fade. The
                 // player opens at once ([PlayerOpensAtOnce]), and so does every screen on the reduced effects tier, and a
                 // screen opened from Settings' list beside it in place of the one there ([swapsSettingsPane]).
-                val besideList = listBeside(maxWidth, tv)
+                val besideList = listBeside(maxWidth, sidebarMenus)
                 val atOnce: AnimatedContentTransitionScope<Scene<Route>>.() -> Boolean = {
-                    still || tv && (SettingsHubRoute in initialState.routes() || SettingsHubRoute in targetState.routes()) ||
+                    still || sidebarMenus && (SettingsHubRoute in initialState.routes() || SettingsHubRoute in targetState.routes()) ||
                         besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
                 }
                 NavDisplay(
                     backStack = baseScreens,
-                    sceneStrategies = if (tv) listOf(tvSettingsScene) else emptyList(),
+                    sceneStrategies = if (sidebarMenus) listOf(tvSettingsScene) else emptyList(),
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -749,7 +752,14 @@ private data class TvSettingsScene(
                 }
             }
         }.focusGroup()) {
-            CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
+            val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+            if (desktopSidebar) {
+                Box(Modifier.fillMaxSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
+            }
+            CompositionLocalProvider(
+                LocalTvSettingsOverlay provides true,
+                LocalSettingsFlyoutDismiss provides dismiss.takeIf { desktopSidebar },
+            ) { panel.Content() }
         }
     }
 }

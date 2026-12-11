@@ -21,6 +21,9 @@ import com.edde746.plezy.settings.GridSpacing
 import com.edde746.plezy.ui.app.LocalPlezyPlatform
 import com.edde746.plezy.ui.app.LaunchFocusTest.TestPlatform
 import com.edde746.plezy.ui.TvFrame
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.adaptive.WidthClass
+import com.edde746.plezy.ui.adaptive.WindowLayout
 import com.edde746.plezy.ui.card
 import com.edde746.plezy.ui.movieCard
 import com.edde746.plezy.ui.theme.LocalAppearance
@@ -34,6 +37,30 @@ class HomeDensityTest {
 
     @Test
     fun desktopTvModeHomePostersKeepTheirOwnDensity() = checkPosters(android = false)
+
+    @Test
+    fun windowsHomePostersResizeWithLibraryDensity() = runComposeUiTest {
+        var appearance by mutableStateOf(Appearance.of(AppearanceSettings(libraryDensity = 1), FormFactor.DESKTOP, false))
+        val state = HomeUiState(load = LoadState.CONTENT, continueWatching = null,
+            hubs = listOf(HubUi("recent", "Recent", listOf(movieCard("One")), CardShape.POSTER)),
+            hubsLoading = false, error = null)
+        val actions = HomeActions(open = { _, _ -> }, menu = { _, _ -> }, viewAll = {}, refresh = {}, retry = {}, messageShown = {}, openLibrary = {})
+        setContent {
+            CompositionLocalProvider(LocalPlezyPlatform provides TestPlatform(FormFactor.DESKTOP)) {
+                TvFrame {
+                    CompositionLocalProvider(
+                        LocalAppearance provides appearance,
+                        LocalWindowLayout provides WindowLayout(FormFactor.DESKTOP, WidthClass.EXPANDED, desktopSidebar = true),
+                    ) { HomeContent(state, actions) }
+                }
+            }
+        }
+        val compact = onNode(card("One")).getUnclippedBoundsInRoot()
+        runOnIdle { appearance = appearance.copy(libraryDensity = 5) }
+        val comfortable = onNode(card("One")).getUnclippedBoundsInRoot()
+        assertTrue(comfortable.right - comfortable.left > compact.right - compact.left)
+        assertTrue(comfortable.bottom - comfortable.top > compact.bottom - compact.top)
+    }
 
     private fun checkPosters(android: Boolean) = runComposeUiTest {
         var appearance by mutableStateOf(Appearance.of(AppearanceSettings(libraryDensity = 2, homeDensity = 2), FormFactor.TV, false, android = android))

@@ -261,7 +261,7 @@ compose.desktop.application {
         packageVersion = appVersion
         // The Windows launcher's version resource (CompanyName, FileDescription, LegalCopyright): Task Manager and the file's
         // properties show them.
-        vendor = "com.edde746"
+        vendor = if (isLinux) "com.edde746" else "Tim Stephens"
         description = packageName
         copyright = "Copyright (C) 2025 edde746. All rights reserved."
         // Beyond Compose's defaults: what `./gradlew :app-desktop:suggestRuntimeModules` lists (java.sql for the

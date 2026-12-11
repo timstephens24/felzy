@@ -1,6 +1,8 @@
 package com.edde746.plezy.ui.settings
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.edde746.plezy.ui.components.CompactTvPanelStyle
@@ -58,6 +60,9 @@ import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import com.edde746.plezy.ui.components.TvOverlayOpacity
 import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.components.TvSidebarPanelStart
+import com.edde746.plezy.ui.components.TvSidebarPanelWidth
+import com.edde746.plezy.ui.components.PlezyIconButton
+import com.edde746.plezy.ui.components.IconButtonStyle
 import com.edde746.plezy.ui.components.TvSettingsPanelWidth
 import com.edde746.plezy.ui.components.TvPanelBorderOpacity
 import com.edde746.plezy.ui.components.TvSidebarPanelInset
@@ -176,6 +181,8 @@ internal fun SettingsContainer(app: AppSession, modifier: Modifier = Modifier, c
     }, content = content)
 }
 
+internal val LocalSettingsFlyoutDismiss = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 /** TV settings keep a compact panel beside the navigation, leaving Home artwork visible. */
 @Composable
 internal fun SettingsContainer(
@@ -183,7 +190,9 @@ internal fun SettingsContainer(
     background: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    if (LocalWindowLayout.current.formFactor != FormFactor.TV) {
+    val layout = LocalWindowLayout.current
+    val desktopFlyout = layout.desktopSidebar && LocalTvSettingsOverlay.current
+    if (layout.formFactor != FormFactor.TV && !desktopFlyout) {
         Box(modifier.fillMaxSize()) { content() }
         return
     }
@@ -193,13 +202,18 @@ internal fun SettingsContainer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (!overlay) background()
         val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
-            .coerceIn(0.dp, if (overlay) TvSettingsPanelWidth else 400.dp)
+            .coerceIn(0.dp, when {
+                desktopFlyout -> TvSidebarPanelWidth
+                overlay -> TvSettingsPanelWidth
+                else -> 400.dp
+            })
         val androidChrome = LocalAndroidChrome.current
         val shape = if (androidChrome) AndroidChrome.panel else RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
                 .then(if (androidChrome) Modifier.chromeSurface(shape) else Modifier.background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)))
                 .border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
+                .then(if (desktopFlyout) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
                 CompositionLocalProvider(
@@ -420,9 +434,15 @@ internal fun SettingsPageFrame(
     scrolled: () -> Boolean = { false },
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val dismissFlyout = LocalSettingsFlyoutDismiss.current
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub && LocalHandheldSettingsRoot.current) {
+            if (dismissFlyout != null) {
+                ScreenHeader(title, Modifier.layoutProbe("settings.title", reportsFocus = false), onBack = onBack.takeUnless { hub }, scrolled = scrolled, actions = {
+                    actions?.invoke(this)
+                    PlezyIconButton(PlezyIcons.Close, T.common.close, dismissFlyout, style = IconButtonStyle.PLAIN)
+                })
+            } else if (hub && LocalHandheldSettingsRoot.current) {
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
                     Text(
                         title,

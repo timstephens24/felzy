@@ -45,7 +45,7 @@ function New-AppxManifest {
     # Identity/@Name is limited to '[-.A-Za-z0-9]+'.
     $IdentityName = "edde746.Plezy"
     $Publisher = "CN=AA9C53CB-AD3C-48DA-B3E3-D1E8986D4E25"
-    $PublisherDisplayName = "edde746"
+    $PublisherDisplayName = "Tim Stephens"
 
     # One template for both architectures; ProcessorArchitecture is the only difference between them.
     #

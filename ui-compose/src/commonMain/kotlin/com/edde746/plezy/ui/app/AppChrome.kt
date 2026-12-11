@@ -185,8 +185,7 @@ internal fun ProfileButton(
             add(ItemMenuEntry(T.watchTogether.title, "watchTogether", icon = PlezyIcons.Group) { app.navigator.navigate(Route.WatchTogether) })
             add(ItemMenuEntry(UserMenuAction.MANAGE_PROFILES.label, "manageProfiles", icon = PlezyIcons.Groups) { app.userMenu.act(UserMenuAction.MANAGE_PROFILES) })
             add(ItemMenuEntry(T.common.settings, "settings", icon = PlezyIcons.Settings) {
-                if (desktopSidebar) app.openSettings()
-                else app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB))
+                app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB))
             })
             add(ItemMenuEntry(T.screens.switchProfile, "switchProfile", icon = PlezyIcons.SwapHoriz) { app.navigator.navigate(Route.ProfilePicker(required = false)) })
             add(ItemMenuEntry(T.common.logout, "logout", destructive = true, icon = PlezyIcons.Logout) { app.userMenu.act(UserMenuAction.LOGOUT) })
