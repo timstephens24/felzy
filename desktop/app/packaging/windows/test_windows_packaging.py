@@ -101,7 +101,7 @@ def substitute(template: str, values: dict[str, str]) -> str:
 
 def exe_name() -> str:
     """The launcher createReleaseDistributable makes: <packageName>.exe."""
-    match = re.search(r'(?m)^\s*packageName = "([^"]+)"$', read(GRADLE))
+    match = re.search(r'(?m)^\s*val windowsPackageName = "([^"]+)"$', read(GRADLE))
     if match is None:
         raise AssertionError("desktop/app/build.gradle.kts must set nativeDistributions.packageName")
     return f"{match.group(1)}.exe"
@@ -172,12 +172,12 @@ class InstallerTest(unittest.TestCase):
 
     def test_identity_and_install_location_are_the_earlier_releases(self) -> None:
         setup = self.iss.setup()
-        self.assertEqual(self.iss.expand(setup["AppName"]), "Plezy")
+        self.assertEqual(self.iss.expand(setup["AppName"]), "Felzy")
         self.assertEqual(self.iss.expand(setup["AppPublisher"]), "edde746")
         self.assertEqual(self.iss.expand(setup["AppVersion"]), "2.26.0")
         self.assertEqual(self.iss.expand(setup["VersionInfoVersion"]), "2.26.0")
-        self.assertEqual(self.iss.expand(setup["DefaultDirName"]), r"{autopf}\Plezy")
-        self.assertEqual(self.iss.expand(setup["DefaultGroupName"]), "Plezy")
+        self.assertEqual(self.iss.expand(setup["DefaultDirName"]), r"{autopf}\Felzy")
+        self.assertEqual(self.iss.expand(setup["DefaultGroupName"]), "Felzy")
         # The release asset name the appcast, WinGet and the website use.
         self.assertEqual(setup["OutputBaseFilename"], "plezy-windows-installer")
         self.assertEqual(setup["Compression"], "lzma")
@@ -221,7 +221,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(
             self.iss.sections["CustomMessages"],
             [
-                "ElevationRequired=Plezy is installed in %1, which requires administrator privileges to update.%n%n"
+                "ElevationRequired=Felzy is installed in %1, which requires administrator privileges to update.%n%n"
                 'Re-run this installer using "Run as administrator", or download the latest installer from '
                 "https://github.com/edde746/plezy/releases/latest"
             ],
@@ -245,7 +245,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_launches_after_install_unless_norun(self) -> None:
         (run,) = self.iss.entries("Run")
-        self.assertEqual(self.iss.expand(run["Filename"]), r"{app}\Plezy.exe")
+        self.assertEqual(self.iss.expand(run["Filename"]), r"{app}\Felzy.exe")
         self.assertEqual(run["Check"], "not IsNoRun")
         # No skipifsilent: the in-app updater's /SILENT /SP- install starts the app again.
         self.assertEqual(run["Flags"].split(), ["nowait", "postinstall"])
@@ -253,9 +253,9 @@ class InstallerTest(unittest.TestCase):
 
     def test_shortcuts(self) -> None:
         icons = [{k: self.iss.expand(v) for k, v in e.items()} for e in self.iss.entries("Icons")]
-        self.assertIn({"Name": r"{group}\Plezy", "Filename": r"{app}\Plezy.exe"}, icons)
-        self.assertIn({"Name": r"{group}\{cm:UninstallProgram,Plezy}", "Filename": "{uninstallexe}"}, icons)
-        self.assertIn({"Name": r"{autodesktop}\Plezy", "Filename": r"{app}\Plezy.exe", "Tasks": "desktopicon"}, icons)
+        self.assertIn({"Name": r"{group}\Felzy", "Filename": r"{app}\Felzy.exe"}, icons)
+        self.assertIn({"Name": r"{group}\{cm:UninstallProgram,Felzy}", "Filename": "{uninstallexe}"}, icons)
+        self.assertIn({"Name": r"{autodesktop}\Felzy", "Filename": r"{app}\Felzy.exe", "Tasks": "desktopicon"}, icons)
         (task,) = self.iss.entries("Tasks")
         self.assertEqual((task["Name"], task["Flags"]), ("desktopicon", "unchecked"))
 
@@ -267,19 +267,19 @@ class InstallerTest(unittest.TestCase):
         dirs = {e["Name"] for e in deleted if e["Type"] == "filesandordirs"}
         files = {e["Name"] for e in deleted if e["Type"] == "files"}
         self.assertEqual(dirs, {r"{app}\app", r"{app}\runtime", r"{app}\data"})
-        self.assertEqual(files, {rf"{{app}}\{name}" for name in EARLIER_RELEASE_FILES})
+        self.assertEqual(files, {rf"{{app}}\{name}" for name in EARLIER_RELEASE_FILES} | {r"{app}\Plezy.exe"})
 
     def test_registers_plezy_links(self) -> None:
         registry = {(e["Subkey"], e["ValueName"]): e for e in self.iss.entries("Registry")}
         for entry in registry.values():
             # HKA: the user's classes in a per-user install, the machine's in a machine-wide one.
             self.assertEqual(entry["Root"], "HKA")
-        self.assertEqual(registry[(r"Software\Classes\plezy", "")]["ValueData"], "URL:Plezy")
+        self.assertEqual(registry[(r"Software\Classes\plezy", "")]["ValueData"], "URL:Felzy")
         self.assertEqual(registry[(r"Software\Classes\plezy", "")]["Flags"], "uninsdeletekey")
         self.assertEqual(registry[(r"Software\Classes\plezy", "URL Protocol")]["ValueData"], "")
-        # Inno's "" is one quote: "{app}\Plezy.exe" "%1", the link as the app's one (last) argument.
+        # Inno's "" is one quote: "{app}\Felzy.exe" "%1", the link as the app's one (last) argument.
         command = registry[(r"Software\Classes\plezy\shell\open\command", "")]["ValueData"]
-        self.assertEqual(self.iss.expand(command), r'"{app}\Plezy.exe" "%1"')
+        self.assertEqual(self.iss.expand(command), r'"{app}\Felzy.exe" "%1"')
         self.assertIn("ProtocolSubkey = 'Software\\Classes\\plezy';", self.code)
 
     def test_packages_the_sideloaded_images(self) -> None:
@@ -322,7 +322,7 @@ class MsixTest(unittest.TestCase):
         self.assertEqual(identity.get("Publisher"), PUBLISHER)
         self.assertEqual(identity.get("Version"), "2.26.0.0")
         self.assertEqual(self.find("f:Properties/f:PublisherDisplayName").text, PUBLISHER_DISPLAY_NAME)
-        self.assertEqual(self.find("f:Properties/f:DisplayName").text, "Plezy")
+        self.assertEqual(self.find("f:Properties/f:DisplayName").text, "Felzy")
         self.assertEqual([r.get("Language") for r in self.package.iterfind(f"{{{FOUNDATION}}}Resources/*")], ["en-us"])
         # The publisher hashes to the package family name Partner Center reports: SHA-256 of the UTF-16LE publisher,
         # first 8 bytes, as 13 characters of Windows' base32 alphabet.
@@ -346,7 +346,7 @@ class MsixTest(unittest.TestCase):
         self.assertEqual(application.get("Executable"), exe_name())
         self.assertEqual(application.get("EntryPoint"), "Windows.FullTrustApplication")
         visual = self.find("f:Applications/f:Application/uap:VisualElements")
-        self.assertEqual(visual.get("DisplayName"), "Plezy")
+        self.assertEqual(visual.get("DisplayName"), "Felzy")
         self.assertEqual(visual.get("Description"), "A modern client for Plex and Jellyfin")
         self.assertEqual(visual.get("BackgroundColor"), "transparent")
         protocol = self.find("f:Applications/f:Application/f:Extensions/uap3:Extension/uap3:Protocol")

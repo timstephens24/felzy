@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import com.edde746.plezy.ui.components.ScrollRow
+import com.edde746.plezy.ui.components.LocalWheelScrollsRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
@@ -285,7 +286,10 @@ internal fun HomeContent(
                     Modifier.fillMaxWidth().height(spotlightHeight),
                 )
             }
-            CompositionLocalProvider(LocalBringIntoViewSpec provides if (appearance.tv) com.edde746.plezy.ui.focus.StaysPut else stayInView) {
+            CompositionLocalProvider(
+                LocalBringIntoViewSpec provides if (appearance.tv) com.edde746.plezy.ui.focus.StaysPut else stayInView,
+                LocalWheelScrollsRow provides !layout.desktopSidebar,
+            ) {
                 TouchPullToRefresh(refreshing, actions.refresh, Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         state = list,

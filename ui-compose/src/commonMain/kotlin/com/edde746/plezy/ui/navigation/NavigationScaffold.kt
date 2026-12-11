@@ -222,8 +222,6 @@ fun NavigationScaffold(
     barLabels: Boolean = true,
     railExtra: RailExtra? = null,
     tvActions: List<RailExtra> = emptyList(),
-    railAction: RailExtra? = null,
-    darkRail: Boolean = false,
     tvLibraries: List<RailExtra> = emptyList(),
     tvSelectedLibrary: String? = null,
     tvBrand: @Composable (expanded: Boolean) -> Unit = {},
@@ -270,7 +268,8 @@ fun NavigationScaffold(
     val nav = remember { SideFocus() }
     val entry = nav.entry
     val tv = side != null && kind == NavigationKind.TV_SIDE
-    val television = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    val television = LocalWindowLayout.current.formFactor == FormFactor.TV || desktopSidebar
     var tvExpanded by remember { mutableStateOf(false) }
     val slide = animateDpAsState(
         if (tv && !television && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
@@ -355,7 +354,7 @@ fun NavigationScaffold(
             // Focus that sat on the navigation as an overlay opened goes to the screen as it closes.
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
-                    NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, railAction, footer, nav, barLabels, darkRail)
+                    NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
                     NavigationKind.TV_SIDE -> if (television) {
                         TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, tvHomeFocus, tvReturnFromSettings, onTvSidebarFocusChanged, onTvSidebarBack)
                     } else {
@@ -687,18 +686,16 @@ private fun Rail(
     libraryKind: MediaKind?,
     onSelect: (TopLevelDestination) -> Unit,
     extra: RailExtra?,
-    action: RailExtra?,
     footer: (@Composable (expanded: Boolean) -> Unit)?,
     nav: SideFocus,
     labels: Boolean,
-    dark: Boolean,
 ) {
     // While the keyboard is up the window is short (a fold's inner screen in landscape): the rail drops its footer and
     // packs its items, so the destinations stay in view rather than the footer taking the room.
     val keyboard = LocalKeyboardHeight.current() > 0
     val footerHeight = if (footer != null && !keyboard) FooterHeight else 0.dp
     val label = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
-    val count = destinations.size + listOfNotNull(extra, action).size
+    val count = destinations.size + if (extra != null) 1 else 0
     val window = LocalWindowSize.current
     val phone = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
     val labelled by remember(window, phone, labels, count, footerHeight) {
@@ -713,9 +710,7 @@ private fun Rail(
     val dense by remember(window, roomy) { derivedStateOf { window.value.height < roomy } }
     val spacing = if (dense || keyboard) RailSpacing.DENSE else RailSpacing.ROOMY
     Column(
-        Modifier.width(RailWidth).fillMaxHeight()
-            .then(if (dark) Modifier.padding(vertical = 8.dp).chromeSurface(AndroidChrome.panel) else Modifier)
-            .padding(vertical = spacing.margin).onFocusChanged { nav.focused = it.hasFocus }.focusEntry(nav.entry.takeIf { selected != null }).backToScreen(nav),
+        Modifier.width(RailWidth).fillMaxHeight().padding(vertical = spacing.margin).onFocusChanged { nav.focused = it.hasFocus }.focusEntry(nav.entry.takeIf { selected != null }).backToScreen(nav),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // As tall as the footer, so the group sits in the middle of the rail.
@@ -727,23 +722,19 @@ private fun Rail(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val entered = selected ?: destinations.first()
-            val labelSize = rememberLabelSize(listOfNotNull(extra?.label, action?.label) + destinations.map { it.label }, RailWidth)
+            val labelSize = rememberLabelSize(listOfNotNull(extra?.label) + destinations.map { it.label }, RailWidth)
             for ((index, destination) in destinations.withIndex()) {
-                if (index == 1 && extra != null) RailItem(extra.label, labelSize, extra.probe, extra.icon, selected = false, spacing, labelled, dark, Modifier, extra.onClick)
+                if (index == 1 && extra != null) RailItem(extra.label, labelSize, extra.probe, extra.icon, selected = false, spacing, labelled, Modifier, extra.onClick)
                 RailItem(
                     destination.label,
                     labelSize,
                     "nav.${destination.probeName}",
                     { tint -> Icon(destination.icon(libraryKind), contentDescription = null, Modifier.size(22.dp), tint = tint) },
-                    destination == selected && action?.selected != true,
+                    destination == selected,
                     spacing,
                     labelled,
-                    dark,
                     nav.itemModifier(destination, entered),
                 ) { onSelect(destination) }
-                if (action != null && destination == action.after) {
-                    RailItem(action.label, labelSize, action.probe, action.icon, action.selected, spacing, labelled, dark, Modifier, action.onClick)
-                }
             }
         }
         if (!keyboard) footer?.invoke(false)
@@ -765,7 +756,6 @@ private fun RailItem(
     selected: Boolean,
     spacing: RailSpacing,
     labelled: Boolean,
-    dark: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -774,10 +764,10 @@ private fun RailItem(
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     val showFocus = focused && isFocusVisible()
-    val text = if (dark) AndroidChrome.primary else PlezyColors.Text
+    val text = PlezyColors.Text
     val pill by animateColorAsState(
         when {
-            showFocus -> if (dark) AndroidChrome.focusFill else PlezyColors.Primary
+            showFocus -> PlezyColors.Primary
             selected -> text.copy(alpha = if (hovered || pressed) 0.24f else 0.16f)
             hovered || pressed -> text.copy(alpha = 0.08f)
             else -> Color.Transparent
@@ -785,7 +775,7 @@ private fun RailItem(
         tween(120),
         label = "railPill",
     )
-    val content = if (selected) text else if (dark) AndroidChrome.secondary else PlezyColors.TextMuted
+    val content = if (selected) text else PlezyColors.TextMuted
     Column(
         modifier
             .width(RailWidth)
@@ -797,7 +787,7 @@ private fun RailItem(
         verticalArrangement = Arrangement.spacedBy(RailLabelGap),
     ) {
         Box(Modifier.size(width = 52.dp, height = RailPillHeight).background(pill, CircleShape), contentAlignment = Alignment.Center) {
-            icon(if (!showFocus) content else if (dark) AndroidChrome.focusText else PlezyColors.OnPrimary)
+            icon(if (showFocus) PlezyColors.OnPrimary else content)
         }
         if (labelled) NavigationLabel(label, MaterialTheme.typography.labelMedium, labelSize, content)
     }
@@ -1003,6 +993,8 @@ private fun TelevisionSidebar(
     onFocusChanged: (Boolean) -> Unit,
     onSidebarBack: (() -> Unit)?,
 ) {
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    var hovered by remember { mutableStateOf(false) }
     var managingLibraries by remember { mutableStateOf(false) }
     var returningToManage by remember { mutableStateOf(false) }
     val manageFocus = remember { FocusRequester() }
@@ -1015,16 +1007,35 @@ private fun TelevisionSidebar(
             returningToManage = false
         }
     }
-    val open = keepExpanded || managingLibraries || returningToManage || nav.focused && nav.expansionAllowed
+    LaunchedEffect(keepExpanded) {
+        if (desktopSidebar && !keepExpanded) {
+            hovered = false
+            nav.expansionAllowed = false
+        }
+    }
+    val open = keepExpanded || managingLibraries || returningToManage || hovered || nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
     val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
     val primary = listOf(TopLevelDestination.EXPLORE, TopLevelDestination.SEARCH, TopLevelDestination.HOME)
         .filter { it in destinations }
     val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
+    val hover = if (desktopSidebar) Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                when (awaitPointerEvent(PointerEventPass.Initial).type) {
+                    PointerEventType.Enter -> hovered = true
+                    PointerEventType.Exit -> hovered = false
+                }
+            }
+        }
+    } else Modifier
 
     SystemBackHandler(enabled = nav.focused && !managingLibraries && (onSidebarBack != null || open && !keepExpanded)) {
-        if (onSidebarBack != null) onSidebarBack() else nav.showContent {}
+        if (onSidebarBack != null) onSidebarBack() else {
+            hovered = false
+            nav.showContent {}
+        }
     }
     Column(
         Modifier
@@ -1035,6 +1046,7 @@ private fun TelevisionSidebar(
                 layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
             }
             .fillMaxHeight()
+            .then(hover)
             .then(
                 if (androidChrome) {
                     if (open) Modifier.padding(4.dp).chromeSurface(AndroidChrome.panel) else Modifier

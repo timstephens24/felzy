@@ -761,9 +761,10 @@ fun PlezySheet(
     if (!visible && !shown.currentState && shown.isIdle) return
     val backdrop = LocalChromeBackdrop.current
     val androidChrome = LocalAndroidChrome.current
+    val sidebarPanel = wrapTvPanel && LocalWindowLayout.current.desktopSidebar
     val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
         CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides androidChrome) {
-        if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
+        if (compactTv && (LocalWindowLayout.current.formFactor == FormFactor.TV || sidebarPanel)) {
             CompactTvPanelStyle {
                 SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, dismissTowardSidebar, content)
             }

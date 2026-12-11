@@ -18,9 +18,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -116,33 +113,6 @@ class NavigationRailTest {
         val items = labels.map { shown(hasText(it)) }
         for (item in items) assertTrue(item.bottom <= 700.dp && item.top >= 620.dp, "a destination at ${item.top}–${item.bottom} isn't in the bar")
         for ((a, b) in items.zipWithNext()) assertTrue(a.right <= b.left, "destinations overlap: $a and $b")
-    }
-
-    @Test
-    fun desktopLiveTvAppearsAfterLibrariesAndCanBeSelected() = runComposeUiTest {
-        var liveTvSelected by mutableStateOf(false)
-        setContent {
-            PlezyTheme {
-                Box(Modifier.size(960.dp, 720.dp)) {
-                    AdaptiveLayout(FormFactor.DESKTOP) {
-                        NavigationScaffold(
-                            destinations = listOf(TopLevelDestination.HOME, TopLevelDestination.LIBRARIES, TopLevelDestination.SEARCH),
-                            selected = TopLevelDestination.HOME,
-                            onSelect = {},
-                            showNavigation = true,
-                            darkRail = true,
-                            railAction = RailExtra(T.navigation.liveTv, "nav.liveTv", {}, { liveTvSelected = true },
-                                selected = liveTvSelected, after = TopLevelDestination.LIBRARIES),
-                        ) { Box(Modifier.fillMaxSize()) }
-                    }
-                }
-            }
-        }
-        val liveTv = onNodeWithText(T.navigation.liveTv)
-        assertTrue(shown(named(TopLevelDestination.LIBRARIES.label)).bottom <= liveTv.getBoundsInRoot().top)
-        assertTrue(liveTv.getBoundsInRoot().bottom <= shown(named(TopLevelDestination.SEARCH.label)).top)
-        liveTv.performClick().assertIsSelected()
-        onNode(named(TopLevelDestination.HOME.label)).assertIsNotSelected()
     }
 
     /** Downloads follows Libraries on desktop, Search on TV; TV Settings follows Watch Together. */

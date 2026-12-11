@@ -13,7 +13,7 @@
 # The installer is the one Plezy's earlier releases shipped, with their AppId: it installs over them in place (their
 # Start-menu entry, their uninstall entry, their directory) and the app imports their data, which lives outside the
 # install directory (%APPDATA%\com.edde746\Plezy), on its first start. It installs per user into
-# %LOCALAPPDATA%\Programs\Plezy unless started with /ALLUSERS, registers plezy:// links for Plezy.exe, and starts the
+# %LOCALAPPDATA%\Programs\Felzy unless started with /ALLUSERS, registers plezy:// links for Felzy.exe, and starts the
 # app when done unless started with /NORUN=1: the in-app updater runs it with /SILENT /SP- and the app comes back.
 
 param(
@@ -54,15 +54,15 @@ Source: "$($AppDirs['arm64'])\*"; DestDir: "{app}"; Flags: ignoreversion recurse
     # plezy.exe, which this app doesn't use; their data is elsewhere and is never touched.
     #
     # [Registry]: HKA is HKCU\Software\Classes in a per-user install and HKLM\Software\Classes in a machine-wide one.
-    # Windows starts Plezy.exe with the link as its one argument ("%1"); the app takes nothing after a link, and a
+    # Windows starts Felzy.exe with the link as its one argument ("%1"); the app takes nothing after a link, and a
     # start while Plezy runs hands its link over and exits.
     #
     # [Run] has no skipifsilent: the in-app updater's /SILENT /SP- install starts the app again.
     return @"
-#define Name "Plezy"
+#define Name "Felzy"
 #define Version "$Version"
 #define Publisher "edde746"
-#define ExeName "Plezy.exe"
+#define ExeName "Felzy.exe"
 
 [Setup]
 AppId={{$AppGuid}
@@ -89,12 +89,13 @@ ArchitecturesInstallIn64BitMode=$ArchAllowed
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-ElevationRequired=Plezy is installed in %1, which requires administrator privileges to update.%n%nRe-run this installer using "Run as administrator", or download the latest installer from https://github.com/edde746/plezy/releases/latest
+ElevationRequired=Felzy is installed in %1, which requires administrator privileges to update.%n%nRe-run this installer using "Run as administrator", or download the latest installer from https://github.com/edde746/plezy/releases/latest
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
+Type: files; Name: "{app}\Plezy.exe"
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\data"
@@ -126,7 +127,7 @@ Type: files; Name: "{app}\WinSparkle.dll"
 $FilesSection
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\plezy"; ValueType: string; ValueName: ""; ValueData: "URL:Plezy"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\plezy"; ValueType: string; ValueName: ""; ValueData: "URL:Felzy"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\plezy"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\plezy\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#ExeName}"",0"
 Root: HKA; Subkey: "Software\Classes\plezy\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#ExeName}"" ""%1"""

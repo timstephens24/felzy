@@ -286,7 +286,11 @@ internal fun PlezyFrame(
                 // The theme's background drawn before [modifier]'s insets: under the system bars too.
                 val background = if (transparent) Color.Transparent else MaterialTheme.colorScheme.background
                 val frame = Modifier.background(background).then(modifier)
-                AdaptiveLayout(formFactor, frame.trackFocusVisibility(focusVisibility, tv = formFactor == FormFactor.TV).arrowKeyFocus()) {
+                AdaptiveLayout(
+                    formFactor,
+                    frame.trackFocusVisibility(focusVisibility, tv = formFactor == FormFactor.TV).arrowKeyFocus(),
+                    desktopSidebar = platform.desktopNavigationStyle && formFactor == FormFactor.DESKTOP,
+                ) {
                     CompositionLocalProvider(LocalAppearance provides (appearance ?: LocalAppearance.current)) {
                         OverlayHostBox(Modifier.fillMaxSize().layoutProbe("app", reportsFocus = false)) { content() }
                     }
@@ -379,6 +383,8 @@ private fun ChromeContent(app: AppSession) {
     // focus moves.
     val focusScreen by rememberUpdatedState(screen.takeIf { layout.sheet == null && layout.overPlayer == null })
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    val sidebarMenus = tv || desktopSidebar
     val handheld = appearance.android && LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
     var editingHome by remember { mutableStateOf(false) }
     val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
@@ -390,7 +396,7 @@ private fun ChromeContent(app: AppSession) {
     val handheldSettingsStart = if (handheld) layout.screens.indexOfFirst { it == SettingsHubRoute || it == ManageLibrariesRoute } else -1
     val handheldSettingsOpen = handheldSettingsStart > 0
     val baseScreens = if (handheldSettingsOpen) layout.screens.take(handheldSettingsStart) else layout.screens
-    val backdrop = rememberChromeBackdrop(appearance.android && screen != Route.Player)
+    val backdrop = rememberChromeBackdrop((appearance.android || desktopSidebar) && screen != Route.Player)
     val backdropRoute = if (tvSettingsOpen) layout.screens.takeWhile { it != SettingsHubRoute }.lastOrNull() else baseScreens.last()
     val settingsFocus = remember { FocusHolder() }
     val tvSettingsScene = remember(navigator) { TvSettingsSceneStrategy(navigator) }
@@ -449,7 +455,7 @@ private fun ChromeContent(app: AppSession) {
         stacks.libraries,
         selectedLibrary,
     )?.kind
-    CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides appearance.android) {
+    CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides (appearance.android || desktopSidebar)) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
         if (tv) Box(settingsFocus.modifier)
         // The navigation container hands Back on only at a stack's root.
@@ -458,8 +464,7 @@ private fun ChromeContent(app: AppSession) {
         }
         val watchToolbar by app.watchToolbar.collectAsState()
         val serverTasks by app.serverTasks.state.collectAsState()
-        val desktopRail = platform.desktopNavigationStyle && !tv
-        val liveTvAction = if ((expandableSidebar || desktopRail) && shell.liveTv) {
+        val liveTvAction = if (expandableSidebar && shell.liveTv) {
             RailExtra(
                 label = T.navigation.liveTv,
                 probe = "nav.liveTv",
@@ -486,8 +491,6 @@ private fun ChromeContent(app: AppSession) {
             libraryKind = libraryKind,
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
-            railAction = liveTvAction.takeIf { desktopRail },
-            darkRail = desktopRail,
             tvActions = sidebarActions,
             tvLibraries = sidebarLibraries.map { library ->
                 RailExtra(library.title, "nav.library.${library.globalKey}", { tint ->
@@ -498,10 +501,10 @@ private fun ChromeContent(app: AppSession) {
             tvBrand = { expanded -> platform.SidebarBrand(expanded) },
             tvHomeFocus = homeSidebarFocus,
             tvReturnFromSettings = tvSettingsOpen,
-            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || tv && editingHome,
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || sidebarMenus && editingHome,
             onTvSidebarFocusChanged = { focused -> if (!focused) tvSidebarRestored = false },
             onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
-            tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
+            tvLibraryOptions = if (sidebarMenus && hiddenLibraries.isInitialized) {
                 libraryShortcuts(serverLibraries, emptySet()).map { library ->
                     val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
                     ItemMenuEntry(
@@ -520,11 +523,10 @@ private fun ChromeContent(app: AppSession) {
             atRoot = backStack.size == 1,
             footer = { expanded ->
                 ProfileButton(
-                    app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
-                    darkMenu = desktopRail,
+                    app, shell.offline, expanded, televisionMenu = sidebarMenus, settingsOverlay = tvSettingsOpen || editingHome,
                     tvFocus = profileFocus, onTvMenuEntered = { entered ->
                         if (entered) tvProfileOpener = navigator.backStack.value.last()
-                        else if (tvProfileEntered && tvProfileOpener == navigator.backStack.value.last()) tvSidebarRestored = true
+                        else if (tv && tvProfileEntered && tvProfileOpener == navigator.backStack.value.last()) tvSidebarRestored = true
                         tvProfileEntered = entered
                     }, onEditHome = { editingHome = true },
                 )
@@ -631,7 +633,7 @@ private fun ChromeContent(app: AppSession) {
                 }
             }
         }
-        HomeSectionsEditor(app, editingHome, { editingHome = false }, profileFocus.takeIf { tv })
+        HomeSectionsEditor(app, editingHome, { editingHome = false }, profileFocus.takeIf { sidebarMenus })
         // The required profile picker a return to the app asked for, over the player: the player stays up, paused, under
         // it, its video surface kept. The player's video reaches under the display cutout and system bars the app keeps
         // clear of (Android), so the picker's background does too; its content stays inside.

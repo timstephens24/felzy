@@ -2,6 +2,7 @@ package com.edde746.plezy.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,9 +23,13 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.navigationevent.DirectNavigationEventInput
+import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.adaptive.WidthClass
+import com.edde746.plezy.ui.adaptive.WindowLayout
 import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.PlezyButton
 import kotlin.test.Test
@@ -32,6 +37,36 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class TvLibrarySidebarTest {
+    @Test
+    fun desktopKeyboardRevealsLibrariesAndLiveTv() = runComposeUiTest {
+        var picked: String? = null
+        var profileMenuOpen by mutableStateOf(false)
+        setContent {
+            TvFrame {
+                CompositionLocalProvider(LocalWindowLayout provides WindowLayout(FormFactor.DESKTOP, WidthClass.EXPANDED, desktopSidebar = true)) {
+                    NavigationScaffold(
+                        TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
+                        tvKeepExpanded = profileMenuOpen,
+                        tvLibraries = listOf(RailExtra("Movies", "test.movies", {}, { picked = "movies" })),
+                        tvActions = listOf(RailExtra(T.navigation.liveTv, "nav.liveTv", {}, { picked = "liveTv" }, after = TopLevelDestination.LIBRARIES)),
+                    ) { Box(Modifier.fillMaxSize()) { PlezyButton("Resume film", {}) } }
+                }
+            }
+        }
+        onNodeWithText("Movies").assertDoesNotExist()
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText("Movies").assertIsDisplayed()
+        onNodeWithText(T.navigation.liveTv).performClick()
+        assertEquals("liveTv", picked)
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        runOnIdle { profileMenuOpen = true }
+        onNodeWithText("Movies").assertIsDisplayed()
+        runOnIdle { profileMenuOpen = false }
+        onNodeWithText("Movies").assertDoesNotExist()
+    }
+
     @Test
     fun librariesAppearWhenSidebarExpandsWithoutMovingHome() = runComposeUiTest {
         var picked: String? = null

@@ -494,7 +494,8 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
     val prepared = preparedPages(app)
     SettingsEvents(app, store.events, toasts, dialogs, store, place, prepare = if (beside) { page -> prepared.prepare(app, page) } else null)
     ResumeOnReturn(app, route, store::resumed)
-    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android)
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android || desktopSidebar)
     val groups = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
     val support = if (moveSupport) groups.flatMap { it.second }.filterIsInstance<SettingSlotRow>().firstOrNull { it.slot == SettingSlot.SUPPORTER } else null
     val shown = if (support == null) groups else groups.map { (group, rows) -> group to (rows - support) }.filter { it.second.isNotEmpty() }
@@ -534,7 +535,13 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         rows.map { row ->
                             SettingsItem(row.id) { shape ->
                                 SettingRowItem(
-                                    if (id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current) && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) row.copy(caption = null, icon = null) else row,
+                                    if (id == SettingsPageId.HUB && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) {
+                                        when {
+                                            desktopSidebar -> row.copy(caption = null)
+                                            LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current -> row.copy(caption = null, icon = null)
+                                            else -> row
+                                        }
+                                    } else row,
                                     store, shape, memory, onOpen = { dialogs.row = it },
                                     selected = selection != null && row.id == (if (stack.size > 1) selection.id else HubGeneral),
                                     onActivated = { selection?.id = row.id },

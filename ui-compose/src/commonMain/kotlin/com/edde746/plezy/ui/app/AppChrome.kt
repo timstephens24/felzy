@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.edde746.plezy.presentation.settings.SettingsPageId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.theme.LocalAndroidChrome
 import com.edde746.plezy.ui.theme.AndroidChrome
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,12 +90,12 @@ internal fun ProfileButton(
     televisionMenu: Boolean = false,
     handheldMenu: Boolean = false,
     settingsOverlay: Boolean = false,
-    darkMenu: Boolean = false,
     tvFocus: FocusRequester? = null,
     onTvMenuEntered: (Boolean) -> Unit = {},
     onEditHome: () -> Unit = {},
 ) {
     val state by app.userMenu.state.collectAsState()
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
     var open by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var restoringFocus by remember { mutableStateOf(false) }
@@ -184,7 +185,8 @@ internal fun ProfileButton(
             add(ItemMenuEntry(T.watchTogether.title, "watchTogether", icon = PlezyIcons.Group) { app.navigator.navigate(Route.WatchTogether) })
             add(ItemMenuEntry(UserMenuAction.MANAGE_PROFILES.label, "manageProfiles", icon = PlezyIcons.Groups) { app.userMenu.act(UserMenuAction.MANAGE_PROFILES) })
             add(ItemMenuEntry(T.common.settings, "settings", icon = PlezyIcons.Settings) {
-                app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB))
+                if (desktopSidebar) app.openSettings()
+                else app.navigator.navigate(Route.SettingsPage(SettingsPageId.HUB))
             })
             add(ItemMenuEntry(T.screens.switchProfile, "switchProfile", icon = PlezyIcons.SwapHoriz) { app.navigator.navigate(Route.ProfilePicker(required = false)) })
             add(ItemMenuEntry(T.common.logout, "logout", destructive = true, icon = PlezyIcons.Logout) { app.userMenu.act(UserMenuAction.LOGOUT) })
@@ -202,7 +204,7 @@ internal fun ProfileButton(
             }
         }
         if (televisionMenu) {
-            val preview = expanded && focused && !state.switching && !open
+            val preview = !desktopSidebar && expanded && focused && !state.switching && !open
             TvSidebarMenu(
                 !settingsOverlay && (open || preview),
                 {
@@ -210,7 +212,7 @@ internal fun ProfileButton(
                     open = false
                     onTvMenuEntered(false)
                 },
-                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header, keepPreviewMounted = true,
+                entries, "nav.profile.menu", active?.name, preview = preview, dismissFocus = tvFocus, header = header, keepPreviewMounted = !desktopSidebar,
             )
         } else if (handheldMenu) {
             ItemMenu(open, { open = false }, entries, "nav.profile.menu", active?.name, header = header, translucent = true)
@@ -223,7 +225,7 @@ internal fun ProfileButton(
                 Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
             } else null
             CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-                ItemMenu(open, { open = false }, entries, "nav.profile.menu", T.screens.switchProfile, translucent = darkMenu)
+                ItemMenu(open, { open = false }, entries, "nav.profile.menu", T.screens.switchProfile)
             }
         }
     }
