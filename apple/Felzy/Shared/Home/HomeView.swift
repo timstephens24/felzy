@@ -137,7 +137,7 @@ struct HomeView: View {
                             hub.items.first.map { HubShelf.focusKey(hub: hub, card: $0) } == focus
                         },
                         followsSwipe: true,
-                        acceptsShortLeftSwipe: true,
+                        acceptsShortSwipe: true,
                         action: { openTVNavigationRail?() }
                     )
                     .frame(width: 0, height: 0)
@@ -346,10 +346,7 @@ struct HomeView: View {
     }
 
     private var tvShelfDimensions: Dimens {
-        var chrome = dimens
-        chrome.posterWidth = 192
-        chrome.gutter = 30
-        return chrome.withShelfDensity(app.appearance.state.libraryDensity)
+        dimens.tvBrowseShelf(density: app.appearance.state.libraryDensity)
     }
     #endif
 

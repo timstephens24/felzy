@@ -494,7 +494,7 @@ struct AppShell: View {
                     (selected != .destination(.home)) && browseScreens.count == 1 ? enterRail : nil)
                 .task(id: tvContentEntry) {
                     guard tvContentEntry > 0, !settingsVisible, !tvProfileActionsActive,
-                          shell.selected != .home || showsLiveTv(shell, screens: screens) else { return }
+                          !(browseScreens.last is RouteHome) else { return }
                     let moves = FocusRestore.userMoves
                     await Task.yield()
                     guard !Task.isCancelled, FocusRestore.userMoves == moves else { return }
@@ -541,7 +541,6 @@ struct AppShell: View {
                 drawerOpen: drawerActive, engaged: tvRailEngaged, focusRequest: tvRailEntry, returnTarget: tvRailReturnTarget,
                 resumeRequest: tvHomeResume,
                 onEnter: enterRail,
-                onRailFocus: { tvRailEngaged = true },
                 onReturnFocus: { target in
                     guard tvRailReturnTarget == target else { return }
                     if target == .editLibraries { tvManagePreview = true }

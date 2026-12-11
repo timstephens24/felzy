@@ -642,6 +642,10 @@ private struct RecommendedTab: View {
     @Environment(\.dimens) private var dimens
     @Environment(\.libraryTabActive) private var active
     @Environment(\.tabBarHoldsFocus) private var tabBarHoldsFocus
+    #if os(tvOS)
+    @Environment(\.tvBrowseFocusRequest) private var tvBrowseFocusRequest
+    @Environment(\.tvRailEngaged) private var tvRailEngaged
+    #endif
 
     #if os(iOS)
     @Environment(\.touchBottomContentClearance) private var touchBottomContentClearance
@@ -683,9 +687,11 @@ private struct RecommendedTab: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("libraries.recommended")
         #if os(tvOS)
-        // Focus enters the tab on its first card once it loads, unless a shoulder button put it on the view menu.
-        .task(id: "\(current.load)|\(active)|\(tabBarHoldsFocus)") {
-            guard active, !tabBarHoldsFocus, let hub = hubs.first, let card = hub.items.first else { return }
+        .environment(\.dimens, dimens.tvBrowseShelf(density: app.appearance.state.libraryDensity))
+        .environment(\.tvHomeShelf, true)
+        // Focus enters the tab once it loads or when the user leaves the rail.
+        .task(id: "\(current.load)|\(active)|\(tabBarHoldsFocus)|\(tvBrowseFocusRequest)") {
+            guard active, !tabBarHoldsFocus, !tvRailEngaged, let hub = hubs.first, let card = hub.items.first else { return }
             await FocusRestore.restore($cardFocus, to: HubShelf.focusKey(hub: hub, card: card), hold: 1)
         }
         #endif

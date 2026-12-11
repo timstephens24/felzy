@@ -67,6 +67,13 @@ struct Dimens: Sendable {
         return sized
     }
 
+    func tvBrowseShelf(density: Int32) -> Dimens {
+        var shelf = self
+        shelf.posterWidth = 192
+        shelf.gutter = 30
+        return shelf.withShelfDensity(density)
+    }
+
     private static func posterScale(_ densityIndex: CGFloat) -> CGFloat {
         0.7 + 0.15 * densityIndex
     }
@@ -81,7 +88,7 @@ struct Dimens: Sendable {
     /// tight cards still stand apart; the cards' title gap follows it too (`GridSpacing.titleGap`: 2, 4, 6), both in
     /// `unit`s. On tvOS the title keeps the focused card's lift clear (`PosterCard.captionGap`). The cards' titles take
     /// two lines at the compact densities, one from the default up (`GridLayout.titleLines`).
-    func grid(width: CGFloat, shape: CardShape_, appearance: Appearance) -> GridCells {
+    func grid(width: CGFloat, shape: CardShape_, appearance: Appearance, matchesHome: Bool = false) -> GridCells {
         let setting = appearance.gridSpacing
         let layout = GridLayout.shared
         let spacing = layout.spacing(gridSpacing: setting, shape: shape, fullBleed: false, tvScale: 1)
@@ -89,14 +96,19 @@ struct Dimens: Sendable {
         let density = CGFloat(min(max(appearance.libraryDensity, 1), 5) - 1)
         let available = max(width, 0)
         let columns: Int
-        if let poster = gridPosterMaxWidth {
+        let cell: CGFloat
+        if matchesHome {
+            cell = min(available, tvBrowseShelf(density: appearance.libraryDensity).cardWidth(shape))
+            columns = max(Int((available + gutter) / max(cell + gutter, 1)), 1)
+        } else if let poster = gridPosterMaxWidth {
             let most = poster * (2 + density / 2) / 3 * (shape == .wide ? 1.9 : 1)
             columns = max(Int((available / (most + gutter)).rounded(.up)), 1)
+            cell = max((available - CGFloat(columns - 1) * gutter) / CGFloat(columns), 0)
         } else {
             let minimum = cardWidth(shape) * Self.posterScale(density)
             columns = max(Int((available + gutter) / (minimum + gutter)), 1)
+            cell = max((available - CGFloat(columns - 1) * gutter) / CGFloat(columns), 0)
         }
-        let cell = max((available - CGFloat(columns - 1) * gutter) / CGFloat(columns), 0)
         #if os(tvOS)
         let titleGap = PosterCard.captionGap
         #else

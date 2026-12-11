@@ -132,6 +132,15 @@ final class ShellChromeTests: FelzyUITestCase {
         remote.press(.select)
         require("libraries.screen", "the selected library")
         XCTAssertFalse(element("libraries.library").exists)
+        let grid = require("libraries.grid", timeout: 30, "the library grid")
+        let focusedPoster = grid.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'card.' AND hasFocus == YES")
+        ).firstMatch
+        XCTAssertTrue(waitUntil(5) { focusedPoster.exists && rail.frame.width < 125 })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil(5) { library.hasFocus && rail.frame.width > 180 })
+        remote.press(.right)
+        XCTAssertTrue(waitUntil(5) { focusedPoster.exists && rail.frame.width < 125 })
     }
 
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {

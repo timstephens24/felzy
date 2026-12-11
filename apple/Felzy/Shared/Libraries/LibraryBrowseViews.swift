@@ -184,6 +184,8 @@ struct LibraryPagedGrid: View {
     #if os(tvOS)
     /// The card a press opened a screen from, by its index and its item's id: back on top, focus goes back there.
     @State private var openedFrom: (index: Int, id: String)?
+    @Environment(\.tvBrowseFocusRequest) private var tvBrowseFocusRequest
+    @Environment(\.tvRailEngaged) private var tvRailEngaged
     #endif
     #if os(iOS)
     /// Holds the screen at its full refresh rate while the grid moves.
@@ -194,8 +196,13 @@ struct LibraryPagedGrid: View {
     var body: some View {
         let appearance = app.appearance.state
         let list = appearance.viewMode == .list
+        #if os(tvOS)
+        let matchesHome = true
+        #else
+        let matchesHome = false
+        #endif
         GeometryReader { proxy in
-            let layout = dimens.grid(width: proxy.size.width + trailingRoom - sides.horizontal, shape: shape, appearance: appearance)
+            let layout = dimens.grid(width: proxy.size.width + trailingRoom - sides.horizontal, shape: shape, appearance: appearance, matchesHome: matchesHome)
             ScrollViewReader { scroller in
                 ScrollView(.vertical) {
                     Group {
@@ -203,6 +210,7 @@ struct LibraryPagedGrid: View {
                             LazyVStack(alignment: .leading, spacing: 0) { cells(layout: layout, list: true) }
                         } else {
                             CardGrid(cells: layout) { cells(layout: layout, list: false) }
+                                .environment(\.tvHomeShelf, matchesHome)
                         }
                     }
                     .padding(EdgeInsets(top: 0, leading: sides.leading, bottom: 0, trailing: sides.trailing - trailingRoom))
@@ -252,7 +260,7 @@ struct LibraryPagedGrid: View {
         #if os(tvOS)
         // Focus enters on the first item once it loads, unless a controller's shoulder button put it on the view menu.
         .task(id: "\(card(0) != nil)|\(claimsFocus)|\(active)|\(tabBarHoldsFocus)") {
-            guard !list, claimsFocus, active, !tabBarHoldsFocus, let first = card(0) else { return }
+            guard claimsFocus, active, !tabBarHoldsFocus, !tvRailEngaged, let first = card(0) else { return }
             await FocusRestore.restore($cellFocus, to: first.id, hold: 1)
         }
         // Back from the screen a card opened, focus goes back onto that card while it is still in its place, wherever the
@@ -262,6 +270,11 @@ struct LibraryPagedGrid: View {
             openedFrom = nil
             guard card(back.index)?.id == back.id else { return }
             await FocusRestore.restore($cellFocus, to: back.id, hold: 1, replacing: true)
+        }
+        .task(id: tvBrowseFocusRequest) {
+            guard tvBrowseFocusRequest > 0, active, !tvRailEngaged else { return }
+            let target = shown.indices.sorted().lazy.compactMap(card).first ?? card(0)
+            await FocusRestore.restore($cellFocus, to: target?.id, hold: 1)
         }
         .onChange(of: focusRequest) {
             if let first = shown.indices.min(), let item = card(first) { cellFocus = item.id }

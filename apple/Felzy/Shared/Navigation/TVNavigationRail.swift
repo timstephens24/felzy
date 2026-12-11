@@ -50,7 +50,6 @@ struct TVNavigationRail: View {
     let returnTarget: TVRailReturnTarget?
     let resumeRequest: Int
     let onEnter: () -> Void
-    let onRailFocus: () -> Void
     let onReturnFocus: (TVRailReturnTarget) -> Void
     let onExit: () -> Void
     let onManagePreview: (Bool) -> Void
@@ -91,8 +90,8 @@ struct TVNavigationRail: View {
         .focusSection()
         .focusScope(railFocusScope)
         .defaultFocus($focused, returnTarget?.focusID, priority: .userInitiated)
-        .task(id: canNavigate ? focusRequest : nil) {
-            guard focusRequest > 0, canNavigate else { return }
+        .task(id: canNavigate && (engaged || returnTarget != nil) ? focusRequest : nil) {
+            guard focusRequest > 0, canNavigate, engaged || returnTarget != nil else { return }
             if let returnTarget {
                 setProfileActionsActive(returnTarget == .profileSettings)
                 await Task.yield()
@@ -122,7 +121,7 @@ struct TVNavigationRail: View {
         .background {
             let start = focused
             TVRailArrowPress(direction: .rightArrow, active: canNavigate && start != nil && !profileActionsActive,
-                             followsSwipe: true) {
+                             followsSwipe: true, acceptsShortSwipe: true) {
                 if start == "nav.profile" {
                     enterProfileActions()
                 } else if start == "nav.library.manage" {
@@ -138,9 +137,6 @@ struct TVNavigationRail: View {
             .frame(width: 0, height: 0)
         }
         .onChange(of: focused) {
-            if focused != nil, canNavigate, !engaged, resumeRequest == 0, FocusRestore.userMoves > 0 {
-                onRailFocus()
-            }
             if let focused, focused != "nav.profile", !inProfileActions { suppressProfilePreview = false }
             onManagePreview(manageFocused)
         }
@@ -152,7 +148,7 @@ struct TVNavigationRail: View {
                 setProfileActionsActive(false)
             }
         }
-        .onExitCommand(perform: canNavigate && engaged && !drawerOpen ? {
+        .onExitCommand(perform: canNavigate && (engaged || focused != nil) && !drawerOpen ? {
             if profileActionsActive { leaveProfileActions() }
             else { leaveRail() }
         } : nil)
@@ -452,11 +448,11 @@ struct TVRailArrowPress: UIViewRepresentable {
     let direction: UIPress.PressType
     let active: Bool
     var followsSwipe = false
-    var acceptsShortLeftSwipe = false
+    var acceptsShortSwipe = false
     let action: () -> Void
 
     func makeUIView(context: Context) -> ArrowView {
-        ArrowView(direction: direction, followsSwipe: followsSwipe, acceptsShortLeftSwipe: acceptsShortLeftSwipe)
+        ArrowView(direction: direction, followsSwipe: followsSwipe, acceptsShortSwipe: acceptsShortSwipe)
     }
 
     func updateUIView(_ view: ArrowView, context: Context) {
@@ -473,11 +469,11 @@ struct TVRailArrowPress: UIViewRepresentable {
         var action: () -> Void = {}
         private let direction: UIPress.PressType
         private let followsSwipe: Bool
-        private let acceptsShortLeftSwipe: Bool
+        private let acceptsShortSwipe: Bool
         private var swipeAction: (() -> Void)?
         private lazy var swipe: UIGestureRecognizer = {
-            if acceptsShortLeftSwipe {
-                // A short Siri Remote slide at the Home edge can fall below UISwipeGestureRecognizer's threshold.
+            if acceptsShortSwipe {
+                // A short horizontal Siri Remote slide can fall below UISwipeGestureRecognizer's threshold.
                 let pan = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
                 configureSwipe(pan)
                 return pan
@@ -507,10 +503,10 @@ struct TVRailArrowPress: UIViewRepresentable {
             return recognizer
         }()
 
-        init(direction: UIPress.PressType, followsSwipe: Bool, acceptsShortLeftSwipe: Bool) {
+        init(direction: UIPress.PressType, followsSwipe: Bool, acceptsShortSwipe: Bool) {
             self.direction = direction
             self.followsSwipe = followsSwipe
-            self.acceptsShortLeftSwipe = acceptsShortLeftSwipe
+            self.acceptsShortSwipe = acceptsShortSwipe
             super.init(frame: .zero)
         }
 
@@ -534,14 +530,15 @@ struct TVRailArrowPress: UIViewRepresentable {
             defer { swipeAction = nil }
             if let pan = recognizer as? UIPanGestureRecognizer {
                 let travel = pan.translation(in: pan.view)
-                guard active, travel.x <= -12, -travel.x > abs(travel.y) else { return }
+                let towardEdge = direction == .leftArrow ? -travel.x : travel.x
+                guard active, towardEdge >= 12, towardEdge > abs(travel.y) else { return }
             }
             swipeAction?()
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard followsSwipe, gestureRecognizer === swipe else { return false }
-            // Capture focus at touch-down so the swipe that reaches the first poster cannot also open the rail.
+            // Capture focus at touch-down so a swipe arriving at the edge cannot also cross it.
             swipeAction = active ? action : nil
             return active
         }

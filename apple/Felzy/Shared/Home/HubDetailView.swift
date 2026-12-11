@@ -17,6 +17,11 @@ struct HubDetailView: View {
     @State private var model: StoreModel<HubDetailStore, HubDetailState>?
     @State private var firstFocus = ScreenFirstFocus(pending: true)
     @FocusState private var focus: String?
+    #if os(tvOS)
+    @Environment(\.tvBrowseFocusRequest) private var tvBrowseFocusRequest
+    @Environment(\.tvRailEngaged) private var tvRailEngaged
+    @State private var lastFocusedCard: String?
+    #endif
     @Environment(\.dimens) private var dimens
     @Environment(\.screenSides) private var sides
 
@@ -46,7 +51,14 @@ struct HubDetailView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("hubDetail")
             #if os(tvOS)
-            .firstFocus(firstFocus, to: state.cards.first.map(\.id), isTop: app.isTop(route), focus: $focus)
+            .firstFocus(firstFocus, to: state.cards.first.map(\.id), isTop: app.isTop(route) && !tvRailEngaged, focus: $focus)
+            .onChange(of: focus) { _, id in
+                if let id { lastFocusedCard = id }
+            }
+            .task(id: tvBrowseFocusRequest) {
+                guard tvBrowseFocusRequest > 0, app.isTop(route), !tvRailEngaged else { return }
+                await FocusRestore.restore($focus, to: lastFocusedCard ?? state.cards.first?.id, hold: 1)
+            }
             #endif
             .task { await model.state.observe() }
         }
@@ -100,8 +112,13 @@ struct HubDetailView: View {
                 )
             }
         }
+        #if os(tvOS)
+        let matchesHome = true
+        #else
+        let matchesHome = false
+        #endif
         return GeometryReader { proxy in
-            let cells = dimens.grid(width: proxy.size.width - sides.leading - sides.trailing, shape: shape, appearance: appearance)
+            let cells = dimens.grid(width: proxy.size.width - sides.leading - sides.trailing, shape: shape, appearance: appearance, matchesHome: matchesHome)
             ScrollView(.vertical) {
                 VStack(spacing: 0) {
                     titleRow(state: state, store: store)
@@ -109,7 +126,7 @@ struct HubDetailView: View {
                     // The library's view mode: its list's rows, else its grid.
                     Group {
                         if appearance.viewMode == .list {
-                            MediaList(items: state.cards, shape: shape, density: appearance.libraryDensity, onOpen: open, onMenu: menu)
+                            MediaList(items: state.cards, shape: shape, density: appearance.libraryDensity, onOpen: open, onMenu: menu, focus: $focus)
                         } else {
                             CardGrid(cells: cells) {
                                 ForEach(state.cards, id: \.id) { card in
@@ -119,6 +136,7 @@ struct HubDetailView: View {
                                     )
                                 }
                             }
+                            .environment(\.tvHomeShelf, matchesHome)
                         }
                     }
                     .padding(sides.insets)
