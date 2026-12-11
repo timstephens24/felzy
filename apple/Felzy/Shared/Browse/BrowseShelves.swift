@@ -100,9 +100,9 @@ extension View {
     /// This scroll view opens at `memory`'s offset and keeps there the offset each scroll comes to rest at. Before iOS
     /// 18 and macOS 15 (no scroll geometry to read the offset by) it opens at its top.
     @ViewBuilder
-    func scrollMemory(_ memory: ScrollMemory) -> some View {
+    func scrollMemory(_ memory: ScrollMemory, reset: Int = 0) -> some View {
         if #available(iOS 18, macOS 15, *) {
-            modifier(ScrollMemoryModifier(memory: memory))
+            modifier(ScrollMemoryModifier(memory: memory, reset: reset))
         } else {
             self
         }
@@ -115,12 +115,14 @@ extension View {
 @available(iOS 18, macOS 15, *)
 private struct ScrollMemoryModifier: ViewModifier {
     let memory: ScrollMemory
+    let reset: Int
     @State private var position: ScrollPosition
     /// The point asked of `position`, until the view is scrolled.
     @State private var asked: CGFloat?
 
-    init(memory: ScrollMemory) {
+    init(memory: ScrollMemory, reset: Int) {
         self.memory = memory
+        self.reset = reset
         let y = memory.y > 0 ? memory.y : nil
         _position = State(initialValue: y.map { ScrollPosition(y: $0) } ?? ScrollPosition())
         _asked = State(initialValue: y)
@@ -129,6 +131,12 @@ private struct ScrollMemoryModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
+            .onChange(of: reset, initial: true) {
+                guard reset > 0 else { return }
+                memory.y = 0
+                asked = nil
+                position.scrollTo(edge: .top)
+            }
             .onScrollGeometryChange(for: CGFloat.self, of: Self.offset) { _, y in
                 guard let asked, abs(y - memory.y) > 0.5 else { return }
                 self.asked = asked + memory.y - y

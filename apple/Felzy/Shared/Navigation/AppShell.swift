@@ -63,19 +63,45 @@ struct AppShell: View {
     @State private var coverShown = false
     @State private var navigationPicker: NavigationPicker = .libraries
     @State private var showingNavigationPicker = false
+    #if os(tvOS)
     @State private var afterNavigationPicker: (() -> Void)?
+    #endif
     /// The player's cover waiting for a sheet over the shell to go (`showCover`).
     @State private var coverWait: Task<Void, Never>?
     #endif
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
+    @State private var lastMainTab: ShellTab = .destination(.home)
+    @State private var visitedTouchTabs: Set<TopLevelDestination> = []
+    @State private var showingTouchSecondaryPage = false
+    @State private var touchStandaloneLibraries = false
+    @State private var editingTouchHome = false
+    @State private var touchLibraryAnchor = CGRect.zero
+    @AppStorage("homeSectionLayouts") private var touchHomeLayouts = Data()
     #endif
 
     #if os(tvOS)
+    @Environment(\.scenePhase) private var tvScenePhase
+    @State private var tvWasBackgrounded = false
+    @State private var tvHomeResume = 0
+    @State private var tvManagePreview = false
+    @State private var tvManageRowFrame = CGRect.zero
+    @State private var tvManageListHeight: CGFloat?
+    @State private var tvRailReturnTarget: TVRailReturnTarget?
+    @State private var tvSettingsFromProfile = false
+    @Namespace private var tvManageFocus
     @Namespace private var tvContentFocus
     @Environment(\.resetFocus) private var resetTVFocus
     @State private var tvContentEntry = 0
+    @State private var tvRailEntry = 0
+    @State private var tvManageLibraries = false
+    @State private var tvRailEngaged = false
+    @State private var tvOpeningSettings = false
+    @State private var tvClosingSettings = false
+    @State private var tvBackgroundDestination: TopLevelDestination = .home
+    @State private var tvHomeReady = false
+    @State private var tvHomeHasPosters = false
+    @State private var tvProfileActionsActive = false
+    @State private var tvHomeBackdropCard: MediaCardUi?
     #endif
 
     init(app: AppModel) {
@@ -136,6 +162,28 @@ struct AppShell: View {
             // The remote's Play/Pause that no screen takes (the player and the guide take their own) pauses the music or
             // plays it again, on Now Playing too; without music it does nothing.
             .onPlayPauseCommand { AppleAppPlatform.musicNowPlaying.remotePlayPause() }
+            .onChange(of: tvScenePhase) { _, phase in
+                if phase == .background { tvWasBackgrounded = true }
+                guard phase == .active, tvWasBackgrounded else { return }
+                tvWasBackgrounded = false
+                guard !playerShown, !nowPlaying, shell.destinations.contains(.home) else { return }
+                tvManageLibraries = false
+                tvManagePreview = false
+                tvRailReturnTarget = nil
+                tvSettingsFromProfile = false
+                tvRailEngaged = false
+                tvOpeningSettings = false
+                tvClosingSettings = false
+                tvProfileActionsActive = false
+                app.session.shell.openAtRoot(destination: .home)
+                tvHomeResume += 1
+            }
+            .task(id: tvHomeResume) {
+                guard tvHomeResume > 0 else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                tvHomeResume = 0
+            }
             #endif
             .environment(\.musicChrome, music)
             #if !os(macOS)
@@ -209,7 +257,39 @@ struct AppShell: View {
             .task { for await value in app.session.notice { if let value { app.notice = value } } }
             .task { await music.observe() }
             .task { await libraries?.state.observe() }
-            #if !os(macOS)
+            #if os(iOS)
+            .environment(\.openTouchProfilePanel, openTouchProfilePanel)
+            .accessibilityHidden(showingNavigationPicker)
+            .overlay {
+                ZStack {
+                    if showingNavigationPicker {
+                        touchNavigationPanel(navigationPicker, shell: shell)
+                    }
+                }
+                .allowsHitTesting(showingNavigationPicker)
+                .animation(.easeInOut(duration: 0.22), value: showingNavigationPicker)
+            }
+            .onChange(of: moreHeld(shell).contains(shell.selected), initial: true) { _, isSecondary in
+                showingTouchSecondaryPage = isSecondary
+            }
+            .sheet(isPresented: $showingTouchSecondaryPage, onDismiss: {
+                touchStandaloneLibraries = false
+                let state = app.shell.state
+                if moreHeld(state).contains(state.selected) { returnToMainTab() }
+            }) {
+                touchSecondaryPage(shell: app.shell.state)
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $editingTouchHome) {
+                HomeSectionsSheet(app: app, storedLayouts: $touchHomeLayouts)
+                    .presentationBackground { Palette.navigationPanel(in: Rectangle()) }
+            }
+            .onChange(of: touchTab(shell, screens: screens), initial: true) { _, tab in
+                if tab == .liveTv || [ShellTab.destination(.home), .destination(.libraries), .destination(.explore), .destination(.search)].contains(tab) {
+                    lastMainTab = tab
+                }
+            }
+            #elseif os(tvOS)
             .appSheet(isPresented: $showingNavigationPicker, id: "nav.picker", size: .list, onDismiss: {
                 app.session.serverTasks.close()
                 let action = afterNavigationPicker
@@ -305,13 +385,9 @@ struct AppShell: View {
             // player's overlay loses the keyboard to it.
             splitChrome(shell: shell, screens: screens, nowPlaying: nowPlaying)
             #elseif os(tvOS)
-            tvChrome(shell: shell, screens: screens)
+            tvChrome(shell: shell, screens: screens, nowPlaying: nowPlaying)
             #else
-            if #available(iOS 18, *) {
-                tabs(shell: shell, screens: screens)
-            } else {
-                legacyTabs(shell: shell, screens: screens)
-            }
+            touchChrome(shell: shell, screens: screens)
             #endif
         }
     }
@@ -347,78 +423,191 @@ struct AppShell: View {
     #endif
 
     #if os(tvOS)
-    private func tvChrome(shell: ShellUiState, screens: [any Route]) -> some View {
+    private func tvChrome(shell: ShellUiState, screens: [any Route], nowPlaying: Bool) -> some View {
         let selected: ShellTab = showsLiveTv(shell, screens: screens) ? .liveTv :
             (shell.selected == .libraries ? libraries?.state.state.selected.map { .library($0.globalKey) } : nil)
             ?? .destination(shell.selected)
-        return HStack(spacing: 0) {
+        let showingSettings = screens.first is RouteSettings
+        let manageVisible = tvManagePreview || tvManageLibraries
+        let settingsPresented = showingSettings || tvOpeningSettings
+        let settingsVisible = settingsPresented || manageVisible
+        let drawerActive = settingsPresented || tvManageLibraries
+        let previousStack = app.stacks.state.stack(destination: tvBackgroundDestination)
+        let browseScreens = showingSettings
+            ? (previousStack.flatMap { $0.isEmpty ? nil : $0 } ?? [tvBackgroundDestination.route])
+            : screens
+        let homeBehind = browseScreens.first is RouteHome
+        // On Home, the edge gesture owns rail entry so repeated focus moves stop at the first poster.
+        let takesExplicitRailEntry = browseScreens.last is RouteHome && tvHomeHasPosters
+        let canNavigateRail = !drawerActive && !tvClosingSettings && !nowPlaying && !(screens.last is RoutePlayer)
+            && (!homeBehind || tvHomeReady || settingsVisible || showsLiveTv(shell, screens: screens))
+            && (!takesExplicitRailEntry || tvRailEngaged)
+        let settingsPage: (any Route)? = manageVisible
+            ? RouteSettingsPage(page: .manageLibraries, arg: nil)
+            : (showingSettings ? screens.last { !($0 is RoutePlayer || $0 is RouteNowPlaying) } : RouteSettings.shared)
+        let closeManageLibraries = {
+            guard tvManageLibraries else { return }
+            tvRailReturnTarget = .editLibraries
+            tvManagePreview = true
+            tvManageLibraries = false
+            tvRailEntry += 1
+        }
+        let closeSettings = {
+            if let settingsPage, !(settingsPage is RouteSettings), app.navigator.pop(route: settingsPage) {
+                return
+            }
+            if tvSettingsFromProfile {
+                tvSettingsFromProfile = false
+                tvRailEngaged = true
+                tvRailReturnTarget = .profileSettings
+                tvRailEntry += 1
+                app.session.shell.select(destination: tvBackgroundDestination)
+            } else if tvRailReturnTarget != .profileSettings {
+                tvClosingSettings = true
+                tvOpeningSettings = false
+                tvRailEngaged = false
+                app.session.shell.openAtRoot(destination: .home)
+                tvContentEntry += 1
+            }
+        }
+        let enterRail = {
+            tvRailEngaged = true
+            tvRailReturnTarget = nil
+            tvRailEntry += 1
+        }
+        return ZStack(alignment: .leading) {
+            RouteStack(app: app, stack: browseScreens, toasts: settingsVisible ? nil : toasts)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.leading, TVNavigationRail.reservedWidth)
+                .disabled(tvRailEngaged || tvProfileActionsActive || settingsVisible)
+                .accessibilityHidden(drawerActive)
+                .focusSection()
+                .environment(\.tvHomeBackdrop, { tvHomeBackdropCard = $0 })
+                .environment(\.tvHomeContentReady, { tvHomeReady = $0 })
+                .environment(\.tvHomeHasPosters, { tvHomeHasPosters = $0 })
+                .environment(\.openTVNavigationRail, enterRail)
+                .environment(\.tvRailEngaged, tvRailEngaged)
+                .environment(\.tvHomeResume, tvHomeResume)
+                .environment(\.tvBrowseFocusRequest, tvContentEntry)
+                .focusScope(tvContentFocus)
+                .onExitCommand(perform: !settingsVisible && !tvProfileActionsActive &&
+                    (selected != .destination(.home)) && browseScreens.count == 1 ? enterRail : nil)
+                .task(id: tvContentEntry) {
+                    guard tvContentEntry > 0, !settingsVisible, !tvProfileActionsActive,
+                          shell.selected != .home || showsLiveTv(shell, screens: screens) else { return }
+                    let moves = FocusRestore.userMoves
+                    await Task.yield()
+                    guard !Task.isCancelled, FocusRestore.userMoves == moves else { return }
+                    resetTVFocus(in: tvContentFocus)
+                }
+
+            if settingsVisible, let settingsPage {
+                GeometryReader { geometry in
+                    let margin: CGFloat = 22
+                    let availableHeight = max(0, geometry.size.height - 2 * margin)
+                    let estimatedListHeight = CGFloat(libraries?.state.state.libraries.count ?? 0) * 60 + 28
+                    let panelHeight = min(availableHeight, (tvManageListHeight ?? estimatedListHeight) + 78)
+                    let anchorBottom = tvManageRowFrame.isEmpty ? geometry.size.height - margin : tvManageRowFrame.maxY
+                    let panelTop = max(margin, min(anchorBottom, geometry.size.height - margin) - panelHeight)
+                    RouteView(app: app, route: settingsPage)
+                        .toastBand(toasts)
+                        .environment(\.tvSettingsWorkspace, true)
+                        .environment(\.tvLibraryPreview, manageVisible && !tvManageLibraries)
+                        .environment(\.tvLibraryListHeightChanged, manageVisible ? { tvManageListHeight = $0 } : nil)
+                        .tvSettingsDrawerSurface(height: manageVisible ? panelHeight : nil, top: manageVisible ? panelTop : margin)
+                        .focusSection()
+                        .focusScope(tvManageFocus)
+                        .task(id: drawerActive) {
+                            guard drawerActive else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            resetTVFocus(in: tvManageFocus)
+                        }
+                        .disabled(tvProfileActionsActive || (manageVisible && !tvManageLibraries))
+                        .background {
+                            TVRailArrowPress(direction: .leftArrow, active: settingsPage is RouteSettings,
+                                             followsSwipe: true, action: closeSettings)
+                                .frame(width: 0, height: 0)
+                        }
+                        .onExitCommand(perform: tvManageLibraries ? closeManageLibraries : showingSettings ? closeSettings : nil)
+                }
+            }
+
             TVNavigationRail(
                 app: app, destinations: shell.destinations, liveTv: shell.liveTv,
                 nowPlaying: music.state.state.railItem, casting: app.cast.senderState.state.casting,
                 selected: selected, libraries: libraries?.state.state,
+                canNavigate: canNavigateRail,
+                drawerOpen: drawerActive, engaged: tvRailEngaged, focusRequest: tvRailEntry, returnTarget: tvRailReturnTarget,
+                resumeRequest: tvHomeResume,
+                onEnter: enterRail,
+                onRailFocus: { tvRailEngaged = true },
+                onReturnFocus: { target in
+                    guard tvRailReturnTarget == target else { return }
+                    if target == .editLibraries { tvManagePreview = true }
+                    tvRailReturnTarget = nil
+                },
+                onExit: {
+                    tvRailEngaged = false
+                    tvContentEntry += 1
+                },
+                onManagePreview: { shown in
+                    if !tvManageLibraries && tvRailReturnTarget != .editLibraries { tvManagePreview = shown }
+                },
+                onManageRowFrame: { tvManageRowFrame = $0 },
+                onManageLibraries: { tvManageLibraries = true },
+                onProfileActionsActive: { tvProfileActionsActive = $0 },
                 onPick: { tab in
                     switch tab {
                     case .nowPlaying: music.store.open()
                     case .casting: app.cast.sender.openControls()
+                    case .destination(.settings):
+                        tvSettingsFromProfile = true
+                        tvOpeningSettings = true
+                        tvManagePreview = false
+                        app.navigator.select(destination: .settings, screen: nil)
                     default:
+                        tvRailEngaged = false
                         selectionBinding(shell, screens: screens).wrappedValue = tab
                         tvContentEntry += 1
                     }
                 }
             )
-            Group {
-                if shell.selected == .settings {
-                    TVSettingsPanel(app: app) {
-                        RouteStack(app: app, stack: screens, toasts: toasts)
-                    }
-                } else {
-                    RouteStack(app: app, stack: screens, toasts: toasts)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .focusSection()
-                }
-            }
-            .focusScope(tvContentFocus)
-            .task(id: tvContentEntry) {
-                guard tvContentEntry > 0 else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                resetTVFocus(in: tvContentFocus)
+        }
+        .coordinateSpace(name: TVNavigationRail.coordinateSpace)
+        .background {
+            TVRailArrowPress(direction: .leftArrow, active: tvManageLibraries, followsSwipe: true, action: closeManageLibraries)
+                .frame(width: 0, height: 0)
+        }
+        .ignoresSafeArea(.container, edges: .leading)
+        .onChange(of: showingSettings) {
+            if showingSettings { tvOpeningSettings = false }
+        }
+        .task(id: tvClosingSettings && !showingSettings) {
+            guard tvClosingSettings, !showingSettings else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            tvClosingSettings = false
+        }
+        .onChange(of: shell.selected, initial: true) { _, current in
+            if current != .settings { tvBackgroundDestination = current }
+        }
+        .background(alignment: .top) {
+            if homeBehind, !showsLiveTv(shell, screens: screens), let card = tvHomeBackdropCard {
+                let art = card.backdrops.isEmpty ? (card.blurred ? nil : card.artwork).map { [$0] } ?? [] : card.backdrops
+                Backdrop(key: card.id, backdrops: art)
+                    .environment(\.appActive, appActive && !tvRailEngaged && !drawerActive)
             }
         }
     }
     #endif
 
-    #if os(iOS)
-    /// The compact tab bar before iOS 18.
-    private func legacyTabs(shell: ShellUiState, screens: [any Route]) -> some View {
-        let held = moreHeld(shell)
-        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : nil
-        return TabView(selection: selectionBinding(shell, screens: screens)) {
-            ForEach(shell.destinations.filter { !held.contains($0) }, id: \.self) { destination in
-                tabScreen(destination, shell: shell, screens: screens, host: host, tab: .destination(destination))
-                    .tabItem { Label(destination.label, systemImage: destination.systemImage).accessibilityIdentifier(destination.accessibilityId) }
-                    .tag(ShellTab.destination(destination))
-            }
-            if shell.liveTv {
-                tabScreen(.home, shell: shell, screens: screens, host: host, tab: .liveTv)
-                    .tabItem { Label(T.shared.navigation.liveTv, systemImage: "tv").accessibilityIdentifier("nav.liveTv") }
-                    .tag(ShellTab.liveTv)
-            }
-            if let first = held.first {
-                tabScreen(held.contains(shell.selected) ? shell.selected : first, shell: shell, screens: screens, host: host, tab: .more)
-                    .tabItem { Label(T.shared.navigation.more, systemImage: "ellipsis").accessibilityIdentifier("nav.more") }
-                    .tag(ShellTab.more)
-            }
-        }
-    }
-    #endif
-
-    /// Tabs that move into More. Keep space for Live TV and Search on the compact bar.
+    /// Destinations presented separately from the online iPhone and iPad tab bar.
     private func moreHeld(_ shell: ShellUiState) -> [TopLevelDestination] {
         #if os(iOS)
         guard shell.destinations.contains(.home) else { return [] }
         return shell.destinations.filter {
-            $0 == .downloads || $0 == .settings || ($0 == .explore && shell.liveTv)
+            $0 == .downloads || $0 == .settings
         }
         #else
         return []
@@ -430,109 +619,146 @@ struct AppShell: View {
     }
 
     #if os(iOS)
-    /// The destinations as the system's tabs, a `Tab` carrying its accessibility identifier to the bar's button
-    /// (`nav.home`). On iPhone Search is the round button
-    /// apart from the others (`searchRole`), and More holds what the bar leaves to it (`moreHeld`).
-    @available(iOS 18, *)
-    private func tabs(shell: ShellUiState, screens: [any Route]) -> some View {
-        let host: ShellTab? = showsLiveTv(shell, screens: screens) ? .liveTv : nil
-        let searchRole = Self.searchRole
-        let held = moreHeld(shell)
-        return TabView(selection: selectionBinding(shell, screens: screens)) {
-            ForEach(shell.destinations.filter { !held.contains($0) }, id: \.self) { destination in
-                Tab(value: ShellTab.destination(destination), role: destination == .search ? searchRole : nil) {
-                    tabPage(destination, shell: shell, screens: screens, host: host, tab: .destination(destination))
-                } label: {
-                    Label(destination.label, systemImage: destination.systemImage)
+    private func touchTab(_ shell: ShellUiState, screens: [any Route]) -> ShellTab {
+        if showsLiveTv(shell, screens: screens) { return .liveTv }
+        let destination = TopLevelDestination.companion.selectedIn(backStack: screens) ?? shell.selected
+        return moreHeld(shell).contains(destination) ? lastMainTab : .destination(destination)
+    }
+
+    private func touchChrome(shell: ShellUiState, screens: [any Route]) -> some View {
+        let tab = touchTab(shell, screens: screens)
+        let shown = tab == .liveTv ? TopLevelDestination.home : touchDestination(tab)
+        let destinations = shell.destinations.filter { !moreHeld(shell).contains($0) }
+        let current = TopLevelDestination.companion.selectedIn(backStack: screens)
+        return ZStack {
+            ForEach(destinations, id: \.self) { destination in
+                if shown == destination || visitedTouchTabs.contains(destination) {
+                    let stored = destination == current ? screens : app.stacks.state.stack(destination: destination) ?? []
+                    // The shared navigator stores Live TV on Home; give it its own visual root in the tab bar.
+                    let stack = destination == .home && tab == .liveTv
+                        ? Array(stored.drop(while: { !($0 is RouteLiveTv) })) : stored
+                    VStack(spacing: 0) {
+                        ShellNoticeLine(app: app)
+                        RouteStack(app: app, stack: stack.isEmpty ? [destination.route] : stack,
+                                   toasts: shown == destination ? toasts : nil,
+                                   acceptsBack: shown == destination && destination == current)
+                    }
+                    .environment(\.touchBottomContentClearance, 82)
+                    .opacity(shown == destination ? 1 : 0)
+                    .allowsHitTesting(shown == destination)
+                    .accessibilityHidden(shown != destination)
                 }
-                .accessibilityIdentifier(destination.accessibilityId)
-            }
-            if shell.liveTv {
-                Tab(value: ShellTab.liveTv) {
-                    tabPage(.home, shell: shell, screens: screens, host: host, tab: .liveTv)
-                } label: {
-                    Label(T.shared.navigation.liveTv, systemImage: "tv")
-                }
-                .accessibilityIdentifier("nav.liveTv")
-            }
-            if shell.destinations.contains(.home) {
-                Tab(value: ShellTab.more) {
-                    tabPage(held.contains(shell.selected) ? shell.selected : held.first ?? .home, shell: shell, screens: screens, host: host, tab: .more)
-                } label: {
-                    Label(T.shared.navigation.more, systemImage: "ellipsis")
-                }
-                .accessibilityIdentifier("nav.more")
             }
         }
-        #if os(iOS)
-        .tabViewStyle(.tabBarOnly)
-        .environment(\.horizontalSizeClass, .compact)
-        .musicMiniPlayerAccessory(music, cast: app.cast)
-        .tint(Palette.primary)
-        // Made anew when the destinations change (online again, Explore turned on): the bar's buttons for tabs added
-        // to a shown tab view carry no accessibility identifiers.
-        .id(shell.destinations.map(\.accessibilityId).joined(separator: ",") + String(shell.liveTv))
-        #endif
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            touchBar(destinations: destinations, liveTv: shell.liveTv, selected: tab)
+        }
+        .onChange(of: shown, initial: true) { _, destination in
+            if let destination { visitedTouchTabs.insert(destination) }
+        }
     }
 
-    /// A tab's screen (`tabScreen`) with what each tab's carries on iOS: the bar's placement, the bar's buttons'
-    /// identifiers (More's too), the kept sidebar and More's picker (`held`, `moreHeld`).
-    @available(iOS 18, *)
-    private func tabPage(
-        _ destination: TopLevelDestination, shell: ShellUiState, screens: [any Route], host: ShellTab?, tab: ShellTab
-    ) -> some View {
-        #if os(iOS)
-        var ids = Dictionary(shell.destinations.map { ($0.label, $0.accessibilityId) }) { first, _ in first }
-        if shell.destinations.contains(.home) { ids[T.shared.navigation.more] = "nav.more" }
-        if shell.liveTv { ids[T.shared.navigation.liveTv] = "nav.liveTv" }
-        return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
-            .tabBarIdentifiers(ids)
-            .environment(\.horizontalSizeClass, horizontalSizeClass)
-        #else
-        return tabScreen(destination, shell: shell, screens: screens, host: host, tab: tab)
-        #endif
-    }
-
-    /// The role of Search's tab: on iPhone the round button at the tab bar's trailing end, apart from the other tabs.
-    /// iOS 26 draws the search tab so; iOS 27 only the prominent tab, and a search tab only while the system's search
-    /// field docks in the bar as it shows (`tabViewSearchActivation`), a second field beside Search's own. Before iOS 26
-    /// the search tab is a tab like the others. None on iPad, whose sidebar keeps Search in the destinations' order, nor
-    /// on Apple TV.
-    @available(iOS 18, *)
-    private static var searchRole: TabRole? {
-        #if os(iOS)
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
-        if #available(iOS 27, *) { return .prominent }
-        return .search
-        #else
+    private func touchDestination(_ tab: ShellTab) -> TopLevelDestination? {
+        if case .destination(let destination) = tab { return destination }
         return nil
-        #endif
+    }
+
+    private func touchBar(destinations: [TopLevelDestination], liveTv: Bool, selected: ShellTab) -> some View {
+        let showSearch = destinations.contains(.search)
+        return GeometryReader { geometry in
+            let roomy = geometry.size.width >= 650
+            touchBarRow(destinations: destinations, liveTv: liveTv, selected: selected, showSearch: showSearch,
+                        searchSpace: roomy ? 68 : 53, maxBarWidth: roomy ? 580 : 370)
+                .padding(.horizontal, 10)
+                .frame(maxHeight: .infinity)
+        }
+        .frame(height: 62)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("nav.touch.bar")
+    }
+
+    private func touchBarRow(
+        destinations: [TopLevelDestination], liveTv: Bool, selected: ShellTab, showSearch: Bool,
+        searchSpace: CGFloat, maxBarWidth: CGFloat
+    ) -> some View {
+        let highlighted = showingNavigationPicker && navigationPicker == .libraries ? .destination(.libraries) : selected
+        return ZStack(alignment: .trailing) {
+            HStack(spacing: 2) {
+                ForEach(destinations.filter { $0 != .search && $0 != .explore }, id: \.self) { destination in
+                    touchBarDestination(destination, selected: highlighted)
+                }
+                if liveTv {
+                    touchBarButton(T.shared.navigation.liveTv, symbol: "tv", id: "nav.liveTv", tab: .liveTv, selected: highlighted)
+                }
+                if destinations.contains(.explore) { touchBarDestination(.explore, selected: highlighted) }
+            }
+            .padding(7)
+            .background { Palette.navigationPanel(in: Capsule()) }
+            .frame(maxWidth: maxBarWidth)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("nav.touch.main")
+            .padding(.horizontal, showSearch ? searchSpace : 0)
+            .frame(maxWidth: .infinity)
+
+            if showSearch {
+                touchBarButton(T.shared.common.search, symbol: "magnifyingglass", id: "nav.search",
+                               tab: .destination(.search), selected: highlighted, iconOnly: true)
+                    .background { Palette.navigationPanel(in: Circle()) }
+            }
+        }
+    }
+
+    private func touchBarDestination(_ destination: TopLevelDestination, selected: ShellTab) -> some View {
+        touchBarButton(destination.label, symbol: destination.systemImage, id: destination.accessibilityId,
+                       tab: .destination(destination), selected: selected)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                if destination == .libraries { touchLibraryAnchor = $0 }
+            }
+    }
+
+    private func touchBarButton(
+        _ title: String, symbol: String, id: String, tab: ShellTab, selected: ShellTab, iconOnly: Bool = false
+    ) -> some View {
+        Button {
+            switch tab {
+            case .destination(.libraries):
+                navigationPicker = .libraries
+                showingNavigationPicker = true
+            case .destination(let destination):
+                if destination == .home, app.stacks.state.stack(destination: .home)?.contains(where: { $0 is RouteLiveTv }) == true {
+                    app.session.shell.openAtRoot(destination: .home)
+                } else {
+                    app.session.shell.select(destination: destination)
+                }
+            case .liveTv:
+                app.session.shell.openLiveTv()
+            default:
+                break
+            }
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: iconOnly ? 20 : 17, weight: .semibold))
+                if !iconOnly {
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                }
+            }
+            .frame(maxWidth: iconOnly ? nil : .infinity)
+            .frame(width: iconOnly ? 44 : nil, height: 44)
+            .foregroundStyle(.white)
+            .opacity(selected == tab ? 1 : 0.8)
+            .background(selected == tab ? Color.white.opacity(0.16) : .clear,
+                        in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }
     #endif
-
-    /// The screen of the tab `tab` of `destination`: the shown stack (`screens`) while `destination` is the shown one, its
-    /// kept stack while another is, its root alone before it first shows. Live TV hosts the Home stack while its guide shows.
-    /// Each tab keeps its screens while another shows. One `RouteStack` throughout: a stand-in replaced by the stack as
-    /// the tab showed took Apple TV's focus from the tab bar into the screen. On iOS the offline or refused-account line
-    /// (`ShellNoticeLine`) goes above the stack, which starts under it, its navigation bar and its screens' header rows
-    /// too: as an inset of the tab view (or of the stack) it drew over them (iPad's navigation bar kept its line under it).
-    /// The shown tab's stack holds the shell's toasts.
-    private func tabScreen(
-        _ destination: TopLevelDestination, shell: ShellUiState, screens: [any Route], host: ShellTab? = nil, tab: ShellTab? = nil
-    ) -> some View {
-        let hosting = host != nil && host == tab
-        let shown = hosting || (host == nil && destination == shell.selected)
-        let stack = shown ? screens : destination == shell.selected ? [] : app.stacks.state.stack(destination: destination) ?? []
-        let routes = RouteStack(app: app, stack: stack.isEmpty ? [destination.route] : stack, toasts: shown ? toasts : nil)
-        #if os(iOS)
-        return VStack(spacing: 0) {
-            ShellNoticeLine(app: app)
-            routes
-        }
-        #else
-        return routes
-        #endif
-    }
 
     /// The chrome's selection: the shown destination (More while it is one More holds, `moreHeld`), or in a sidebar the
     /// row the screen on top belongs to (`highlightedTab`), else the library selected in Libraries while it shows. A pick
@@ -559,7 +785,9 @@ struct AppShell: View {
                    let key = libraries?.state.state.selected?.globalKey {
                     return .library(key)
                 }
-                if moreHeld(shell).contains(shell.selected) { return .more }
+                #if os(iOS)
+                if moreHeld(shell).contains(shell.selected) { return lastMainTab }
+                #endif
                 return .destination(shell.selected)
             },
             set: { tab in
@@ -600,85 +828,207 @@ struct AppShell: View {
     #if !os(macOS)
     #if os(iOS)
     private func openManageLibraries() {
+        touchStandaloneLibraries = true
         app.navigator.select(destination: .settings, screen: RouteSettingsPage(page: .manageLibraries, arg: nil))
     }
     #endif
 
     private func pickFromNavigation(_ action: @escaping () -> Void) {
+        #if os(iOS)
+        showingNavigationPicker = false
+        app.session.serverTasks.close()
+        action()
+        #else
         afterNavigationPicker = action
         showingNavigationPicker = false
+        #endif
     }
 
+    #if os(tvOS)
     private func navigationPickerPage(_ picker: NavigationPicker, shell: ShellUiState) -> some View {
         let title = picker == .libraries ? TopLevelDestination.libraries.label : T.shared.navigation.more
         return SheetPage(id: picker == .libraries ? "nav.libraries.picker" : "nav.more.picker", title: title, close: SheetAction(title: T.shared.common.close, id: "nav.picker.close") {
             showingNavigationPicker = false
         }) {
-            #if os(iOS)
-            if picker == .libraries {
-                touchLibraryPicker()
-            } else {
-                navigationPickerList(picker, shell: shell)
-            }
-            #else
             navigationPickerList(picker, shell: shell)
-            #endif
         }
     }
 
+    #endif
+
     #if os(iOS)
-    private func touchLibraryPicker() -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if let libraries {
-                    let rows = libraries.state.state.railEntries(hiddenOnes: false).compactMap(\.libraryRow)
-                    ForEach(rows, id: \.library.globalKey) { row in
-                        let library = row.library
-                        Button {
-                            pickFromNavigation { app.session.pickLibrary(globalKey: library.globalKey) }
-                        } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: library.kind.librarySymbol)
-                                    .font(.headline)
-                                    .foregroundStyle(Palette.primary)
-                                    .frame(width: 42, height: 42)
-                                    .background(Palette.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(library.title).font(.headline).foregroundStyle(Palette.onBackground)
-                                    if let server = library.serverName {
-                                        Text(server).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
-                                    }
+    private func openTouchProfilePanel() {
+        navigationPicker = .more
+        showingNavigationPicker = true
+    }
+
+    private func returnToMainTab() {
+        if case .destination(let destination) = lastMainTab {
+            app.session.shell.select(destination: destination)
+        } else {
+            app.session.shell.openLiveTv()
+        }
+    }
+
+    private func touchSecondaryPage(shell: ShellUiState) -> some View {
+        let destination = shell.selected
+        let stack = app.stacks.state.stack(destination: destination) ?? []
+        let standaloneLibraries = touchStandaloneLibraries && (stack.last as? RouteSettingsPage)?.page == .manageLibraries && stack.count == 2
+        return VStack(spacing: 0) {
+            if destination != .settings && stack.count <= 1 {
+                touchPageHeader(destination.label)
+            }
+            RouteStack(app: app, stack: standaloneLibraries ? Array(stack.suffix(1)) : (stack.isEmpty ? [destination.route] : stack),
+                       toasts: toasts)
+        }
+        .environment(\.touchSettingsPresented, destination == .settings)
+        .environment(\.isInSheet, true)
+        .preferredColorScheme(destination == .settings ? .dark : nil)
+        .presentationBackground {
+            if destination == .settings {
+                Palette.navigationPanel(in: Rectangle())
+            } else {
+                Rectangle().fill(.regularMaterial)
+            }
+        }
+    }
+
+    private func touchPageHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityAction(.escape) { showingTouchSecondaryPage = false }
+            .frame(maxWidth: .infinity, minHeight: 45)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("settings.sheet.heading")
+            .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { drag in
+                if drag.translation.height > 45 && drag.translation.height > abs(drag.translation.width) {
+                    showingTouchSecondaryPage = false
+                }
+            })
+            .padding(.top, 12)
+    }
+
+    private func touchNavigationPanel(_ picker: NavigationPicker, shell: ShellUiState) -> some View {
+        let libraryPanel = picker == .libraries
+        let profile = app.userMenu.state
+        let name = profile.active?.name ?? T.shared.profiles.sectionTitle
+        let close = { pickFromNavigation {} }
+        let libraryRows = libraries?.state.state.railEntries(hiddenOnes: false).compactMap(\.libraryRow) ?? []
+        let profileActions = profile.actions.filter { $0 != .logout }
+        let secondary = moreHeld(shell).filter { $0 != .settings }
+        let profileRows = secondary.count + profileActions.count + (profile.actions.contains(.logout) ? 4 : 3)
+        let panelHeight = libraryPanel ? CGFloat(libraryRows.count + 1) * 45 + 12 : CGFloat(profileRows) * 45 + 68
+        return GeometryReader { geometry in
+            let origin = geometry.frame(in: .global).origin
+            let width = min(libraryPanel ? 228.0 : 250.0, geometry.size.width - 24)
+            let anchorX = touchLibraryAnchor.isEmpty ? geometry.size.width / 2 : touchLibraryAnchor.midX - origin.x
+            let libraryCenter = max(width / 2 + 12, min(geometry.size.width - width / 2 - 12, anchorX))
+            let libraryInset = min(100, max(72, geometry.size.height - touchLibraryAnchor.minY + origin.y + 13))
+            ZStack(alignment: libraryPanel ? .bottomLeading : .topTrailing) {
+                Button(action: close) { Color.clear.ignoresSafeArea().contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        if libraryPanel {
+                            ForEach(libraryRows, id: \.library.globalKey) { row in
+                                let library = row.library
+                                touchPanelRow(library.title, symbol: library.kind.librarySymbol,
+                                    id: "nav.library.\(library.globalKey)") {
+                                    pickFromNavigation { app.session.pickLibrary(globalKey: library.globalKey) }
                                 }
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.forward").font(.caption.bold())
-                                    .foregroundStyle(Palette.onSurfaceVariant)
                             }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 17))
-                            .contentShape(Rectangle())
+                            touchPanelRow(T.shared.libraries.manageLibraries, symbol: "slider.horizontal.3", id: "nav.library.manage") {
+                                pickFromNavigation(openManageLibraries)
+                            }
+                        } else {
+                            HStack(spacing: 10) {
+                                ProfileAvatar(name: name, url: profile.active?.avatarUrl, size: 34)
+                                Text(name).font(.headline).foregroundStyle(.white)
+                            }
+                            .padding(10)
+                            touchPanelRow(T.shared.discover.editHomeSections, symbol: "slider.horizontal.3", id: "home.sections.edit") {
+                                pickFromNavigation { editingTouchHome = true }
+                            }
+                            ForEach(secondary, id: \.self) { destination in
+                                touchPanelRow(destination.label, symbol: destination.systemImage, id: "nav.more.\(destination.accessibilityId)") {
+                                    pickFromNavigation { app.session.shell.select(destination: destination) }
+                                }
+                            }
+                            let room = app.watchToolbar.state
+                            touchPanelRow(room.label, symbol: room.inSession ? "person.2.fill" : "person.2", id: "nav.more.watchTogether") {
+                                pickFromNavigation { app.navigator.navigate(route: RouteWatchTogether.shared) }
+                            }
+                            ForEach(profileActions, id: \.self) { action in
+                                let settings = action == .settings
+                                touchPanelRow(action.label, symbol: settings ? "gearshape" : "person.2", id: settings ? "nav.more.nav.settings" : "home.userMenu.manage") {
+                                    pickFromNavigation { app.session.userMenu.act(action: action) }
+                                }
+                            }
+                            touchPanelRow(T.shared.screens.switchProfile, symbol: "arrow.left.arrow.right", id: "home.userMenu.switch") {
+                                pickFromNavigation { app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false)) }
+                            }
+                            if profile.actions.contains(.logout) {
+                                touchPanelRow(UserMenuAction.logout.label, symbol: "rectangle.portrait.and.arrow.right", id: "home.userMenu.logout") {
+                                    pickFromNavigation { app.session.userMenu.act(action: .logout) }
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("nav.library.\(library.globalKey)")
+                    }
+                    .padding(6)
+                }
+                .frame(width: width, height: min(panelHeight, max(100, geometry.size.height - 86)))
+                .background {
+                    Palette.navigationPanel(in: RoundedRectangle(cornerRadius: 14))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(libraryPanel ? "nav.libraries.picker" : "nav.more.picker")
+                .accessibilityAction(.escape, close)
+                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { drag in
+                    let movement = drag.translation
+                    if movement.width > 48 && movement.width > abs(movement.height) { close() }
+                })
+                .padding(.leading, libraryPanel ? libraryCenter - width / 2 : 0)
+                .padding(.bottom, libraryPanel ? libraryInset : 0)
+                .padding(.trailing, libraryPanel ? 0 : 14)
+                .padding(.top, libraryPanel ? 0 : 46)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func touchPanelRow(
+        _ title: String, subtitle: String? = nil, symbol: String, id: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                    if let subtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.7))
                     }
                 }
-                Button {
-                    pickFromNavigation(openManageLibraries)
-                } label: {
-                    Label(T.shared.libraries.manageLibraries, systemImage: "slider.horizontal.3")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("nav.library.manage")
-                .padding(.top, 6)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: 620)
-            .padding(20)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
     #endif
 
+    #if os(tvOS)
     private func navigationPickerList(_ picker: NavigationPicker, shell: ShellUiState) -> some View {
         List {
             if picker == .libraries {
@@ -740,6 +1090,8 @@ struct AppShell: View {
             }
         }
     }
+
+    #endif
 
     private enum NavigationPicker: Equatable {
         case libraries, more

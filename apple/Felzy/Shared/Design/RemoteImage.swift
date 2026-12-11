@@ -39,6 +39,7 @@ struct RemoteImage<Placeholder: View>: View {
     var logo: LogoRecolour? = nil
     @ViewBuilder var placeholder: (_ failed: Bool) -> Placeholder
     var onResult: ((ArtworkOutcome) -> Void)?
+    var onDecoded: ((PlatformImage) -> Void)?
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.formFactor) private var formFactor
@@ -62,7 +63,8 @@ struct RemoteImage<Placeholder: View>: View {
                             .shadow(color: logo == .title && colorScheme == .dark ? .white.opacity(0.7) : .clear, radius: 1)
                             .accessibilityIgnoresInvertColors()
                     } else if let fallback, laidOut, request == nil || state.error.map(Self.failed) == true {
-                        RemoteImage(artwork: fallback, contentMode: contentMode, alignment: alignment, size: size, placeholder: placeholder)
+                        RemoteImage(artwork: fallback, contentMode: contentMode, alignment: alignment, size: size,
+                                    placeholder: placeholder, onDecoded: onDecoded)
                     } else {
                         placeholder(artwork == nil || (laidOut && url == nil) || state.error.map(Self.failed) == true)
                     }
@@ -71,6 +73,7 @@ struct RemoteImage<Placeholder: View>: View {
                     switch result {
                     case .success(let response):
                         if let key = artwork?.key { LastMade.keep(response, for: key) }
+                        onDecoded?(response.image)
                         onResult?(.loaded)
                     case .failure(let error):
                         if Self.failed(error) { onResult?(.failed) }

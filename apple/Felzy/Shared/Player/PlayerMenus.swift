@@ -50,6 +50,13 @@ struct PlayerMenuBar: View {
                 sheetButton(.queue, systemImage: "play.square.stack", label: T.shared.videoControls.queue, id: "player.queue")
             }
             options
+            #if os(iOS)
+            if let lockLabel = state.lockLabel {
+                PlayerIconButton(systemImage: "lock.fill", label: lockLabel, id: "player.screenLock") {
+                    playback.store.dispatch(command: PlayerCommandLockScreen.shared)
+                }
+            }
+            #endif
             #endif
         }
     }
@@ -514,7 +521,7 @@ struct PlayerOptionsButton: View {
     private var button: some View {
         NativeMenuButton(
             menu: .options,
-            systemImage: "ellipsis",
+            systemImage: "slider.horizontal.3",
             label: T.shared.player.options.title,
             value: nil,
             id: "player.more",
@@ -731,6 +738,7 @@ private struct NativeMenu {
     /// (`PlayerUiState.rotationLocked`); then the options (`option`), the playback info's switch among them.
     static func options(_ state: PlayerUiState, store: PlayerStore, shaders: ShaderPrompts? = nil) -> NativeMenu {
         var first = [NativeMenu]()
+        #if !os(iOS)
         if let lockLabel = state.lockLabel {
             first.append(NativeMenu(
                 title: InterfaceLocale.shared.menuTitle(text: lockLabel),
@@ -739,6 +747,7 @@ private struct NativeMenu {
                 afterClose: { store.dispatch(command: PlayerCommandLockScreen.shared) }
             ))
         }
+        #endif
         if let locked = state.rotationLocked?.boolValue {
             first.append(NativeMenu(
                 title: InterfaceLocale.shared.menuTitle(text: locked ? T.shared.videoControls.unlockRotation : T.shared.videoControls.lockRotation),

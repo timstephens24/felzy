@@ -141,6 +141,40 @@ struct HomeShortcuts: View {
     private static let wait = Duration.seconds(3)
 }
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var openTouchProfilePanel: (() -> Void)?
+}
+
+struct TouchProfileButton: View {
+    let app: AppModel
+
+    @Environment(\.openTouchProfilePanel) private var openPanel
+
+    var body: some View {
+        let state = app.userMenu.state
+        let name = state.active?.name ?? T.shared.profiles.sectionTitle
+        Button {
+            openPanel?()
+        } label: {
+            Group {
+                if let profile = state.active {
+                    ProfileAvatar(name: name, url: profile.avatarUrl, size: 32)
+                } else {
+                    Image(systemName: "person.crop.circle").font(.title2)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(state.switching)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("home.userMenu")
+    }
+}
+#endif
+
 /// The running profile's menu on Home where nothing else shows it (a shortcut chip on iPhone and Apple TV; iPad and the
 /// Mac have it at the sidebar's foot, `ProfileHeader`): the other profiles (a lock where a PIN guards one), then Manage
 /// profiles, Settings and Log out (`UserMenuStore`, which asks before logging out); off while a switch runs.

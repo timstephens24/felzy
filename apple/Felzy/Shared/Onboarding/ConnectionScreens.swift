@@ -7,6 +7,9 @@ struct AddConnectionScreen: View {
     let app: AppModel
     private let title: String
     private let options: [AddConnectionOption]
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
+    #endif
 
 
     init(app: AppModel, route: any Route) {
@@ -17,26 +20,39 @@ struct AddConnectionScreen: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    AccountOptionRow(title: option.title, subtitle: option.subtitle, id: "addconnection.option.\(index)") {
-                        if let backend = option.backend {
-                            BackendMark(backend: backend, size: 28)
-                        } else {
-                            // The backends' marks' size: tvOS's title font drew it over the row's text.
-                            Image(systemName: "square.and.arrow.down.on.square").resizable().scaledToFit().frame(width: 28, height: 28)
-                        }
-                    } action: {
-                        app.navigator.navigate(route: option.route)
-                    }
-                }
+        Group {
+            #if os(tvOS)
+            if tvSettingsWorkspace {
+                TVSettingsList { rows }
+            } else {
+                form
             }
+            #else
+            form
+            #endif
         }
-        .settingsForm()
         .pageTitle(title)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addconnection.screen")
+    }
+
+    private var form: some View {
+        Form { Section { rows } }
+            .settingsForm()
+    }
+
+    private var rows: some View {
+        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+            AccountOptionRow(title: option.title, subtitle: option.subtitle, id: "addconnection.option.\(index)") {
+                if let backend = option.backend {
+                    BackendMark(backend: backend, size: 28)
+                } else {
+                    Image(systemName: "square.and.arrow.down.on.square").resizable().scaledToFit().frame(width: 28, height: 28)
+                }
+            } action: {
+                app.navigator.navigate(route: option.route)
+            }
+        }
     }
 }
 

@@ -154,6 +154,11 @@ struct PlayerScreen: View {
         .tint(Palette.onVideo)
         #endif
         .task { await playback.state.observe() }
+        #if DEBUG && os(tvOS)
+        .onChange(of: state.hasFirstFrame, initial: true) { _, shown in
+            if shown { AppLaunch.recordTopShelfPlayback("Player displayed a video frame") }
+        }
+        #endif
         #if os(iOS)
         .task { controlsDrawn = true }
         .onChange(of: state.hasFirstFrame, initial: true) { _, shown in

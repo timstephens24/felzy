@@ -11,6 +11,7 @@ struct CastButton: View {
     enum Look {
         /// A round glass button beside a detail's or music's Play.
         case detail
+        case header
         /// A button of a page's navigation bar, across from Back (`castInTopBar`).
         case toolbar
         /// A button of the video player's top bar (`PlayerIconButton`).
@@ -64,6 +65,17 @@ struct CastButton: View {
         case .detail:
             IconButton(systemImage: symbol, label: label, id: id, action: action)
                 .symbolStyle(casting ? AnyShapeStyle(Palette.primary) : AnyShapeStyle(.primary))
+        case .header:
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .foregroundStyle(casting ? AnyShapeStyle(Palette.primary) : AnyShapeStyle(.primary))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(id)
         case .toolbar:
             // The bar draws its own glass around it.
             Button(action: action) {

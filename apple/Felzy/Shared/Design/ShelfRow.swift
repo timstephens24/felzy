@@ -4,6 +4,12 @@ import FelzyKit
 import GameController
 #endif
 
+#if os(tvOS)
+extension EnvironmentValues {
+    @Entry var tvHomeShelf = false
+}
+#endif
+
 /// A titled, horizontally scrolling row of cards (`SideScroll`: a hub on Home or a library's recommendations, Continue
 /// Watching, an item's related rows).
 ///
@@ -30,6 +36,9 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
     @ViewBuilder var content: (Data.Element) -> Content
     @ViewBuilder var end: () -> End
 
+    #if os(tvOS)
+    @Environment(\.tvHomeShelf) private var tvHomeShelf
+    #endif
     @Environment(\.dimens) private var dimens
     @Environment(\.screenSides) private var sides
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -44,13 +53,15 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
                 Text(title)
                     #if os(iOS)
                     .font(onEditHomeSections == nil ? shelfTitleFont : .title2.weight(.bold))
+                    #elseif os(tvOS)
+                    .font(tvHomeShelf ? .headline : shelfTitleFont)
                     #else
                     .font(shelfTitleFont)
                     #endif
                     .foregroundStyle(Palette.onBackground)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityAddTraits(.isHeader)
-                    #if !os(macOS)
+                    #if os(iOS)
                     .modifier(HomeSectionHeading(action: onEditHomeSections))
                     #endif
                 Spacer(minLength: dimens.gutter)
@@ -74,12 +85,18 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
                 }
             }
             .padding(sides.insets)
+            #if os(tvOS)
+            .padding(.leading, tvHomeShelf ? TVNavigationRail.homeShelfInset : 0)
+            #endif
             SideScroll {
                 LazyHStack(alignment: .top, spacing: dimens.gutter) {
                     ForEach(items, id: id) { item in content(item) }
                     end()
                 }
                 .padding(sides.insets)
+                #if os(tvOS)
+                .padding(.leading, tvHomeShelf ? TVNavigationRail.homeShelfInset : 0)
+                #endif
                 // Room for the focused card to lift (tvOS) or its focus ring, which the row doesn't clip: under the
                 // cards; over them the heading's gap holds it (`headingGap`).
                 .padding(.bottom, dimens.focusRoom)
@@ -236,6 +253,10 @@ private struct SeeAllCard: View {
     let action: () -> Void
 
     @Environment(\.dimens) private var dimens
+    #if os(tvOS)
+    @Environment(\.tvHomeShelf) private var tvHomeShelf
+    @State private var focused = false
+    #endif
 
     var body: some View {
         let width = dimens.cardWidth(shape)
@@ -250,7 +271,12 @@ private struct SeeAllCard: View {
             .foregroundStyle(Palette.onBackground)
             .frame(width: width, height: width / CGFloat(shape.aspect))
             .background(Palette.surfaceContainerHigh)
+            #if os(tvOS)
+            .tvHomeSelectionBorder(CardArtworkShape(circular: false), selected: tvHomeShelf && focused)
+            .background { FocusReporter(focused: $focused) }
+            #else
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+            #endif
             .focusRing(radius: Radius.medium)
         }
         .cardButtonStyle()
@@ -288,6 +314,9 @@ struct LoadingShelf: View {
     var shape: CardShape_ = .poster
 
     @Environment(\.screenSides) private var sides
+    #if os(tvOS)
+    @Environment(\.tvHomeShelf) private var tvHomeShelf
+    #endif
 
     var body: some View {
         ShelfRow(title: title ?? " ", items: Array(0..<12), id: \.self, loading: title != nil) {
@@ -312,6 +341,9 @@ struct LoadingShelf: View {
                         }
                     }
                     .padding(sides.insets)
+                    #if os(tvOS)
+                    .padding(.leading, tvHomeShelf ? TVNavigationRail.homeShelfInset : 0)
+                    #endif
             }
         }
         .accessibilityElement(children: .ignore)

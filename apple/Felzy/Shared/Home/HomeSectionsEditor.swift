@@ -51,69 +51,28 @@ struct HomeSectionsEditor: View {
     let save: (HomeSectionLayout) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    #if os(tvOS)
+    @FocusState private var focusedControl: String?
+    #endif
 
     var body: some View {
+        let sections = layout.sorted(rows)
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(T.shared.discover.editHomeSections)
+                .font(TVNavigationRail.panelTitleFont)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 46)
+                .padding(.top, 28)
+            TVSettingsList { editorRows(sections) }
+        }
+            .focusSection()
+            .defaultFocus($focusedControl, sections.first.map { "home.sections.visibility.\($0.id)" }
+                ?? "home.sections.save", priority: .userInitiated)
+        #else
         NavigationStack {
-            let sections = layout.sorted(rows)
-            List {
-                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                    HStack(spacing: 8) {
-                        #if os(iOS)
-                        let visible = !layout.hidden.contains(section.id)
-                        Button {
-                            if visible { layout.hidden.insert(section.id) } else { layout.hidden.remove(section.id) }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(section.title).foregroundStyle(Palette.onBackground)
-                                    if let server = section.serverName {
-                                        Text(server).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: visible ? "eye" : "eye.slash")
-                                    .foregroundStyle(visible ? Palette.primary : Palette.onSurfaceVariant)
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityAddTraits(visible ? .isSelected : [])
-                        .accessibilityIdentifier("home.sections.visibility.\(section.id)")
-                        #else
-                        SettingsToggleRow(
-                            title: section.title, subtitle: section.serverName,
-                            checked: !layout.hidden.contains(section.id),
-                            id: "home.sections.visibility.\(section.id)"
-                        ) { shown in
-                            if shown {
-                                layout.hidden.remove(section.id)
-                            } else {
-                                layout.hidden.insert(section.id)
-                            }
-                        }
-                        #endif
-                        if sections.count > 1 {
-                            moveButton(section, direction: -1, index: index, sections: sections)
-                            moveButton(section, direction: 1, index: index, sections: sections)
-                        }
-                    }
-                }
-                #if os(iOS)
-                .onMove { from, to in
-                    var order = sections.map(\.id)
-                    order.move(fromOffsets: from, toOffset: to)
-                    layout.reorder(order)
-                }
-                #endif
-                #if os(tvOS)
-                SheetActionsSection(actions: [
-                    SheetAction(title: T.shared.common.save, id: "home.sections.save", action: saveLayout),
-                    SheetAction(title: T.shared.common.cancel, id: "home.sections.cancel", action: { dismiss() })
-                ])
-                #endif
-            }
-            .navigationTitle(T.shared.discover.editHomeSections)
+            List { editorRows(sections) }
+                .navigationTitle(T.shared.discover.editHomeSections)
             #if os(iOS)
             .environment(\.editMode, .constant(.active))
             .navigationBarTitleDisplayMode(.inline)
@@ -128,6 +87,71 @@ struct HomeSectionsEditor: View {
             }
             #endif
         }
+        #endif
+    }
+
+    @ViewBuilder
+    private func editorRows(_ sections: [HubUi]) -> some View {
+        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+            HStack(spacing: 8) {
+                #if os(iOS)
+                let visible = !layout.hidden.contains(section.id)
+                Button {
+                    if visible { layout.hidden.insert(section.id) } else { layout.hidden.remove(section.id) }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(section.title).foregroundStyle(Palette.onBackground)
+                            if let server = section.serverName {
+                                Text(server).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: visible ? "eye" : "eye.slash")
+                            .foregroundStyle(visible ? Palette.primary : Palette.onSurfaceVariant)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityAddTraits(visible ? .isSelected : [])
+                .accessibilityIdentifier("home.sections.visibility.\(section.id)")
+                #else
+                let visible = !layout.hidden.contains(section.id)
+                let id = "home.sections.visibility.\(section.id)"
+                Button {
+                    if visible { layout.hidden.insert(section.id) } else { layout.hidden.remove(section.id) }
+                } label: {
+                    HStack {
+                        SettingsRowText(title: section.title, subtitle: section.serverName)
+                        Spacer()
+                        Image(systemName: visible ? "checkmark.circle.fill" : "circle")
+                            .accessibilityHidden(true)
+                    }
+                }
+                .focused($focusedControl, equals: id)
+                .accessibilityValue(visible ? Text("1") : Text("0"))
+                .accessibilityIdentifier(id)
+                #endif
+                if sections.count > 1 {
+                    moveButton(section, direction: -1, index: index, sections: sections)
+                    moveButton(section, direction: 1, index: index, sections: sections)
+                }
+            }
+        }
+        #if os(iOS)
+        .onMove { from, to in
+            var order = sections.map(\.id)
+            order.move(fromOffsets: from, toOffset: to)
+            layout.reorder(order)
+        }
+        #endif
+        #if os(tvOS)
+        SheetActionsSection(actions: [
+            SheetAction(title: T.shared.common.save, id: "home.sections.save", action: saveLayout),
+            SheetAction(title: T.shared.common.cancel, id: "home.sections.cancel", action: { dismiss() })
+        ], focus: $focusedControl)
+        #endif
     }
 
     private func saveLayout() {
@@ -138,6 +162,7 @@ struct HomeSectionsEditor: View {
     private func moveButton(_ section: HubUi, direction: Int, index: Int, sections: [HubUi]) -> some View {
         let up = direction < 0
         let target = index + direction
+        let id = "home.sections.\(up ? "up" : "down").\(section.id)"
         return Button {
             var order = sections.map(\.id)
             order.swapAt(index, target)
@@ -149,10 +174,13 @@ struct HomeSectionsEditor: View {
         }
         #if os(iOS)
         .buttonStyle(.borderless)
+        #elseif os(tvOS)
+        .frame(width: 80)
+        .focused($focusedControl, equals: id)
         #endif
         .disabled(!sections.indices.contains(target))
         .accessibilityLabel(up ? T.shared.libraries.moveUpNamed(name: section.title) : T.shared.libraries.moveDownNamed(name: section.title))
-        .accessibilityIdentifier("home.sections.\(up ? "up" : "down").\(section.id)")
+        .accessibilityIdentifier(id)
     }
 }
 

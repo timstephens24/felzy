@@ -36,16 +36,16 @@ struct ProfileAvatar: View {
     var size: CGFloat = 48
 
     var body: some View {
-        ZStack {
-            Circle().fill(AvatarInitialKt.avatarColorOf(name: name).map { Color(rgb: UInt32(truncatingIfNeeded: $0.int64Value & 0xFFFFFF)) } ?? Palette.primary)
-            Text(AvatarInitialKt.initialOf(name: name))
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(.white)
-            if let url {
-                RemoteImage(url: url).clipShape(Circle())
+        RemoteImage(url: url) { _ in
+            ZStack {
+                Circle().fill(AvatarInitialKt.avatarColorOf(name: name).map { Color(rgb: UInt32(truncatingIfNeeded: $0.int64Value & 0xFFFFFF)) } ?? Palette.primary)
+                Text(AvatarInitialKt.initialOf(name: name))
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
+        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 }

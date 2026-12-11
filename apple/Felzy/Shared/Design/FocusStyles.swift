@@ -109,10 +109,15 @@ private struct FocusAwareForeground: ViewModifier {
 /// circle to the focus effect too: the card style's plate, lift and highlight and the pointer's highlight on iPad.
 struct CardButtonStyleModifier: ViewModifier {
     var circular = false
+    #if os(tvOS)
+    @Environment(\.tvHomeShelf) private var tvHomeShelf
+    #endif
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        if circular {
+        if tvHomeShelf {
+            content.buttonStyle(PressDimButtonStyle()).focusEffectDisabled()
+        } else if circular {
             content.buttonStyle(.card).contentShape(.hoverEffect, Circle())
         } else {
             content.buttonStyle(.card)

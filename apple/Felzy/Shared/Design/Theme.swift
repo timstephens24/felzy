@@ -220,6 +220,17 @@ extension ThemeColors {
 /// The app's colour roles, the theme's (`ThemeState`) but for those of the video, which stay as they are whatever the
 /// theme: the player's controls draw white over the picture. Read in a view's body, a role follows the theme.
 enum Palette {
+    static func navigationPanel<S: Shape>(in shape: S) -> some View {
+        #if os(iOS)
+        NavigationPanelBlur()
+            .overlay { Color.black.opacity(0.32) }
+            .clipShape(shape)
+        #else
+        shape.fill(.regularMaterial)
+            .environment(\.colorScheme, .dark)
+            .overlay { shape.fill(Color.black.opacity(0.35)) }
+        #endif
+    }
     @MainActor private static var colors: ThemeColors { ThemeState.shared.colors }
 
     /// Screens, bars and the areas behind grouped rows.
@@ -362,3 +373,13 @@ private struct ThemeModifier: ViewModifier {
         #endif
     }
 }
+
+#if os(iOS)
+private struct NavigationPanelBlur: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {}
+}
+#endif

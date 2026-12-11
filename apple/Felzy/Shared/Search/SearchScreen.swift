@@ -67,11 +67,22 @@ struct SearchScreen: View {
     private func content(_ model: StoreModel<SearchStore, SearchUiState>, _ state: SearchUiState) -> some View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: 12 * dimens.unit) {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                TextField(T.shared.search.hint, text: $query)
+                    .textFieldStyle(.plain)
+                    .submitLabel(.search)
+                    .focused($focus, equals: Self.fieldKey)
+                    .accessibilityIdentifier(Self.fieldKey)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .overlay { Capsule().strokeBorder(Palette.onSurfaceVariant.opacity(0.65), lineWidth: 1) }
+            .padding(.horizontal, 34)
             kindMenu(model, state)
             results(model, state)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .searchable(text: $query, prompt: Text(T.shared.search.hint))
         .onChange(of: query) { _, text in model.store.setQuery(value: text) }
         // The query first: the `onChange` of the last key typed can run after the submit.
         .onSubmit(of: .search) {

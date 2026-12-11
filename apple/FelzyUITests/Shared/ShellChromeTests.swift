@@ -24,32 +24,225 @@ final class ShellChromeTests: FelzyUITestCase {
     func testTVRailOpensNestedLibraries() throws {
         try launch()
         require("home.screen", timeout: 60, "Home")
-        require("nav.tv.rail", "the TV sidebar")
-        let libraries = require("nav.libraries", "Libraries in the sidebar")
+        let rail = require("nav.tv.rail", "the TV sidebar")
+        let shelf = require("hub.continue_watching", "Continue Watching")
+        let home = require("nav.home", "Home in the rail")
+        XCTAssertTrue(waitUntil(15) { rail.frame.width < 125 })
+        require("home.tv.spotlight", "details for the opening poster")
+        XCTAssertTrue(waitUntil(5) { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.' AND hasFocus == YES")).firstMatch.exists })
+        let firstPoster = shelf.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'card.'")
+        ).firstMatch
+        let posterLeft = firstPoster.frame.minX
+        let shelfLeft = shelf.frame.minX
+        XCTAssertGreaterThanOrEqual(posterLeft, rail.frame.maxX + 20)
+        XCTAssertLessThanOrEqual(posterLeft, rail.frame.maxX + 55)
+        XCTAssertEqual(rail.frame.minX - app.windows.firstMatch.frame.minX, 14, accuracy: 3)
+        XCTAssertFalse(element("nav.libraries").exists)
+        shot("compact rail")
         let remote = XCUIRemote.shared
-        for _ in 0..<6 where !libraries.hasFocus {
-            let current = app.buttons.matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'nav.'")).firstMatch
-            if !current.exists {
-                remote.press(.left)
-            } else if current.frame.midY < libraries.frame.midY {
-                remote.press(.down)
-            } else {
-                remote.press(.up)
-            }
+
+        remote.press(.left)
+        XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 })
+        XCTAssertEqual(shelf.frame.minX, shelfLeft, accuracy: 2, "The rail overlays Home without shifting the shelf")
+        let heading = require("nav.libraries", "Libraries section heading")
+        XCTAssertGreaterThan(heading.frame.minY, home.frame.minY)
+        let library = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.' AND identifier != 'nav.library.manage'")).firstMatch
+        let manage = require("nav.library.manage", "Edit Libraries at the end of the library list")
+        XCTAssertEqual(manage.label, "Edit Libraries")
+        XCTAssertTrue(library.exists)
+        if ProcessInfo.processInfo.environment["PLEZY_EXPECT_LIVE_TV"] == "1" {
+            let liveTv = require("nav.liveTv", "Live TV in the library section")
+            XCTAssertGreaterThan(liveTv.frame.minY, library.frame.maxY)
+            XCTAssertLessThan(liveTv.frame.minY, manage.frame.minY)
         }
-        XCTAssertTrue(libraries.hasFocus)
-        remote.press(.select)
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.' AND identifier != 'nav.library.manage'"))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
+        shot("expanded rail")
+
+        remote.press(.up)
+        let search = require("nav.search", "Search above Home")
+        XCTAssertTrue(search.hasFocus)
+        remote.press(.up)
+        let profile = require("nav.profile", "the profile in the rail")
+        let actions = require("nav.tv.profile.actions", "profile actions on focus")
+        let settings = require("nav.profile.settings", "Settings in profile actions")
+        XCTAssertGreaterThan(actions.frame.minX, profile.frame.minX)
+        XCTAssertTrue(settings.exists)
+        shot("profile actions")
+        remote.press(.right)
+        let switchProfile = require("nav.profile.editHome", "Edit Home Sections in the breakout")
+        XCTAssertTrue(waitUntil(5) { switchProfile.hasFocus })
         remote.press(.down)
+        let manageProfiles = require("nav.profile.manage", "Manage profiles in the breakout")
+        for _ in 0..<5 where !manageProfiles.hasFocus { remote.press(.down) }
+        XCTAssertTrue(waitUntil(5) { manageProfiles.hasFocus })
+        for _ in 0..<8 where !settings.hasFocus {
+            remote.press(.down)
+            XCTAssertTrue(app.descendants(matching: .any).matching(
+                NSPredicate(format: "hasFocus == YES AND identifier BEGINSWITH 'nav.profile.'")
+            ).firstMatch.exists)
+        }
+        XCTAssertTrue(settings.hasFocus)
+        remote.press(.select)
+        let settingsTitle = require("settings.tv.title", "Settings opened from the profile menu")
+        XCTAssertGreaterThan(rail.frame.width, 180)
+        let focusedSettingsRow = app.descendants(matching: .any).matching(
+            NSPredicate(format: "hasFocus == YES AND identifier BEGINSWITH 'settings.row.'")
+        ).firstMatch
+        XCTAssertTrue(waitUntil(5) { focusedSettingsRow.exists && !home.hasFocus })
+        remote.press(.menu)
+        XCTAssertTrue(settingsTitle.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(5) { settings.exists && settings.hasFocus })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil(5) { profile.hasFocus })
+        for _ in 0..<12 where !manage.hasFocus { remote.press(.down) }
+        XCTAssertTrue(manage.hasFocus)
+        let manager = require("settings.page.manage_libraries", "Edit Libraries preview on sidebar focus")
+        XCTAssertTrue(manager.staticTexts["Edit Libraries"].exists)
+        let previewRow = require("settings.libraries.row.0.preview", "the first preview row")
+        XCTAssertFalse(previewRow.isEnabled)
+        let toggle = element("settings.libraries.row.0")
+        XCTAssertTrue(waitUntil(5) {
+            manager.frame.height < app.windows.firstMatch.frame.height
+                && abs(manager.frame.maxY - manage.frame.maxY) < 24
+        }, "A short Edit Libraries panel should end beside its sidebar row")
+        let previewFrame = manager.frame
+        shot("Edit Libraries preview")
+        remote.press(.right)
+        XCTAssertTrue(waitUntil(5) { toggle.exists && toggle.isEnabled && toggle.hasFocus })
+        XCTAssertEqual(manager.frame, previewFrame)
+        let originalValue = toggle.value as? String
+        remote.press(.select)
+        XCTAssertTrue(waitUntil(5) { toggle.value as? String != originalValue })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil(5) { toggle.value as? String == originalValue })
+        remote.press(.down)
+        let nextToggle = require("settings.libraries.row.1", "the second library setting")
+        XCTAssertTrue(waitUntil(5) { nextToggle.hasFocus })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil(5) { manage.hasFocus })
+        XCTAssertFalse(profile.hasFocus, "Back must skip the profile shortcut")
+        // The next Select is delivered to the Edit Libraries row if Back returned focus to it.
+        remote.press(.select)
+        XCTAssertTrue(waitUntil(5) { toggle.exists && toggle.isEnabled && toggle.hasFocus })
+        remote.press(.left)
+        XCTAssertTrue(waitUntil(5) { manage.exists && previewRow.exists && !toggle.exists })
+        for _ in 0..<12 where !library.hasFocus { remote.press(.up) }
+        XCTAssertTrue(library.hasFocus)
+        XCTAssertTrue(manager.waitForNonExistence(timeout: 5))
         remote.press(.select)
         require("libraries.screen", "the selected library")
         XCTAssertFalse(element("libraries.library").exists)
     }
 
+    func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {
+        guard let slowServer = ProcessInfo.processInfo.environment["PLEZY_TEST_SLOW_HOME_SERVER"] else {
+            throw XCTSkip("Requires a fixture with a slow Continue Watching response")
+        }
+        launchDev(arguments: ["--dev-server", slowServer, "--dev-open", "home"])
+        let loading = require("home.continueWatching.loading", timeout: 45, "the Continue Watching placeholder")
+        let loadingTop = loading.frame.minY
+        shot("Home loading")
+        let shelf = require("hub.continue_watching", timeout: 30, "the loaded Continue Watching shelf")
+        XCTAssertEqual(shelf.frame.minY, loadingTop, accuracy: 8)
+    }
+
+    func testTVHomeStopsAtFirstPosterBeforeOpeningSidebar() throws {
+        try launch()
+        let shelf = require("hub.continue_watching", timeout: 60, "Continue Watching")
+        let rail = require("nav.tv.rail", "the sidebar")
+        let cards = shelf.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.'"))
+        try XCTSkipUnless(cards.count > 1, "Requires two Continue Watching posters")
+        let first = cards.element(boundBy: 0)
+        let second = cards.element(boundBy: 1)
+        XCTAssertTrue(waitUntil(8) { first.hasFocus })
+
+        let remote = XCUIRemote.shared
+        remote.press(.right)
+        XCTAssertTrue(waitUntil(5) { second.hasFocus })
+        remote.press(.left, forDuration: 1)
+        XCTAssertTrue(waitUntil(5) { first.hasFocus })
+        XCTAssertLessThan(rail.frame.width, 125)
+
+        remote.press(.left)
+        let home = require("nav.home", "the Home sidebar row")
+        XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 })
+    }
+
+    func testTVFocusedHomeShelfMovesBelowTheSpotlight() throws {
+        try launch()
+        let spotlight = require("home.tv.spotlight", timeout: 60, "the Home details")
+        let resume = require("hub.continue_watching", "Continue Watching")
+        let cardQuery = NSPredicate(format: "identifier BEGINSWITH 'card.'")
+        let first = resume.descendants(matching: .any).matching(cardQuery).firstMatch
+        XCTAssertTrue(waitUntil(8) { first.exists && first.hasFocus })
+        let firstShelfY = resume.frame.minY
+        let spotlightY = spotlight.frame.minY
+        let firstSize = first.frame.size
+        let firstID = first.identifier
+        let initialDetails = spotlight.label
+        let remote = XCUIRemote.shared
+        remote.press(.left)
+        let home = require("nav.home", "Home in the sidebar")
+        XCTAssertTrue(waitUntil(5) { home.hasFocus })
+        XCTAssertEqual(first.frame.size, firstSize)
+        remote.press(.right)
+        XCTAssertTrue(waitUntil(5) { first.hasFocus })
+
+        remote.press(.down)
+        let next = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH 'card.' AND hasFocus == YES"
+        )).firstMatch
+        XCTAssertTrue(waitUntil(5) {
+            next.exists && next.identifier != firstID && spotlight.label != initialDetails
+        })
+        let nextShelf = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH 'hub.' AND identifier != 'hub.continue_watching'"
+        )).allElementsBoundByIndex.first { $0.frame.contains(next.frame) }
+        let shelf = try XCTUnwrap(nextShelf, "the newly focused shelf")
+        XCTAssertTrue(waitUntil(5) { abs(shelf.frame.minY - firstShelfY) < 3 })
+        XCTAssertEqual(spotlight.frame.minY, spotlightY, accuracy: 2)
+
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitUntil(5) { first.hasFocus && abs(resume.frame.minY - firstShelfY) < 3 })
+        XCTAssertEqual(first.frame.size, firstSize)
+    }
+
+    func testTVResumesAtFirstHomePoster() throws {
+        try launch()
+        require("home.screen", timeout: 60, "Home")
+        let shelf = require("hub.continue_watching", "Continue Watching")
+        let first = shelf.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.'")).firstMatch
+        XCTAssertTrue(waitUntil(8) { first.exists && first.hasFocus })
+        let remote = XCUIRemote.shared
+        remote.press(.left)
+        let home = require("nav.home", "Home in the sidebar")
+        XCTAssertTrue(waitUntil(5) { home.hasFocus })
+        let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.TVSettings")
+        systemSettings.launch()
+        XCTAssertTrue(systemSettings.wait(for: .runningForeground, timeout: 8))
+        XCTAssertTrue(waitUntil(8) { app.state == .runningBackground || app.state == .runningBackgroundSuspended })
+        app.activate()
+        XCTAssertTrue(waitUntil(8) { first.exists && first.hasFocus })
+    }
+
     func testTVHomeEditorIsAvailableInSettings() throws {
         try launch("settings")
-        require("settings.tvPanel", timeout: 60, "the TV settings panel")
+        require("settings.tv.title", timeout: 60, "the Settings workspace")
+        XCTAssertFalse(element("settings.tvPanel").exists)
+        XCTAssertFalse(element("settings.profile.switch").exists)
+        shot("Settings workspace")
+        let general = require("settings.row.general", "General Settings")
+        for _ in 0..<5 where !general.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(general.hasFocus)
+        XCUIRemote.shared.press(.select)
+        require("settings.page.general", "General in the drawer")
+        XCUIRemote.shared.press(.menu)
+        require("settings.tv.title", "Settings after backing out of General")
+        XCUIRemote.shared.press(.menu)
+        require("home.screen", "Home after backing out of Settings")
+        XCTAssertFalse(element("settings.tv.title").exists)
+        try launch("settings")
+        require("settings.tv.title", timeout: 60, "the Settings workspace")
         let edit = element("settings.editHomeSections")
         let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
         func editingRowFocused() -> Bool {
@@ -62,8 +255,18 @@ final class ShellChromeTests: FelzyUITestCase {
         }
         XCTAssertTrue(editingRowFocused())
         XCUIRemote.shared.press(.select)
-        require("home.sections.visibility.continue_watching", "Continue Watching in the editor")
+        let visibility = require("home.sections.visibility.continue_watching", "Continue Watching in the editor")
         require("home.sections.save", "Save in the TV editor")
+        XCTAssertTrue(waitUntil(5) { visibility.hasFocus })
+        let initialVisibility = visibility.value as? String
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitUntil(5) { visibility.value as? String != initialVisibility })
+        let moveDown = require("home.sections.down.continue_watching", "the move-down button")
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitUntil(5) { moveDown.hasFocus })
+        XCUIRemote.shared.press(.select)
+        let moveUp = require("home.sections.up.continue_watching", "the move-up button")
+        XCTAssertTrue(waitUntil(5) { moveUp.isEnabled })
     }
     #endif
 
@@ -126,9 +329,10 @@ final class ShellChromeTests: FelzyUITestCase {
         XCTAssertTrue(element(row).waitForNonExistence(timeout: 10))
 
         let home = element("home.screen")
-        let edit = element("home.sections.edit")
-        if !edit.isHittable { home.swipeUp() }
-        edit.tap()
+        let avatar = element("home.userMenu")
+        if !avatar.isHittable { home.swipeDown() }
+        avatar.tap()
+        require("home.sections.edit", "Edit Home Sections in the profile panel").tap()
         XCTAssertFalse(visibility.isSelected)
         visibility.tap()
         XCTAssertTrue(visibility.isSelected)
@@ -141,18 +345,67 @@ final class ShellChromeTests: FelzyUITestCase {
         try launch()
         require("home.screen", timeout: 60, "Home")
         let libraries = require("nav.libraries", "Libraries on the bottom bar")
-        XCTAssertGreaterThan(libraries.frame.midY, app.windows.firstMatch.frame.midY)
+        let bar = require("nav.touch.main", "the centered navigation group")
+        let search = require("nav.search", "Search")
+        let window = app.windows.firstMatch
+        XCTAssertGreaterThan(libraries.frame.midY, window.frame.midY)
+        XCTAssertEqual(bar.frame.midX, window.frame.midX, accuracy: 6)
+        XCTAssertGreaterThan(search.frame.minX, bar.frame.maxX)
+        pick("nav.libraries")
+        let picker = require("nav.libraries.picker", "the Libraries picker")
+        picker.swipeRight()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        require("home.screen", "Home after dismissing Libraries")
         pick("nav.libraries")
         pickLibraryFromBottomBar()
+    }
+
+    func testAvatarOpensProfilePanelAndSettingsReturnsToHome() throws {
+        try launch()
+        require("home.screen", timeout: 60, "Home")
+        XCTAssertFalse(element("nav.more").exists)
+        require("home.userMenu", "the top-right profile button").tap()
+        let panel = require("nav.more.picker", "the profile panel")
+        require("home.userMenu.switch", "Switch Profile in the panel")
+        let editHome = require("home.sections.edit", "Edit Home Sections in the profile panel")
+        XCTAssertLessThan(editHome.frame.minY, require("nav.more.nav.downloads", "Downloads in the profile panel").frame.minY)
+        editHome.tap()
+        let save = app.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        require("home.userMenu", "the profile button after editing Home").tap()
+        shot("profile panel")
+        require("nav.more.nav.settings", "Settings in the profile panel").tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+        require("settings.screen", "Settings")
+        shot("settings sheet")
+        XCTAssertFalse(element("settings.profile.switch").exists)
+        XCTAssertFalse(app.staticTexts["Language, startup, and window behavior"].exists)
+        let sheetHeader = require("settings.sheet.heading", "the Settings sheet header")
+        let headerY = sheetHeader.frame.midY
+        require("settings.row.general", "General Settings").tap()
+        require("settings.page.general", "General Settings")
+        let navigationBar = app.navigationBars.firstMatch
+        let generalHeading = navigationBar.staticTexts.firstMatch
+        XCTAssertTrue(generalHeading.waitForExistence(timeout: 5))
+        XCTAssertEqual(generalHeading.frame.midY, headerY, accuracy: 4)
+        navigationBar.buttons.firstMatch.tap()
+        require("settings.sheet.heading", "the Settings header after going back")
+        let start = sheetHeader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: app.windows.firstMatch.frame.midX - sheetHeader.frame.midX, dy: 0))
+        let end = start.withOffset(CGVector(dx: 0, dy: 340))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(element("settings.screen").waitForNonExistence(timeout: 10))
+        let avatar = require("home.userMenu", "the profile button after dismissing Settings")
+        XCTAssertTrue(waitUntil(10) { avatar.isHittable })
+        avatar.tap()
+        require("nav.more.picker", "the reopened profile panel")
+        XCTAssertFalse(element("settings.screen").exists)
     }
 
     func testHomeEditorIsAvailableInSettings() throws {
         try launch("settings")
         require("settings.screen", timeout: 60, "Settings")
-        let search = require("settings.search", "search Settings")
-        search.tap()
-        search.typeText("Edit Home Sections\n")
-        XCTAssertFalse(element("settings.row.manage_libraries").exists)
         let edit = require("settings.editHomeSections", "Edit Home Sections below Manage Libraries")
         if !edit.isHittable { app.windows.firstMatch.swipeUp() }
         edit.tap()
@@ -308,36 +561,43 @@ final class ShellChromeTests: FelzyUITestCase {
     /// next destination on its root, under the page the navigator still had on top (Home without the movie; Settings'
     /// hub drawn before its General page).
     func testDestinationsComeBackOnTheirPages() throws {
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            launchDev(settings: ["always_keep_sidebar_open=true"], arguments: ["--dev-server", try server(), "--dev-open", "home"])
-            // The sidebar beside the screens, as on the Mac: in portrait it overlays Home, and a tap on a card only
-            // closes it.
-            XCUIDevice.shared.orientation = .landscapeLeft
-        } else {
-            try launch()
-        }
-        #else
         try launch()
-        #endif
         require("home.screen", timeout: 90, "Home")
         openMovie("Two Versions")
-        pick("nav.settings")
+        openSettingsFromAnotherDestination()
         require("settings.screen", timeout: 30, "Settings")
         // The rows settle first: Support Plezy's row comes in above General as the store answers.
         sleep(2)
         hit(require("settings.row.general", "Settings' General row"))
         require("settings.page.general", "General")
         for round in 1...3 {
-            pick("nav.home")
+            returnToMovieFromSettings()
             if !element("detail.screen").exists(within: 10) { fail("Home lost the movie open over it (return \(round))") }
-            pick("nav.settings")
+            openSettingsFromAnotherDestination()
             if !element("settings.page.general").exists(within: 10) { fail("Settings lost its General page (return \(round))") }
         }
         shot("settings still on general")
-        pick("nav.home")
+        returnToMovieFromSettings()
         require("detail.screen", "Home still on the movie")
         shot("home still on the movie")
+    }
+
+    private func openSettingsFromAnotherDestination() {
+        #if os(iOS)
+        pick("nav.search")
+        require("home.userMenu", "Search's profile button").tap()
+        require("nav.more.nav.settings", "Settings in the profile panel").tap()
+        #else
+        pick("nav.settings")
+        #endif
+    }
+
+    private func returnToMovieFromSettings() {
+        #if os(iOS)
+        require("settings.close", "Close Settings").tap()
+        require("search.screen", "Search after dismissing Settings")
+        #endif
+        pick("nav.home")
     }
 
     /// Opens `title`'s card on Home, scrolling down to it.
@@ -378,99 +638,56 @@ final class ShellChromeTests: FelzyUITestCase {
         changeDevSetting("offline=false")
         if !element("offline.reconnect").waitForNonExistence(timeout: 30) { fail("the shell doesn't come back online") }
         requireTabs("back online")
-        for (id, screen) in [("nav.search", "search.screen"), ("nav.settings", "settings.screen"), ("nav.home", "home.screen")] {
-            pick(id)
-            require(screen, "\(id) shows \(screen)")
-        }
+        #if os(macOS)
+        pick("nav.settings")
+        require("settings.screen", "Settings")
+        #endif
+        pick("nav.search")
+        require("search.screen", "Search")
+        pick("nav.home")
+        require("home.screen", "Home")
         shot("tabs back online")
     }
 
-    /// Home, Libraries, Downloads, Search and Settings' tabs, each with its identifier and its name; the Mac's sidebar has
-    /// no Libraries row online, its libraries standing for it. iPhone's bar holds the five, Search as its search tab: from
-    /// iOS 26 the round button past Settings.
     private func requireTabs(_ when: String) {
-        var tabs = [("nav.home", "Home"), ("nav.downloads", "Downloads"), ("nav.search", "Search"), ("nav.settings", "Settings")]
         #if os(macOS)
+        let tabs = [("nav.home", "Home"), ("nav.downloads", "Downloads"), ("nav.search", "Search"), ("nav.settings", "Settings")]
         XCTAssertFalse(element("nav.libraries").exists, "no Libraries row beside the libraries \(when)")
         #else
-        tabs.insert(("nav.libraries", "Libraries"), at: 1)
+        let tabs = [("nav.home", "Home"), ("nav.libraries", "Libraries"), ("nav.search", "Search")]
+        for id in ["nav.more", "nav.downloads", "nav.settings"] {
+            XCTAssertFalse(element(id).exists, "\(id) is absent from the online tab bar \(when)")
+        }
         #endif
         for (id, name) in tabs {
             let tab = require(id, "\(name)'s tab \(when)")
             XCTAssertEqual(self.name(of: tab), name, "\(id) reads as \(name) \(when)")
         }
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            XCTAssertEqual(app.tabBars.buttons.count, 5, "iPhone's bar holds five tabs \(when)")
-            if #available(iOS 26, *) {
-                let search = element("nav.search").frame, settings = element("nav.settings").frame
-                XCTAssertGreaterThan(search.minX, settings.maxX, "Search is the round button past Settings \(when)")
-            }
-        }
-        #endif
     }
 
     #if os(iOS)
     /// The fake Seerr (`PLEZY_SEERR_URL`, else the lab's), a run of its own: connected, it shows Explore.
     private let seerrUrl = "\(ProcessInfo.processInfo.environment["PLEZY_SEERR_URL"] ?? "http://192.168.0.15:28099")/run/\(UUID().uuidString)"
 
-    /// iPhone with Explore shown (a Seerr connected), six destinations: the bar holds Home, Libraries, Explore and More
-    /// beside Search; More opens a menu of Downloads and Settings, and each picked there shows with More the selected
-    /// tab, checked in the menu opened again. Without Explore the bar holds Downloads and Settings and no More.
-    func testExploreLeavesDownloadsAndSettingsToMore() throws {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("More is the iPhone's bar's") }
+    func testExploreStaysOnTheBottomBar() throws {
         try launch(extra: ["--dev-seerr", "maestro@plezy.test:maestro@\(seerrUrl)"])
         require("home.screen", timeout: 60, "Home")
-        require("nav.explore", timeout: 30, "Explore's tab with a Seerr connected")
-        for (id, name) in [("nav.home", "Home"), ("nav.libraries", "Libraries"), ("nav.explore", "Explore"), ("nav.more", "More"), ("nav.search", "Search")] {
-            XCTAssertEqual(self.name(of: require(id, "\(name)'s tab with Explore")), name, "\(id) reads as \(name)")
-        }
-        XCTAssertEqual(app.tabBars.buttons.count, 5, "the bar holds five tabs with Explore")
-        XCTAssertFalse(element("nav.downloads").exists, "no Downloads tab with Explore: More holds it")
-        XCTAssertFalse(element("nav.settings").exists, "no Settings tab with Explore: More holds it")
-        if #available(iOS 26, *) {
-            XCTAssertGreaterThan(element("nav.search").frame.minX, element("nav.more").frame.maxX, "Search is the round button past More")
-        }
-        shot("home with explore")
-
-        for (label, screen) in [("Downloads", "downloads.screen"), ("Settings", "settings.screen")] {
-            hit(element("nav.more"))
-            let entry = moreEntry(label)
-            if label == "Downloads" {
-                shot("more menu")
-                XCTAssertLessThan(entry.frame.minY, moreEntry("Settings").frame.minY, "Downloads lists above Settings, as in the bar's order")
-            }
-            XCTAssertFalse(entry.isSelected, "\(label) isn't checked while it doesn't show")
-            entry.tap()
-            require(screen, "More's \(label) shows \(screen)")
-            _ = waitUntil(5) { element("nav.more").isSelected }
-            XCTAssertTrue(element("nav.more").isSelected, "More is the selected tab while \(label) shows")
-            XCTAssertFalse(element("nav.home").isSelected, "Home isn't selected while \(label) shows")
-            shot("\(label.lowercased()) from more")
-        }
-        hit(element("nav.more"))
-        XCTAssertTrue(moreEntry("Settings").isSelected, "the menu opened again over Settings checks Settings")
-        XCTAssertFalse(moreEntry("Downloads").isSelected, "and not Downloads")
-        moreEntry("Downloads").tap()
-        require("downloads.screen", "Downloads from the menu opened over Settings")
-        XCTAssertEqual(app.tabBars.buttons.count, 5, "the bar keeps its five tabs after More's menus")
-        pick("nav.home")
-        require("home.screen", "Home picked after More's destinations")
-        XCTAssertFalse(element("nav.more").isSelected, "More isn't selected while Home shows")
-
-        try launch()
-        require("home.screen", timeout: 60, "Home without Explore")
-        requireTabs("without Explore")
-        XCTAssertFalse(element("nav.more").exists, "no More without Explore")
-        shot("home without explore")
-    }
-
-    /// More's open menu's entry `label` (the system menu's entries carry no identifiers: not Home's Downloads shortcut,
-    /// which has one).
-    private func moreEntry(_ label: String) -> XCUIElement {
-        let entry = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier == ''", label)).firstMatch
-        if !entry.exists(within: 5) { fail("More's menu has no entry '\(label)'") }
-        return entry
+        let explore = require("nav.explore", timeout: 30, "Explore's tab with a Seerr connected")
+        XCTAssertGreaterThan(require("nav.search", "Search").frame.minX, explore.frame.maxX)
+        explore.tap()
+        require("explore.screen", "Explore after tapping its tab")
+        XCTAssertTrue(explore.isSelected)
+        pick("nav.libraries")
+        require("nav.libraries.picker", "Libraries over Explore")
+        require("nav.picker.close", "Close Libraries").tap()
+        require("explore.screen", "Explore after closing Libraries")
+        XCTAssertTrue(explore.isSelected)
+        XCTAssertFalse(element("nav.more").exists)
+        XCTAssertFalse(element("nav.downloads").exists)
+        XCTAssertFalse(element("nav.settings").exists)
+        require("home.userMenu", "the profile button").tap()
+        require("nav.more.nav.downloads", "Downloads in the profile panel").tap()
+        require("downloads.screen", "Downloads")
     }
     #endif
 

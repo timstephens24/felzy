@@ -16,6 +16,7 @@ struct RouteStack: View {
     let app: AppModel
     let stack: [any Route]
     let toasts: ToastRelay?
+    var acceptsBack = true
 
     /// How many pages SwiftUI left when it last shortened the path, until the pages follow.
     @State private var poppedTo: Int?
@@ -69,7 +70,7 @@ struct RouteStack: View {
             set: { newPath in
                 // SwiftUI only shortens the path (pushes go through the navigator): undo the first page it dropped,
                 // where the shown stack holds it.
-                guard newPath.count < shown.count, app.navigator.pop(route: pages[newPath.count].route) else { return }
+                guard acceptsBack, newPath.count < shown.count, app.navigator.pop(route: pages[newPath.count].route) else { return }
                 poppedTo = newPath.count
             }
         )

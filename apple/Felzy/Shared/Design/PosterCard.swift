@@ -1,4 +1,5 @@
 import SwiftUI
+import Nuke
 import FelzyKit
 
 /// A media item's card (`MediaCardUi`) in a shelf or a grid: the artwork at `shape`'s aspect (a circle for an artist)
@@ -42,6 +43,10 @@ struct PosterCard: View {
 
     static let titleFont = Font.subheadline.weight(.semibold)
 
+    #if os(tvOS)
+    @Environment(\.tvHomeShelf) private var tvHomeShelf
+    #endif
+
     var body: some View {
         let artworkWidth = width ?? dimens.cardWidth(shape)
         let height = artworkWidth / CGFloat(shape.aspect)
@@ -56,12 +61,14 @@ struct PosterCard: View {
     private func button(width: CGFloat, height: CGFloat) -> some View {
         let clip = CardArtworkShape(circular: card.placeholder.circular)
         let artwork = CardArtwork(card: card, size: CGSize(width: width, height: height))
+            #if os(tvOS)
+            .tvHomeSelectionBorder(clip, selected: tvHomeShelf && focused)
+            .background { FocusReporter(focused: $focused) }
+            #else
             .clipShape(clip)
+            #endif
             .contentShape(clip)
             .focusRing(radius: card.placeholder.circular ? height / 2 : Radius.medium)
-            #if os(tvOS)
-            .background { FocusReporter(focused: $focused) }
-            #endif
         if let onOpen {
             // The artwork named too: on Apple TV the button the focus engine reports is the system's, named by its
             // content, inside the element the modifiers below make.
@@ -79,7 +86,7 @@ struct PosterCard: View {
             artwork
                 #if os(tvOS)
                 .focusable()
-                .hoverEffect(.highlight)
+                .modifier(TVPosterHover(disabled: tvHomeShelf))
                 #else
                 // A hardware keyboard's focus (Tab, the arrows) only: a touch or a click doesn't focus a card.
                 .focusable(interactions: .activate)
@@ -207,6 +214,28 @@ extension MediaCardUi {
     }
 }
 
+#if os(tvOS)
+extension View {
+    /// Keep the focus stroke inside the card bounds and the artwork inside the stroke.
+    func tvHomeSelectionBorder<S: Shape>(_ shape: S, selected: Bool) -> some View {
+        mask { shape.padding(selected ? 2.5 : 0) }
+            .background { if selected { shape.fill(Color(white: 0.78)) } }
+    }
+}
+
+private struct TVPosterHover: ViewModifier {
+    let disabled: Bool
+
+    func body(content: Content) -> some View {
+        if disabled {
+            content.focusEffectDisabled()
+        } else {
+            content.hoverEffect(.highlight)
+        }
+    }
+}
+#endif
+
 /// A card's artwork outline: a circle for an artist, else the medium radius's rounded rectangle.
 struct CardArtworkShape: Shape {
     let circular: Bool
@@ -224,9 +253,27 @@ struct CardArtworkShape: Shape {
 /// card says (`blurred`: an unwatched episode's own still while spoilers are hidden). The quality labels down the
 /// leading corner, the watched check or the unwatched count at the trailing one, the progress along the foot
 /// (`ArtworkProgress`).
+#if os(tvOS)
+extension EnvironmentValues {
+    @Entry var tvContinueWatchingPoster: ((String, PlatformImage) -> Void)?
+}
+#endif
+
 struct CardArtwork: View {
     let card: MediaCardUi
     let size: CGSize
+    #if os(tvOS)
+    @Environment(\.tvContinueWatchingPoster) private var continueWatchingPoster
+    #endif
+
+    private var posterDecoded: ((PlatformImage) -> Void)? {
+        #if os(tvOS)
+        guard !card.blurred, !card.placeholder.circular, let continueWatchingPoster else { return nil }
+        return { continueWatchingPoster(card.id, $0) }
+        #else
+        return nil
+        #endif
+    }
 
     var body: some View {
         ZStack {
@@ -238,6 +285,8 @@ struct CardArtwork: View {
                 if outcome == .failed, let primary, primary.isEqual(card.artwork), card.fallbackArtwork != nil {
                     FailedArtwork.shared.remember(artwork: primary)
                 }
+            } onDecoded: { image in
+                posterDecoded?(image)
             }
         }
         .frame(width: size.width, height: size.height)

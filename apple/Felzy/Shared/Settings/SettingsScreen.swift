@@ -8,6 +8,12 @@ import UIKit
 import AppKit
 #endif
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var touchSettingsPresented = false
+}
+#endif
+
 /// Settings: the hub (`Route.Settings`, the tab's root) or a page pushed over it (`Route.SettingsPage`). Row pages
 /// draw through one renderer (`SettingsRowsPage`); Theme, Custom theme, mpv.conf, External player, Keyboard shortcuts
 /// (the Mac's: the hub offers it on desktops only), Logs, Manage libraries and Licenses have screens
@@ -133,24 +139,49 @@ final class SettingsStoreModel<Store, State> {
     }
 }
 
-/// A settings page's frame: the hub's title as a settings page's large navigation title (the destination chrome shows
-/// Settings' bar with it on iPhone; on iPad the hub's form shows it at the top of its column, `settingsTitleInContent`;
-/// Apple TV's tab bar names the hub), a pushed page's in the navigation bar. `id` is the page's
-/// accessibility identifier.
+/// A settings page's title and accessibility container.
 struct SettingsPageFrame<Content: View>: View {
     let title: String
     var hub = false
     let id: String
     @ViewBuilder let content: () -> Content
+    #if os(iOS)
+    @Environment(\.touchSettingsPresented) private var touchSettingsPresented
+    @Environment(\.dismiss) private var dismiss
+    #endif
 
     var body: some View {
         Group {
             if hub {
-                content()
-                    .navigationTitle(title)
+                #if os(iOS)
+                if touchSettingsPresented {
+                    content()
+                        .navigationTitle(title)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .principal) {
+                                Text(title)
+                                    .font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityIdentifier("settings.sheet.heading")
+                                    .contentShape(Rectangle())
+                                    .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { drag in
+                                        if drag.translation.height > 45 && drag.translation.height > abs(drag.translation.width) {
+                                            dismiss()
+                                        }
+                                    })
+                            }
+                        }
+                } else {
+                    content().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                }
+                #elseif os(tvOS)
+                content().toolbar(.hidden, for: .navigationBar)
+                #else
+                content().navigationTitle(title)
+                #endif
             } else {
-                content()
-                    .pageTitle(title)
+                content().pageTitle(title)
             }
         }
         .accessibilityElement(children: .contain)
@@ -201,12 +232,10 @@ private struct SettingsRowsContent: View {
 
     @FocusState private var focused: String?
     #if os(iOS)
-    /// iPad: the hub names itself at the top of its column, its bar empty (`settingsTitleInContent`).
-    @Environment(\.settingsTitleInContent) private var titleInContent
-    @State private var settingsQuery = ""
-    @FocusState private var settingsSearchFocused: Bool
-
-    private var query: String { settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @Environment(\.touchSettingsPresented) private var touchSettingsPresented
+    #endif
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
     #endif
 
     var body: some View {
@@ -225,97 +254,7 @@ private struct SettingsRowsContent: View {
                     }
                 }
             } else {
-                Form {
-                    #if os(iOS)
-                    if page == .hub, titleInContent {
-                        Section {} header: {
-                            Text(state.title)
-                                .font(.largeTitle.bold())
-                                .foregroundStyle(Palette.onBackground)
-                                .textCase(nil)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("settings.title")
-                        }
-                    }
-                    #endif
-                    #if os(iOS)
-                    if page == .hub {
-                        Section {
-                            HStack(spacing: 12) {
-                                Image(systemName: "magnifyingglass").foregroundStyle(Palette.primary)
-                                TextField(T.shared.common.search, text: $settingsQuery)
-                                    .submitLabel(.search)
-                                    .focused($settingsSearchFocused)
-                                    .onSubmit { settingsSearchFocused = false }
-                                    .accessibilityIdentifier("settings.search")
-                                if !settingsQuery.isEmpty {
-                                    Button(T.shared.common.clear, systemImage: "xmark.circle.fill") { settingsQuery = "" }
-                                        .labelStyle(.iconOnly)
-                                        .buttonStyle(.borderless)
-                                }
-                            }
-                            .padding(.vertical, 5)
-                            .listRowBackground(Palette.surfaceContainer)
-                        }
-                        if query.isEmpty { SettingsProfileSection(app: app) }
-                        if !query.isEmpty && groups.isEmpty {
-                            Text(T.shared.discover.noContentAvailable)
-                                .foregroundStyle(Palette.onSurfaceVariant)
-                        }
-                    }
-                    #else
-                    if page == .hub { SettingsProfileSection(app: app) }
-                    #endif
-                    if let header = state.header {
-                        Section {
-                            if page == .about { AboutHeader(header: header) } else { SettingsNote(text: header) }
-                        }
-                        .listRowBackground(Color.clear)
-                    }
-                    ForEach(groups, id: \.group.id) { shown in
-                        Section {
-                            ForEach(shown.rows, id: \.id) { row in
-                                if showsSetting(row, in: shown.group) {
-                                    SettingRowView(app: app, row: row, store: store)
-                                        .focused($focused, equals: row.id)
-                                }
-                                #if !os(macOS)
-                                if page == .hub && row.id == "manage_libraries" && showsHomeEditor(in: shown.group) {
-                                    Button { editingHome = true } label: {
-                                        Label(T.shared.discover.editHomeSections, systemImage: "slider.horizontal.3")
-                                    }
-                                    .accessibilityIdentifier("settings.editHomeSections")
-                                    .focused($focused, equals: "edit_home_sections")
-                                }
-                                #endif
-                            }
-                        } header: {
-                            if let header = shown.group.header {
-                                #if os(iOS)
-                                Text(header).font(.headline).textCase(nil)
-                                #else
-                                Text(header)
-                                #endif
-                            }
-                        } footer: {
-                            // What every row of the group does, said once.
-                            if let footer = shown.group.footer {
-                                Text(footer).accessibilityIdentifier("settings.group.\(shown.group.id).footer")
-                            }
-                        }
-                    }
-                }
-                .settingsForm()
-                #if !os(macOS)
-                .sheet(isPresented: $editingHome) {
-                    HomeSectionsSheet(app: app, storedLayouts: $homeLayouts)
-                }
-                #endif
-                #if os(tvOS)
-                // Focus coming down from the tab bar (the tab picked again after another) lands on the row that had it
-                // last, else the top row, not the row under the bar.
-                .defaultFocus($focused, model.lastFocused ?? groups.first?.rows.first?.id, priority: .userInitiated)
-                #endif
+                settingsContent(state, groups: groups, store: store)
             }
         }
         .modifier(SettingsEvents(app: app, events: store.events, store: store))
@@ -339,40 +278,282 @@ private struct SettingsRowsContent: View {
         #endif
     }
 
-    private func showsSetting(_ row: any SettingRow, in group: SettingsGroup) -> Bool {
-        #if os(iOS)
-        page != .hub || query.isEmpty || row.title.localizedStandardContains(query)
-            || group.header?.localizedStandardContains(query) == true
-        #else
-        true
+    @ViewBuilder
+    private func settingsContent(
+        _ state: SettingsPageUiState, groups: [ShownGroup], store: any SettingsPageStore
+    ) -> some View {
+        Group {
+            #if !os(macOS)
+            if page == .hub {
+                #if os(iOS)
+                settingsFormContent(state, groups: groups, store: store)
+                #else
+                settingsHub(groups, store: store)
+                #endif
+            } else {
+                #if os(tvOS)
+                if tvSettingsWorkspace {
+                    tvSettingsPage(state, groups: groups, store: store)
+                } else {
+                    settingsFormContent(state, groups: groups, store: store)
+                }
+                #else
+                settingsFormContent(state, groups: groups, store: store)
+                #endif
+            }
+            #else
+            settingsFormContent(state, groups: groups, store: store)
+            #endif
+        }
+        #if os(tvOS)
+        .appSheet(isPresented: $editingHome) {
+            HomeSectionsSheet(app: app, storedLayouts: $homeLayouts)
+        }
+        #elseif os(iOS)
+        .sheet(isPresented: $editingHome) {
+            HomeSectionsSheet(app: app, storedLayouts: $homeLayouts)
+        }
         #endif
     }
 
-    private func showsHomeEditor(in group: SettingsGroup) -> Bool {
-        #if os(iOS)
-        query.isEmpty || T.shared.discover.editHomeSections.localizedStandardContains(query)
-            || group.header?.localizedStandardContains(query) == true
-        #else
-        true
+    #if os(tvOS)
+    private func tvSettingsPage(
+        _ state: SettingsPageUiState, groups: [ShownGroup], store: any SettingsPageStore
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if let header = state.header {
+                    if page == .about { AboutHeader(header: header) }
+                    else { SettingsNote(text: header) }
+                }
+                ForEach(groups, id: \.group.id) { shown in
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let heading = shown.group.header {
+                            Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(shown.rows, id: \.id) { row in
+                            SettingRowView(app: app, row: row, store: store)
+                                .focused($focused, equals: row.id)
+                                .padding(.vertical, 6)
+                        }
+                        if let footer = shown.group.footer {
+                            Text(footer).font(.footnote).mutedForeground()
+                                .accessibilityIdentifier("settings.group.\(shown.group.id).footer")
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 46)
+            .padding(.bottom, 28)
+        }
+        .scrollIndicators(.hidden)
+        .buttonStyle(TVSettingsRowStyle())
+        .focusEffectDisabled()
+    }
+    #endif
+
+    private func settingsFormContent(
+        _ state: SettingsPageUiState, groups: [ShownGroup], store: any SettingsPageStore
+    ) -> some View {
+        Form {
+            #if !os(iOS)
+            if page == .hub { SettingsProfileSection(app: app) }
+            #endif
+            if let header = state.header {
+                Section {
+                    if page == .about { AboutHeader(header: header) } else { SettingsNote(text: header) }
+                }
+                .listRowBackground(Color.clear)
+            }
+            ForEach(groups, id: \.group.id) { shown in
+                Section {
+                    ForEach(shown.rows, id: \.id) { row in
+                        #if os(iOS)
+                        SettingRowView(app: app, row: row, store: store, showsLinkSubtitle: page != .hub)
+                            .focused($focused, equals: row.id)
+                        #else
+                        SettingRowView(app: app, row: row, store: store)
+                            .focused($focused, equals: row.id)
+                        #endif
+                        #if !os(macOS)
+                        if page == .hub && row.id == "manage_libraries" {
+                            Button { editingHome = true } label: {
+                                Label(T.shared.discover.editHomeSections, systemImage: "slider.horizontal.3")
+                            }
+                            .accessibilityIdentifier("settings.editHomeSections")
+                            .focused($focused, equals: "edit_home_sections")
+                        }
+                        #endif
+                    }
+                } header: {
+                    if let header = shown.group.header {
+                        #if !os(macOS)
+                        Text(header).font(.headline).textCase(nil)
+                        #else
+                        Text(header)
+                        #endif
+                    }
+                } footer: {
+                    // What every row of the group does, said once.
+                    if let footer = shown.group.footer {
+                        Text(footer).accessibilityIdentifier("settings.group.\(shown.group.id).footer")
+                    }
+                }
+                #if os(iOS)
+                .listRowBackground(touchSettingsPresented ? Color(white: 0.08).opacity(0.9) : nil)
+                #endif
+            }
+        }
+        .settingsForm()
+        #if os(tvOS)
+        // Focus coming down from the tab bar (the tab picked again after another) lands on the row that had it
+        // last, else the top row, not the row under the bar.
+        .defaultFocus($focused, model.lastFocused ?? groups.first?.rows.first?.id, priority: .userInitiated)
         #endif
     }
 
-    /// The groups with the rows that show: a slot row whose provider draws nothing is left out, and a group left
-    /// without rows with it, so the grouped corners stay right.
+    #if !os(macOS)
+    private func settingsHub(_ groups: [ShownGroup], store: any SettingsPageStore) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                #if os(tvOS)
+                Text(T.shared.common.settings)
+                    .font(TVNavigationRail.panelTitleFont)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("settings.tv.title")
+                #endif
+                ForEach(groups, id: \.group.id) { shown in
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let heading = hubGroupHeading(shown.group) {
+                            Text(heading)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        VStack(spacing: 0) {
+                            ForEach(Array(shown.rows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 { Divider() }
+                                if let link = row as? SettingLinkRow {
+                                    SettingsLinkRow(title: link.id == "manage_libraries" ? T.shared.libraries.editLibraries : link.title, value: link.trailingValue,
+                                        trailingSymbol: link.trailing == .external ? "arrow.up.right" : link.trailing == .chevron ? "chevron.forward" : nil,
+                                        busy: link.busy, destructive: link.destructive,
+                                        id: "settings.row.\(link.id)") {
+                                        store.activate(id: link.id)
+                                    }
+                                    .disabled(!link.enabled)
+                                    .focused($focused, equals: row.id)
+                                    .padding(.vertical, 12)
+                                } else {
+                                    SettingRowView(app: app, row: row, store: store)
+                                        .focused($focused, equals: row.id)
+                                        .padding(.vertical, 12)
+                                }
+                                if row.id == "manage_libraries" {
+                                    Divider()
+                                    SettingsLinkRow(title: T.shared.discover.editHomeSections, id: "settings.editHomeSections") {
+                                        editingHome = true
+                                    }
+                                    .focused($focused, equals: "edit_home_sections")
+                                    .padding(.vertical, 12)
+                                }
+                            }
+                        }
+                        #if os(tvOS)
+                        .buttonStyle(TVSettingsRowStyle())
+                        .focusEffectDisabled()
+                        #else
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                        .background(Palette.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 16))
+                        #endif
+                        if let footer = shown.group.footer {
+                            Text(footer).font(.footnote).foregroundStyle(Palette.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            #if os(tvOS)
+            .padding(.horizontal, 46)
+            .padding(.vertical, 28)
+            .frame(maxWidth: 1160, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            #else
+            .padding(20)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity, alignment: .top)
+            #endif
+        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #elseif os(tvOS)
+        .scrollClipDisabled()
+        .defaultFocus($focused, model.lastFocused ?? groups.first?.rows.first?.id, priority: .userInitiated)
+        #endif
+        #if os(tvOS)
+        .background(Color.clear)
+        #else
+        .background(touchSettingsPresented ? Color.clear : Palette.background)
+        #endif
+    }
+
+    private func hubGroupHeading(_ group: SettingsGroup) -> String? {
+        switch group.id {
+        case "main": nil
+        case "about": T.shared.settings.about
+        default: group.header
+        }
+    }
+    #endif
+
+
     private func shownGroups(_ state: SettingsPageUiState) -> [ShownGroup] {
-        state.groups.compactMap { group in
-            let rows = group.rows.filter { row in
+        let supporter = page == .hub ? state.groups.flatMap(\.rows).first {
+            ($0 as? SettingSlotRow)?.slot == .supporter
+        } : nil
+        return state.groups.compactMap { group in
+            var rows = group.rows.filter { row in
                 #if os(iOS)
                 if row.id == "always_keep_sidebar_open" { return false }
-                if !showsSetting(row, in: group) && !(row.id == "manage_libraries" && showsHomeEditor(in: group)) { return false }
                 #endif
                 guard let slot = row as? SettingSlotRow else { return true }
-                return SettingsSlots.shown(slot.slot, app: app)
+                return (page != .hub || slot.slot != .supporter) && SettingsSlots.shown(slot.slot, app: app)
+            }
+            if group.id == "about", let supporter, SettingsSlots.shown(.supporter, app: app) {
+                rows.append(supporter)
             }
             return rows.isEmpty ? nil : ShownGroup(group: group, rows: rows)
         }
     }
+
 }
+
+#if os(tvOS)
+struct TVSettingsRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration)
+    }
+
+    private struct Row: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            configuration.label
+                .font(TVNavigationRail.rowFont)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .foregroundStyle(focused ? .black : Palette.onBackground)
+                .environment(\.colorScheme, focused ? .light : .dark)
+                .environment(\.onFocusedSurface, focused)
+                .background {
+                    if focused { Capsule().fill(.white).padding(.vertical, 3) }
+                }
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.8 : 1)
+        }
+    }
+}
+
+#endif
 
 private struct ShownGroup {
     let group: SettingsGroup

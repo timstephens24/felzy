@@ -21,6 +21,12 @@ struct HomeView: View {
     let route: any Route
 
     @State private var model: StoreModel<HomeStore, HomeUiState>?
+    #if os(tvOS)
+    @Environment(\.openTVNavigationRail) private var openTVNavigationRail
+    @Environment(\.tvBrowseFocusRequest) private var tvBrowseFocusRequest
+    @Environment(\.tvHomeResume) private var tvHomeResume
+    @Environment(\.tvRailEngaged) private var tvRailEngaged
+    #endif
     @State private var firstFocus = ScreenFirstFocus(pending: true)
     @FocusState private var focus: String?
     /// The card focus lost without a replacement in its row, still followed on the row's next change (`followFocus`).
@@ -32,7 +38,15 @@ struct HomeView: View {
     @State private var lastFocus: String?
     /// The card focus is on, whose backgrounds the backdrop shows once focus rests.
     @State private var backdropCard: MediaCardUi?
+    #if os(tvOS)
+    @Environment(\.tvHomeBackdrop) private var updateTVHomeBackdrop
+    @Environment(\.tvHomeContentReady) private var updateTVHomeContentReady
+    @Environment(\.tvHomeHasPosters) private var updateTVHomeHasPosters
+    #endif
     @Environment(\.formFactor) private var formFactor
+    #if os(iOS)
+    @Environment(\.touchBottomContentClearance) private var touchBottomContentClearance
+    #endif
     @Environment(\.dimens) private var dimens
 
     #if !os(macOS)
@@ -61,13 +75,13 @@ struct HomeView: View {
             let state = model.state.state
             let store = model.store
             page(state: state, store: store)
+                #if !os(tvOS)
                 .background(alignment: .top) {
                     if formFactor != .compact {
                         // Its backgrounds, else its own artwork unless blurred (a spoiler), else none.
                         Backdrop(key: backdropCard?.id, backdrops: backdropCard.map { $0.backdrops.isEmpty ? [$0.blurred ? nil : $0.artwork].compactMap { $0 } : $0.backdrops } ?? [])
                     }
                 }
-                #if !os(tvOS)
                 .background {
                     // ⌘R wherever Home shows.
                     Button(T.shared.common.refresh, action: store.refresh)
@@ -95,7 +109,38 @@ struct HomeView: View {
                     await FocusRestore.restore($focus, to: followed, hold: 1, replacing: true)
                 }
                 #if os(tvOS)
-                .firstFocus(firstFocus, to: firstCard(shownRows(state)), isTop: app.isTop(route), focus: $focus, hold: 1.5)
+                .onChange(of: state.load != .loading, initial: true) { _, ready in updateTVHomeContentReady?(ready) }
+                .onChange(of: firstCard(shownRows(state)) != nil, initial: true) { _, hasPosters in
+                    updateTVHomeHasPosters?(hasPosters)
+                }
+                .onChange(of: tvSpotlight(state), initial: true) { _, card in updateTVHomeBackdrop?(card) }
+                .onChange(of: tvSpotlight(state)?.id, initial: true) { _, id in
+                    if let id { store.focus(cardId: id) }
+                }
+                .firstFocus(firstFocus, to: tvRailEngaged ? nil : firstCard(shownRows(state)), isTop: app.isTop(route), focus: $focus, hold: 1.5)
+                .task(id: tvHomeResume) {
+                    guard tvHomeResume > 0, app.isTop(route) else { return }
+                    let target = firstCard(shownRows(state))
+                    lastFocus = target
+                    if let target, let card = card(target, in: shownRows(state)) { store.focus(cardId: card.id) }
+                    await FocusRestore.restore($focus, to: target, hold: 1.5, replacing: true)
+                }
+                .onChange(of: tvBrowseFocusRequest) {
+                    guard app.isTop(route) else { return }
+                    let rows = shownRows(state)
+                    focus = lastFocus.flatMap { card($0, in: rows) == nil ? nil : $0 } ?? firstCard(rows)
+                }
+                .background {
+                    TVRailArrowPress(
+                        direction: .leftArrow,
+                        active: !tvRailEngaged && app.isTop(route) && focus != nil && shownRows(state).contains { hub in
+                            hub.items.first.map { HubShelf.focusKey(hub: hub, card: $0) } == focus
+                        },
+                        followsSwipe: true,
+                        action: { openTVNavigationRail?() }
+                    )
+                    .frame(width: 0, height: 0)
+                }
                 #endif
                 .task { await model.state.observe() }
                 // Home leaving closes the Server Tasks panel. Here, not on its chip: the shelves' lazy stack can make the
@@ -106,31 +151,43 @@ struct HomeView: View {
     }
 
     private func page(state: HomeUiState, store: HomeStore) -> some View {
-        ScrollView(.vertical) {
+        let scroll = ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: dimens.sectionSpacing) {
                 #if os(iOS)
                 HStack(spacing: 10) {
-                    Image(systemName: "play.rectangle.fill")
-                        .font(.headline)
-                        .foregroundStyle(Palette.primary)
-                        .accessibilityHidden(true)
-                    Text(verbatim: "Felzy")
-                        .font(.title2.bold())
-                        .accessibilityAddTraits(.isHeader)
+                    Image("logo.felzy")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 46, height: 46)
+                        .accessibilityLabel(Text(verbatim: "Felzy"))
                     Spacer(minLength: 12)
-                    CastButton(look: .detail, id: "home.cast")
-                    HomeUserMenu(app: app)
+                    CastButton(look: .header, id: "home.cast")
+                    TouchProfileButton(app: app)
                 }
                 .padding(sides.insets)
                 #endif
                 #if !os(macOS)
                 if state.load == .loading, state.continueWatching == nil {
+                    #if os(tvOS)
+                    LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
+                        .environment(\.tvHomeShelf, true)
+                        .environment(\.dimens, tvShelfDimensions)
+                        .accessibilityIdentifier("home.continueWatching.loading")
+                    #else
                     LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
                         .accessibilityIdentifier("home.continueWatching.loading")
+                    #endif
                 }
                 ForEach(shownRows(state), id: \.id) { hub in
                     shelf(hub, store: store) { editingSections = true }
+                    #if os(tvOS)
+                    .id(hub.id)
+                    .environment(\.tvContinueWatchingPoster, { id, image in
+                        if hub.id == state.continueWatching?.id { saveShelfPoster(id, image) }
+                    })
+                    #endif
                 }
+                #if os(tvOS)
                 if !state.rows.isEmpty {
                     Button {
                         editingSections = true
@@ -140,6 +197,7 @@ struct HomeView: View {
                     .padding(sides.insets)
                     .accessibilityIdentifier("home.sections.edit")
                 }
+                #endif
                 #else
                 if let continueWatching = state.continueWatching {
                     shelf(continueWatching, store: store)
@@ -158,28 +216,63 @@ struct HomeView: View {
                 #endif
                 switch state.load {
                 case .loading:
+                    #if os(tvOS)
+                    tvLoadingShelves(rows: 2)
+                    #else
                     LoadingShelves()
+                    #endif
                 case .content:
                     #if os(macOS)
                     ForEach(state.hubs, id: \.id) { hub in shelf(hub, store: store) }
                     #endif
-                    if state.hubsLoading { LoadingShelves(rows: state.hubs.isEmpty ? 3 : 1) }
+                    if state.hubsLoading {
+                        #if os(tvOS)
+                        tvLoadingShelves(rows: state.hubs.isEmpty ? 3 : 1)
+                        #else
+                        LoadingShelves(rows: state.hubs.isEmpty ? 3 : 1)
+                        #endif
+                    }
                 default:
                     BrowsePlaceholder(load: state.load, error: state.error, onRetry: store.retry, emptyMessage: T.shared.discover.noContentAvailable)
                         .frame(maxWidth: .infinity, minHeight: 320)
                 }
+                #if os(tvOS)
+                if let lastShelf = shownRows(state).last(where: { !$0.items.isEmpty }) {
+                    let artworkHeight = tvShelfDimensions.cardWidth(lastShelf.shape) / CGFloat(lastShelf.shape.aspect)
+                    Color.clear
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height - artworkHeight) }
+                        .accessibilityHidden(true)
+                }
+                #endif
             }
+            #if os(tvOS)
+            .padding(.bottom, dimens.sectionSpacing)
+            #else
             .padding(.top, dimens.headingGap)
             .padding(.bottom, dimens.sectionSpacing)
+            #endif
+            #if os(iOS)
+            .padding(.bottom, touchBottomContentClearance)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("home.rail")
         }
         .scrollIndicators(.hidden)
-        .scrollMemory(ScrollMemory.of(store))
+
+        return Group {
+            #if os(tvOS)
+            tvHomeLayout(state, shelves: scroll)
+            #else
+            scroll.scrollMemory(ScrollMemory.of(store))
+            #endif
+        }
         #if !os(macOS)
         .sheet(isPresented: $editingSections) {
             HomeSectionsSheet(app: app, storedLayouts: $storedLayouts)
+            #if os(iOS)
+            .presentationBackground(.ultraThinMaterial)
+            #endif
         }
         #endif
         #if os(iOS)
@@ -200,11 +293,112 @@ struct HomeView: View {
             onViewAll: { store.openHub(hubId: hub.id) },
             onEditHomeSections: onEdit
         )
+        #if os(tvOS)
+        .environment(\.tvHomeShelf, true)
+        .environment(\.dimens, tvShelfDimensions)
+        #endif
     }
+
+    #if os(tvOS)
+    private static let tvSpotlightHeight: CGFloat = 415
+
+    private func tvHomeLayout<Shelves: View>(_ state: HomeUiState, shelves: Shelves) -> some View {
+        let rows = shownRows(state)
+        let firstShelf = rows.first { !$0.items.isEmpty }?.id
+        let focusedShelf = (focus ?? lastFocus).flatMap { key in
+            rows.first { key.hasPrefix("\($0.id)|") }?.id
+        } ?? firstShelf
+        return VStack(alignment: .leading, spacing: 0) {
+            if let card = tvSpotlight(state) {
+                tvMovieInfo(card)
+                    .padding(sides.insets)
+                    .padding(.leading, TVNavigationRail.homeShelfInset)
+                    .padding(.top, dimens.headingGap)
+                    .padding(.bottom, dimens.sectionSpacing)
+            } else if state.load == .loading {
+                Color.clear.frame(height: Self.tvSpotlightHeight + dimens.headingGap + dimens.sectionSpacing)
+                    .accessibilityHidden(true)
+            }
+            ScrollViewReader { proxy in
+                shelves
+                    .onChange(of: focusedShelf, initial: true) { previous, current in
+                        guard let current else { return }
+                        if previous == current {
+                            proxy.scrollTo(current, anchor: .top)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                proxy.scrollTo(current, anchor: .top)
+                            }
+                        }
+                    }
+                    .onChange(of: tvHomeResume) {
+                        if let firstShelf { proxy.scrollTo(firstShelf, anchor: .top) }
+                    }
+            }
+        }
+    }
+
+    private func tvLoadingShelves(rows: Int) -> some View {
+        LoadingShelves(rows: rows)
+            .environment(\.tvHomeShelf, true)
+            .environment(\.dimens, tvShelfDimensions)
+    }
+
+    private var tvShelfDimensions: Dimens {
+        var chrome = dimens
+        chrome.posterWidth = 192
+        chrome.gutter = 30
+        return chrome.withShelfDensity(app.appearance.state.libraryDensity)
+    }
+    #endif
+
+    #if os(tvOS)
+    private func saveShelfPoster(_ cardID: String, _ image: UIImage) {
+        guard let owner = app.userMenu.state.active?.id else { return }
+        (app.platform.homeScreen as? TopShelfPublisher)?.useDisplayedPoster(image, cardID: cardID, owner: owner)
+    }
+
+    private func tvSpotlight(_ state: HomeUiState) -> MediaCardUi? {
+        let rows = shownRows(state)
+        return lastFocus.flatMap { card($0, in: rows) } ?? rows.first(where: { !$0.items.isEmpty })?.items.first
+    }
+
+    private func tvMovieInfo(_ card: MediaCardUi) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let logo = card.logo {
+                RemoteImage(artwork: logo, contentMode: .fit, alignment: .bottomLeading, logo: .title) { failed in
+                    if failed { tvSpotlightTitle(card.title) }
+                }
+                .frame(width: 380, height: 106, alignment: .bottomLeading)
+                .accessibilityLabel(card.title)
+            } else {
+                tvSpotlightTitle(card.title)
+            }
+            let facts = (card.spotlightMetadata ?? []).joined(separator: " · ")
+            if let metadata = facts.isEmpty ? (card.metadata ?? card.caption) : facts {
+                Text(metadata).font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+            }
+            if !card.spotlightRatings.isEmpty {
+                RatingsStrip(ratings: card.spotlightRatings, weight: .semibold)
+            }
+            if let summary = card.summary, !summary.isEmpty {
+                Text(summary).font(.callout).lineLimit(3)
+            }
+        }
+        .foregroundStyle(Palette.onBackground)
+        .frame(maxWidth: 1120, minHeight: Self.tvSpotlightHeight, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.tv.spotlight")
+    }
+    private func tvSpotlightTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 54, weight: .bold)).lineLimit(2)
+    }
+    #endif
 
     /// The first card on the page: Continue Watching's, else the first hub's.
     private func firstCard(_ rows: [HubUi]) -> String? {
-        guard let hub = rows.first, let card = hub.items.first else { return nil }
+        guard let hub = rows.first(where: { !$0.items.isEmpty }), let card = hub.items.first else { return nil }
         return HubShelf.focusKey(hub: hub, card: card)
     }
 

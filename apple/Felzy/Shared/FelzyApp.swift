@@ -11,6 +11,8 @@ struct FelzyApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     /// Sparkle, for the DMG build (AppKit/Updates.swift).
     private let updater = AppUpdater.shared
+    #elseif os(tvOS)
+    @UIApplicationDelegateAdaptor private var tvDelegate: TVLinkDelegate
     #elseif os(iOS)
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     #endif
@@ -65,6 +67,9 @@ struct FelzyApp: App {
         #else
         WindowGroup {
             LaunchView(launch: launch)
+                #if os(tvOS)
+                .onAppear { tvDelegate.attach(launch) }
+                #endif
         }
         #if os(iOS)
         .commands { AppCommands() }
@@ -72,6 +77,38 @@ struct FelzyApp: App {
         #endif
     }
 }
+
+#if os(tvOS)
+/// UIKit can deliver a Top Shelf URL before SwiftUI has connected its window.
+@MainActor
+private final class TVLinkDelegate: NSObject, UIApplicationDelegate {
+    private weak var launch: AppLaunch?
+    private var pendingURL: URL?
+
+    func attach(_ launch: AppLaunch) {
+        self.launch = launch
+        if let pendingURL {
+            self.pendingURL = nil
+            launch.openLink(pendingURL.absoluteString)
+        }
+    }
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        if let url = options?[.url] as? URL { receive(url) }
+        return true
+    }
+
+    func application(_ application: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool {
+        receive(url)
+        return true
+    }
+
+    private func receive(_ url: URL) {
+        if let launch { launch.openLink(url.absoluteString) }
+        else { pendingURL = url }
+    }
+}
+#endif
 
 /// The window's content for each launch phase, in the app's theme and with the window's form factor.
 struct LaunchView: View {

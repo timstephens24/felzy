@@ -197,6 +197,12 @@ struct ProfileHeader: View {
                 .accessibilityIdentifier("nav.profile.\(index)")
             }
             if !state.profiles.isEmpty { Divider() }
+            #if os(tvOS)
+            Button(T.shared.screens.switchProfile, systemImage: "arrow.left.arrow.right") {
+                app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false))
+            }
+            .accessibilityIdentifier("nav.profile.switch")
+            #endif
             ForEach(state.actions, id: \.self) { action in
                 let (probe, symbol) = Self.entry(action)
                 Button(role: action == .logout ? .destructive : nil) { store.act(action: action) } label: {

@@ -97,6 +97,9 @@ final class AppLaunch {
     func onForeground() {
         inForeground = true
         boot?.onForeground()
+        #if os(tvOS)
+        followPendingLink()
+        #endif
     }
 
     /// The app went to the background (or, on the Mac, another app is frontmost).
@@ -158,6 +161,18 @@ final class AppLaunch {
     /// (`RootSession.openUrl`); while the core starts, it waits. In DEBUG builds a dev session's app follows it at once
     /// (`AppModel.followDevLink`).
     func openLink(_ url: String) {
+        #if os(tvOS)
+        if !inForeground {
+            pendingLink = url
+            return
+        }
+        #endif
+        #if DEBUG && os(tvOS)
+        if let parts = URLComponents(string: url), parts.host == "play",
+           parts.queryItems?.contains(where: { $0.name == "content_id" }) == true {
+            Self.recordTopShelfPlayback("Playback URL received")
+        }
+        #endif
         switch phase {
         case .product(let root):
             root.root.openUrl(url: url)
@@ -170,6 +185,13 @@ final class AppLaunch {
             break
         }
     }
+
+    #if DEBUG && os(tvOS)
+    static func recordTopShelfPlayback(_ status: String) {
+        let file = caches.appendingPathComponent("TopShelfPlayback.txt")
+        try? Data(status.utf8).write(to: file, options: .atomic)
+    }
+    #endif
 
     /// The link that arrived while the core was starting, now that the session is up.
     private func followPendingLink() {

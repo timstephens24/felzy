@@ -12,6 +12,7 @@ struct SettingRowView: View {
     let app: AppModel
     let row: any SettingRow
     let store: any SettingsPageStore
+    var showsLinkSubtitle = true
 
     var body: some View {
         let probe = "settings.row.\(row.id)"
@@ -51,7 +52,7 @@ struct SettingRowView: View {
         case .settingLinkRow(let link):
             SettingsLinkRow(
                 title: link.title,
-                subtitle: link.subtitle,
+                subtitle: showsLinkSubtitle ? link.subtitle : nil,
                 value: link.trailingValue,
                 systemImage: link.icon?.systemImage,
                 trailingSymbol: link.trailing == .chevron ? "chevron.forward" : link.trailing == .external ? "arrow.up.right" : nil,

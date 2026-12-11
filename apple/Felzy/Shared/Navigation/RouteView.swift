@@ -6,12 +6,23 @@ import FelzyKit
 struct RouteView: View {
     let app: AppModel
     let route: any Route
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
+    #elseif os(iOS)
+    @Environment(\.touchSettingsPresented) private var touchSettingsPresented
+    #endif
 
     var body: some View {
         screen
             .id(RouteKey(route: route))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(tvOS)
+            .background(route is RouteHome || tvSettingsWorkspace ? Color.clear : Palette.background)
+            #elseif os(iOS)
+            .background(touchSettingsPresented ? Color.clear : Palette.background)
+            #else
             .background(Palette.background)
+            #endif
             #if os(tvOS)
             // The tab bar names a destination's screen: no second title over it.
             .toolbar(TopLevelDestination.companion.of(route: route) != nil ? .hidden : .automatic, for: .navigationBar)

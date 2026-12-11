@@ -38,6 +38,8 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
     private var worker: Task<Void, Never>?
     private var currentWrite: Task<Void, Never>?
     private var committedOwner: String?
+    private var committedShelf: HomeScreenShelf?
+    private var committedFiles: [String: String] = [:]
     private var committedGeneration: Int64 = .min
     private let ledger = ShelfArtworkLedger(
         graceMillis: ShelfArtworkLedger.companion.PRUNE_GRACE_MILLIS,
@@ -54,10 +56,36 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
         pending = nil
         currentWrite?.cancel()
         guard !isStale(shelf) else { return Self.log.info("Top Shelf: dropping a stale clear") }
-        guard let defaults = UserDefaults(suiteName: TopShelfContent.appGroup) else {
-            return Self.log.error("no App Group \(TopShelfContent.appGroup, privacy: .public): the Top Shelf keeps what it showed")
+        commit(shelf, files: [:], paths: [:])
+    }
+
+    /// Use artwork the app successfully rendered for this profile if the shelf download failed.
+    func useDisplayedPoster(_ image: UIImage, cardID: String, owner: String) {
+        guard let separator = cardID.firstIndex(of: ":"),
+              let folder = TopShelfContent.artworkFolder(owner: owner), let root = TopShelfContent.artworkRoot() else { return }
+        let id = "felzy_\(cardID[..<separator])_\(cardID[cardID.index(after: separator)...])"
+        let shelf = committedShelf.flatMap { shelf in
+            shelf.ownerId == owner && shelf.items.contains(where: { $0.contentId == id }) ? shelf : nil
         }
-        commit(shelf, files: [:], paths: [:], defaults: defaults)
+        if shelf != nil, committedFiles[id] != nil { return }
+        let name = displayedPosterName(owner: owner, id: id)
+        let file = folder.appendingPathComponent(name)
+        guard !FileManager.default.isReadableFile(atPath: file.path),
+              let jpeg = image.jpegData(compressionQuality: 0.8), jpeg.count <= 350 * 1024 else { return }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try jpeg.write(to: file, options: .atomic)
+            if let shelf {
+                commit(shelf, localFiles: committedFiles.merging([id: name]) { _, newest in newest },
+                       root: root, folder: folder, owner: owner)
+            }
+        } catch {
+            Self.log.warning("Top Shelf: could not save the displayed poster")
+        }
+    }
+
+    private func displayedPosterName(owner: String, id: String) -> String {
+        TopShelfContent.sha256(owner + "\u{0}rendered\u{0}" + id) + ".jpg"
     }
 
     /// Runs the waiting shelf's write and the due clean-up, one at a time, until neither is left.
@@ -88,40 +116,87 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
 
     private func write(_ shelf: HomeScreenShelf) async {
         guard !isStale(shelf) else { return Self.log.info("Top Shelf: dropping a stale shelf") }
-        guard let defaults = UserDefaults(suiteName: TopShelfContent.appGroup), let root = TopShelfContent.artworkRoot(),
+        guard let root = TopShelfContent.artworkRoot(),
               let owner = shelf.ownerId, let folder = TopShelfContent.artworkFolder(owner: owner) else {
+            record("App Group artwork directory unavailable")
             return Self.log.error("no App Group \(TopShelfContent.appGroup, privacy: .public): the Top Shelf keeps what it showed")
         }
-        let sources = shelf.items.compactMap { item in item.posterSource.map { (item.contentId, $0) } }
+        var cached: [String: String] = [:]
+        var sources: [(String, String)] = []
+        for item in shelf.items {
+            guard let source = item.posterSource else { continue }
+            let name = Self.posterFileName(owner: owner, source: source)
+            if FileManager.default.isReadableFile(atPath: folder.appendingPathComponent(name).path) {
+                cached[item.contentId] = name
+            } else {
+                sources.append((item.contentId, source))
+            }
+        }
+        // Publish before fetching artwork so the extension can read the list if tvOS backgrounds the app.
+        commit(shelf, localFiles: cached, root: root, folder: folder, owner: owner)
+        guard !sources.isEmpty else { return }
         let downloaded = await Self.posters(owner: owner, sources: sources, folder: folder)
-        // A clear or a newer shelf came during the downloads: this one is no longer the shelf to show.
-        guard !Task.isCancelled, !isStale(shelf) else { return Self.log.info("Top Shelf: dropping a shelf overtaken while it downloaded") }
+        guard !downloaded.isEmpty, !Task.isCancelled, !isStale(shelf) else { return }
+        commit(shelf, localFiles: cached.merging(downloaded) { _, newest in newest },
+               root: root, folder: folder, owner: owner)
+    }
+
+    private func commit(
+        _ shelf: HomeScreenShelf, localFiles: [String: String], root: URL, folder: URL, owner: String
+    ) {
         // Content id to the poster's file name in the owner's folder, and to its path under the root for the ledger.
         var files: [String: String] = [:]
         var paths: [String: String] = [:]
         for item in shelf.items {
-            var name = downloaded[item.contentId]
+            var name = localFiles[item.contentId]
             if name == nil, let previous = ledger.fallback(owner: owner, contentId: item.contentId),
                FileManager.default.fileExists(atPath: root.appendingPathComponent(previous).path) {
                 name = (previous as NSString).lastPathComponent
+            }
+            if name == nil {
+                let displayed = displayedPosterName(owner: owner, id: item.contentId)
+                if FileManager.default.isReadableFile(atPath: folder.appendingPathComponent(displayed).path) { name = displayed }
             }
             if let name {
                 files[item.contentId] = name
                 paths[item.contentId] = folder.lastPathComponent + "/" + name
             }
         }
-        commit(shelf, files: files, paths: paths, defaults: defaults)
+        commit(shelf, files: files, paths: paths)
     }
 
-    private func commit(_ shelf: HomeScreenShelf, files: [String: String], paths: [String: String], defaults: UserDefaults) {
-        defaults.set(Data(TopShelfPayload.shared.json(shelf: shelf, imageFiles: files).utf8), forKey: TopShelfContent.defaultsKey)
+    private func commit(_ shelf: HomeScreenShelf, files: [String: String], paths: [String: String]) {
+        guard let url = TopShelfContent.payloadURL() else {
+            record("App Group payload location unavailable")
+            return
+        }
+        do {
+            let payload = Data(TopShelfPayload.shared.json(shelf: shelf, imageFiles: files).utf8)
+            try payload.write(to: url, options: .atomic)
+        } catch {
+            let failure = error as NSError
+            let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+            record("App Group payload write failed: \(failure.domain) \(failure.code), underlying \(underlying?.code ?? 0)")
+            Self.log.error("Top Shelf: could not write the shared payload")
+            return
+        }
+        record("Published \(shelf.items.count) items, \(files.count) posters, \(shelf.items.filter { $0.posterSource != nil }.count) sources")
         committedOwner = shelf.ownerId
+        committedShelf = shelf
+        committedFiles = files
         committedGeneration = shelf.generation
         ledger.commit(owner: shelf.ownerId, files: paths, nowMillis: Self.nowMillis())
         TVTopShelfContentProvider.topShelfContentDidChange()
         Self.log.notice("Top Shelf: \(shelf.items.count) item(s), \(files.count) poster(s)")
         pruneDue = true
         work()
+    }
+
+    private func record(_ status: String) {
+        Self.log.info("\(status, privacy: .public)")
+        #if DEBUG
+        try? Data(status.utf8).write(to: AppLaunch.caches.appendingPathComponent("TopShelfStatus.txt"), options: .atomic)
+        #endif
     }
 
     /// Content id to the file name of `owner`'s poster in `folder`, for each of `sources` (content id, poster source)
@@ -140,20 +215,55 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
     nonisolated private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
-        configuration.timeoutIntervalForRequest = 2.5
-        configuration.timeoutIntervalForResource = 2.5
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 4
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        configuration.httpAdditionalHeaders = ["User-Agent": PlezyHttpClient.shared.userAgent(appVersion: version)]
         return URLSession(configuration: configuration)
     }()
+
+    nonisolated private static func posterFileName(owner: String, source: String) -> String {
+        TopShelfContent.sha256(owner + "\u{0}" + source) + ".jpg"
+    }
 
     /// The file name of `owner`'s poster from `source` in `folder`, downloading it first when this source has none
     /// yet; nil when it can't be had within the shelf's `budget` and `deadline`.
     nonisolated private static func poster(owner: String, source: String, folder: URL, budget: ShelfByteBudget, deadline: Date) async -> String? {
-        let name = TopShelfContent.sha256(owner + "\u{0}" + source) + ".jpg"
+        let name = posterFileName(owner: owner, source: source)
         let file = folder.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: file.path) { return name }
         guard let url = URL(string: source), url.scheme == "http" || url.scheme == "https",
               budget.bytesLeft > 0, deadline.timeIntervalSinceNow > 0 else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: min(2.5, deadline.timeIntervalSinceNow))
+        let urls = [url, originalPlexPosterURL(for: url)].compactMap { $0 }
+        for candidate in urls {
+            guard !Task.isCancelled, deadline.timeIntervalSinceNow > 0, budget.bytesLeft > 0 else { break }
+            if await downloadPoster(from: candidate, to: file, in: folder, budget: budget, deadline: deadline) { return name }
+        }
+        return nil
+    }
+
+    /// A relative Plex poster can be fetched directly if the server's photo transcoder fails.
+    nonisolated private static func originalPlexPosterURL(for url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.path.hasSuffix("/photo/:/transcode"),
+              let path = components.queryItems?.first(where: { $0.name == "url" })?.value,
+              path.hasPrefix("/"), !path.hasPrefix("//"),
+              let relative = URLComponents(string: path), relative.host == nil, relative.scheme == nil
+        else { return nil }
+        components.path = String(components.path.dropLast("/photo/:/transcode".count)) + relative.path
+        components.queryItems = relative.queryItems
+        if components.queryItems?.contains(where: { $0.name == "X-Plex-Token" }) != true,
+           let token = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+               .first(where: { $0.name == "X-Plex-Token" }) {
+            components.queryItems = (components.queryItems ?? []) + [token]
+        }
+        return components.url
+    }
+
+    nonisolated private static func downloadPoster(
+        from url: URL, to file: URL, in folder: URL, budget: ShelfByteBudget, deadline: Date
+    ) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: min(4, deadline.timeIntervalSinceNow))
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         let cap = PosterByteCap(budget: budget, imageLimit: PosterByteCap.companion.POSTER_IMAGE_LIMIT)
         do {
@@ -163,7 +273,7 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
                   cap.acceptsLength(length: length >= 0 ? KotlinLong(value: length) : nil) else {
                 bytes.task.cancel()
                 log.warning("Top Shelf: a poster answered with no usable image")
-                return nil
+                return false
             }
             var data = Data()
             var chunk = Data()
@@ -174,7 +284,7 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
                 guard cap.accept(count: Int32(chunk.count)), deadline.timeIntervalSinceNow > 0 else {
                     bytes.task.cancel()
                     log.warning("Top Shelf: a poster is past its size, the shelf's budget or its time")
-                    return nil
+                    return false
                 }
                 data.append(chunk)
                 chunk.removeAll(keepingCapacity: true)
@@ -182,23 +292,23 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
             if !chunk.isEmpty {
                 guard cap.accept(count: Int32(chunk.count)) else {
                     log.warning("Top Shelf: a poster is past its size or the shelf's budget")
-                    return nil
+                    return false
                 }
                 data.append(chunk)
             }
             guard let image = UIImage(data: data), (1...4096).contains(Int(image.size.width * image.scale)),
                   (1...4096).contains(Int(image.size.height * image.scale)) else {
                 log.warning("Top Shelf: a poster isn't a usable image")
-                return nil
+                return false
             }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return nil }
-            try jpeg.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return name
+            guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return false }
+            try jpeg.write(to: file, options: .atomic)
+            return true
         } catch {
             // The URL carries a token: only the failure's kind is logged.
             log.warning("Top Shelf: a poster download failed: \(String(describing: type(of: error)), privacy: .public)")
-            return nil
+            return false
         }
     }
 

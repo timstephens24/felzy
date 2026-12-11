@@ -22,7 +22,7 @@ struct TrailingPanel<Content: View>: View {
                 .padding(.leading, TrailingPanelInsets.leading)
                 .frame(width: 740)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .background(Palette.surfaceContainerLow)
+                .background(Color.black.opacity(0.84))
         }
         .background(Palette.scrim.opacity(0.6))
         // On the row around the content: on the content itself it would replace the content's own identifier.

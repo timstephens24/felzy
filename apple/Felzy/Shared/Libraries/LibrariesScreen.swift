@@ -643,6 +643,10 @@ private struct RecommendedTab: View {
     @Environment(\.libraryTabActive) private var active
     @Environment(\.tabBarHoldsFocus) private var tabBarHoldsFocus
 
+    #if os(iOS)
+    @Environment(\.touchBottomContentClearance) private var touchBottomContentClearance
+    #endif
+
     var body: some View {
         let observer = state ?? StoreObserver(tab.state)
         let current = observer.state
@@ -667,6 +671,9 @@ private struct RecommendedTab: View {
                         }
                     }
                     .padding(.vertical, dimens.sectionSpacing / 2)
+                    #if os(iOS)
+                    .padding(.bottom, touchBottomContentClearance)
+                    #endif
                     .scrollsBackToTop()
                 }
                 .scrollIndicators(.hidden)

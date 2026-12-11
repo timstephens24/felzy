@@ -179,12 +179,17 @@ final class OnboardingTests: FelzyUITestCase {
         shot("picker from manage profiles")
         // Back to the hub where the picker covers it (iPhone); on iPad the hub's list stays beside it.
         if backButton.exists { backButton.tap() }
-        // The hub keeps where it was scrolled to (down at Manage profiles); the card is its first row.
+        #if os(iOS)
+        activate("settings.close", "Close Settings")
+        activate("home.userMenu", "the profile button")
+        activate("home.userMenu.switch", "Switch Profile in the profile panel")
+        #else
         for _ in 0..<8 where !element("settings.profile.switch").exists(within: 2) { app.swipeDown() }
         activate("settings.profile.switch", "the profile card")
-        require("picker.tile.1", timeout: 30, "the picker from the profile card")
-        if !app.navigationBars.staticTexts["Switch Profile"].exists(within: 10) { fail("the picker from the profile card isn't titled Switch Profile") }
-        XCTAssertFalse(app.navigationBars.staticTexts["Manage profiles"].exists, "the picker from the profile card isn't titled Manage profiles")
+        #endif
+        require("picker.tile.1", timeout: 30, "the Switch Profile picker")
+        if !app.navigationBars.staticTexts["Switch Profile"].exists(within: 10) { fail("the picker isn't titled Switch Profile") }
+        XCTAssertFalse(app.navigationBars.staticTexts["Manage profiles"].exists)
         require("picker.tile.1.manage", "Manage under the second profile")
         // The push's animation settles before the shot.
         sleep(1)

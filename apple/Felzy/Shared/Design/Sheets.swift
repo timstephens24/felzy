@@ -18,19 +18,14 @@ extension View {
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         #if os(tvOS)
-        if size.coversScreen {
-            statePresentation(isPresented) { base, shown in
-                base.fullScreenCover(isPresented: shown, onDismiss: onDismiss) {
-                    content().background(Palette.background)
-                }
-            }
-        } else {
-            trailingPanel(isPresented: isPresented, id: id ?? "sheet.panel", onDismiss: onDismiss, content: content)
-        }
+        modifier(TVAppSheet(isPresented: isPresented, id: id, size: size, onDismiss: onDismiss, sheet: content))
         #else
         statePresentation(isPresented) { base, shown in
             base.sheet(isPresented: shown, onDismiss: onDismiss) {
                 content().sheetFrame(size)
+                #if os(iOS)
+                    .presentationBackground(.ultraThinMaterial)
+                #endif
             }
         }
         #endif
@@ -87,6 +82,43 @@ extension View {
         }
     }
 }
+
+#if os(tvOS)
+private struct TVAppSheet<Sheet: View>: ViewModifier {
+    let isPresented: Binding<Bool>
+    let id: String?
+    let size: SheetSize
+    let onDismiss: (() -> Void)?
+    let sheet: () -> Sheet
+
+    @Environment(\.tvSettingsWorkspace) private var workspace
+
+    func body(content: Content) -> some View {
+        if workspace {
+            content.statePresentation(isPresented) { base, shown in
+                base.fullScreenCover(isPresented: shown, onDismiss: onDismiss) {
+                    sheet()
+                        .environment(\.tvSettingsWorkspace, true)
+                        .environment(\.isInSheet, true)
+                        .buttonStyle(TVSettingsRowStyle())
+                        .focusEffectDisabled()
+                        .tvSettingsDrawerSurface()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .presentationBackground(.clear)
+                }
+            }
+        } else if size.coversScreen {
+            content.statePresentation(isPresented) { base, shown in
+                base.fullScreenCover(isPresented: shown, onDismiss: onDismiss) {
+                    sheet().background(Palette.background)
+                }
+            }
+        } else {
+            content.trailingPanel(isPresented: isPresented, id: id ?? "sheet.panel", onDismiss: onDismiss, content: sheet)
+        }
+    }
+}
+#endif
 
 private struct LastItemSheet<Item: Equatable, Sheet: View>: ViewModifier {
     let item: Item?

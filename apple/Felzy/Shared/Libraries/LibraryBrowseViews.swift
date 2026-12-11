@@ -187,6 +187,7 @@ struct LibraryPagedGrid: View {
     #endif
     #if os(iOS)
     /// Holds the screen at its full refresh rate while the grid moves.
+    @Environment(\.touchBottomContentClearance) private var touchBottomContentClearance
     @State private var fullRate = FullRateLink()
     #endif
 
@@ -207,6 +208,9 @@ struct LibraryPagedGrid: View {
                     .padding(EdgeInsets(top: 0, leading: sides.leading, bottom: 0, trailing: sides.trailing - trailingRoom))
                     // Room for the focused card to lift (tvOS) or its focus ring.
                     .padding(.vertical, dimens.focusRoom + 4)
+                    #if os(iOS)
+                    .padding(.bottom, touchBottomContentClearance)
+                    #endif
                     .scrollsBackToTop()
                 }
                 .scrollIndicators(.hidden)

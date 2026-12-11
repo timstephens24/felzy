@@ -49,10 +49,19 @@ struct TopShelfContent: Decodable, Equatable {
         return try decoder.decode(TopShelfContent.self, from: data)
     }
 
+    private static func sharedCaches() -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Caches", isDirectory: true)
+    }
+
+    static func payloadURL() -> URL? {
+        sharedCaches()?.appendingPathComponent("ContinueWatching.json", isDirectory: false)
+    }
+
     /// The App Group's folder of every owner's posters.
     static func artworkRoot() -> URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
-            .appendingPathComponent("SystemShelfArtwork", isDirectory: true)
+        sharedCaches()?.appendingPathComponent("SystemShelfArtwork", isDirectory: true)
     }
 
     /// `owner`'s poster folder: named by the SHA-256 of the profile id, so no profile id shows in the container.
@@ -82,13 +91,19 @@ struct TopShelfContent: Decodable, Equatable {
     /// The item as the shelf shows it; nil without a link (the shelf would open nothing).
     private static func shelfItem(_ item: Item, folder: URL) -> TVTopShelfSectionedItem? {
         guard let play = URL(string: item.playUrl) else { return nil }
-        let shelfItem = TVTopShelfSectionedItem(identifier: item.id)
+        let image = item.imageFile.flatMap { name -> URL? in
+            guard isArtworkFileName(name) else { return nil }
+            let file = folder.appendingPathComponent(name, isDirectory: false)
+            return FileManager.default.isReadableFile(atPath: file.path) ? file : nil
+        }
+        // Give the system a new tile when a poster becomes available after the first publication.
+        let artworkVersion = image.map { sha256($0.path) } ?? "pending"
+        let shelfItem = TVTopShelfSectionedItem(identifier: "\(item.id)-\(artworkVersion)-play")
         shelfItem.title = item.title
         shelfItem.imageShape = .poster
         if let progress = item.progress { shelfItem.playbackProgress = min(max(progress, 0), 1) }
         // One URL per scale, as TVServices keys them: a URL set for both scales at once reads nil for each alone.
-        if let name = item.imageFile, isArtworkFileName(name) {
-            let image = folder.appendingPathComponent(name, isDirectory: false)
+        if let image {
             shelfItem.setImageURL(image, for: .screenScale1x)
             shelfItem.setImageURL(image, for: .screenScale2x)
         }

@@ -27,6 +27,12 @@ private struct SettingsFormStyle: ViewModifier {
     let idle: Bool
 
     @Environment(\.isInSheet) private var isInSheet
+    #if os(iOS)
+    @Environment(\.touchSettingsPresented) private var touchSettingsPresented
+    #endif
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
+    #endif
     #if os(macOS)
     @Environment(\.formSetsSheetHeight) private var setsSheetHeight
     #endif
@@ -41,6 +47,9 @@ private struct SettingsFormStyle: ViewModifier {
             // scrolled a row moved to from below to under the page's title, out of sight (`pageTitle`'s mask), its top
             // taken for the form's.
             .padding(.top, 1)
+            .modifier(TVSettingsFormRows(active: tvSettingsWorkspace))
+            #elseif os(iOS)
+            .scrollContentBackground(blackPage || touchSettingsPresented ? .hidden : .automatic)
             #else
             .scrollContentBackground(blackPage ? .hidden : .automatic)
             #endif
@@ -56,12 +65,60 @@ private struct SettingsFormStyle: ViewModifier {
     /// Glass while an iPhone's sheet is partway up); Apple TV's forms cover the screen or sit on a panel's surface.
     private var blackPage: Bool {
         #if os(tvOS)
-        true
+        !tvSettingsWorkspace
         #else
         !isInSheet
         #endif
     }
 }
+
+#if os(tvOS)
+/// The drawer's rows share one scroll column and control treatment.
+struct TVSettingsList<Content: View>: View {
+    var onContentHeightChange: ((CGFloat) -> Void)? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10, content: content)
+                .padding(.horizontal, 46)
+                .padding(.bottom, 28)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    onContentHeightChange?(height)
+                }
+        }
+        .scrollIndicators(.hidden)
+        .buttonStyle(TVSettingsRowStyle())
+        .focusEffectDisabled()
+    }
+}
+
+extension View {
+    func tvSettingsDrawerSurface(height: CGFloat? = nil, top: CGFloat = 22) -> some View {
+        let shape = RoundedRectangle(cornerRadius: TVNavigationRail.panelCornerRadius)
+        return frame(width: 636)
+            .frame(height: height, alignment: .topLeading)
+            .frame(maxHeight: height ?? .infinity, alignment: .topLeading)
+            .background { Palette.navigationPanel(in: shape) }
+            .clipShape(shape)
+            .padding(.top, top)
+            .padding(.bottom, 22)
+            .padding(.leading, TVNavigationRail.leadingInset + TVNavigationRail.expandedWidth + 10)
+    }
+}
+
+private struct TVSettingsFormRows: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.buttonStyle(TVSettingsRowStyle()).focusEffectDisabled()
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 extension View {
     /// A list or form as a column centred in wide windows and on TV, as wide as the window on phones. Narrower than
@@ -72,7 +129,16 @@ extension View {
     }
 }
 
+#if os(tvOS)
+extension EnvironmentValues {
+    @Entry var tvSettingsWorkspace = false
+}
+#endif
+
 private struct ReadableColumn: ViewModifier {
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
+    #endif
     @Environment(\.formFactor) private var formFactor
     /// The column is narrower than the width it is centred in.
     @State private var narrower = false
@@ -82,7 +148,11 @@ private struct ReadableColumn: ViewModifier {
         content
             .transformEnvironment(\.verticalBarEdge) { if narrower { $0 = nil } }
             .frame(maxWidth: width)
+            #if os(tvOS)
+            .frame(maxWidth: .infinity, alignment: tvSettingsWorkspace ? .leading : .center)
+            #else
             .frame(maxWidth: .infinity)
+            #endif
             .onGeometryChange(for: Bool.self) { $0.size.width > width } action: { narrower = $0 }
     }
 
@@ -105,6 +175,7 @@ struct SettingsRowText: View {
     var error: String?
     /// The title in the error colour: a row that destroys something (Reset Settings).
     var destructive = false
+    var dimsWhenDisabled = true
 
     @Environment(\.isEnabled) private var enabled
     @Environment(\.settingsSubtitleMonospaced) private var monospaced
@@ -127,7 +198,7 @@ struct SettingsRowText: View {
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
-        .opacity(enabled ? 1 : 0.45)
+        .opacity(enabled || !dimsWhenDisabled ? 1 : 0.45)
     }
 }
 
@@ -267,14 +338,19 @@ struct SettingsToggleRow: View {
     var enabled = true
     var systemImage: String?
     let onChange: (Bool) -> Void
+    #if os(tvOS)
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
+    #endif
 
     var body: some View {
         let isOn = Binding(get: { checked }, set: { onChange($0) })
         #if os(tvOS)
-        Toggle(isOn: isOn) {
-            HStack(spacing: 12) {
-                if let systemImage { SettingsRowIcon(systemImage: systemImage, width: 48) }
-                SettingsRowText(title: title, subtitle: subtitle)
+        Group {
+            if tvSettingsWorkspace {
+                Toggle(isOn: isOn) { tvLabel }
+                    .toggleStyle(TVSettingsToggleStyle())
+            } else {
+                Toggle(isOn: isOn) { tvLabel }
             }
         }
         .accessibilityIdentifier(id)
@@ -290,7 +366,36 @@ struct SettingsToggleRow: View {
         .disabled(!enabled)
         #endif
     }
+    #if os(tvOS)
+    private var tvLabel: some View {
+        HStack(spacing: 12) {
+            if let systemImage { SettingsRowIcon(systemImage: systemImage, width: 48) }
+            SettingsRowText(title: title, subtitle: subtitle)
+        }
+    }
+    #endif
+
 }
+
+#if os(tvOS)
+private struct TVSettingsToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(TVSettingsRowStyle())
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.automatic)
+        }
+    }
+}
+#endif
 
 extension SettingsToggleRow {
     /// The switch of a store's `SettingToggleRow`.
@@ -320,6 +425,7 @@ struct TVStepperValue: View {
     let onStep: (Bool) -> Void
 
     @FocusState private var ownFocus: Bool
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
     @Environment(\.layoutDirection) private var layoutDirection
 
     private var focused: Bool {
@@ -328,7 +434,7 @@ struct TVStepperValue: View {
 
     var body: some View {
         let strings = T.shared.accessibility
-        HStack(spacing: 16) {
+        HStack(spacing: tvSettingsWorkspace ? 8 : 16) {
             step(up: false, systemImage: "chevron.backward", label: channel.map { strings.decreaseValue(label: $0) } ?? strings.decrease)
             valueText
                 .accessibilityLabel(title)
@@ -337,12 +443,12 @@ struct TVStepperValue: View {
                 .accessibilityIdentifier(id)
             step(up: true, systemImage: "chevron.forward", label: channel.map { strings.increaseValue(label: $0) } ?? strings.increase)
         }
-        .font(.headline)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
-        .foregroundStyle(focused ? Palette.onPrimary : Palette.onBackground)
-        .background(focused ? Palette.primary : Palette.surfaceContainerHigh, in: Capsule())
-        .scaleEffect(focused ? 1.05 : 1)
+        .font(tvSettingsWorkspace ? .callout : .headline)
+        .padding(.horizontal, tvSettingsWorkspace ? 12 : 24)
+        .padding(.vertical, tvSettingsWorkspace ? 5 : 12)
+        .foregroundStyle(focused ? (tvSettingsWorkspace ? Color.black : Palette.onPrimary) : Palette.onBackground)
+        .background(focused ? (tvSettingsWorkspace ? Color.white : Palette.primary) : Palette.surfaceContainerHigh, in: Capsule())
+        .scaleEffect(focused && !tvSettingsWorkspace ? 1.05 : 1)
         .effectsAnimation(.easeOut(duration: 0.15), value: focused)
         .onMoveCommand { direction in
             switch direction {
@@ -356,7 +462,7 @@ struct TVStepperValue: View {
 
     /// The value, focusable, bound to `focus` when given, else to its own state.
     @ViewBuilder private var valueText: some View {
-        let text = Text(value).lineLimit(1).monospacedDigit().frame(minWidth: 180).focusable()
+        let text = Text(value).lineLimit(1).monospacedDigit().frame(minWidth: tvSettingsWorkspace ? 78 : 180).focusable()
         if let focus {
             selectable(text.focused(focus, equals: id))
         } else {
@@ -747,31 +853,43 @@ private struct SettingChoiceList: View {
     let onClose: () -> Void
 
     @FocusState private var focused: String?
+    @Environment(\.tvSettingsWorkspace) private var tvSettingsWorkspace
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    ForEach(row.options, id: \.id) { option in
-                        Button { onPick(option.id) } label: {
-                            HStack(spacing: 24) {
-                                Text(option.label).frame(maxWidth: .infinity, alignment: .leading)
-                                if option.selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-                            }
-                        }
-                        .focused($focused, equals: option.id)
-                        .accessibilityAddTraits(option.selected ? .isSelected : [])
-                        .accessibilityIdentifier("\(id).option.\(option.id)")
+            Group {
+                if tvSettingsWorkspace {
+                    TVSettingsList {
+                        options
+                        if let caption = row.caption { Text(caption).font(.footnote).mutedForeground() }
                     }
-                } footer: {
-                    if let caption = row.caption { Text(caption) }
+                } else {
+                    Form {
+                        Section { options } footer: {
+                            if let caption = row.caption { Text(caption) }
+                        }
+                    }
+                    .settingsForm()
                 }
             }
-            .settingsForm()
             .pageTitle(row.title)
             .defaultFocus($focused, row.options.first(where: \.selected)?.id)
         }
         .backAction(onClose)
+    }
+
+    private var options: some View {
+        ForEach(row.options, id: \.id) { option in
+            Button { onPick(option.id) } label: {
+                HStack(spacing: 24) {
+                    Text(option.label).frame(maxWidth: .infinity, alignment: .leading)
+                    if option.selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                }
+            }
+            .focused($focused, equals: option.id)
+            .accessibilityAddTraits(option.selected ? .isSelected : [])
+            .accessibilityIdentifier("\(id).option.\(option.id)")
+        }
     }
 }
 #endif

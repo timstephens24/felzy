@@ -20,6 +20,8 @@ enum AppleSupporter {
             flavor: ApplePlatform.flavor, platform: ApplePlatform.devicePlatform,
             packagedInstall: false, billing: nil, appIcons: nil
         )
+        #elseif os(tvOS)
+        return SupporterPlatform(mode: .unlocked, packagedInstall: false, billing: nil, appIcons: nil, donations: false)
         #else
         #if os(macOS)
         let icons: (any AppIconSwitch)? = nil

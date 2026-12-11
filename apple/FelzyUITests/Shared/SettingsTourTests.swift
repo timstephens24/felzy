@@ -190,8 +190,15 @@ final class SettingsTourTests: FelzyUITestCase {
         while first["settings.row.general"] == nil, Date() < deadline {
             first = try Self.find(ids, in: app.snapshot())
         }
-        let profile = try XCTUnwrap(first["settings.profile.switch"], "the profile card shows with the rows")
+        #if !os(macOS)
+        let anchor = "settings.row.general"
+        XCTAssertNil(first["settings.profile.switch"])
+        #else
+        let anchor = "settings.profile.switch"
+        let profile = try XCTUnwrap(first[anchor], "the profile card shows with the rows")
         XCTAssertFalse(profile.label.hasPrefix("Profiles"), "the profile card's first frame is a stand-in: \(profile.label)")
+        #endif
+        let firstTop = try XCTUnwrap(first[anchor]).frame.minY
         XCTAssertNotNil(first["settings.row.manage_libraries"], "Manage Libraries shows with the first rows")
         shot("\(platform) settings hub first rows")
         // The rows are watched over the session's load: none may move.
@@ -200,10 +207,10 @@ final class SettingsTourTests: FelzyUITestCase {
         shot("\(platform) settings hub loaded")
         // Each row against the profile card at the page's top: the rows keep their places within the page (a notice line
         // over the whole screen, the shell's, moves the page itself: the iPhone's token-less relaunch shifts it once).
-        let top = try XCTUnwrap(loaded["settings.profile.switch"], "the profile card once loaded").frame.minY
+        let top = try XCTUnwrap(loaded[anchor]).frame.minY
         func placed(_ frame: CGRect, from origin: CGFloat) -> CGRect { frame.offsetBy(dx: 0, dy: -origin) }
         let moved = first.keys.filter { id in
-            loaded[id].map { placed($0.frame, from: top) } != placed(first[id]!.frame, from: profile.frame.minY)
+            loaded[id].map { placed($0.frame, from: top) } != placed(first[id]!.frame, from: firstTop)
         }.sorted()
         XCTAssertTrue(moved.isEmpty, "moved within the page as the session loaded: \(moved.map { "\($0) \(first[$0]!.frame) → \(loaded[$0]?.frame ?? .null)" }); first frame had \(first.keys.sorted())")
     }
@@ -634,9 +641,13 @@ final class SettingsTourTests: FelzyUITestCase {
 
     /// The hub starts with the running profile: its row above General, which opens the profile picker.
     private func profileFirst() {
+        #if !os(macOS)
+        XCTAssertFalse(element("settings.profile.switch").exists)
+        #else
         let profile = require("settings.profile.switch", "the hub's profile row")
         let general = element("settings.row.general")
         XCTAssertLessThan(profile.frame.minY, general.frame.minY, "the profile row comes before General")
+        #endif
     }
 
     #if !os(tvOS)

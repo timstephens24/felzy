@@ -128,11 +128,7 @@ extension View {
     /// but once the sidebar hides in landscape it is the shell's alone (`shellTop`, iOS 27.0) and the tabs sit on the
     /// bar's line: there the screen starts under the bar (kept at the stack's top, the row lay under the tabs, which
     /// covered its middle: Libraries' sort).
-    /// Before iOS 18 iPad's split view keeps the title. Settings is a settings page as iOS has them on iPhone: the bar
-    /// with its large title, which goes inline as the list scrolls up under it, its sections' pages pushed under the
-    /// same bar. On iPad (the sidebar, or the floating tab bar) Settings is as the other destinations, its bar empty,
-    /// and the hub names itself at the top of its centred column (`settingsTitleInContent`): the bar's large title sat
-    /// at the screen's leading edge, out of line with the column.
+    /// Settings has a title in its sheet or navigation bar.
     ///
     /// A page pushed over iPhone's destination shows the bar, which comes with it and goes with it: the destination's
     /// content keeps its top where it is at rest (`stackTop`, the stack's top safe area without the bar) all the while,
@@ -202,8 +198,7 @@ extension EnvironmentValues {
     /// (`screenHeader`'s: Library's Calendar, Downloads' Pause all); the running profile stays in the sidebar's foot
     /// (iPad) or Settings' profile card (iPhone) (`RouteView`).
     @Entry var destinationBarEmpty = false
-    /// Settings' hub shows its title at the top of its column, not in the bar (iPad, `destinationChrome`).
-    @Entry var settingsTitleInContent = false
+    @Entry var touchBottomContentClearance: CGFloat = 0
     /// The top safe area of the screen's stack (`RouteStack`), without the stack's navigation bar: where iPhone's
     /// destinations keep their content's top while a pushed page's bar comes and goes (`destinationChrome`). Nil until
     /// measured.
@@ -245,15 +240,13 @@ private struct DestinationChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         let compact = placement != .sidebar && placement != .topBar
-        // Settings' bar shows its title on iPhone, as on a pushed page; on iPad the hub's column holds it.
-        let untitled = destination != nil && (destination != .settings || !compact)
+        let untitled = destination != nil && destination != .settings
         let phone = untitled && onTop && compact
         let pad = untitled && onTop && !compact
         // iPhone's, and iPad's on the bar's line, whether or not a page is pushed over it.
         let keptTop = untitled && (compact || onBarLine) ? stackTop : nil
         content
             .environment(\.destinationBarEmpty, phone || pad && barEmpty)
-            .environment(\.settingsTitleInContent, destination == .settings && !compact)
             .toolbar(phone && verticalBar == nil ? .hidden : .automatic, for: .navigationBar)
             .softTopEdge(softEdge(untitled: untitled, phone: phone))
             .onPreferenceChange(HeaderRowKey.self) { headerRow = $0 }
@@ -261,7 +254,7 @@ private struct DestinationChrome: ViewModifier {
             // tab's name crossed the header row kept under it. Inline, so the title is the bar's title item that goes;
             // iPad's bar too.
             .toolbar(removing: untitled && (compact || onTop) ? .title : nil)
-            .navigationBarTitleDisplayMode(untitled ? .inline : destination == .settings ? .large : .automatic)
+            .navigationBarTitleDisplayMode(untitled || destination == .settings ? .inline : .automatic)
             .safeAreaPadding(.top, keptTop ?? 0)
             .ignoresSafeArea(.container, edges: keptTop == nil ? [] : .top)
     }

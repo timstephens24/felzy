@@ -38,14 +38,7 @@ extension View {
     /// edge, and runs on past the bottom and side safe areas, where rows still show.
     func pageTitle(_ title: String, inContent: Bool = false) -> some View {
         #if os(tvOS)
-        navigationTitle(inContent ? "" : title)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
-                    Color.black
-                }
-                .ignoresSafeArea(edges: [.horizontal, .bottom])
-            }
+        modifier(TVPageTitle(title: title, inContent: inContent))
         #else
         navigationTitle(title)
             .inlineNavigationTitle()
@@ -54,11 +47,7 @@ extension View {
     }
 
     /// A page that names itself in its content (a detail page's hero title): on iOS its navigation bar shows no title at
-    /// any scroll position, so the bar keeps one look and nothing under it moves as the page scrolls; on the Mac its
-    /// toolbar shows none either, the window keeping the title for the Window menu. The page keeps its navigation title
-    /// for Back's menu. On tvOS the view as it is (`pageTitle(_:inContent:)` leaves the title out there). `inContent`
-    /// false shows the bar's title again (Watch Together past its lobby), one modifier either way so the page keeps its
-    /// state.
+    /// any scroll position, so the bar keeps one look and nothing under it moves as the page scrolls.
     func titleInContent(_ inContent: Bool = true) -> some View {
         #if os(iOS)
         modifier(TitleInContent(inContent: inContent))
@@ -69,6 +58,39 @@ extension View {
         #endif
     }
 }
+
+#if os(tvOS)
+private struct TVPageTitle: ViewModifier {
+    let title: String
+    let inContent: Bool
+    @Environment(\.tvSettingsWorkspace) private var workspace
+
+    func body(content: Content) -> some View {
+        if workspace {
+            VStack(alignment: .leading, spacing: 16) {
+                if !inContent && !title.isEmpty {
+                    Text(title)
+                        .font(TVNavigationRail.panelTitleFont)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 46)
+                        .padding(.top, 28)
+                }
+                content
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        } else {
+            content.navigationTitle(inContent ? "" : title)
+                .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    Color.black
+                }
+                    .ignoresSafeArea(edges: [.horizontal, .bottom])
+                }
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 private struct TitleInContent: ViewModifier {
