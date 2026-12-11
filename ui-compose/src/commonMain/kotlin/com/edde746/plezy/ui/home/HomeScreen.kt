@@ -90,6 +90,7 @@ import com.edde746.plezy.presentation.browse.LoadState
 import com.edde746.plezy.presentation.browse.MediaCardUi
 import com.edde746.plezy.presentation.home.HomeUiState
 import com.edde746.plezy.presentation.home.HomeStore
+import com.edde746.plezy.ui.navigation.LocalHandheldBarInset
 import com.edde746.plezy.presentation.home.LibraryShortcutUi
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
@@ -289,7 +290,7 @@ internal fun HomeContent(
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
-                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing + (if (appearance.android && !appearance.tv) 76.dp else 0.dp)),
+                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing + LocalHandheldBarInset.current),
                         verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
                     ) {
                         val byKey = shelves.associateBy { if (it.continueWatching) CONTINUE_WATCHING else it.id }

@@ -240,6 +240,9 @@ fun NavigationScaffold(
     // The content keeps one call site whatever the layout, so neither hiding the chrome (entering the player) nor a
     // change of layout (a phone turned to landscape, a window resized across a width class) recreates the screens.
     val show = showNavigation && destinations.isNotEmpty()
+    val showHandheldBar = show && handheldBar != null && LocalKeyboardHeight.current() == 0
+    var handheldBarHeight by remember { mutableIntStateOf(0) }
+    val handheldBarInset = if (showHandheldBar) with(LocalDensity.current) { handheldBarHeight.toDp() } else 0.dp
     val kind = if (handheldBar != null) NavigationKind.BAR else LocalWindowLayout.current.navigation
     val screenPadding = LocalPlezyDimens.current.screenPadding
     val start = when {
@@ -331,14 +334,20 @@ fun NavigationScaffold(
         }) {
             val homeEntry = television && selected == TopLevelDestination.HOME
             Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav, homeEntry) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
-                CompositionLocalProvider(LocalStatusBarOverlap provides overlap, LocalSideNavigation provides side) { content() }
+                CompositionLocalProvider(
+                    LocalStatusBarOverlap provides overlap,
+                    LocalSideNavigation provides side,
+                    LocalHandheldBarInset provides handheldBarInset,
+                ) { content() }
             }
             bottomAccessory()
             // The keyboard covers the bar, as it does the screen's foot: the screen keeps the room above the keyboard.
             if (show && kind == NavigationKind.BAR && handheldBar == null && LocalKeyboardHeight.current() == 0) BottomBar(destinations, selected, libraryKind, onSelect, barLabels, Modifier)
         }
-        if (show && handheldBar != null && LocalKeyboardHeight.current() == 0) {
-            Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) { handheldBar() }
+        if (showHandheldBar && handheldBar != null) {
+            Box(Modifier.align(Alignment.BottomCenter).zIndex(1f).onSizeChanged { handheldBarHeight = it.height }) {
+                handheldBar()
+            }
         }
         if (side != null) {
             // Focus that sat on the navigation as an overlay opened goes to the screen as it closes.
@@ -416,6 +425,8 @@ class StatusBarOverlap internal constructor(val height: Dp)
 
 /** The current screen's [StatusBarOverlap]; null where the screen starts below the status bar. */
 val LocalStatusBarOverlap = staticCompositionLocalOf<StatusBarOverlap?> { null }
+
+internal val LocalHandheldBarInset = staticCompositionLocalOf { 0.dp }
 
 /** How far the top of the current screen lies under the status bar: start its content this much lower. */
 val statusBarOverlap: Dp
