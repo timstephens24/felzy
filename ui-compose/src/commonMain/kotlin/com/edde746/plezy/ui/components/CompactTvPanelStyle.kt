@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edde746.plezy.ui.navigation.TvExpandedWidth
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
 
 /** Shared typography and control sizes for TV settings and context-menu panels. */
 @Composable
@@ -42,9 +45,12 @@ internal fun CompactTvPanelStyle(content: @Composable () -> Unit) {
         bodySmall = typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
     )
     val dimens = LocalPlezyDimens.current.copy(screenPadding = 16.dp, sectionSpacing = 16.dp, iconButtonSize = 32.dp, controlHeight = 36.dp)
-    MaterialTheme(typography = compactType) {
-        CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true, content = content)
+    val panelContent: @Composable () -> Unit = {
+        MaterialTheme(typography = compactType) {
+            CompositionLocalProvider(LocalPlezyDimens provides dimens, LocalCompactGroupRows provides true, content = content)
+        }
     }
+    if (LocalAndroidChrome.current) ColorsTheme(AndroidChrome.colors, panelContent) else panelContent()
 }
 
 
@@ -62,7 +68,7 @@ internal val LocalTvSettingsOverlay = compositionLocalOf { false }
 @Composable
 internal fun Modifier.compactTvPanel(bounds: Rect? = null, wrapContent: Boolean = false): Modifier {
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = if (LocalAndroidChrome.current) AndroidChrome.panel else RoundedCornerShape(12.dp)
     val placed = if (bounds != null) {
         val height = with(density) { bounds.height.toDp() }
         offset { IntOffset(bounds.left.toInt(), bounds.top.toInt()) }
@@ -84,12 +90,15 @@ internal fun TvSidebarMenu(
     dismissFocus: FocusRequester? = null,
     header: (@Composable RowScope.() -> Unit)? = null,
     keepPreviewMounted: Boolean = false,
+    anchor: Rect? = null,
 ) {
     val window = LocalWindowInfo.current.containerSize
     val bounds = with(LocalDensity.current) {
         val left = TvSidebarPanelStart.toPx()
-        val top = TvSidebarPanelInset.toPx()
-        Rect(left, top, minOf(left + TvSidebarPanelWidth.toPx(), window.width - top), window.height - top)
+        val inset = TvSidebarPanelInset.toPx()
+        val estimatedHeight = (64.dp + 44.dp * entries.size).toPx()
+        val top = anchor?.top?.coerceIn(inset, (window.height - inset - estimatedHeight).coerceAtLeast(inset)) ?: inset
+        Rect(left, top, minOf(left + TvSidebarPanelWidth.toPx(), window.width - inset), window.height - inset)
     }
     CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
         ItemMenu(open, onDismiss, entries, probe, title, media = true,

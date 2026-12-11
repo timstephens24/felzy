@@ -137,6 +137,10 @@ import com.edde746.plezy.ui.focus.focusEntry
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalChromeBackdrop
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
 import com.edde746.plezy.ui.theme.LocalPlezyColors
 import com.edde746.plezy.ui.theme.OnVideoTheme
 import com.edde746.plezy.ui.theme.PlezyColors
@@ -755,12 +759,16 @@ fun PlezySheet(
         if (dismissFocus?.requestFocus() != true) host?.closed(focus.opener, held = true)
     }
     if (!visible && !shown.currentState && shown.isIdle) return
+    val backdrop = LocalChromeBackdrop.current
+    val androidChrome = LocalAndroidChrome.current
     val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
+        CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides androidChrome) {
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
                 SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, dismissTowardSidebar, content)
             }
         } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, false, content)
+    }
     }
     if (keepPreviewMounted) {
         // The preview and active panel share a composition, including the asynchronously loaded avatar image.
@@ -876,7 +884,9 @@ private fun SheetFrame(
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
                 val panel = if (compact) modifier.compactTvPanel(settingsBounds, wrapTvPanel) else modifier.sidePanel()
-                Box(panel.then(trap).background(if (compact) tvPanelColor else PlezyColors.Surface)) {
+                val glass = compact && wrapTvPanel && LocalAndroidChrome.current
+                val surface = if (glass) Modifier.chromeSurface(AndroidChrome.panel) else Modifier.background(if (compact) tvPanelColor else PlezyColors.Surface)
+                Box(panel.then(surface).then(trap)) {
                     Column(
                         (if (wrapTvPanel) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),

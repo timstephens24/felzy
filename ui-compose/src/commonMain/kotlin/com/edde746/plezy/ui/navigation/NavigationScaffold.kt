@@ -65,6 +65,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -978,6 +984,8 @@ private fun TelevisionSidebar(
     var managingLibraries by remember { mutableStateOf(false) }
     var returningToManage by remember { mutableStateOf(false) }
     val manageFocus = remember { FocusRequester() }
+    val androidChrome = LocalAndroidChrome.current
+    var manageAnchor by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(returningToManage) {
         if (returningToManage) {
             withFrameNanos { }
@@ -1005,7 +1013,11 @@ private fun TelevisionSidebar(
                 layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
             }
             .fillMaxHeight()
-            .drawBehind { drawRect(background, alpha = opacity.value) }
+            .then(
+                if (androidChrome) {
+                    if (open) Modifier.padding(4.dp).chromeSurface(AndroidChrome.panel) else Modifier
+                } else Modifier.drawBehind { drawRect(background, alpha = opacity.value) },
+            )
             .padding(horizontal = 12.dp, vertical = 16.dp)
             .onFocusChanged {
                 nav.focused = it.hasFocus
@@ -1029,7 +1041,12 @@ private fun TelevisionSidebar(
                     if (TopLevelDestination.LIBRARIES in destinations) 22.dp else 0.dp
             } else 0.dp
             val primaryTop = ((maxHeight - primaryHeight - libraryHeight - 28.dp) / 2).coerceAtLeast(4.dp)
-            Column(Modifier.fillMaxSize().padding(top = primaryTop)) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (open) Modifier.fillMaxHeight() else Modifier)
+                    .padding(top = primaryTop)
+                    .then(if (androidChrome && !open) Modifier.chromeSurface(AndroidChrome.capsule) else Modifier),
+            ) {
                 profile?.invoke(open)
                 for (destination in primary) {
                     TvItem(
@@ -1071,7 +1088,8 @@ private fun TelevisionSidebar(
                             TvItem(
                                 T.libraries.editLibraries, "nav.manageLibraries",
                                 { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
-                                selected = false, open = true, modifier = Modifier.focusRequester(manageFocus),
+                                selected = false, open = true,
+                                modifier = Modifier.focusRequester(manageFocus).onGloballyPositioned { manageAnchor = it.boundsInRoot() },
                                 submenuChevron = true, submenuActive = managingLibraries || returningToManage,
                             ) { managingLibraries = true }
                         }
@@ -1084,6 +1102,7 @@ private fun TelevisionSidebar(
         managingLibraries,
         { returningToManage = true; managingLibraries = false },
         libraryOptions, "nav.manageLibraries.menu", T.libraries.manageLibraries, dismissFocus = manageFocus,
+        anchor = manageAnchor.takeIf { androidChrome },
     )
 }
 

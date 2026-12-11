@@ -5,6 +5,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.edde746.plezy.ui.components.CompactTvPanelStyle
 import com.edde746.plezy.ui.components.LocalCompactGroupRows
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidSettingsRows
+import com.edde746.plezy.ui.theme.chromeSurface
 import com.edde746.plezy.ui.home.Backdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -190,13 +194,19 @@ internal fun SettingsContainer(
         if (!overlay) background()
         val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
             .coerceIn(0.dp, if (overlay) TvSettingsPanelWidth else 400.dp)
-        val shape = RoundedCornerShape(12.dp)
+        val androidChrome = LocalAndroidChrome.current
+        val shape = if (androidChrome) AndroidChrome.panel else RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
-                .background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)).border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
+                .then(if (androidChrome) Modifier.chromeSurface(shape) else Modifier.background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)))
+                .border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
-                CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }
+                CompositionLocalProvider(
+                    LocalSettingsPanelBounds provides panelBounds,
+                    LocalAndroidSettingsRows provides androidChrome,
+                    content = content,
+                )
             }
         }
     }

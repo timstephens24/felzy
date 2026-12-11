@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import com.edde746.plezy.presentation.settings.SettingsPageId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.AndroidChrome
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -119,7 +121,8 @@ internal fun ProfileButton(
             shape = CircleShape,
             color = Color.Transparent,
             grows = !televisionMenu,
-            drawnFocused = televisionMenu && (focused || (open || restoringFocus) && !settingsOverlay),
+            contentColor = if (televisionMenu && LocalAndroidChrome.current) AndroidChrome.primary else MaterialTheme.colorScheme.onSurface,
+            drawnFocused = !LocalAndroidChrome.current && televisionMenu && (focused || (open || restoringFocus) && !settingsOverlay),
             modifier = (if (televisionMenu) Modifier.fillMaxWidth() else Modifier)
                 .then(if (televisionMenu && tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier)
                 .layoutProbe("nav.profile").onFocusChanged { focused = it.isFocused }

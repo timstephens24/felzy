@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,11 +35,11 @@ import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.PlezyDropdownMenu
 import com.edde746.plezy.ui.components.PlezyMenuItem
 import com.edde746.plezy.ui.components.PlezySurface
-import com.edde746.plezy.ui.components.handheldChromeColor
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.libraries.libraryIcon
 import com.edde746.plezy.ui.probe.layoutProbe
-import com.edde746.plezy.ui.theme.PlezyColors
 
 @Composable
 internal fun HandheldNavigation(
@@ -66,17 +65,16 @@ internal fun HandheldNavigation(
         it == TopLevelDestination.DOWNLOADS || it == TopLevelDestination.SETTINGS
     } else emptyList()
     val count = offlineTabs.size + listOf(home, hasLibraries, openLiveTv != null, explore).count { it }
-    val background = handheldChromeColor()
-    val foreground = PlezyColors.Text
+    val foreground = AndroidChrome.primary
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
         val available = (maxWidth - if (search) 62.dp else 0.dp).coerceAtLeast(0.dp)
         if (count > 0) {
             Surface(
                 Modifier.align(if (maxWidth < 600.dp && search) Alignment.CenterStart else Alignment.Center)
-                    .width(minOf(available, 112.dp * count)),
-                shape = CircleShape, color = background, contentColor = foreground,
+                    .width(minOf(available, 112.dp * count)).chromeSurface(AndroidChrome.capsule),
+                shape = AndroidChrome.capsule, color = Color.Transparent, contentColor = foreground,
             ) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     for (destination in offlineTabs) {
                         HandheldNavItem(
                             destination.label, destination.icon(null), selected == destination,
@@ -121,9 +119,9 @@ internal fun HandheldNavigation(
             val label = TopLevelDestination.SEARCH.label
             PlezySurface(
                 onClick = { onSelect(TopLevelDestination.SEARCH) },
-                modifier = Modifier.align(Alignment.CenterEnd).size(52.dp).layoutProbe("nav.search")
+                modifier = Modifier.align(Alignment.CenterEnd).size(52.dp).chromeSurface(AndroidChrome.capsule).layoutProbe("nav.search")
                     .semantics { contentDescription = label },
-                shape = CircleShape, color = background, contentColor = foreground,
+                shape = AndroidChrome.capsule, color = Color.Transparent, contentColor = foreground,
                 role = Role.Tab, selected = selected == TopLevelDestination.SEARCH,
                 contentAlignment = Alignment.Center, grows = false,
             ) {
@@ -144,8 +142,8 @@ private fun HandheldNavItem(
 ) {
     PlezySurface(
         onClick = onClick, modifier = modifier.height(52.dp).layoutProbe(probe),
-        shape = CircleShape, color = if (selected) PlezyColors.Text.copy(alpha = 0.16f) else Color.Transparent,
-        contentColor = PlezyColors.Text, role = Role.Tab, selected = selected,
+        shape = AndroidChrome.capsule, color = if (selected) AndroidChrome.selection else Color.Transparent,
+        contentColor = AndroidChrome.primary, role = Role.Tab, selected = selected,
         contentAlignment = Alignment.Center, grows = false,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {

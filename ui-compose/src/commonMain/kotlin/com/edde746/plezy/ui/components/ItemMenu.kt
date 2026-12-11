@@ -60,6 +60,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
+import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -554,9 +558,6 @@ internal fun MenuSectionTitle(text: String) {
  * has focus (Esc, an entry picked), it gives focus back to the control that had it as it opened ([OverlayHost.closed]),
  * as a sheet does.
  */
-@Composable
-internal fun handheldChromeColor() = androidx.compose.ui.graphics.lerp(PlezyColors.SurfaceHighest, PlezyColors.Text, 0.045f).copy(alpha = 0.94f)
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlezyDropdownMenu(
@@ -586,24 +587,30 @@ fun PlezyDropdownMenu(
         TvDropdownStyle {
         val color = when {
             LocalAppearance.current.tv -> Color.Black
-            translucent -> handheldChromeColor()
+            translucent -> Color.Transparent
             else -> PlezyColors.SurfaceHighest
         }
-        Surface(shape = MaterialTheme.shapes.medium, color = color, shadowElevation = MenuDefaults.ShadowElevation) {
-            val scroll = rememberScrollState()
-            Column(
-                modifier
-                    .maxHeightOf(window, focus.pin)
-                    .onFocusChanged { focus.held = it.hasFocus }
-                    .ignoreHeldSelect()
-                    .arrowKeyFocus()
-                    .padding(vertical = 8.dp)
-                    .widthIn(min = MenuMinWidth)
-                    .width(IntrinsicSize.Max)
-                    .scrollThumb(scroll, MaterialTheme.colorScheme.onSurfaceVariant)
-                    .verticalScroll(scroll),
-                content = content,
-            )
+        val shape = if (translucent) AndroidChrome.panel else MaterialTheme.shapes.medium
+        Surface(
+            modifier = if (translucent) Modifier.chromeSurface(shape) else Modifier,
+            shape = shape, color = color, shadowElevation = MenuDefaults.ShadowElevation,
+        ) {
+            ColorsTheme(if (translucent) AndroidChrome.colors else com.edde746.plezy.ui.theme.LocalPlezyColors.current) {
+                val scroll = rememberScrollState()
+                Column(
+                    modifier
+                        .maxHeightOf(window, focus.pin)
+                        .onFocusChanged { focus.held = it.hasFocus }
+                        .ignoreHeldSelect()
+                        .arrowKeyFocus()
+                        .padding(vertical = 8.dp)
+                        .widthIn(min = MenuMinWidth)
+                        .width(IntrinsicSize.Max)
+                        .scrollThumb(scroll, MaterialTheme.colorScheme.onSurfaceVariant)
+                        .verticalScroll(scroll),
+                    content = content,
+                )
+            }
         }
         }
     }
@@ -861,7 +868,7 @@ fun SheetOption(
     PlezySurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else sheetOptionMinHeight(LocalAppearance.current.automotive, LocalPlezyDimens.current.controlHeight)),
-        shape = MaterialTheme.shapes.medium,
+        shape = if (compact && LocalAndroidChrome.current) AndroidChrome.capsule else MaterialTheme.shapes.medium,
         color = Color.Transparent,
         contentColor = if (destructive) PlezyColors.Error else MaterialTheme.colorScheme.onSurface,
         selected = if (choice || selected) selected else null,

@@ -28,7 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.edde746.plezy.ui.components.LocalPaneRoot
-import com.edde746.plezy.ui.components.handheldChromeColor
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.LocalChromeBackdrop
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidSettingsRows
+import com.edde746.plezy.ui.theme.chromeBackdropSource
+import com.edde746.plezy.ui.theme.chromeSurface
+import com.edde746.plezy.ui.theme.rememberChromeBackdrop
 import com.edde746.plezy.ui.settings.LocalHandheldSettingsRoot
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
@@ -384,6 +391,8 @@ private fun ChromeContent(app: AppSession) {
     val handheldSettingsStart = if (handheld) layout.screens.indexOfFirst { it == SettingsHubRoute || it == ManageLibrariesRoute } else -1
     val handheldSettingsOpen = handheldSettingsStart > 0
     val baseScreens = if (handheldSettingsOpen) layout.screens.take(handheldSettingsStart) else layout.screens
+    val backdrop = rememberChromeBackdrop(appearance.android && screen != Route.Player)
+    val backdropRoute = if (tvSettingsOpen) layout.screens.takeWhile { it != SettingsHubRoute }.lastOrNull() else baseScreens.last()
     val settingsFocus = remember { FocusHolder() }
     val tvSettingsScene = remember(navigator) { TvSettingsSceneStrategy(navigator) }
     if (tv) {
@@ -441,6 +450,7 @@ private fun ChromeContent(app: AppSession) {
         stacks.libraries,
         selectedLibrary,
     )?.kind
+    CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides appearance.android) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
         if (tv) Box(settingsFocus.modifier)
         // The navigation container hands Back on only at a stack's root.
@@ -591,7 +601,7 @@ private fun ChromeContent(app: AppSession) {
                                 // Focus that drops on the screen goes back into it (the player has a home of its own).
                                 val screenFocus = remember { ScreenFocus { focusScreen == route && !tvSidebarRestored } }
                                 val background = if (LocalTvSettingsOverlay.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background)
-                                Box(Modifier.fillMaxSize().then(background).then(screenFocus.modifier).then(focusGate)) {
+                                Box(Modifier.fillMaxSize().chromeBackdropSource(backdrop.takeIf { route == backdropRoute }).then(background).then(screenFocus.modifier).then(focusGate)) {
                                     CompositionLocalProvider(
                                         LocalScreenFocus provides screenFocus,
                                         LocalOpenRoute provides openRoute,
@@ -663,6 +673,7 @@ private fun ChromeContent(app: AppSession) {
                 cancelLabel = UnmatchConfirm.cancel,
             )
         }
+    }
     }
     // The room's notices, over every screen but the player, which shows them itself.
     WatchNotices(app, playerOnTop = screen == Route.Player)
@@ -743,19 +754,24 @@ private fun HandheldSettingsSheet(route: Route, root: Route, onDismiss: () -> Un
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = handheldChromeColor(),
+        containerColor = Color.Transparent,
+        contentColor = AndroidChrome.primary,
+        shape = AndroidChrome.panel,
         dragHandle = {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().chromeSurface(androidx.compose.ui.graphics.RectangleShape).padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(width = 32.dp, height = 4.dp).background(PlezyColors.Text.copy(alpha = 0.38f), CircleShape))
             }
         },
     ) {
-        OverlayHostBox(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(
-                LocalPaneRoot provides (route == root),
-                LocalHandheldSettingsRoot provides (route == root),
-            ) {
-                key(route) { content() }
+        ColorsTheme(AndroidChrome.colors) {
+            OverlayHostBox(Modifier.fillMaxSize().chromeSurface(androidx.compose.ui.graphics.RectangleShape)) {
+                CompositionLocalProvider(
+                    LocalPaneRoot provides (route == root),
+                    LocalAndroidSettingsRows provides true,
+                    LocalHandheldSettingsRoot provides (route == root),
+                ) {
+                    key(route) { content() }
+                }
             }
         }
     }
