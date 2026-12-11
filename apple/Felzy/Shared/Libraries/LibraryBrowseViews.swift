@@ -620,34 +620,7 @@ private struct AlphabetIndex: View {
             if direction == .left { leaveIndex() }
         }
         .onExitCommand(perform: leaveIndex)
-        .onChange(of: focus) { previous, letter in
-            focused = letter != nil
-            tvAlphabetBack?.wrappedValue = letter == nil ? nil : leaveIndex
-            settle?.cancel()
-            // Entering the index only highlights a letter. Subsequent moves restart the Android TV dwell.
-            guard let letter else {
-                initialFocusTarget = nil
-                return
-            }
-            if previous == nil {
-                let target = entryLetter ?? current
-                if let target, letters.contains(target), target != letter {
-                    initialFocusTarget = target
-                    focus = target
-                }
-                return
-            }
-            if let initialFocusTarget {
-                self.initialFocusTarget = nil
-                if initialFocusTarget == letter { return }
-            }
-            guard letter != current else { return }
-            settle = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, focus == letter else { return }
-                jump(letter)
-            }
-        }
+        .onChange(of: focus) { focusChanged(from: $0, to: $1) }
         .onDisappear {
             settle?.cancel()
             tvAlphabetBack?.wrappedValue = nil
@@ -704,6 +677,35 @@ private struct AlphabetIndex: View {
     }
 
     #if os(tvOS)
+    private func focusChanged(from previous: String?, to letter: String?) {
+        focused = letter != nil
+        settle?.cancel()
+        guard let letter else {
+            tvAlphabetBack?.wrappedValue = nil
+            initialFocusTarget = nil
+            return
+        }
+        tvAlphabetBack?.wrappedValue = { leaveIndex() }
+        if previous == nil {
+            let target = entryLetter ?? current
+            if let target, letters.contains(target), target != letter {
+                initialFocusTarget = target
+                focus = target
+            }
+            return
+        }
+        if let initialFocusTarget {
+            self.initialFocusTarget = nil
+            if initialFocusTarget == letter { return }
+        }
+        guard letter != current else { return }
+        settle = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, focus == letter else { return }
+            jump(letter)
+        }
+    }
+
     private func leaveIndex() {
         settle?.cancel()
         onLeave()
