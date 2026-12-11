@@ -146,6 +146,25 @@ final class ShellChromeTests: FelzyUITestCase {
         XCTAssertFalse(profile.hasFocus)
     }
 
+    func testTVAlphabetAppliesTheLetterWhenFocusSettles() throws {
+        try launch("libraries")
+        let steps = LibrarySteps(test: self)
+        require("libraries.grid", timeout: 30, "the Browse grid")
+        let z = require("libraries.alpha.Z", timeout: 20, "the index's Z")
+        steps.tvFocus([(.down, 2), (.right, 12)]) { steps.focused(prefix: "libraries.alpha.") }
+        let focusedLetter = app.descendants(matching: .any).matching(
+            NSPredicate(format: "hasFocus == YES AND identifier BEGINSWITH 'libraries.alpha.'")
+        ).firstMatch
+        XCTAssertTrue(focusedLetter.exists)
+        XCTAssertFalse(focusedLetter.isSelected, "Entering the alphabet does not apply the focused letter")
+
+        steps.tvFocus([(.down, 30)]) { z.hasFocus }
+        XCTAssertTrue(waitUntil(5) { z.hasFocus && z.isSelected })
+        XCTAssertTrue(steps.card(prefix: "Zulu").exists(within: 15))
+        XCUIRemote.shared.press(.left)
+        XCTAssertNotNil(steps.focusedCard(within: 5))
+    }
+
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {
         guard let slowServer = ProcessInfo.processInfo.environment["PLEZY_TEST_SLOW_HOME_SERVER"] else {
             throw XCTSkip("Requires a fixture with a slow Continue Watching response")
