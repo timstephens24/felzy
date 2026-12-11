@@ -89,6 +89,7 @@ internal fun ProfileButton(
     televisionMenu: Boolean = false,
     handheldMenu: Boolean = false,
     settingsOverlay: Boolean = false,
+    darkMenu: Boolean = false,
     tvFocus: FocusRequester? = null,
     onTvMenuEntered: (Boolean) -> Unit = {},
     onEditHome: () -> Unit = {},
@@ -222,7 +223,7 @@ internal fun ProfileButton(
                 Rect(left, top, minOf(left + 400.dp.toPx(), window.width - top), window.height - top)
             } else null
             CompositionLocalProvider(LocalSettingsPanelBounds provides bounds) {
-                ItemMenu(open, { open = false }, entries, "nav.profile.menu", T.screens.switchProfile)
+                ItemMenu(open, { open = false }, entries, "nav.profile.menu", T.screens.switchProfile, translucent = darkMenu)
             }
         }
     }

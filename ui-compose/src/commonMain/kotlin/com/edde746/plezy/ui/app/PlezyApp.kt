@@ -458,17 +458,19 @@ private fun ChromeContent(app: AppSession) {
         }
         val watchToolbar by app.watchToolbar.collectAsState()
         val serverTasks by app.serverTasks.state.collectAsState()
+        val desktopRail = platform.desktopNavigationStyle && !tv
+        val liveTvAction = if ((expandableSidebar || desktopRail) && shell.liveTv) {
+            RailExtra(
+                label = T.navigation.liveTv,
+                probe = "nav.liveTv",
+                icon = { tint -> Icon(PlezyIcons.LiveTv, null, Modifier.size(24.dp), tint = tint) },
+                onClick = app.shell::openLiveTv,
+                selected = screen == Route.LiveTv || screen is Route.LiveTvShowSchedule,
+                after = TopLevelDestination.LIBRARIES,
+            )
+        } else null
         val sidebarActions = if (expandableSidebar) buildList {
-            if (shell.liveTv) {
-                add(RailExtra(
-                    label = T.navigation.liveTv,
-                    probe = "nav.liveTv",
-                    icon = { tint -> Icon(PlezyIcons.LiveTv, null, Modifier.size(24.dp), tint = tint) },
-                    onClick = app.shell::openLiveTv,
-                    selected = screen == Route.LiveTv || screen is Route.LiveTvShowSchedule,
-                    after = TopLevelDestination.LIBRARIES,
-                ))
-            }
+            liveTvAction?.let { add(it) }
             add(RailExtra(watchToolbar.label, "nav.watchTogether", { tint ->
                 Icon(if (watchToolbar.inSession) PlezyIcons.Group else PlezyIcons.GroupOutlined, null, Modifier.size(24.dp), tint = tint)
             }, { app.navigator.navigate(Route.WatchTogether) }, watchToolbar.badge?.toString()))
@@ -484,6 +486,8 @@ private fun ChromeContent(app: AppSession) {
             libraryKind = libraryKind,
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
+            railAction = liveTvAction.takeIf { desktopRail },
+            darkRail = desktopRail,
             tvActions = sidebarActions,
             tvLibraries = sidebarLibraries.map { library ->
                 RailExtra(library.title, "nav.library.${library.globalKey}", { tint ->
@@ -517,6 +521,7 @@ private fun ChromeContent(app: AppSession) {
             footer = { expanded ->
                 ProfileButton(
                     app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
+                    darkMenu = desktopRail,
                     tvFocus = profileFocus, onTvMenuEntered = { entered ->
                         if (entered) tvProfileOpener = navigator.backStack.value.last()
                         else if (tvProfileEntered && tvProfileOpener == navigator.backStack.value.last()) tvSidebarRestored = true

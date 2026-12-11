@@ -508,6 +508,7 @@ private class DesktopApp(
     private val platform = object : PlezyPlatform {
         override val formFactor = FormFactor.DESKTOP
         override val appleTv = false
+        override val desktopNavigationStyle = isWindows
 
         override val device = desktopDeviceIdentity()
 
