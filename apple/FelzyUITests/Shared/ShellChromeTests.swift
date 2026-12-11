@@ -168,7 +168,8 @@ final class ShellChromeTests: FelzyUITestCase {
         let top = try XCTUnwrap(cards.map { $0.frame.minY }.min())
         let topRight = try XCTUnwrap(cards.filter { abs($0.frame.minY - top) < 2 }.max { $0.frame.minX < $1.frame.minX })
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(waitUntil(5) { topRight.hasFocus }, "Back returns to the top-right visible poster")
+        XCTAssertTrue(waitUntil(5) { topRight.hasFocus },
+                      "Back should focus \(topRight.identifier), got \(steps.focusedCard(within: 1)?.identifier ?? "no poster")")
     }
 
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {

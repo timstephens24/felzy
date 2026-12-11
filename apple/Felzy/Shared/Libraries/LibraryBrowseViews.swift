@@ -260,13 +260,18 @@ struct LibraryPagedGrid: View {
                     }
                 }
                 .onDisappear { shown.rangeUpdate?.cancel() }
-                .onChange(of: focusRequest) {
+                .task(id: focusRequest) {
+                    guard focusRequest > 0 else { return }
+                    let moves = FocusRestore.userMoves
+                    await Task.yield()
+                    guard !Task.isCancelled, FocusRestore.userMoves == moves else { return }
                     let visible = shown.visible.isEmpty ? shown.indices : shown.visible
                     let columns = list ? 1 : layout.columns
                     guard let first = visible.min() else { return }
                     let topRight = min(first - first % columns + columns - 1, total - 1)
                     let nearest = visible.sorted { abs($0 - topRight) < abs($1 - topRight) }
-                    cellFocus = nearest.lazy.compactMap(card).first?.id
+                    let target = card(topRight) ?? nearest.lazy.compactMap(card).first
+                    await FocusRestore.restore($cellFocus, to: target?.id, hold: 0.25, since: moves, replacing: true)
                 }
                 #else
                 .onChange(of: nearbyIndices(columns: layout.columns, list: list)) { _, indices in
