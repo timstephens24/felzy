@@ -87,7 +87,7 @@ import java.util.concurrent.atomic.AtomicLong
  * host without an OSD plane can drive [attachSurface]/[detachSurface] directly.
  *
  * Each file's `hwdec`, demuxer cache and stream options come with its [LoadRequest] ([PlaybackOptions], [MpvLoad]).
- * With the Read-ahead cache setting on Automatic, the demuxer cache is the device's heap class's ([DemuxerBudget]),
+ * With the Read-ahead cache setting on Automatic, the demuxer cache starts at 150 MiB ahead and 50 MiB back ([DemuxerBudget]),
  * narrowed under memory pressure ([trimMemory]) and walked back once the memory is there again. A `content://` file (a
  * download in a folder the user picked) opens as a file descriptor (`fdclose://`). The session starts with the
  * settings' logging, volume and subtitle style ([MpvStartup], [SubtitleStyle]).
@@ -281,10 +281,10 @@ class MpvPlayerEngine(
     private val heapClassMB = appContext.getSystemService(ActivityManager::class.java)?.largeMemoryClass ?: 0
 
     /**
-     * The demuxer cache the session comes back to ([DemuxerBudget.forHeapClassMB], with the Read-ahead cache setting
+     * The demuxer cache the session comes back to ([DemuxerBudget.AUTOMATIC], with the Read-ahead cache setting
      * on Automatic; null keeps each file's own) and the one it holds now, narrowed under memory pressure; executor.
      */
-    private val steadyBudget = if (settings.cacheSizeMegabytes == null) DemuxerBudget.forHeapClassMB(heapClassMB) else null
+    private val steadyBudget = if (settings.cacheSizeMegabytes == null) DemuxerBudget.AUTOMATIC else null
     private var appliedBudget = steadyBudget
     private var lastNarrowAtMs = 0L
 
