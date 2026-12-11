@@ -11,15 +11,35 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import com.edde746.plezy.ui.cast.CastButton
+import com.edde746.plezy.ui.home.HomeSectionsEditor
+import com.edde746.plezy.ui.navigation.HandheldNavigation
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import com.edde746.plezy.ui.components.LocalPaneRoot
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.LocalChromeBackdrop
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidSettingsRows
+import com.edde746.plezy.ui.theme.chromeBackdropSource
+import com.edde746.plezy.ui.theme.chromeSurface
+import com.edde746.plezy.ui.theme.rememberChromeBackdrop
+import com.edde746.plezy.ui.settings.LocalHandheldSettingsRoot
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import com.edde746.plezy.ui.icons.PlezyIcons
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.navigation.RailExtra
 import com.edde746.plezy.ui.home.ServerTasksPanel
 import com.edde746.plezy.presentation.home.libraryShortcuts
@@ -39,11 +59,17 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -53,7 +79,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
+import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+import androidx.navigation3.scene.SceneStrategyScope
+import com.edde746.plezy.presentation.settings.SettingsPageId
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import androidx.navigation3.ui.NavDisplay
 import com.edde746.plezy.app.AppGraph
 import com.edde746.plezy.app.AppSession
@@ -70,6 +101,7 @@ import com.edde746.plezy.model.ServerId
 import com.edde746.plezy.presentation.navigation.BackStackLayout
 import com.edde746.plezy.presentation.navigation.PlezyNavigator
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.presentation.navigation.ShellBack
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.presentation.theme.Appearance
 import com.edde746.plezy.presentation.theme.Palette
@@ -99,6 +131,7 @@ import com.edde746.plezy.ui.components.OverlayHostBox
 import com.edde746.plezy.ui.components.appArea
 import com.edde746.plezy.ui.components.beyond
 import com.edde746.plezy.ui.components.SystemBackHandler
+import com.edde746.plezy.ui.components.FocusHolder
 import com.edde746.plezy.ui.components.backOnKeyUp
 import com.edde746.plezy.ui.components.TimedToast
 import com.edde746.plezy.ui.focus.FocusVisibility
@@ -346,6 +379,35 @@ private fun ChromeContent(app: AppSession) {
     // focus moves.
     val focusScreen by rememberUpdatedState(screen.takeIf { layout.sheet == null && layout.overPlayer == null })
     val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val handheld = appearance.android && LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    var editingHome by remember { mutableStateOf(false) }
+    val tvSettingsOpen = tv && SettingsHubRoute in layout.screens
+    var tvProfileEntered by remember { mutableStateOf(false) }
+    var tvProfileOpener by remember { mutableStateOf<Route?>(null) }
+    var tvSidebarRestored by remember { mutableStateOf(false) }
+    val profileFocus = remember { FocusRequester() }
+    val homeSidebarFocus = remember { FocusRequester() }
+    val handheldSettingsStart = if (handheld) layout.screens.indexOfFirst { it == SettingsHubRoute || it == ManageLibrariesRoute } else -1
+    val handheldSettingsOpen = handheldSettingsStart > 0
+    val baseScreens = if (handheldSettingsOpen) layout.screens.take(handheldSettingsStart) else layout.screens
+    val backdrop = rememberChromeBackdrop(appearance.android && screen != Route.Player)
+    val backdropRoute = if (tvSettingsOpen) layout.screens.takeWhile { it != SettingsHubRoute }.lastOrNull() else baseScreens.last()
+    val settingsFocus = remember { FocusHolder() }
+    val tvSettingsScene = remember(navigator) { TvSettingsSceneStrategy(navigator) }
+    if (tv) {
+        DisposableEffect(navigator) {
+            val stop = navigator.onBeforeRouteChange { from, to ->
+                if (SettingsHubRoute in from && SettingsHubRoute in to) {
+                    settingsFocus.take()
+                } else if (SettingsHubRoute in from) {
+                    tvSidebarRestored = homeSidebarFocus.requestFocus()
+                } else {
+                    tvSidebarRestored = false
+                }
+            }
+            onDispose(stop)
+        }
+    }
     val compact = LocalWindowLayout.current.navigation == NavigationKind.BAR
     val expandableSidebar = LocalWindowLayout.current.navigation == NavigationKind.TV_SIDE
     val banner by app.authErrorBanner.collectAsState()
@@ -387,7 +449,9 @@ private fun ChromeContent(app: AppSession) {
         stacks.libraries,
         selectedLibrary,
     )?.kind
+    CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides appearance.android) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
+        if (tv) Box(settingsFocus.modifier)
         // The navigation container hands Back on only at a stack's root.
         SystemBackHandler(enabled = backStack.size == 1) {
             appBack()
@@ -414,8 +478,9 @@ private fun ChromeContent(app: AppSession) {
             selected = highlighted,
             onSelect = app.shell::select,
             // Phones keep the bar to top-level screens; wider windows keep the rail beside every screen.
-            showNavigation = screen != Route.Player && screen != Route.NowPlaying && TopLevelDestination.of(backStack.first()) != null &&
-                (!compact || TopLevelDestination.of(screen) != null),
+            showNavigation = !handheldSettingsOpen && screen != Route.Player && screen != Route.NowPlaying && TopLevelDestination.of(backStack.first()) != null &&
+                (if (handheld) TopLevelDestination.of(screen) != null || screen == Route.LiveTv
+                else !compact || TopLevelDestination.of(screen) != null),
             libraryKind = libraryKind,
             barLabels = appearance.showNavBarLabels,
             railExtra = castRail?.takeIf { tv } ?: musicRailItem,
@@ -426,6 +491,21 @@ private fun ChromeContent(app: AppSession) {
                 }, { app.pickLibrary(library.globalKey) }, library.serverName)
             },
             tvSelectedLibrary = selectedLibrary?.let { "nav.library.${it.globalKey}" },
+            tvBrand = { expanded -> platform.SidebarBrand(expanded) },
+            tvHomeFocus = homeSidebarFocus,
+            tvReturnFromSettings = tvSettingsOpen,
+            tvKeepExpanded = tvProfileEntered || tvSettingsOpen || tvSidebarRestored || tv && editingHome,
+            onTvSidebarFocusChanged = { focused -> if (!focused) tvSidebarRestored = false },
+            onTvSidebarBack = if (tv && appearance.android && !tvSettingsOpen && !tvProfileEntered && !editingHome) platform::exit else null,
+            tvLibraryOptions = if (tv && hiddenLibraries.isInitialized) {
+                libraryShortcuts(serverLibraries, emptySet()).map { library ->
+                    val shown = library.globalKey !in hiddenLibraries.hiddenLibraryKeys
+                    ItemMenuEntry(
+                        library.title, probe = library.globalKey, selected = shown, contentLabel = true,
+                        detail = library.serverName, keepsOpen = true,
+                    ) { app.setLibraryHidden(library.globalKey, hide = shown) }
+                }
+            } else emptyList(),
             // While casting, the cast bar over the music mini-player on every screen but the players (TV: the rail's item).
             bottomAccessory = {
                 Column {
@@ -434,7 +514,25 @@ private fun ChromeContent(app: AppSession) {
                 }
             },
             atRoot = backStack.size == 1,
-            footer = { expanded -> ProfileButton(app, shell.offline, expanded) },
+            footer = { expanded ->
+                ProfileButton(
+                    app, shell.offline, expanded, televisionMenu = tv, settingsOverlay = tvSettingsOpen || editingHome,
+                    tvFocus = profileFocus, onTvMenuEntered = { entered ->
+                        if (entered) tvProfileOpener = navigator.backStack.value.last()
+                        else if (tvProfileEntered && tvProfileOpener == navigator.backStack.value.last()) tvSidebarRestored = true
+                        tvProfileEntered = entered
+                    }, onEditHome = { editingHome = true },
+                )
+            },
+            handheldBar = if (handheld) {
+                {
+                    HandheldNavigation(
+                        shell.destinations, highlighted, shell.offline, sidebarLibraries, serverLibraries.isNotEmpty(), screen == Route.LiveTv,
+                        app.shell::select, app::pickLibrary, (app.shell::openLiveTv).takeIf { shell.liveTv },
+                        onManage = { navigator.navigate(ManageLibrariesRoute) },
+                    )
+                }
+            } else null,
         ) {
             if (screen != Route.Player && screen != Route.NowPlaying && serverTasks.open) {
                 ServerTasksPanel(serverTasks, app.serverTasks::cancel, app.serverTasks::close)
@@ -443,6 +541,19 @@ private fun ChromeContent(app: AppSession) {
             val offlineLine = lined && shell.offline
             val authLine = banner?.takeIf { lined && !shell.offline }
             Column(Modifier.fillMaxSize()) {
+                if (handheld && (screen == Route.Home || handheldSettingsOpen)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        platform.SidebarBrand(false)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CastButton()
+                            ProfileButton(app, shell.offline, expanded = false, handheldMenu = true, onEditHome = { editingHome = true })
+                        }
+                    }
+                }
                 if (offlineLine) OfflineLine(reconnect.reconnecting, app.reconnect::reconnect, Modifier.padding(top = statusBarOverlap))
                 authLine?.let { AuthLine(it, app::signInAgain, Modifier.padding(top = statusBarOverlap)) }
                 // Under a line the screen starts below the status bar.
@@ -454,10 +565,12 @@ private fun ChromeContent(app: AppSession) {
                 // screen opened from Settings' list beside it in place of the one there ([swapsSettingsPane]).
                 val besideList = listBeside(maxWidth, tv)
                 val atOnce: AnimatedContentTransitionScope<Scene<Route>>.() -> Boolean = {
-                    still || besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
+                    still || tv && (SettingsHubRoute in initialState.routes() || SettingsHubRoute in targetState.routes()) ||
+                        besideList && swapsSettingsPane(initialState.routes(), targetState.routes())
                 }
                 NavDisplay(
-                    backStack = layout.screens,
+                    backStack = baseScreens,
+                    sceneStrategies = if (tv) listOf(tvSettingsScene) else emptyList(),
                     modifier = Modifier.fillMaxSize(),
                     onBack = { navigator.back() },
                     entryDecorators = listOf(rememberScreenStates(navigator)),
@@ -485,8 +598,9 @@ private fun ChromeContent(app: AppSession) {
                         } else {
                             NavEntry(route, contentKey = screenKey(route), metadata = mapOf(ScreenRoute to route)) {
                                 // Focus that drops on the screen goes back into it (the player has a home of its own).
-                                val screenFocus = remember { ScreenFocus { focusScreen == route } }
-                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(screenFocus.modifier).then(focusGate)) {
+                                val screenFocus = remember { ScreenFocus { focusScreen == route && !tvSidebarRestored } }
+                                val background = if (LocalTvSettingsOverlay.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background)
+                                Box(Modifier.fillMaxSize().chromeBackdropSource(backdrop.takeIf { route == backdropRoute }).then(background).then(screenFocus.modifier).then(focusGate)) {
                                     CompositionLocalProvider(
                                         LocalScreenFocus provides screenFocus,
                                         LocalOpenRoute provides openRoute,
@@ -504,6 +618,15 @@ private fun ChromeContent(app: AppSession) {
                 }
             }
         }
+        if (handheldSettingsOpen) {
+            HandheldSettingsSheet(screen, layout.screens[handheldSettingsStart], { navigator.replaceStack(baseScreens) }) {
+                CompositionLocalProvider(LocalOpenRoute provides openRoute, LocalAppVisible provides visible) {
+                    RouteContent(app, screen)
+                    layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
+                }
+            }
+        }
+        HomeSectionsEditor(app, editingHome, { editingHome = false }, profileFocus.takeIf { tv })
         // The required profile picker a return to the app asked for, over the player: the player stays up, paused, under
         // it, its video surface kept. The player's video reaches under the display cutout and system bars the app keeps
         // clear of (Android), so the picker's background does too; its content stays inside.
@@ -517,7 +640,7 @@ private fun ChromeContent(app: AppSession) {
             }
         }
         // A sheet's parting message ("Request submitted") is the app's notice, shown over the screen it closed back to.
-        layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
+        if (!handheldSettingsOpen) layout.sheet?.let { SheetContent(app, it, onNotice = app::notify) }
         ExitPrompt(shell.exitPrompt, Modifier.align(Alignment.BottomCenter))
         reconnect.message?.let { TimedToast(it, "offline.message", app.reconnect::messageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp)) }
         app.downloads?.let { DownloadOverlays(it.dialogs, it.deletion, it.warning, menuAnchor) }
@@ -550,10 +673,18 @@ private fun ChromeContent(app: AppSession) {
             )
         }
     }
+    }
     // The room's notices, over every screen but the player, which shows them itself.
     WatchNotices(app, playerOnTop = screen == Route.Player)
     // Over every screen, the sign-in and the picker too.
     PinPrompt(app.onboarding.pin)
+}
+
+@Composable
+private fun rememberAppBack(app: AppSession): () -> Unit {
+    val platform = LocalPlezyPlatform.current
+    val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+    return { if (app.shell.back(exitImmediately = tv) == ShellBack.EXIT) platform.exit() }
 }
 
 /** "Press back again to exit", floating at the window's foot while [shown]. Harness name `app.exitPrompt`. */
@@ -568,6 +699,80 @@ private fun ExitPrompt(shown: Boolean, modifier: Modifier) {
             shadowElevation = 6.dp,
         ) {
             Text(T.common.pressBackAgainToExit, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private val SettingsHubRoute = Route.SettingsPage(SettingsPageId.HUB)
+private val ManageLibrariesRoute = Route.SettingsPage(SettingsPageId.MANAGE_LIBRARIES)
+
+private class TvSettingsSceneStrategy(private val navigator: PlezyNavigator) : SceneStrategy<Route> {
+    override fun SceneStrategyScope<Route>.calculateScene(entries: List<NavEntry<Route>>): Scene<Route>? {
+        val hub = entries.indexOfLast { it.metadata[ScreenRoute] == SettingsHubRoute }
+        if (hub < 1) return null
+        return TvSettingsScene(entries.last(), entries.take(hub), entries.dropLast(1), onBack) {
+            val stack = navigator.backStack.value
+            val settings = stack.indexOf(SettingsHubRoute)
+            if (settings > 0) navigator.replaceStack(stack.take(settings))
+        }
+    }
+}
+
+/** Keep the screen that opened TV Settings under its translucent panel. */
+private data class TvSettingsScene(
+    val panel: NavEntry<Route>,
+    override val overlaidEntries: List<NavEntry<Route>>,
+    override val previousEntries: List<NavEntry<Route>>,
+    val onBack: () -> Unit,
+    val dismiss: () -> Unit,
+) : OverlayScene<Route> {
+    override val key = panel.contentKey
+    override val entries = listOf(panel)
+    override val content: @Composable () -> Unit = {
+        SystemBackHandler(onBack = onBack)
+        val scope = rememberCoroutineScope()
+        val towardSidebar = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
+        // Only a directional exit from the settings panel is a dismissal. Focus can pass through the
+        // avatar while the profile menu hands off to Settings.
+        Box(Modifier.focusProperties {
+            onExit = {
+                if (requestedFocusDirection == towardSidebar) {
+                    cancelFocusChange()
+                    scope.launch { dismiss() }
+                }
+            }
+        }.focusGroup()) {
+            CompositionLocalProvider(LocalTvSettingsOverlay provides true) { panel.Content() }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HandheldSettingsSheet(route: Route, root: Route, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.chromeSurface(AndroidChrome.panel),
+        containerColor = Color.Transparent,
+        contentColor = AndroidChrome.primary,
+        shape = AndroidChrome.panel,
+        dragHandle = {
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 32.dp, height = 4.dp).background(AndroidChrome.secondary.copy(alpha = 0.60f), CircleShape))
+            }
+        },
+    ) {
+        ColorsTheme(AndroidChrome.colors) {
+            OverlayHostBox(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalPaneRoot provides (route == root),
+                    LocalAndroidSettingsRows provides true,
+                    LocalHandheldSettingsRoot provides (route == root),
+                ) {
+                    key(route) { content() }
+                }
+            }
         }
     }
 }

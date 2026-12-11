@@ -23,6 +23,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidSettingsRows
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -173,8 +176,13 @@ fun GroupRow(
             }
         }
     }
-    val color = if (selected) PlezyColors.SurfaceHighest else if (compact) Color.Transparent else PlezyColors.SurfaceHigh
-    val rowShape = if (compact) RoundedCornerShape(20.dp) else shape
+    val color = when {
+        selected -> PlezyColors.SurfaceHighest
+        LocalAndroidSettingsRows.current -> AndroidChrome.row
+        compact -> Color.Transparent
+        else -> PlezyColors.SurfaceHigh
+    }
+    val rowShape = if (compact && LocalAndroidChrome.current) AndroidChrome.capsule else if (compact) RoundedCornerShape(20.dp) else shape
     if (onClick != null) {
         PlezySurface(
             onClick = onClick,

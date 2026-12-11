@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,15 +25,15 @@ import androidx.navigationevent.DirectNavigationEventInput
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.PlezyButton
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TvLibrarySidebarTest {
     @Test
-    fun librariesExpandWithoutSelectingAndHomeSlidesAside() = runComposeUiTest {
+    fun librariesAppearWhenSidebarExpandsWithoutMovingHome() = runComposeUiTest {
         var picked: String? = null
         var selected by mutableStateOf(TopLevelDestination.HOME)
         var moviesVisible by mutableStateOf(true)
@@ -52,32 +54,81 @@ class TvLibrarySidebarTest {
         onNodeWithText("Resume film").requestFocus()
         waitForIdle()
         val before = onNodeWithText("Resume film").getBoundsInRoot().left
-        onNodeWithContentDescription(T.navigation.libraries).requestFocus()
-        waitForIdle()
-        onNodeWithContentDescription(T.navigation.libraries).performClick()
+        onNodeWithContentDescription(T.navigation.libraries).assertDoesNotExist()
+        onNodeWithText("Resume film").performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(T.navigation.libraries).assertIsDisplayed().assertHasNoClickAction()
         onNodeWithText("Movies").assertIsDisplayed()
         onNodeWithText("Shows").assertIsDisplayed()
         assertEquals(TopLevelDestination.HOME, selected)
         assertEquals(null, picked)
-        assertTrue(onNodeWithText("Resume film").getBoundsInRoot().left > before)
+        assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)
         onNodeWithText("Shows").performClick()
         assertEquals("shows", picked)
         onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithContentDescription(T.navigation.libraries).performClick()
+        onNodeWithText("Resume film").performKeyInput { pressKey(Key.DirectionLeft) }
         moviesVisible = false
         onNodeWithText("Movies").assertDoesNotExist()
         onNodeWithText("Shows").requestFocus()
-        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
-        onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithText(T.navigation.libraries).assertIsFocused()
-        onNodeWithText(T.navigation.libraries).performClick()
-        onNodeWithText("Shows").requestFocus()
         runOnIdle { back.backCompleted() }
         onNodeWithText("Shows").assertDoesNotExist()
-        onNodeWithText(T.navigation.libraries).assertIsFocused()
-        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         onNodeWithText("Resume film").assertIsFocused()
         waitForIdle()
         assertEquals(before, onNodeWithText("Resume film").getBoundsInRoot().left)
+    }
+
+    @Test
+    fun leftFromHomeContentReturnsToHomeAfterFocusingAnotherSidebarRow() = runComposeUiTest {
+        setContent {
+            TvFrame(DirectNavigationEventInput()) {
+                NavigationScaffold(
+                    TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
+                    footer = { PlezyButton("Profile", {}) },
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        PlezyButton("Resume film", {})
+                    }
+                }
+            }
+        }
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(TopLevelDestination.HOME.label).assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        onNodeWithText(TopLevelDestination.SEARCH.label).assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        onNodeWithText("Resume film").assertIsFocused()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        onNodeWithText(TopLevelDestination.HOME.label).assertIsFocused()
+    }
+
+    @Test
+    fun dpadScrollsLongLibraryListWithoutMovingTheSidebarHeaderOrFooter() = runComposeUiTest {
+        val libraryCount = 30
+        val back = DirectNavigationEventInput()
+        setContent {
+            TvFrame(back) {
+                NavigationScaffold(
+                    TopLevelDestination.entries, TopLevelDestination.HOME, {}, true,
+                    tvLibraries = (1..libraryCount).map { index ->
+                        RailExtra("Library $index", "test.library.$index", {}, {})
+                    },
+                    tvLibraryOptions = listOf(ItemMenuEntry("Library 1")),
+                ) {
+                    Box(Modifier.fillMaxSize()) { PlezyButton("Resume film", {}) }
+                }
+            }
+        }
+        onNodeWithText("Resume film").requestFocus()
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        val header = onNodeWithText(T.navigation.libraries).getBoundsInRoot()
+        val footer = onNodeWithText(T.libraries.editLibraries).getBoundsInRoot()
+        repeat(libraryCount) { onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
+        onNodeWithText("Library $libraryCount").assertIsFocused().assertIsDisplayed()
+        assertEquals(header, onNodeWithText(T.navigation.libraries).getBoundsInRoot())
+        assertEquals(footer, onNodeWithText(T.libraries.editLibraries).getBoundsInRoot())
+        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText(T.libraries.editLibraries).assertIsFocused().performClick()
+        runOnIdle { back.backCompleted() }
+        onNodeWithText(T.libraries.editLibraries).assertIsFocused()
     }
 }

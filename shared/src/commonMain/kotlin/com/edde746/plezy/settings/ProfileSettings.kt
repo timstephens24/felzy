@@ -6,6 +6,7 @@ import com.edde746.plezy.data.db.Profile_setting
 import com.edde746.plezy.data.settings.decodeStored
 import com.edde746.plezy.data.settings.settingsJson
 import com.edde746.plezy.profiles.profileUserScope
+import com.edde746.plezy.presentation.home.HomeSections
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.KSerializer
@@ -43,6 +44,8 @@ class ProfileSetting<T>(
  * Seerr sessions are credentials and live in the secret store, never here.
  */
 object ProfileSettings {
+    val homeSections = ProfileSetting("home_sections", HomeSections(), HomeSections.serializer())
+
     /** The library last opened (`{serverId}:{libraryId}`). */
     val selectedLibraryKey = ProfileSetting<String?>(LibraryPrefs.SELECTED_LIBRARY_KEY, null, String.serializer().nullable)
 

@@ -114,6 +114,11 @@ import com.edde746.plezy.presentation.browse.hubKey
 import com.edde746.plezy.presentation.browse.toCardUi
 import com.edde746.plezy.presentation.home.DiscoverStore
 import com.edde746.plezy.presentation.home.HomeStore
+import com.edde746.plezy.presentation.home.HomeSections
+import com.edde746.plezy.profiles.profileUserScope
+import com.edde746.plezy.settings.ProfileSettings
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.edde746.plezy.presentation.home.HubDetailStore
 import com.edde746.plezy.presentation.home.libraryShortcuts
 import com.edde746.plezy.presentation.home.shortcutsSettled
@@ -684,6 +689,15 @@ class AppSession(
         )
     }, LibrariesScreenStore::close)
 
+    fun setLibraryHidden(globalKey: String, hide: Boolean) {
+        val store = libraries()
+        if (store != null) {
+            store.setHidden(globalKey, hide)
+        } else {
+            scope.launch { servers.hiddenLibraries.setLibraryHidden(globalKey, hide) }
+        }
+    }
+
     /**
      * The user picked the library [globalKey] (a sidebar's library row, Home's library shortcut): it is selected and
      * Libraries shows, its stack as it was left only while that stands for this library ([ShellStore.selectLibrary]).
@@ -1214,6 +1228,20 @@ class AppSession(
         }
     }
 
+    private val homeSectionsLock = Mutex()
+
+    fun editHomeSections(edit: (HomeSections) -> HomeSections) {
+        val profile = profiles.active.value?.id ?: return
+        val key = profileUserScope(profile)
+        scope.launch {
+            homeSectionsLock.withLock {
+                val prefs = graph.data.profileSettings
+                val setting = ProfileSettings.homeSections
+                prefs.set(key, setting, edit(prefs.value(key, setting)))
+            }
+        }
+    }
+
     /** Home's store, kept while its route is on a stack; null for another route. */
     fun home(route: Route): HomeStore? {
         if (route != Route.Home) return null
@@ -1234,6 +1262,10 @@ class AppSession(
                 selectLibrary = ::pickLibrary,
                 scope = scope,
                 preferHighestQuality = graph.network.map { !it.limitedVideo },
+                sections = profiles.active.flatMapLatest { profile ->
+                    if (profile == null) flowOf(HomeSections()) else
+                        graph.data.profileSettings.observe(profileUserScope(profile.id), ProfileSettings.homeSections)
+                },
                 communityRatings = { item, client ->
                     profiles.active.value?.id?.let { profileId ->
                         graph.trackers.ratings.forLibraryItem(profileId, item, client)

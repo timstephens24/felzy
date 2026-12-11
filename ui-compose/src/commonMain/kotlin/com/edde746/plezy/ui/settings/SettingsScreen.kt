@@ -5,6 +5,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.edde746.plezy.ui.components.CompactTvPanelStyle
 import com.edde746.plezy.ui.components.LocalCompactGroupRows
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidSettingsRows
+import com.edde746.plezy.ui.theme.chromeSurface
 import com.edde746.plezy.ui.home.Backdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +55,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
+import com.edde746.plezy.ui.components.TvOverlayOpacity
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
+import com.edde746.plezy.ui.components.TvSidebarPanelStart
+import com.edde746.plezy.ui.components.TvSettingsPanelWidth
+import com.edde746.plezy.ui.components.TvPanelBorderOpacity
+import com.edde746.plezy.ui.components.TvSidebarPanelInset
+import com.edde746.plezy.ui.navigation.navigationInset
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -102,6 +113,7 @@ import com.edde746.plezy.ui.focus.rememberFocusMemory
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
+import com.edde746.plezy.ui.theme.LocalAppearance
 import com.edde746.plezy.ui.theme.PlezyColors
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -160,7 +172,7 @@ internal fun SettingsContainer(app: AppSession, modifier: Modifier = Modifier, c
         val home = remember { app.home(Route.Home) }
         val homeState = home?.state?.collectAsState()?.value
         val card by rememberUpdatedState(homeState?.rows?.firstOrNull()?.items?.firstOrNull())
-        Backdrop { card }
+        Backdrop(behindPanel = true) { card }
     }, content = content)
 }
 
@@ -176,17 +188,25 @@ internal fun SettingsContainer(
         return
     }
     var panelBounds by remember { mutableStateOf<Rect?>(null) }
+    val overlay = LocalTvSettingsOverlay.current
+    val panelStart = if (overlay) (TvSidebarPanelStart - navigationInset).coerceAtLeast(0.dp) else 28.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
-        background()
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-        val panelWidth = (maxWidth - 44.dp).coerceAtMost(400.dp)
-        val shape = RoundedCornerShape(12.dp)
+        if (!overlay) background()
+        val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
+            .coerceIn(0.dp, if (overlay) TvSettingsPanelWidth else 400.dp)
+        val androidChrome = LocalAndroidChrome.current
+        val shape = if (androidChrome) AndroidChrome.panel else RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
-            Box(Modifier.padding(start = 28.dp, top = 16.dp, end = 16.dp, bottom = 16.dp).width(panelWidth).fillMaxHeight().clip(shape)
-                .background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
+                .then(if (androidChrome) Modifier.chromeSurface(shape) else Modifier.background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)))
+                .border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
-                CompositionLocalProvider(LocalSettingsPanelBounds provides panelBounds) { content() }
+                CompositionLocalProvider(
+                    LocalSettingsPanelBounds provides panelBounds,
+                    LocalAndroidSettingsRows provides androidChrome,
+                    content = content,
+                )
             }
         }
     }
@@ -223,7 +243,8 @@ internal fun SettingsSplit(app: AppSession, route: Route, content: @Composable (
         } else {
             content()
         }
-        if (beside || route == Route.Settings) {
+        val overlayHub = LocalTvSettingsOverlay.current && (route as? Route.SettingsPage)?.page == SettingsPageId.HUB
+        if (beside || route == Route.Settings || overlayHub) {
             app.downloadLocation?.let { DownloadLocationOverlay(it, Modifier.align(Alignment.BottomCenter).padding(24.dp)) }
         }
     }
@@ -386,6 +407,8 @@ internal fun SettingsPageFrame(
  * bar. Then [content] and the page's [toasts] at its foot; [modifier] on the whole page. Harness names:
  * `settings.title`, `settings.toast`.
  */
+internal val LocalHandheldSettingsRoot = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 internal fun SettingsPageFrame(
     title: String,
@@ -399,7 +422,18 @@ internal fun SettingsPageFrame(
 ) {
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV) {
+            if (hub && LocalHandheldSettingsRoot.current) {
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
+                    Text(
+                        title,
+                        Modifier.align(Alignment.Center).layoutProbe("settings.title", reportsFocus = false),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Row(Modifier.align(Alignment.CenterEnd).padding(end = LocalPlezyDimens.current.screenPadding)) {
+                        actions?.invoke(this)
+                    }
+                }
+            } else if (hub && LocalWindowLayout.current.formFactor != FormFactor.TV) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = statusBarOverlap + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
@@ -427,8 +461,8 @@ internal fun SettingsPageFrame(
  */
 @Composable
 private fun RowsPage(app: AppSession, route: Route, id: SettingsPageId, arg: String?, beside: Boolean = false, restore: Boolean = true) {
-    val prepared = preparedPages(app)
-    val store = retainedStore(app, route, "settings.page", { prepared.take(route) ?: app.settings.page(id, arg) }, SettingsPageStore::release) ?: return
+    val prepared = if (LocalTvSettingsOverlay.current) null else preparedPages(app)
+    val store = retainedStore(app, route, "settings.page", { prepared?.take(route) ?: app.settings.page(id, arg) }, SettingsPageStore::release) ?: return
     RowsPageContent(app, route, id, store, beside, restore = restore)
 }
 
@@ -460,7 +494,10 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
     val prepared = preparedPages(app)
     SettingsEvents(app, store.events, toasts, dialogs, store, place, prepare = if (beside) { page -> prepared.prepare(app, page) } else null)
     ResumeOnReturn(app, route, store::resumed)
-    val shown = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
+    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android)
+    val groups = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
+    val support = if (moveSupport) groups.flatMap { it.second }.filterIsInstance<SettingSlotRow>().firstOrNull { it.slot == SettingSlot.SUPPORTER } else null
+    val shown = if (support == null) groups else groups.map { (group, rows) -> group to (rows - support) }.filter { it.second.isNotEmpty() }
     val list = if (selection != null) remember { LazyListState(selection.firstItem, selection.firstItemOffset) } else rememberLazyListState()
     if (selection != null) {
         LaunchedEffect(list) {
@@ -478,7 +515,7 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                 empty.retryLabel?.let { PlezyButton(it, { store.activate(SettingsEmptyState.RETRY_ID) }, Modifier.layoutProbe("settings.retry"), style = ButtonStyle.PRIMARY) }
             }
             else -> SettingsList(state = list) {
-                if (id == SettingsPageId.HUB) {
+                if (id == SettingsPageId.HUB && !moveSupport) {
                     item(key = "profile") {
                         val card: (show: () -> Unit) -> Unit = { show ->
                             place {
@@ -497,7 +534,7 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         rows.map { row ->
                             SettingsItem(row.id) { shape ->
                                 SettingRowItem(
-                                    if (id == SettingsPageId.HUB && LocalCompactGroupRows.current && row is SettingLinkRow) row.copy(caption = null, icon = null) else row,
+                                    if (id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current) && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) row.copy(caption = null, icon = null) else row,
                                     store, shape, memory, onOpen = { dialogs.row = it },
                                     selected = selection != null && row.id == (if (stack.size > 1) selection.id else HubGeneral),
                                     onActivated = { selection?.id = row.id },
@@ -507,6 +544,11 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         group.footer,
                     )
                 }
+                if (support != null) settingsGroup("support", null, listOf(SettingsItem(support.id) { shape ->
+                    SettingRowItem(support, store, shape, memory, onOpen = { dialogs.row = it }) { slot, slotShape, slotModifier ->
+                        SettingSlotContent(slot.slot, app, slotShape, toasts, slotModifier)
+                    }
+                }))
             }
         }
     }

@@ -41,6 +41,7 @@ class PlezyNavigator(start: NavigationStacks) {
     /** Starts on [start] alone ([NavigationStacks.of]). */
     constructor(start: Route) : this(NavigationStacks.of(start))
 
+    private val beforeRouteChange = mutableListOf<(List<Route>, List<Route>) -> Unit>()
     private val state = MutableStateFlow(start)
     private val shownStack = MutableStateFlow(start.current)
 
@@ -198,6 +199,12 @@ class PlezyNavigator(start: NavigationStacks) {
     /** What [retain] keeps for [route] under [key], if anything (diagnostics and test reports). */
     fun retained(route: Route, key: String): Any? = retained[route]?.get(key)?.value
 
+    /** Observes changes to the shown route before controls on the previous screen leave the layout. */
+    fun onBeforeRouteChange(listener: (from: List<Route>, to: List<Route>) -> Unit): () -> Unit {
+        beforeRouteChange += listener
+        return { beforeRouteChange -= listener }
+    }
+
     /** Calls [listener] with every route that leaves the last stack it was on. */
     fun addRemovalListener(listener: (Route) -> Unit) {
         removalListeners += listener
@@ -261,6 +268,9 @@ class PlezyNavigator(start: NavigationStacks) {
         val live = change.routes
         val next = change.copy(libraries = (before.libraries + change.libraries).filterKeys { it in live })
         if (next == before) return
+        if (before.current.last() != next.current.last()) {
+            beforeRouteChange.toList().forEach { it(before.current, next.current) }
+        }
         state.value = next
         shownStack.value = next.current
         val gone = before.routes - live

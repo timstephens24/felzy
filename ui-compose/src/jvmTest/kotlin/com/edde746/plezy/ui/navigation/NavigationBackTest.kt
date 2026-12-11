@@ -12,7 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
+import com.edde746.plezy.ui.TvFrame
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import com.edde746.plezy.ui.components.PlezyButton
@@ -41,6 +45,30 @@ class NavigationBackTest {
     private val back = DirectNavigationEventInput().also { dispatcher.addInput(it) }
     private var show by mutableStateOf(true)
     private var pops = 0
+
+    @Test
+    fun backFromTvContentEntersTheSidebarAndBackFromTheSidebarExits() = runComposeUiTest {
+        val input = DirectNavigationEventInput()
+        var exits = 0
+        setContent {
+            TvFrame(input) {
+                NavigationScaffold(
+                    TopLevelDestination.entries, TopLevelDestination.HOME, {}, showNavigation = true,
+                    onTvSidebarBack = { exits++ },
+                ) {
+                    PlezyButton("Continue watching", {})
+                }
+            }
+        }
+        onNodeWithText("Continue watching").requestFocus()
+        runOnIdle { input.backCompleted() }
+        onNodeWithText(TopLevelDestination.HOME.label).assertIsFocused()
+        runOnIdle {
+            assertEquals(0, exits)
+            input.backCompleted()
+        }
+        runOnIdle { assertEquals(1, exits) }
+    }
 
     @Test
     fun backFromTheTvSettingsRootClosesSettingsBeforeEnteringNavigation() = runComposeUiTest {

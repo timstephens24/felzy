@@ -89,6 +89,8 @@ import com.edde746.plezy.presentation.browse.HubUi
 import com.edde746.plezy.presentation.browse.LoadState
 import com.edde746.plezy.presentation.browse.MediaCardUi
 import com.edde746.plezy.presentation.home.HomeUiState
+import com.edde746.plezy.presentation.home.HomeStore
+import com.edde746.plezy.ui.navigation.LocalHandheldBarInset
 import com.edde746.plezy.presentation.home.LibraryShortcutUi
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
@@ -213,15 +215,14 @@ internal fun HomeContent(
     // The shelf below the screen (half a screen ahead) is composed and measured while the list rests, not in the frames
     // of the scroll that brings it in; the one scrolled off above stays composed for the way back.
     val list = rememberLazyListState(remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.5f) })
-    val showShortcuts = !appearance.tv && layout.navigation != NavigationKind.TV_SIDE
-    val showsBackdrop = layout.formFactor == FormFactor.TV || layout.widthClass == WidthClass.EXPANDED
+    val showShortcuts = !appearance.tv && !appearance.android && layout.navigation != NavigationKind.TV_SIDE
+    val showsBackdrop = layout.formFactor == FormFactor.TV || !appearance.android && layout.widthClass == WidthClass.EXPANDED
     // The focused card's id, not a copy of it: the backdrop shows its latest copy ([backdropCard]).
     var focusedCard by remember { mutableStateOf<String?>(null) }
     // Whether a key has reached Home since it opened (kept while a screen pushed over it shows).
     var keyed by rememberSaveable { mutableStateOf(false) }
-    val continueWatching = state.continueWatching
-    val hubs = state.hubs
-    val shelves = listOfNotNull(continueWatching) + hubs
+    val shelves = state.rows
+    val loadingContinue = state.continueWatching == null && HomeStore.CONTINUE_WATCHING_ID !in state.sections.hidden
     val currentShelves by rememberUpdatedState(shelves)
     val firstCard = shelves.firstOrNull()?.let(::firstKey)
     val loading = state.load == LoadState.LOADING
@@ -243,9 +244,13 @@ internal fun HomeContent(
         val platformScroll = LocalBringIntoViewSpec.current
         val stayInView = remember(platformScroll) { StayInViewSpec(platformScroll) }
         val keys = buildList {
-            if (continueWatching != null || loading) add(CONTINUE_WATCHING)
-            if (showShortcuts) add(SHORTCUTS)
-            hubs.forEach { add(it.id) }
+            if (loading && loadingContinue) add(CONTINUE_WATCHING)
+            shelves.forEachIndexed { index, hub ->
+                if (index == 0 && showShortcuts && !hub.continueWatching) add(SHORTCUTS)
+                add(if (hub.continueWatching) CONTINUE_WATCHING else hub.id)
+                if (index == 0 && showShortcuts && hub.continueWatching) add(SHORTCUTS)
+            }
+            if (shelves.isEmpty() && showShortcuts) add(SHORTCUTS)
         }
         KeepAtTop(list, keys.firstOrNull() ?: STATE, memory, firstCard) { key -> keys.indexOf(key).takeIf { it >= 0 } }
         val cardModifier = @Composable { hub: HubUi, card: MediaCardUi ->
@@ -285,17 +290,24 @@ internal fun HomeContent(
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
-                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing),
+                        contentPadding = PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = dimens.sectionSpacing + LocalHandheldBarInset.current),
                         verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
                     ) {
-                        when {
-                            continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, useBrowseSizing = true) } }
-                        }
-                        if (showShortcuts) item(key = SHORTCUTS, contentType = SHORTCUTS) {
-                            // Down from the row: the first hub's first card, not the card under the chip.
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
-                                shortcuts(memory, hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))
+                        val byKey = shelves.associateBy { if (it.continueWatching) CONTINUE_WATCHING else it.id }
+                        for ((index, key) in keys.withIndex()) {
+                            val hub = byKey[key]
+                            when {
+                                hub != null -> item(key = key, contentType = SHELF) { shelf(hub, index) }
+                                key == CONTINUE_WATCHING -> item(key = key, contentType = LOADING) {
+                                    CompositionLocalProvider(LocalAppearance provides homeAppearance) {
+                                        LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, useBrowseSizing = true)
+                                    }
+                                }
+                                key == SHORTCUTS -> item(key = key, contentType = SHORTCUTS) {
+                                    CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
+                                        shortcuts(memory, shelves.firstOrNull { !it.continueWatching }?.let(::firstKey), navigation.item(index))
+                                    }
+                                }
                             }
                         }
                         when (state.load) {
@@ -306,9 +318,6 @@ internal fun HomeContent(
                                 EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
                             }
                             else -> {
-                                itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
-                                    shelf(hub, keys.size - hubs.size + index)
-                                }
                                 if (state.hubsLoading) items(LOADING_SHELVES, contentType = { LOADING }) { CompositionLocalProvider(LocalAppearance provides homeAppearance) { LoadingShelf("", useBrowseSizing = true) } }
                             }
                         }
@@ -436,7 +445,7 @@ private class FirstKey(var key: Any?, var card: String?)
  * the shown card's first picture.
  */
 @Composable
-internal fun Backdrop(card: () -> MediaCardUi?) {
+internal fun Backdrop(behindPanel: Boolean = false, card: () -> MediaCardUi?) {
     var shown by remember { mutableStateOf<MediaCardUi?>(null) }
     LaunchedEffect(Unit) {
         snapshotFlow(card).collectLatest {
@@ -455,7 +464,7 @@ internal fun Backdrop(card: () -> MediaCardUi?) {
         Modifier
             .extendStart(navigationInset)
             .fillMaxWidth()
-            .fillMaxHeight(0.7f)
+            .fillMaxHeight(if (behindPanel) 1f else 0.7f)
             .onSizeChanged { area = it }
             .layoutProbe("home.backdrop", reportsFocus = false)
             .testTag("home.backdrop")
@@ -463,11 +472,11 @@ internal fun Backdrop(card: () -> MediaCardUi?) {
     ) {
         if (area != IntSize.Zero) {
             CyclingBackdrop(shown?.id, art, Modifier.fillMaxSize(), fill = Color.Transparent) { artwork, layer, onResult ->
-                val request = remember(artwork, area, background, rtl) {
+                val request = remember(artwork, area, background, rtl, behindPanel) {
                     ImageRequest.Builder(context)
                         .data(SizedArtwork(artwork, display, density))
                         .size(area.width / BACKDROP_SCALE, area.height / BACKDROP_SCALE)
-                        .transformations(BackdropArtwork(background, rtl))
+                        .transformations(BackdropArtwork(background, rtl, behindPanel))
                         .build()
                 }
                 AsyncImage(
@@ -494,8 +503,8 @@ private fun backdropArt(card: MediaCardUi): List<Artwork> =
  * to fill it from its top end (left in [rtl]), fading into [background] towards the bottom (from 30 % of the height)
  * and towards the start (across [BACKDROP_FADE] of the width).
  */
-private class BackdropArtwork(private val background: Color, private val rtl: Boolean) : Transformation() {
-    override val cacheKey = "backdrop(${background.toArgb()},$rtl)"
+private class BackdropArtwork(private val background: Color, private val rtl: Boolean, private val behindPanel: Boolean) : Transformation() {
+    override val cacheKey = "backdrop(${background.toArgb()},$rtl,$behindPanel)"
 
     override suspend fun transform(input: Bitmap, size: ImageSize): Bitmap {
         val width = size.width.pxOrElse { input.width }
@@ -514,6 +523,7 @@ private class BackdropArtwork(private val background: Color, private val rtl: Bo
                 topLeft = Offset(0f, fadeTop),
                 size = Size(area.width, area.height - fadeTop),
             )
+            if (behindPanel) return@draw
             val fade = area.width * BACKDROP_FADE
             val across = fadeStops(background, 0f, 1f, from = 1f)
             if (rtl) {

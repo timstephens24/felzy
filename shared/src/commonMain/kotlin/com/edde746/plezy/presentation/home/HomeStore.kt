@@ -72,9 +72,10 @@ data class HomeUiState(
     val libraries: List<LibraryShortcutUi> = emptyList(),
     val loadingShape: CardShape = CardShape.POSTER,
     val shortcutsSettled: Boolean = true,
+    val sections: HomeSections = HomeSections(),
 ) {
-    /** Every row in order: Continue Watching, then the hubs. */
-    val rows: List<HubUi> get() = listOfNotNull(continueWatching) + hubs
+    val editableRows: List<HubUi> get() = sections.ordered(listOfNotNull(continueWatching) + hubs)
+    val rows: List<HubUi> get() = editableRows.filterNot { it.id in sections.hidden }
 }
 
 /**
@@ -100,6 +101,7 @@ class HomeStore(
     private val scope: CoroutineScope,
     private val communityRatings: ((MediaItem, MediaBackend) -> Flow<List<MediaRatingSource>>)? = null,
     preferHighestQuality: Flow<Boolean> = flowOf(true),
+    sections: Flow<HomeSections> = flowOf(HomeSections()),
 ) {
     private val data: Flow<DiscoverState> = discover.flatMapLatest { store ->
         store.state.flatMapLatest { state ->
@@ -165,8 +167,11 @@ class HomeStore(
         cardOptions,
         showServerName,
         mutableMessage,
-        combine(libraries, shortcutsSettled, focusedInfo) { libraries, settled, focus -> Triple(libraries, settled, focus) },
-    ) { data, options, serverName, message, (shortcuts, settled, focus) ->
+        combine(libraries, shortcutsSettled, focusedInfo, sections) { libraries, settled, focus, sections ->
+            Triple(libraries, settled, focus to sections)
+        },
+    ) { data, options, serverName, message, (shortcuts, settled, focusAndSections) ->
+        val (focus, sections) = focusAndSections
         val (ratings, focused, highest) = focus
         val items = (data.onDeck + data.hubs.flatMap { it.items }).associateBy { it.globalKey }
         val base = uiState(data, options, serverName)
@@ -176,7 +181,7 @@ class HomeStore(
             if (card.id == ratings?.first) versioned.copy(spotlightRatings = ratings.second) else versioned
         })
         base.copy(continueWatching = base.continueWatching?.let(::enrich), hubs = base.hubs.map(::enrich),
-            message = message, libraries = shortcuts, shortcutsSettled = settled)
+            message = message, libraries = shortcuts, shortcutsSettled = settled, sections = sections)
     }.stateIn(scope, SharingStarted.Eagerly, uiState(DiscoverState(), cardOptions.value, showServerName.value).copy(shortcutsSettled = false))
 
     init {

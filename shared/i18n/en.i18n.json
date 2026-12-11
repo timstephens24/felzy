@@ -1136,6 +1136,7 @@
     }
   },
   "discover": {
+    "editHomeSections": "Edit Home Sections",
     "title": "Discover",
     "noContentAvailable": "No content available",
     "addMediaToLibraries": "Add some media to your libraries",
@@ -1225,6 +1226,7 @@
     "refreshMetadataConfirm": "Are you sure you want to refresh metadata for \"${title}\"?",
     "emptyTrashConfirm": "Are you sure you want to empty trash for \"${title}\"?",
     "manageLibraries": "Manage Libraries",
+    "editLibraries": "Edit Libraries",
     "sort": "Sort",
     "sortBy": "Sort By",
     "ascending": "Ascending",

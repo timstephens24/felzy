@@ -282,12 +282,10 @@ class ShellStoreTest {
     }
 
     @Test
-    fun aDialogTakingOverDisarmsTheTimedDoubleBackExit() = runTest {
+    fun aTvExitDoesNotArmAnExitPrompt() = runTest {
         val shell = Shell(this, online, preferred = null)
-        assertEquals(ShellBack.EXIT_PROMPT, shell.store.back())
-        shell.store.dismissExitPrompt()
+        assertEquals(ShellBack.EXIT, shell.store.back(exitImmediately = true))
         assertFalse(shell.store.state.value.exitPrompt)
-        assertEquals(ShellBack.EXIT_PROMPT, shell.store.back())
     }
 
     @Test
