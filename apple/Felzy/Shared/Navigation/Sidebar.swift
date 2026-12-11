@@ -21,6 +21,7 @@ struct Sidebar: View {
     /// The Mac's player covers the window (`AppShell`): the list goes meanwhile, as AppKit's outline would otherwise
     /// stay in the window's Tab order, disabled or not, and take Tab away from the player's controls.
     var covered = false
+    var liveTv = false
 
     @State private var hiddenOpen = false
     #if os(macOS)
@@ -47,11 +48,16 @@ struct Sidebar: View {
             .padding(.top, 12)
             .padding(.bottom, 16)
         }
+        #if os(macOS)
+        .background(.black.opacity(0.84))
+        .environment(\.colorScheme, .dark)
+        #endif
     }
 
     private var list: some View {
         #if os(macOS)
         List { listRows }
+            .scrollContentBackground(.hidden)
             .focusable()
             .focusEffectDisabled()
             .focused($listFocused)
@@ -76,6 +82,7 @@ struct Sidebar: View {
                 tabs += state.railEntries(hiddenOnes: true).compactMap(\.libraryRow).map { .library($0.library.globalKey) }
             }
         }
+        if liveTv { tabs.append(.liveTv) }
         guard !tabs.isEmpty else { return }
         let next = tabs.firstIndex(of: selection).map { min(max($0 + by, 0), tabs.count - 1) } ?? 0
         if tabs[next] != selection { selection = tabs[next] }
@@ -122,6 +129,12 @@ struct Sidebar: View {
                 }
             }
         }
+        if liveTv {
+            Section {
+                row(Label(T.shared.navigation.liveTv, systemImage: "tv"), tab: .liveTv)
+                    .accessibilityIdentifier("nav.liveTv")
+            }
+        }
     }
 
     /// A row picking `tab`: on the Mac a button, drawn selected while `tab` is the selection; elsewhere the list's row,
@@ -136,12 +149,11 @@ struct Sidebar: View {
             label.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // The Mac draws sidebar icons in the system accent colour; the palette's own instead: the row's tint.
-        .listItemTint(Palette.onBackground)
-        // The list's selection colours: emphasized while the list has the keyboard.
+        .foregroundStyle(.white)
+        .listItemTint(.white)
         .listRowBackground(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(selected ? Color(nsColor: listFocused ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor) : .clear)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? .white.opacity(listFocused ? 0.28 : 0.16) : .clear)
                 .padding(.horizontal, 10)
         )
         .accessibilityAddTraits(selected ? .isSelected : [])

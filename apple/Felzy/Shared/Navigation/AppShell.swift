@@ -403,7 +403,7 @@ struct AppShell: View {
         return NavigationSplitView(columnVisibility: $columns) {
             Sidebar(
                 app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
-                covered: covered
+                covered: covered, liveTv: shell.liveTv
             )
             .toolbar(removing: keep ? .sidebarToggle : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
@@ -769,9 +769,7 @@ struct AppShell: View {
         Binding(
             get: {
                 if let pickedTab { return pickedTab }
-                #if !os(macOS)
                 if showsLiveTv(shell, screens: screens) { return .liveTv }
-                #endif
                 #if os(iOS)
                 let sidebar = false
                 #elseif os(macOS)
@@ -798,12 +796,12 @@ struct AppShell: View {
                         showingNavigationPicker = true
                         return
                     }
+                    #endif
                     if destination == .home, app.stacks.state.stack(destination: .home)?.contains(where: { $0 is RouteLiveTv }) == true {
                         pickedTab = nil
                         app.session.shell.openAtRoot(destination: .home)
                         return
                     }
-                    #endif
                     pickedTab = tab
                     app.session.shell.select(destination: destination)
                 case .library(let key):

@@ -41,7 +41,7 @@ actool() {
 
 actool iphoneos AppIcon 17.0 apple/AppIcon.icon --target-device iphone --target-device ipad
 actool appletvos "App Icon & Top Shelf Image" 18.0 apple/Brand.xcassets --target-device tv
-actool macosx AppIcon 14.0 apple/AppIcon.icon --target-device mac
+actool macosx AppIcon 14.0 apple/Felzy-iOS/AppIcon.icon --target-device mac
 # Icon Composer icons reach systems before Liquid Glass through flattened copies actool writes beside the catalog.
 for fallback in iphoneos/AppIcon60x60@2x.png macosx/AppIcon.icns; do
   [ -s "$work/$fallback" ] || { echo "!! no $fallback" >&2; failed=1; }

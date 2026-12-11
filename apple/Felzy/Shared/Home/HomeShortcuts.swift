@@ -50,7 +50,7 @@ struct HomeShortcuts: View {
     var body: some View {
         SideScroll {
             HStack(spacing: formFactor == .tv ? 16 : 8) {
-                if app.shell.state.liveTv {
+                if showsLiveTvShortcut {
                     ShortcutChip(title: T.shared.navigation.liveTv, systemImage: "tv", id: "home.liveTv") {
                         app.session.shell.openLiveTv()
                     }
@@ -128,9 +128,17 @@ struct HomeShortcuts: View {
 
     /// The first chip's key in Home's focus: Live TV, else the first library, else Watch Together.
     private var firstKey: String {
-        if app.shell.state.liveTv { return Self.liveTvKey }
+        if showsLiveTvShortcut { return Self.liveTvKey }
         if let library = shownLibraries.first { return Self.libraryKey(library.globalKey) }
         return Self.watchTogetherKey
+    }
+
+    private var showsLiveTvShortcut: Bool {
+        #if os(macOS)
+        false
+        #else
+        app.shell.state.liveTv
+        #endif
     }
 
     private static let liveTvKey = "shortcut:liveTv"
