@@ -141,6 +141,9 @@ final class ShellChromeTests: FelzyUITestCase {
         XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 })
         remote.press(.right)
         XCTAssertTrue(waitUntil(5) { focusedPoster.exists && rail.frame.width < 125 })
+        remote.press(.left)
+        XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 }, "A Left move from the library opens on Home")
+        XCTAssertFalse(profile.hasFocus)
     }
 
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {

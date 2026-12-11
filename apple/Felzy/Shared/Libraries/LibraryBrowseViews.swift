@@ -210,6 +210,9 @@ struct LibraryPagedGrid: View {
                             LazyVStack(alignment: .leading, spacing: 0) { cells(layout: layout, list: true) }
                         } else {
                             CardGrid(cells: layout) { cells(layout: layout, list: false) }
+                                #if os(tvOS)
+                                .scrollTargetLayout()
+                                #endif
                                 .environment(\.tvHomeShelf, matchesHome)
                         }
                     }
@@ -224,9 +227,23 @@ struct LibraryPagedGrid: View {
                 .scrollIndicators(.hidden)
                 .prefetchArtwork(nearbyArtwork(layout: layout, list: list),
                     size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)))
+                #if os(tvOS)
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { indices in
+                    if !list { visiblePosters = Set(indices) }
+                }
+                .task(id: nearbyIndices(columns: layout.columns, list: list)) {
+                    // Keep loading mounted placeholders immediately, but coalesce speculative paging during a swipe.
+                    try? await Task.sleep(for: .milliseconds(65))
+                    guard !Task.isCancelled else { return }
+                    for index in nearbyIndices(columns: layout.columns, list: list) where card(index) == nil {
+                        onMissing(index)
+                    }
+                }
+                #else
                 .onChange(of: nearbyIndices(columns: layout.columns, list: list)) { _, indices in
                     for index in indices where card(index) == nil { onMissing(index) }
                 }
+                #endif
                 #if os(iOS)
                 .reportsScrolling(onScrolling, moved: onMove) { fullRate.running = $0 }
                 .onDisappear { fullRate.running = false }
@@ -329,9 +346,11 @@ struct LibraryPagedGrid: View {
                 if let first = shown.indices.min() { onVisible(first, shown.indices.count) }
             }
             .onDisappear { shown.indices.remove(index) }
+            #if !os(tvOS)
             .artworkVisibility { visible in
                 if visible, !list { visiblePosters.insert(index) } else { visiblePosters.remove(index) }
             }
+            #endif
         }
     }
 

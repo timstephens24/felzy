@@ -44,6 +44,7 @@ struct TVNavigationRail: View {
     let selected: ShellTab
     let libraries: LibrariesUiState?
     let canNavigate: Bool
+    let entersFromLibrary: Bool
     let drawerOpen: Bool
     let engaged: Bool
     let focusRequest: Int
@@ -107,6 +108,17 @@ struct TVNavigationRail: View {
             setProfileActionsActive(false)
             focused = nil
             editingHome = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { notification in
+            guard entersFromLibrary, canNavigate, !engaged, !profileActionsActive, !FocusRestore.coverShown(),
+                  let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  context.focusHeading.contains(.left) else { return }
+            // The native focus engine can enter the rail directly from the library's top row.
+            // Wait for SwiftUI to reflect that focus, then use the same Home entry as an explicit rail open.
+            Task { @MainActor in
+                await Task.yield()
+                if focused != nil { onEnter() }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.movementDidFailNotification)) { notification in
             guard canNavigate, !FocusRestore.coverShown(),

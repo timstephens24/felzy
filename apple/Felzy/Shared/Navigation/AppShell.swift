@@ -537,7 +537,7 @@ struct AppShell: View {
                 app: app, destinations: shell.destinations, liveTv: shell.liveTv,
                 nowPlaying: music.state.state.railItem, casting: app.cast.senderState.state.casting,
                 selected: selected, libraries: libraries?.state.state,
-                canNavigate: canNavigateRail,
+                canNavigate: canNavigateRail, entersFromLibrary: browseScreens.last is RouteLibraries,
                 drawerOpen: drawerActive, engaged: tvRailEngaged, focusRequest: tvRailEntry, returnTarget: tvRailReturnTarget,
                 resumeRequest: tvHomeResume,
                 onEnter: enterRail,
