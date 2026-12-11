@@ -137,6 +137,7 @@ struct HomeView: View {
                             hub.items.first.map { HubShelf.focusKey(hub: hub, card: $0) } == focus
                         },
                         followsSwipe: true,
+                        acceptsShortLeftSwipe: true,
                         action: { openTVNavigationRail?() }
                     )
                     .frame(width: 0, height: 0)

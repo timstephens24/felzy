@@ -452,10 +452,11 @@ struct TVRailArrowPress: UIViewRepresentable {
     let direction: UIPress.PressType
     let active: Bool
     var followsSwipe = false
+    var acceptsShortLeftSwipe = false
     let action: () -> Void
 
     func makeUIView(context: Context) -> ArrowView {
-        ArrowView(direction: direction, followsSwipe: followsSwipe)
+        ArrowView(direction: direction, followsSwipe: followsSwipe, acceptsShortLeftSwipe: acceptsShortLeftSwipe)
     }
 
     func updateUIView(_ view: ArrowView, context: Context) {
@@ -472,20 +473,31 @@ struct TVRailArrowPress: UIViewRepresentable {
         var action: () -> Void = {}
         private let direction: UIPress.PressType
         private let followsSwipe: Bool
+        private let acceptsShortLeftSwipe: Bool
         private var swipeAction: (() -> Void)?
-        private lazy var swipe: UISwipeGestureRecognizer = {
-            let gesture = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+        private lazy var swipe: UIGestureRecognizer = {
+            if acceptsShortLeftSwipe {
+                // A short Siri Remote slide at the Home edge can fall below UISwipeGestureRecognizer's threshold.
+                let pan = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+                configureSwipe(pan)
+                return pan
+            }
+            let gesture = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
             switch direction {
             case .leftArrow: gesture.direction = .left
             case .rightArrow: gesture.direction = .right
             case .upArrow: gesture.direction = .up
             default: gesture.direction = .down
             }
+            configureSwipe(gesture)
+            return gesture
+        }()
+
+        private func configureSwipe(_ gesture: UIGestureRecognizer) {
             gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
             gesture.cancelsTouchesInView = false
             gesture.delegate = self
-            return gesture
-        }()
+        }
         private lazy var recognizer: UILongPressGestureRecognizer = {
             let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
             recognizer.minimumPressDuration = 0
@@ -495,9 +507,10 @@ struct TVRailArrowPress: UIViewRepresentable {
             return recognizer
         }()
 
-        init(direction: UIPress.PressType, followsSwipe: Bool) {
+        init(direction: UIPress.PressType, followsSwipe: Bool, acceptsShortLeftSwipe: Bool) {
             self.direction = direction
             self.followsSwipe = followsSwipe
+            self.acceptsShortLeftSwipe = acceptsShortLeftSwipe
             super.init(frame: .zero)
         }
 
@@ -516,14 +529,19 @@ struct TVRailArrowPress: UIViewRepresentable {
             swipeAction = nil
         }
 
-        @objc private func swiped() {
-            let perform = swipeAction
-            swipeAction = nil
-            perform?()
+        @objc private func swiped(_ recognizer: UIGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            defer { swipeAction = nil }
+            if let pan = recognizer as? UIPanGestureRecognizer {
+                let travel = pan.translation(in: pan.view)
+                guard active, travel.x <= -12, -travel.x > abs(travel.y) else { return }
+            }
+            swipeAction?()
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard followsSwipe, gestureRecognizer === swipe else { return false }
+            // Capture focus at touch-down so the swipe that reaches the first poster cannot also open the rail.
             swipeAction = active ? action : nil
             return active
         }
