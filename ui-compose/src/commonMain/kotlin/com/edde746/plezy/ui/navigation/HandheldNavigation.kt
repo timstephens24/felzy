@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.edde746.plezy.presentation.home.LibraryShortcutUi
+import com.edde746.plezy.presentation.probeName
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.PlezyDropdownMenu
@@ -45,6 +46,7 @@ import com.edde746.plezy.ui.theme.PlezyColors
 internal fun HandheldNavigation(
     destinations: List<TopLevelDestination>,
     selected: TopLevelDestination?,
+    offline: Boolean,
     libraries: List<LibraryShortcutUi>,
     canManage: Boolean,
     liveTvSelected: Boolean,
@@ -54,11 +56,16 @@ internal fun HandheldNavigation(
     onManage: () -> Unit,
 ) {
     var librariesOpen by remember { mutableStateOf(false) }
-    val search = TopLevelDestination.SEARCH in destinations
-    val home = TopLevelDestination.HOME in destinations
-    val explore = TopLevelDestination.EXPLORE in destinations
-    val hasLibraries = TopLevelDestination.LIBRARIES in destinations
-    val count = listOf(home, hasLibraries, onLiveTv != null, explore).count { it }
+    val onlineTabs = if (offline) emptyList() else destinations
+    val search = TopLevelDestination.SEARCH in onlineTabs
+    val home = TopLevelDestination.HOME in onlineTabs
+    val explore = TopLevelDestination.EXPLORE in onlineTabs
+    val hasLibraries = TopLevelDestination.LIBRARIES in onlineTabs
+    val openLiveTv = onLiveTv.takeUnless { offline }
+    val offlineTabs = if (offline) destinations.filter {
+        it == TopLevelDestination.DOWNLOADS || it == TopLevelDestination.SETTINGS
+    } else emptyList()
+    val count = offlineTabs.size + listOf(home, hasLibraries, openLiveTv != null, explore).count { it }
     val background = handheldChromeColor()
     val foreground = PlezyColors.Text
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
@@ -70,6 +77,12 @@ internal fun HandheldNavigation(
                 shape = CircleShape, color = background, contentColor = foreground,
             ) {
                 Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (destination in offlineTabs) {
+                        HandheldNavItem(
+                            destination.label, destination.icon(null), selected == destination,
+                            "nav.${destination.probeName}", Modifier.weight(1f),
+                        ) { onSelect(destination) }
+                    }
                     if (home) HandheldNavItem(
                         TopLevelDestination.HOME.label, PlezyIcons.Home, selected == TopLevelDestination.HOME && !liveTvSelected,
                         "nav.home", Modifier.weight(1f),
@@ -94,8 +107,8 @@ internal fun HandheldNavigation(
                             )
                         }
                     }
-                    if (onLiveTv != null) HandheldNavItem(
-                        T.navigation.liveTv, PlezyIcons.Tv, liveTvSelected, "nav.liveTv", Modifier.weight(1f), onLiveTv,
+                    if (openLiveTv != null) HandheldNavItem(
+                        T.navigation.liveTv, PlezyIcons.Tv, liveTvSelected, "nav.liveTv", Modifier.weight(1f), openLiveTv,
                     )
                     if (explore) HandheldNavItem(
                         TopLevelDestination.EXPLORE.label, PlezyIcons.Explore, selected == TopLevelDestination.EXPLORE,

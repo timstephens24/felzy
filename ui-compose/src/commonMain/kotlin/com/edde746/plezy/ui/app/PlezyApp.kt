@@ -518,7 +518,7 @@ private fun ChromeContent(app: AppSession) {
             handheldBar = if (handheld) {
                 {
                     HandheldNavigation(
-                        shell.destinations, highlighted, sidebarLibraries, serverLibraries.isNotEmpty(), screen == Route.LiveTv,
+                        shell.destinations, highlighted, shell.offline, sidebarLibraries, serverLibraries.isNotEmpty(), screen == Route.LiveTv,
                         app.shell::select, app::pickLibrary, (app.shell::openLiveTv).takeIf { shell.liveTv },
                         onManage = { navigator.navigate(ManageLibrariesRoute) },
                     )
