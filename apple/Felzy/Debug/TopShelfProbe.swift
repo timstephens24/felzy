@@ -26,8 +26,7 @@ struct TopShelfProbe: View {
     }
 
     private static func read() -> String {
-        guard let data = UserDefaults(suiteName: TopShelfContent.appGroup)?.data(forKey: TopShelfContent.defaultsKey),
-              let content = try? TopShelfContent.decode(data) else { return "none" }
+        guard let content = try? TopShelfContent.readPublished() else { return "none" }
         let items = content.sectioned()?.sections.flatMap(\.items) ?? []
         let images = items.compactMap { $0.imageURL(for: .screenScale1x) }
         let local = images.filter { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) }

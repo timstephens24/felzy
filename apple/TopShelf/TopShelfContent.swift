@@ -55,6 +55,12 @@ struct TopShelfContent: Decodable, Equatable {
             .appendingPathComponent("Caches", isDirectory: true)
     }
 
+    /// Missing or evicted shelf data leaves the system on its static artwork.
+    static func readPublished() throws -> TopShelfContent? {
+        guard let url = payloadURL(), let data = try? Data(contentsOf: url) else { return nil }
+        return try decode(data)
+    }
+
     static func payloadURL() -> URL? {
         sharedCaches()?.appendingPathComponent("ContinueWatching.json", isDirectory: false)
     }

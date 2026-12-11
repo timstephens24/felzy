@@ -172,7 +172,9 @@ final class TopShelfPublisher: @preconcurrency HomeScreen {
         }
         do {
             let payload = Data(TopShelfPayload.shared.json(shelf: shelf, imageFiles: files).utf8)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try payload.write(to: url, options: .atomic)
+            UserDefaults(suiteName: TopShelfContent.appGroup)?.removeObject(forKey: TopShelfContent.defaultsKey)
         } catch {
             let failure = error as NSError
             let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError

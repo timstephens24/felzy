@@ -17,15 +17,8 @@ final class TopShelfProvider: TVTopShelfContentProvider {
     }
 
     private static func content() -> (any TVTopShelfContent)? {
-        let data = TopShelfContent.payloadURL().flatMap { try? Data(contentsOf: $0) }
-            ?? UserDefaults(suiteName: TopShelfContent.appGroup)?.data(forKey: TopShelfContent.defaultsKey)
-        guard let data else { return nil }
         do {
-            guard let content = try TopShelfContent.decode(data) else {
-                log.notice("the payload is another schema version's; showing the static image")
-                return nil
-            }
-            return content.sectioned()
+            return try TopShelfContent.readPublished()?.sectioned()
         } catch {
             log.error("the payload doesn't decode: \(error.localizedDescription, privacy: .public)")
             return nil
