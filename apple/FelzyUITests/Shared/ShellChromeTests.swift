@@ -156,13 +156,19 @@ final class ShellChromeTests: FelzyUITestCase {
             NSPredicate(format: "hasFocus == YES AND identifier BEGINSWITH 'libraries.alpha.'")
         ).firstMatch
         XCTAssertTrue(focusedLetter.exists)
+        XCTAssertEqual(focusedLetter.identifier, "libraries.alpha.A", "An Alpha poster enters on A")
         XCTAssertFalse(focusedLetter.isSelected, "Entering the alphabet does not apply the focused letter")
 
         steps.tvFocus([(.down, 30)]) { z.hasFocus }
         XCTAssertTrue(waitUntil(5) { z.hasFocus && z.isSelected })
         XCTAssertTrue(steps.card(prefix: "Zulu").exists(within: 15))
-        XCUIRemote.shared.press(.left)
-        XCTAssertNotNil(steps.focusedCard(within: 5))
+        let grid = element("libraries.grid")
+        let cards = grid.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.'"))
+            .allElementsBoundByIndex.filter { !$0.frame.isEmpty && grid.frame.intersects($0.frame) }
+        let top = try XCTUnwrap(cards.map { $0.frame.minY }.min())
+        let topRight = try XCTUnwrap(cards.filter { abs($0.frame.minY - top) < 2 }.max { $0.frame.minX < $1.frame.minX })
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitUntil(5) { topRight.hasFocus }, "Back returns to the top-right visible poster")
     }
 
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {
