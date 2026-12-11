@@ -89,7 +89,7 @@ struct TVNavigationRail: View {
         .disabled(!canNavigate)
         .focusSection()
         .focusScope(railFocusScope)
-        .defaultFocus($focused, returnTarget?.focusID, priority: .userInitiated)
+        .defaultFocus($focused, returnTarget?.focusID ?? (engaged ? entryFocusID : nil), priority: .userInitiated)
         .task(id: canNavigate && (engaged || returnTarget != nil) ? focusRequest : nil) {
             guard focusRequest > 0, canNavigate, engaged || returnTarget != nil else { return }
             if let returnTarget {
@@ -98,7 +98,8 @@ struct TVNavigationRail: View {
                 guard !Task.isCancelled else { return }
                 if focused != returnTarget.focusID { focused = returnTarget.focusID }
             } else if !profileActionsActive {
-                focused = entryFocusID
+                // The expanded rail may take a layout pass before Home can accept focus.
+                await FocusRestore.restore($focused, to: entryFocusID, hold: 0.25, replacing: true)
             }
         }
         .onChange(of: resumeRequest) {

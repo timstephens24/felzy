@@ -40,6 +40,8 @@ struct HomeView: View {
     @State private var backdropCard: MediaCardUi?
     #if os(tvOS)
     @Environment(\.tvHomeBackdrop) private var updateTVHomeBackdrop
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var presentedSpotlight: MediaCardUi?
     @Environment(\.tvHomeContentReady) private var updateTVHomeContentReady
     @Environment(\.tvHomeHasPosters) private var updateTVHomeHasPosters
     #endif
@@ -101,7 +103,9 @@ struct HomeView: View {
                         followed = nil
                     }
                     lastFocus = focus
+                    #if !os(tvOS)
                     if let card = card(focus, in: state.rows) { backdropCard = card }
+                    #endif
                 }
                 .onChange(of: state.rows) { old, new in follow(from: old, to: new) }
                 .task(id: followed) {
@@ -113,8 +117,17 @@ struct HomeView: View {
                 .onChange(of: firstCard(shownRows(state)) != nil, initial: true) { _, hasPosters in
                     updateTVHomeHasPosters?(hasPosters)
                 }
-                .onChange(of: tvSpotlight(state), initial: true) { _, card in updateTVHomeBackdrop?(card) }
-                .onChange(of: tvSpotlight(state)?.id, initial: true) { _, id in
+                .task(id: tvSpotlight(state)) {
+                    let card = tvSpotlight(state)
+                    // Skip artwork and ratings work for posters passed during a quick swipe.
+                    if let presentedSpotlight, let card, presentedSpotlight.id != card.id {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard !Task.isCancelled else { return }
+                    presentedSpotlight = card
+                    updateTVHomeBackdrop?(card)
+                }
+                .onChange(of: presentedSpotlight?.id) { _, id in
                     if let id { store.focus(cardId: id) }
                 }
                 .firstFocus(firstFocus, to: tvRailEngaged ? nil : firstCard(shownRows(state)), isTop: app.isTop(route), focus: $focus, hold: 1.5)
@@ -310,7 +323,7 @@ struct HomeView: View {
             rows.first { key.hasPrefix("\($0.id)|") }?.id
         } ?? firstShelf
         return VStack(alignment: .leading, spacing: 0) {
-            if let card = tvSpotlight(state) {
+            if let card = presentedSpotlight ?? tvSpotlight(state) {
                 tvMovieInfo(card)
                     .padding(sides.insets)
                     .padding(.leading, TVNavigationRail.homeShelfInset)
@@ -324,10 +337,10 @@ struct HomeView: View {
                 shelves
                     .onChange(of: focusedShelf, initial: true) { previous, current in
                         guard let current else { return }
-                        if previous == current {
+                        if previous == current || reduceMotion {
                             proxy.scrollTo(current, anchor: .top)
                         } else {
-                            withAnimation(.easeOut(duration: 0.22)) {
+                            withAnimation(.smooth(duration: 0.16, extraBounce: 0)) {
                                 proxy.scrollTo(current, anchor: .top)
                             }
                         }

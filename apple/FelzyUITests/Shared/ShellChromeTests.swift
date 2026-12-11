@@ -175,6 +175,8 @@ final class ShellChromeTests: FelzyUITestCase {
         remote.press(.left)
         let home = require("nav.home", "the Home sidebar row")
         XCTAssertTrue(waitUntil(5) { home.hasFocus && rail.frame.width > 180 })
+        XCTAssertFalse(element("nav.profile").hasFocus, "Entering the rail from the first poster should focus Home")
+        XCTAssertFalse(element("nav.tv.profile.actions").exists)
     }
 
     func testTVFocusedHomeShelfMovesBelowTheSpotlight() throws {
