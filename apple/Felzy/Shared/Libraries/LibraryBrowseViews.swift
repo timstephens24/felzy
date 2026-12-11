@@ -517,6 +517,7 @@ private struct AlphabetIndex: View {
     @FocusState private var focus: String?
     @State private var settle: Task<Void, Never>?
     @State private var initialFocusTarget: String?
+    @Environment(\.tvAlphabetBack) private var tvAlphabetBack
     @Namespace private var focusScope
     #else
     /// The letter under the finger or pointer while it is down, and where: a drag jumps once per letter it moves onto,
@@ -621,6 +622,7 @@ private struct AlphabetIndex: View {
         .onExitCommand(perform: leaveIndex)
         .onChange(of: focus) { previous, letter in
             focused = letter != nil
+            tvAlphabetBack?.wrappedValue = letter == nil ? nil : leaveIndex
             settle?.cancel()
             // Entering the index only highlights a letter. Subsequent moves restart the Android TV dwell.
             guard let letter else {
@@ -646,7 +648,10 @@ private struct AlphabetIndex: View {
                 jump(letter)
             }
         }
-        .onDisappear { settle?.cancel() }
+        .onDisappear {
+            settle?.cancel()
+            tvAlphabetBack?.wrappedValue = nil
+        }
         #else
         .contentShape(Rectangle())
         .gesture(

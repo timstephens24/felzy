@@ -92,6 +92,7 @@ struct AppShell: View {
     @Namespace private var tvContentFocus
     @Environment(\.resetFocus) private var resetTVFocus
     @State private var tvContentEntry = 0
+    @State private var tvAlphabetBack: (() -> Void)?
     @State private var tvRailEntry = 0
     @State private var tvManageLibraries = false
     @State private var tvRailEngaged = false
@@ -489,9 +490,10 @@ struct AppShell: View {
                 .environment(\.tvRailEngaged, tvRailEngaged)
                 .environment(\.tvHomeResume, tvHomeResume)
                 .environment(\.tvBrowseFocusRequest, tvContentEntry)
+                .environment(\.tvAlphabetBack, $tvAlphabetBack)
                 .focusScope(tvContentFocus)
                 .onExitCommand(perform: !settingsVisible && !tvProfileActionsActive &&
-                    (selected != .destination(.home)) && browseScreens.count == 1 ? enterRail : nil)
+                    (selected != .destination(.home)) && browseScreens.count == 1 ? (tvAlphabetBack ?? enterRail) : nil)
                 .task(id: tvContentEntry) {
                     guard tvContentEntry > 0, !settingsVisible, !tvProfileActionsActive,
                           !(browseScreens.last is RouteHome) else { return }

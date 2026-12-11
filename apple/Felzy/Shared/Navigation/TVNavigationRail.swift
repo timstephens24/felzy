@@ -6,6 +6,7 @@ import UIKit
 extension EnvironmentValues {
     @Entry var openTVNavigationRail: (() -> Void)?
     @Entry var tvBrowseFocusRequest = 0
+    @Entry var tvAlphabetBack: Binding<(() -> Void)?>?
     @Entry var tvRailEngaged = false
     @Entry var tvHomeResume = 0
     @Entry var tvHomeBackdrop: ((MediaCardUi?) -> Void)?
