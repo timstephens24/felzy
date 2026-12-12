@@ -69,8 +69,8 @@ import kotlin.experimental.ExperimentalNativeApi
  * Failures other than "not found" throw [KeychainException] (e.g. -34018, a missing entitlement).
  */
 @OptIn(ExperimentalForeignApi::class)
-class KeychainSecretStore internal constructor(private val service: String) : SecretStore {
-    constructor() : this(if (macDebug) "$SERVICE.debug" else SERVICE)
+class KeychainSecretStore internal constructor(private val service: String, private val useLoginKeychain: Boolean = false) : SecretStore {
+    constructor() : this(if (macDebug) "$SERVICE.debug" else SERVICE, useLoginKeychain = macDebug)
 
     override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
         memScoped {
@@ -150,7 +150,7 @@ class KeychainSecretStore internal constructor(private val service: String) : Se
             add(kSecClass, kSecClassGenericPassword)
             add(kSecAttrService, service)
             if (key != null) add(kSecAttrAccount, key)
-            if (isMacOs && !macDebug) add(kSecUseDataProtectionKeychain, kCFBooleanTrue)
+            if (isMacOs && !useLoginKeychain) add(kSecUseDataProtectionKeychain, kCFBooleanTrue)
             extra()
         }
         try {
@@ -167,7 +167,7 @@ class KeychainSecretStore internal constructor(private val service: String) : Se
 
     private fun CFMutableDictionaryRef.valueAndAccess(value: ByteArray) {
         add(kSecValueData, value)
-        if (!macDebug) add(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        if (!useLoginKeychain) add(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
     companion object {
