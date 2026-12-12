@@ -60,7 +60,6 @@ import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import com.edde746.plezy.ui.components.TvOverlayOpacity
 import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.components.TvSidebarPanelStart
-import com.edde746.plezy.ui.components.TvSidebarPanelWidth
 import com.edde746.plezy.ui.components.PlezyIconButton
 import com.edde746.plezy.ui.components.IconButtonStyle
 import com.edde746.plezy.ui.components.TvSettingsPanelWidth
@@ -203,7 +202,7 @@ internal fun SettingsContainer(
         if (!overlay) background()
         val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
             .coerceIn(0.dp, when {
-                desktopFlyout -> TvSidebarPanelWidth
+                desktopFlyout -> 400.dp
                 overlay -> TvSettingsPanelWidth
                 else -> 400.dp
             })

@@ -37,7 +37,6 @@ import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.adaptive.WindowLayout
 import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
-import com.edde746.plezy.ui.components.TvSidebarPanelWidth
 import com.edde746.plezy.ui.components.GroupRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,7 +45,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class TvSettingsPanelTest {
     @Test
-    fun windowsSettingsFlyoutUsesTheSidebarPanelWidthAndCloseAction() = runComposeUiTest {
+    fun windowsSettingsFlyoutUsesAWiderPanelAndKeepsItsCloseAction() = runComposeUiTest {
         var dismissed = false
         setContent {
             TvFrame {
@@ -63,7 +62,7 @@ class TvSettingsPanelTest {
             }
         }
         val panel = onNode(hasTestTag("panel")).getUnclippedBoundsInRoot()
-        assertEquals(TvSidebarPanelWidth, panel.right - panel.left)
+        assertEquals(400.dp, panel.right - panel.left)
         onNodeWithContentDescription(T.common.close).performClick()
         assertTrue(dismissed)
     }
