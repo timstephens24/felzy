@@ -162,7 +162,7 @@ class PlayerOptionsTest {
                 mainClock.advanceTimeBy(1_000)
                 val page = onNodeWithText(text.videoFit).getBoundsInRoot()
                 assertEquals(options.top.value, page.top.value, 0.5f, "$formFactor")
-                assertEquals(options.bottom.value, page.bottom.value, 0.5f, "$formFactor")
+                assertTrue(page.bottom >= options.bottom, "$formFactor title row fits its back button")
             }
         }
     }

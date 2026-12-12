@@ -61,7 +61,7 @@ class RailBackTest {
     }
 
     @Test
-    fun tvBackFromTheScreenFocusesTheLastRailItemThenHomeThenTheApp() = runComposeUiTest {
+    fun tvBackReturnsToTheLastSidebarItemThenClosesTheSidebar() = runComposeUiTest {
         chain(FormFactor.TV, Key.Back)
     }
 
@@ -110,8 +110,10 @@ class RailBackTest {
         onNodeWithText(CONTENT).requestFocus()
         waitForIdle()
         press(Key.DirectionLeft)
-        assertEquals("nav.${TopLevelDestination.LIBRARIES.probeName}", probe.focused)
-        press(Key.DirectionDown)
+        val television = formFactor == FormFactor.TV
+        val entry = if (television) TopLevelDestination.HOME else TopLevelDestination.LIBRARIES
+        assertEquals("nav.${entry.probeName}", probe.focused)
+        press(if (television) Key.DirectionUp else Key.DirectionDown)
         val walked = probe.focused
         press(Key.DirectionRight)
         assertEquals("screen.content", probe.focused)
@@ -119,6 +121,12 @@ class RailBackTest {
         press(back)
         assertEquals(walked, probe.focused, "Back from the screen went to ${probe.focused}, not the rail item focused last")
         press(back)
+        if (television) {
+            assertEquals(TopLevelDestination.LIBRARIES, selected)
+            assertEquals("screen.content", probe.focused)
+            assertEquals(0, appBacks)
+            return
+        }
         assertEquals(TopLevelDestination.HOME, selected)
         assertEquals("nav.${TopLevelDestination.HOME.probeName}", probe.focused)
         assertEquals(0, appBacks)

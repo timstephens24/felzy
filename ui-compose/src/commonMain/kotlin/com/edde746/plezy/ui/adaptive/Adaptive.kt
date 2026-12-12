@@ -53,11 +53,11 @@ enum class NavigationKind {
  * frame of a resize or of the keyboard sliding in, so it isn't here: the few that need it read [LocalWindowSize].
  */
 @Immutable
-data class WindowLayout(val formFactor: FormFactor, val widthClass: WidthClass) {
+data class WindowLayout(val formFactor: FormFactor, val widthClass: WidthClass, val desktopSidebar: Boolean = false) {
     /** The expandable column on TV and wider handheld windows; a bottom bar in narrow windows. */
     val navigation: NavigationKind
         get() = when {
-            formFactor == FormFactor.TV -> NavigationKind.TV_SIDE
+            formFactor == FormFactor.TV || desktopSidebar -> NavigationKind.TV_SIDE
             widthClass == WidthClass.COMPACT -> NavigationKind.BAR
             formFactor == FormFactor.HANDHELD -> NavigationKind.TV_SIDE
             else -> NavigationKind.RAIL
@@ -83,13 +83,13 @@ val LocalWindowSize = compositionLocalOf<State<DpSize>> { mutableStateOf(DpSize(
  * it opens an item's menu, a shorter press activates the item.
  */
 @Composable
-fun AdaptiveLayout(formFactor: FormFactor, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun AdaptiveLayout(formFactor: FormFactor, modifier: Modifier = Modifier, desktopSidebar: Boolean = false, content: @Composable () -> Unit) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         // The space in the composition's density, not the measure's: a new density (the car's scale changed) over the
         // same pixels recomposes this before it measures again.
         val (width, height) = with(LocalDensity.current) { constraints.maxWidth.toDp() to constraints.maxHeight.toDp() }
         val widthClass = WidthClass.of(width)
-        val layout = remember(formFactor, widthClass) { WindowLayout(formFactor, widthClass) }
+        val layout = remember(formFactor, widthClass, desktopSidebar) { WindowLayout(formFactor, widthClass, desktopSidebar) }
         val dimens = remember(layout) { PlezyDimens.of(layout) }
         val measured = DpSize(width, height)
         val size = remember { mutableStateOf(measured) }

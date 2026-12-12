@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -31,6 +32,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.TvFrame
+import com.edde746.plezy.model.FormFactor
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.ui.adaptive.WidthClass
+import com.edde746.plezy.ui.adaptive.WindowLayout
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.components.GroupRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,6 +44,29 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TvSettingsPanelTest {
+    @Test
+    fun windowsSettingsFlyoutUsesAWiderPanelAndKeepsItsCloseAction() = runComposeUiTest {
+        var dismissed = false
+        setContent {
+            TvFrame {
+                CompositionLocalProvider(
+                    LocalWindowLayout provides WindowLayout(FormFactor.DESKTOP, WidthClass.EXPANDED, desktopSidebar = true),
+                    LocalTvSettingsOverlay provides true,
+                    LocalSettingsFlyoutDismiss provides { dismissed = true },
+                ) {
+                    SettingsContainer {
+                        SettingsPageFrame(T.common.settings, hub = true, SettingsToasts(), onBack = null,
+                            modifier = Modifier.testTag("panel")) { GroupRow("General", {}) }
+                    }
+                }
+            }
+        }
+        val panel = onNode(hasTestTag("panel")).getUnclippedBoundsInRoot()
+        assertEquals(400.dp, panel.right - panel.left)
+        onNodeWithContentDescription(T.common.close).performClick()
+        assertTrue(dismissed)
+    }
+
     @Test
     fun aSettingsChoiceOccupiesTheExistingPanelInsteadOfOpeningOnTheRight() = runComposeUiTest {
         val placed = ConcurrentHashMap<String, Rect>()

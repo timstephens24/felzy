@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
+internal val LocalWheelScrollsRow = staticCompositionLocalOf { true }
+
 /**
  * Every horizontally scrolling row of the app (a shelf's cards, the season chips, a row of chips): a [LazyRow] that a
  * touch screen and a trackpad scroll, and a remote or the keyboard as focus moves along it.
@@ -100,6 +103,7 @@ fun ScrollRow(
     }
     val scope = rememberCoroutineScope()
     val fling = ScrollableDefaults.flingBehavior()
+    val wheelScrollsRow = LocalWheelScrollsRow.current
     val wheel = remember(state, scope) { WheelScroll(state, scope) }
     var hovered by remember { mutableStateOf(false) }
     var height by remember { mutableIntStateOf(0) }
@@ -112,7 +116,7 @@ fun ScrollRow(
         placed
             .onSizeChanged { height = it.height }
             .pointerInput(state, fling, rtl) { dragToScroll(state, fling, scope, if (rtl) 1f else -1f) }
-            .pointerInput(state) { wheelToScroll(state, wheel) { hovered = it } },
+            .pointerInput(state, wheelScrollsRow) { wheelToScroll(state, wheel, wheelScrollsRow) { hovered = it } },
     ) {
         LazyRow(
             Modifier.edgeFades(state, hidden).then(modifier),
@@ -255,7 +259,7 @@ private suspend fun PointerInputScope.dragToScroll(state: LazyListState, fling: 
  * row takes a turn while it took the last one ([LATCH_MS]), else once the pointer has rested over it and the wheel has
  * scrolled nothing else for [LATCH_MS]; a turn it leaves goes on to the page.
  */
-private suspend fun PointerInputScope.wheelToScroll(state: LazyListState, wheel: WheelScroll, hover: (Boolean) -> Unit) = awaitPointerEventScope {
+private suspend fun PointerInputScope.wheelToScroll(state: LazyListState, wheel: WheelScroll, wheelScrollsRow: Boolean, hover: (Boolean) -> Unit) = awaitPointerEventScope {
     var since = NEVER
     var taken = NEVER
     var passed = NEVER
@@ -274,6 +278,7 @@ private suspend fun PointerInputScope.wheelToScroll(state: LazyListState, wheel:
                 hover(true)
             }
             PointerEventType.Scroll -> {
+                if (!wheelScrollsRow) continue
                 if (since == NEVER) since = now
                 val turn = change.scrollDelta.y
                 when {

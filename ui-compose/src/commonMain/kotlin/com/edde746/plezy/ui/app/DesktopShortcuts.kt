@@ -21,6 +21,7 @@ import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.presentation.settings.SettingsPageId
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.components.LocalOverlayHost
@@ -80,7 +81,12 @@ internal fun AppSession.perform(shortcut: DesktopShortcut, platform: PlezyPlatfo
             if (!manualRefresh()) return false
             Log.i(TAG) { "refreshed ${navigator.stacks.value.shown}" }
         }
-        DesktopShortcut.SETTINGS -> if (shell.state.value.selected != TopLevelDestination.SETTINGS) openSettings()
+        DesktopShortcut.SETTINGS -> {
+            if (platform.desktopNavigationStyle) {
+                val settings = Route.SettingsPage(SettingsPageId.HUB)
+                if (settings !in navigator.backStack.value) navigator.navigate(settings)
+            } else if (shell.state.value.selected != TopLevelDestination.SETTINGS) openSettings()
+        }
     }
     return true
 }

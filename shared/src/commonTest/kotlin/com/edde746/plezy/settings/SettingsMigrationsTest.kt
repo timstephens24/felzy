@@ -92,7 +92,7 @@ class SettingsMigrationsTest {
         assertEquals(4, settings.value(AppSettings.libraryDensity))
 
         upgrade("library_density" to "\"cozy\"")
-        assertEquals(3, settings.value(AppSettings.libraryDensity))
+        assertEquals(AppSettings.libraryDensity.default, settings.value(AppSettings.libraryDensity))
     }
 
     @Test

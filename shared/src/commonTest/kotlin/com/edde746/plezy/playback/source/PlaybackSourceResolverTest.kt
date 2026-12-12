@@ -237,9 +237,9 @@ class PlaybackSourceResolverTest {
         offlineLibraryMode = false,
         live = false,
         serverSupportsTranscoding = true,
-        onCellularOnly = false,
-        cellularDefault = null,
-        generalDefault = TranscodeQualityPreset.P720_2MBPS,
+        onCellularOnly = true,
+        cellularDefault = TranscodeQualityPreset.P720_2MBPS,
+        generalDefault = TranscodeQualityPreset.ORIGINAL,
     )
 
     @Test

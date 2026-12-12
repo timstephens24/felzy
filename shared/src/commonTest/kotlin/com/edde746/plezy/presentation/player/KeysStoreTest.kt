@@ -274,6 +274,7 @@ class KeysStoreTest {
         input(InputEvent.ControlFocus(onControl = true))
         input(InputEvent.ControlFocus(onControl = false))
         assertTrue(remote(InputKey.RIGHT), "the player's own seek")
+        advance(280.milliseconds)
         assertEquals(1, engine.seeks.size)
     }
 

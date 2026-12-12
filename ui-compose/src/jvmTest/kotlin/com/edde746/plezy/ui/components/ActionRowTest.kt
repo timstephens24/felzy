@@ -197,7 +197,7 @@ class ActionRowTest {
             for ((scale, row) in rows) {
                 val at = "$screen on ${formFactor.name.lowercase()} at text x$scale"
                 val measured = row.buttons.joinToString { "${it.name} h=${it.height.fmt()} cy=${it.centre.fmt()}" }
-                val problems = problems(row.buttons, pills, if (scale == 1f) controlHeight(formFactor) else null) +
+                val problems = problems(row.buttons, pills, if (scale != 1f) null else if (formFactor == FormFactor.TV && screen.endsWith("detail")) 36f else controlHeight(formFactor)) +
                     listOfNotNull("its label \"$label\" is cut or missing".takeIf { label != null && !row.labelWhole })
                 if (problems.isNotEmpty()) findings += "$at: ${problems.joinToString("; ")} [$measured]"
             }

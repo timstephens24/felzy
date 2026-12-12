@@ -133,7 +133,7 @@ class MpvLoadTest {
     @Test
     fun headersAreOneListWithEscapedCommas() {
         val headers = mapOf("User-Agent" to "Felzy/1, like mpv", "X-Path" to "a\\b")
-        assertEquals("""User-Agent: Plezy/1\, like mpv,X-Path: a\b""", MpvLoad.headerFields(headers))
+        assertEquals("""User-Agent: Felzy/1\, like mpv,X-Path: a\b""", MpvLoad.headerFields(headers))
     }
 
     @Test

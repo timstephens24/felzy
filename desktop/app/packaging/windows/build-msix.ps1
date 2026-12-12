@@ -45,7 +45,7 @@ function New-AppxManifest {
     # Identity/@Name is limited to '[-.A-Za-z0-9]+'.
     $IdentityName = "edde746.Plezy"
     $Publisher = "CN=AA9C53CB-AD3C-48DA-B3E3-D1E8986D4E25"
-    $PublisherDisplayName = "edde746"
+    $PublisherDisplayName = "Tim Stephens"
 
     # One template for both architectures; ProcessorArchitecture is the only difference between them.
     #
@@ -56,7 +56,7 @@ function New-AppxManifest {
     # DirectComposition need nothing from AppContainer. privateNetworkClientServer declares the local network: a
     # media server at home.
     #
-    # The plezy protocol opens plezy:// links in Plezy: Windows starts Plezy.exe with the link as its one argument
+    # The plezy protocol opens plezy:// links in Plezy: Windows starts Felzy.exe with the link as its one argument
     # (uap3's Parameters, "%1"), and a start while Plezy runs hands it over and exits. The app takes nothing after a
     # link, so a link holding a quote, which splits there into more arguments, can't add options.
     return @"
@@ -73,7 +73,7 @@ function New-AppxManifest {
             ProcessorArchitecture="$Architecture" />
 
   <Properties>
-    <DisplayName>Plezy</DisplayName>
+    <DisplayName>Felzy</DisplayName>
     <PublisherDisplayName>$PublisherDisplayName</PublisherDisplayName>
     <Logo>assets\StoreLogo.png</Logo>
   </Properties>
@@ -95,8 +95,8 @@ function New-AppxManifest {
   </Capabilities>
 
   <Applications>
-    <Application Id="Plezy" Executable="Plezy.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Plezy"
+    <Application Id="Plezy" Executable="Felzy.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Felzy"
                           Description="A modern client for Plex and Jellyfin"
                           BackgroundColor="transparent"
                           Square150x150Logo="assets\Square150x150Logo.png"

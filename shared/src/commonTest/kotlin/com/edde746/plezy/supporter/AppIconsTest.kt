@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A home screen that switches icons as the platforms do, recording each call. */
-internal class FakeAppIconSwitch : AppIconSwitch {
+internal class FakeAppIconSwitch(private val options: List<AppIconOption> = AppIconCatalog.options) : AppIconSwitch {
     var supported = true
     var current = AppIconCatalog.DEFAULT_ID
     var failWith: Exception? = null
@@ -39,7 +39,7 @@ internal class FakeAppIconSwitch : AppIconSwitch {
         calls += "setIcon:$id"
         setGate?.await()
         refuseWith?.let { return it }
-        if (AppIconCatalog.byId(id) == null) return AppIconError.UNKNOWN_ICON
+        if (options.none { it.id == id }) return AppIconError.UNKNOWN_ICON
         current = id
         return null
     }
