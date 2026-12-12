@@ -26,6 +26,12 @@ struct Sidebar: View {
 
     @State private var hiddenOpen = false
     #if os(macOS)
+    var expanded = true
+    var focusRequest = 0
+    var focusRelease = 0
+    var onFocusChanged: (Bool) -> Void = { _ in }
+    var leaveRail: () -> Void = {}
+
     /// The list has the keyboard's focus (a click on a row, Tab), where Up and Down pick the row before or after the
     /// selected one, as a selecting list's arrows do.
     @FocusState private var listFocused: Bool
@@ -42,19 +48,27 @@ struct Sidebar: View {
                 Image("logo.felzy")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 46, height: 46)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 19)
+                    .frame(width: expanded ? 46 : 34, height: 46)
+                    .padding(.leading, expanded ? 19 : 0)
+                    .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
                     .padding(.vertical, 10)
                     .accessibilityLabel(Text(verbatim: "Felzy"))
                 #endif
                 list
             }
             VStack(alignment: .leading, spacing: 12) {
+                #if os(macOS)
+                if expanded { ShellNoticeLine(app: app, compact: true) }
+                ProfileHeader(app: app, expanded: expanded, open: openProfile)
+                    .padding(.leading, expanded ? 19 : 0)
+                    .padding(.trailing, expanded ? 16 : 0)
+                    .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                #else
                 ShellNoticeLine(app: app, compact: true)
                 ProfileHeader(app: app, open: openProfile)
                     .padding(.leading, 19)
                     .padding(.trailing, 16)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
@@ -63,6 +77,8 @@ struct Sidebar: View {
         #if os(macOS)
         .background(.black.opacity(0.84))
         .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(expanded ? "nav.mac.expanded" : "nav.mac.compact")
         #endif
     }
 
@@ -73,6 +89,14 @@ struct Sidebar: View {
             .focusable()
             .focusEffectDisabled()
             .focused($listFocused)
+            .onChange(of: listFocused) { _, focused in onFocusChanged(focused) }
+            .onChange(of: focusRequest) { listFocused = true }
+            .onChange(of: focusRelease) { listFocused = false }
+            .onKeyPress(.rightArrow) {
+                guard listFocused else { return .ignored }
+                leaveRail()
+                return .handled
+            }
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 step(press.key == .downArrow ? 1 : -1)
                 return .handled
@@ -113,17 +137,25 @@ struct Sidebar: View {
         if libraries != nil, destinations.contains(.libraries) {
             Section {
                 Button {
+                    listFocused = true
                     withAnimation { librariesOpen.toggle() }
                 } label: {
                     HStack {
-                        Label(T.shared.libraries.title, systemImage: "rectangle.stack")
-                        Spacer()
-                        Image(systemName: librariesOpen ? "chevron.down" : "chevron.right")
-                            .font(.caption)
+                        if expanded {
+                            Label(T.shared.libraries.title, systemImage: "rectangle.stack")
+                            Spacer()
+                            Image(systemName: librariesOpen ? "chevron.down" : "chevron.right")
+                                .font(.caption)
+                        } else {
+                            Image(systemName: "rectangle.stack").frame(maxWidth: .infinity)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .accessibilityLabel(T.shared.libraries.title)
+                .help(T.shared.libraries.title)
                 .accessibilityIdentifier("nav.libraries")
             }
         }
@@ -177,7 +209,12 @@ struct Sidebar: View {
             listFocused = true
             selection = tab
         } label: {
-            label.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Group {
+                if expanded { label }
+                else { label.labelStyle(.iconOnly) }
+            }
+            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -211,7 +248,7 @@ struct Sidebar: View {
 
     private var showsLibraryRows: Bool {
         #if os(macOS)
-        librariesOpen
+        expanded && librariesOpen
         #else
         true
         #endif

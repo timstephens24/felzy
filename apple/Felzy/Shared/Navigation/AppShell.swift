@@ -52,6 +52,11 @@ struct AppShell: View {
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var macBrowseDestination: TopLevelDestination?
     @State private var macProfileVisible = false
+    @State private var macRailHovered = false
+    @State private var macRailFocused = false
+    @State private var macRailSuppressHover = false
+    @State private var macRailFocusRequest = 0
+    @State private var macRailFocusRelease = 0
     #endif
     #if os(macOS)
     /// The Mac's music player: the playback bar and its side panel (`MacNowPlaying`).
@@ -413,7 +418,18 @@ struct AppShell: View {
             app.navigator.pick(destination: macBrowseDestination)
             return true
         }
+        if !app.appearance.state.alwaysKeepSidebarOpen && (macRailFocused || (macRailHovered && !macRailSuppressHover)) {
+            leaveMacRail()
+            return true
+        }
         return false
+    }
+
+    private func leaveMacRail() {
+        macRailSuppressHover = macRailHovered
+        macRailFocused = false
+        macRailFocusRelease += 1
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
     private func splitChrome(shell: ShellUiState, screens: [any Route], nowPlaying: Bool = false) -> some View {
@@ -421,6 +437,8 @@ struct AppShell: View {
         let covered = screens.last is RoutePlayer
         let current = TopLevelDestination.companion.selectedIn(backStack: screens)
         let settingsVisible = current == .settings
+        let railExpanded = keep || macProfileVisible || settingsVisible || macRailFocused || (macRailHovered && !macRailSuppressHover)
+        let railWidth: CGFloat = railExpanded ? 230 : 72
         let browseStack = settingsVisible
             ? macBrowseDestination.flatMap { app.stacks.state.stack(destination: $0) }
             : screens
@@ -436,12 +454,18 @@ struct AppShell: View {
                     } else {
                         macProfileVisible.toggle()
                     }
-                }
+                },
+                expanded: railExpanded,
+                focusRequest: macRailFocusRequest, focusRelease: macRailFocusRelease,
+                onFocusChanged: { macRailFocused = $0 }, leaveRail: leaveMacRail
             )
+            .onHover { inside in
+                macRailHovered = inside
+                if !inside { macRailSuppressHover = false }
+            }
             .toolbar(removing: keep ? .sidebarToggle : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
-            // Wide enough for a library name of a dozen letters beside its symbol; a longer one shows whole on hover.
-            .navigationSplitViewColumnWidth(min: 180, ideal: 230)
+            .navigationSplitViewColumnWidth(min: railWidth, ideal: railWidth, max: railWidth)
         } detail: {
             ZStack(alignment: .bottomLeading) {
                 if let visibleStack, !visibleStack.isEmpty {
@@ -456,9 +480,13 @@ struct AppShell: View {
                             .accessibilityHidden(true)
                     }
                     VStack(spacing: 0) {
-                        if let macBrowseDestination {
-                            HStack {
-                                Spacer()
+                        HStack {
+                            Text(T.shared.common.settings)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("settings.mac.title")
+                            Spacer()
+                            if let macBrowseDestination {
                                 Button {
                                     app.navigator.pick(destination: macBrowseDestination)
                                 } label: {
@@ -468,8 +496,8 @@ struct AppShell: View {
                                 .accessibilityLabel(T.shared.common.close)
                                 .accessibilityIdentifier("settings.mac.close")
                             }
-                            .padding(14)
                         }
+                        .padding(14)
                         RouteStack(app: app, stack: screens, toasts: toasts)
                     }
                     .frame(idealWidth: 620, maxWidth: 620, maxHeight: 640)
@@ -511,6 +539,15 @@ struct AppShell: View {
         .toolbar(nowPlaying ? .hidden : .visible, for: .windowToolbar)
         // In full screen the screens come down with the title bar the pointer brings down at the screen's top edge.
         .fullScreenTitleBarDrop()
+        .onAppear {
+            ArrowFocus.shared.openSidebar = {
+                guard columns != .detailOnly, !macRailFocused, !macProfileVisible,
+                      !(app.backStack.first is RouteSettings), !(app.backStack.last is RoutePlayer) else { return false }
+                macRailFocusRequest += 1
+                return true
+            }
+        }
+        .onDisappear { ArrowFocus.shared.openSidebar = nil }
         .onChange(of: keep, initial: true) { if keep { columns = .all } }
         // Not within the change: the split view is still collapsing.
         .onChange(of: columns) { if keep, columns != .all { DispatchQueue.main.async { columns = .all } } }

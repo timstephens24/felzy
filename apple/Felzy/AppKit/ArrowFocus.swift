@@ -10,6 +10,8 @@ import AppKit
 final class ArrowFocus: NSResponder {
     static let shared = ArrowFocus()
 
+    var openSidebar: (() -> Bool)?
+
     private var observer: NSObjectProtocol?
     private var tabMonitor: Any?
 
@@ -49,9 +51,12 @@ final class ArrowFocus: NSResponder {
             }
             return
         }
-        guard let direction = Direction(event), let window = event.window, move(direction, in: window) else {
+        guard let direction = Direction(event), let window = event.window else {
             return super.keyDown(with: event)
         }
+        if move(direction, in: window) { return }
+        if direction == .left, openSidebar?() == true { return }
+        super.keyDown(with: event)
     }
 
     private static let `return`: UInt16 = 36
