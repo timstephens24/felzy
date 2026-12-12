@@ -485,6 +485,7 @@ struct TVRailArrowPress: UIViewRepresentable {
         private let followsSwipe: Bool
         private let acceptsShortSwipe: Bool
         private var swipeAction: (() -> Void)?
+        private var peakTravel = CGPoint.zero
         private lazy var swipe: UIGestureRecognizer = {
             if acceptsShortSwipe {
                 // A short horizontal Siri Remote slide can fall below UISwipeGestureRecognizer's threshold.
@@ -540,12 +541,22 @@ struct TVRailArrowPress: UIViewRepresentable {
         }
 
         @objc private func swiped(_ recognizer: UIGestureRecognizer) {
+            if let pan = recognizer as? UIPanGestureRecognizer {
+                // Keep the strongest horizontal displacement even if the thumb rolls back at lift-off.
+                let travel = pan.translation(in: pan.view)
+                if abs(travel.x) > abs(peakTravel.x) { peakTravel.x = travel.x }
+                peakTravel.y = max(peakTravel.y, abs(travel.y))
+            }
             guard recognizer.state == .ended else { return }
             defer { swipeAction = nil }
+            guard active else { return }
             if let pan = recognizer as? UIPanGestureRecognizer {
-                let travel = pan.translation(in: pan.view)
-                let towardEdge = direction == .leftArrow ? -travel.x : travel.x
-                guard active, towardEdge >= 12, towardEdge > abs(travel.y) else { return }
+                let entering = direction == .leftArrow
+                let towardEdge = entering ? -peakTravel.x : peakTravel.x
+                // Allow a short slide into the rail, but require a deliberate exit while browsing its rows.
+                guard towardEdge >= (entering ? 10 : 20), towardEdge > 1.5 * peakTravel.y else { return }
+                let finalTravel = pan.translation(in: pan.view)
+                guard (entering ? -finalTravel.x : finalTravel.x) > 0 else { return }
             }
             swipeAction?()
         }
@@ -553,6 +564,7 @@ struct TVRailArrowPress: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard followsSwipe, gestureRecognizer === swipe else { return false }
             // Capture focus at touch-down so a swipe arriving at the edge cannot also cross it.
+            peakTravel = .zero
             swipeAction = active ? action : nil
             return active
         }
