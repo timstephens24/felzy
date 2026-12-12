@@ -5,10 +5,17 @@ import java.lang.foreign.ValueLayout
 import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 class QueueWaitTest {
     private val fds = mutableListOf<Int>()
+
+    @Before
+    fun requireLinux() {
+        assumeTrue("Wayland queue tests need Linux socketpair and poll", System.getProperty("os.name") == "Linux")
+    }
 
     /** A connected AF_UNIX stream pair, as a Wayland connection's socket is. */
     private fun socketPair(): Pair<Int, Int> = Arena.ofConfined().use { a ->
@@ -22,7 +29,7 @@ class QueueWaitTest {
     }
 
     @AfterTest
-    fun closeAll() = fds.forEach(Posix::close)
+    fun closeAll() = fds.forEach { Posix.close(it) }
 
     /** libwayland's side of a queue: a read on a closed socket and every dispatch after it fail, as a dead connection does. */
     private class FakeQueue(override val fd: Int, private val eventsQueued: Boolean = false) : EventQueue {

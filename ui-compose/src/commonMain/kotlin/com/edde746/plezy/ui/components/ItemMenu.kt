@@ -383,7 +383,8 @@ fun SectionedItemMenu(
     val target = remember { FocusRequester() }
     // Back from a submenu: its entry; else the page's selected entry, else its first.
     val focusIndex = pages.left ?: page.sections.flatMap { it.entries }.indexOfFirst { it.selected }.coerceAtLeast(0)
-    if (!menusAnchored() && !anchoredOnTv) {
+    val sidebarPanel = wrapTvPanel && LocalWindowLayout.current.desktopSidebar
+    if (sidebarPanel || !menusAnchored() && !anchoredOnTv) {
         PlezySheet(
             onDismiss = onDismiss,
             title = page.parent?.label ?: title,

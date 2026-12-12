@@ -49,14 +49,16 @@ class ScrollRowTest {
     private val opened = mutableListOf<Int>()
 
     /** Twenty white cards, 100 dp wide, edge to edge in a 600 dp row over black, under a strip of page above. */
-    private fun ComposeUiTest.row() = setContent {
+    private fun ComposeUiTest.row(wheelScrollsRow: Boolean = true) = setContent {
         PlezyTheme {
             AdaptiveLayout(FormFactor.DESKTOP) {
                 Column(Modifier.size(600.dp, 400.dp).background(Color.Black).verticalScroll(page).testTag("page")) {
                     Box(Modifier.size(600.dp, 160.dp).testTag("above"))
-                    ScrollRow(Modifier.width(600.dp).testTag("row"), state) {
-                        items((0 until CARDS).toList()) { card ->
-                            Box(Modifier.size(100.dp, 120.dp).background(Color.White).clickable { opened += card })
+                    androidx.compose.runtime.CompositionLocalProvider(LocalWheelScrollsRow provides wheelScrollsRow) {
+                        ScrollRow(Modifier.width(600.dp).testTag("row"), state) {
+                            items((0 until CARDS).toList()) { card ->
+                                Box(Modifier.size(100.dp, 120.dp).background(Color.White).clickable { opened += card })
+                            }
                         }
                     }
                     Box(Modifier.width(600.dp).height(600.dp).fillMaxHeight())
@@ -158,6 +160,16 @@ class ScrollRowTest {
         onNodeWithTag("row").performMouseInput { scroll(3f) }
         waitForIdle()
         assertTrue(page.value > 0, "the page scrolled past the row's end")
+    }
+
+    @Test
+    fun `a vertical wheel turn over a home shelf scrolls the page only`() = runComposeUiTest {
+        row(wheelScrollsRow = false)
+        hover()
+        onNodeWithTag("row").performMouseInput { scroll(3f) }
+        waitForIdle()
+        assertTrue(page.value > 0)
+        assertEquals(0 to 0, state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset)
     }
 
     @Test

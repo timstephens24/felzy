@@ -4,6 +4,7 @@ import com.edde746.plezy.presentation.settings.trailingValueOf
 import com.edde746.plezy.presentation.settings.valueSubtitleOf
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.supporter.AppIconCatalog
+import com.edde746.plezy.supporter.AppIconOption
 import com.edde746.plezy.supporter.AppIcons
 import com.edde746.plezy.supporter.Supporter
 import com.edde746.plezy.supporter.SupporterAvailability
@@ -188,6 +189,7 @@ class AppIconPickerStore(
     private val appIcons: AppIcons,
     private val supporter: Supporter,
     private val scope: CoroutineScope,
+    private val iconOptions: List<AppIconOption> = AppIconCatalog.options,
     /** Shows a message over the app ([com.edde746.plezy.app.AppSession.notify]): a switch the system refused. */
     private val notify: (String) -> Unit,
 ) {
@@ -236,8 +238,8 @@ class AppIconPickerStore(
 
     private fun stateOf(supported: Boolean, currentId: String, unlocked: Boolean) = AppIconPickerUiState(
         shown = supported && supporter.available,
-        currentLabel = AppIconCatalog.byId(currentId)?.label ?: T.appIcon.defaultIcon,
-        tiles = AppIconCatalog.options.map { AppIconTileUi(it.id, it.label, it.id == currentId, !it.isDefault && !unlocked) },
+        currentLabel = iconOptions.firstOrNull { it.id == currentId }?.label ?: T.appIcon.defaultIcon,
+        tiles = iconOptions.map { AppIconTileUi(it.id, it.label, it.id == currentId, !it.isDefault && !unlocked) },
         lockedHint = if (unlocked) null else T.appIcon.lockedHint,
     )
 }

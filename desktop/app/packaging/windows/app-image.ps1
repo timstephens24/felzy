@@ -2,7 +2,7 @@
 # wraps, and the checked call of a native tool.
 #
 # An app image is `./gradlew :app-desktop:createReleaseDistributable`'s
-# desktop/app/build/compose/binaries/main-release/app/Plezy: Plezy.exe (the launcher), app\ (the jars, Plezy.cfg, the
+# desktop/app/build/compose/binaries/main-release/app/Felzy: Felzy.exe (the launcher), app\ (the jars, Felzy.cfg, the
 # resources: libmpv, the shaders, the licence texts About shows) and runtime\ (the linked JDK). Gradle builds it for
 # the machine it runs on, so an x64 image comes from an x64 Windows host and an arm64 image from a Windows arm64 host.
 
@@ -61,7 +61,7 @@ function Assert-AppImage {
         [Parameter(Mandatory)][string]$ProjectRoot
     )
 
-    foreach ($Required in @("Plezy.exe", "app\Plezy.cfg", "runtime\bin\server\jvm.dll")) {
+    foreach ($Required in @("Felzy.exe", "app\Felzy.cfg", "runtime\bin\server\jvm.dll")) {
         if (-not (Test-Path -LiteralPath (Join-Path $AppDir $Required) -PathType Leaf)) {
             throw "Incomplete $Architecture app image: $AppDir has no $Required"
         }
@@ -88,7 +88,7 @@ function Assert-AppImage {
 
     # The launcher, the JVM and libmpv must all be built for the package's architecture: the installer picks the image
     # by the machine's, and the Store serves each package to its own.
-    foreach ($Binary in @((Join-Path $AppDir "Plezy.exe"), (Join-Path $AppDir "runtime\bin\server\jvm.dll"), $Libmpv[0].FullName)) {
+    foreach ($Binary in @((Join-Path $AppDir "Felzy.exe"), (Join-Path $AppDir "runtime\bin\server\jvm.dll"), $Libmpv[0].FullName)) {
         $Machine = Get-PeMachine -Path $Binary
         if ($Machine -ne $PeMachines[$Architecture]) {
             throw ("$Binary is built for PE machine 0x{0:X4}, not {1} (0x{2:X4})" -f $Machine, $Architecture, $PeMachines[$Architecture])

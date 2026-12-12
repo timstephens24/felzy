@@ -1,6 +1,8 @@
 package com.edde746.plezy.ui.settings
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.edde746.plezy.ui.components.CompactTvPanelStyle
@@ -58,6 +60,8 @@ import com.edde746.plezy.ui.components.LocalSettingsPanelBounds
 import com.edde746.plezy.ui.components.TvOverlayOpacity
 import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.components.TvSidebarPanelStart
+import com.edde746.plezy.ui.components.PlezyIconButton
+import com.edde746.plezy.ui.components.IconButtonStyle
 import com.edde746.plezy.ui.components.TvSettingsPanelWidth
 import com.edde746.plezy.ui.components.TvPanelBorderOpacity
 import com.edde746.plezy.ui.components.TvSidebarPanelInset
@@ -176,6 +180,8 @@ internal fun SettingsContainer(app: AppSession, modifier: Modifier = Modifier, c
     }, content = content)
 }
 
+internal val LocalSettingsFlyoutDismiss = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 /** TV settings keep a compact panel beside the navigation, leaving Home artwork visible. */
 @Composable
 internal fun SettingsContainer(
@@ -183,7 +189,9 @@ internal fun SettingsContainer(
     background: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    if (LocalWindowLayout.current.formFactor != FormFactor.TV) {
+    val layout = LocalWindowLayout.current
+    val desktopFlyout = layout.desktopSidebar && LocalTvSettingsOverlay.current
+    if (layout.formFactor != FormFactor.TV && !desktopFlyout) {
         Box(modifier.fillMaxSize()) { content() }
         return
     }
@@ -193,13 +201,18 @@ internal fun SettingsContainer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (!overlay) background()
         val panelWidth = (maxWidth - panelStart - TvSidebarPanelInset)
-            .coerceIn(0.dp, if (overlay) TvSettingsPanelWidth else 400.dp)
+            .coerceIn(0.dp, when {
+                desktopFlyout -> 400.dp
+                overlay -> TvSettingsPanelWidth
+                else -> 400.dp
+            })
         val androidChrome = LocalAndroidChrome.current
         val shape = if (androidChrome) AndroidChrome.panel else RoundedCornerShape(12.dp)
         CompactTvPanelStyle {
             Box(Modifier.padding(start = panelStart, top = TvSidebarPanelInset, end = TvSidebarPanelInset, bottom = TvSidebarPanelInset).width(panelWidth).fillMaxHeight().clip(shape)
                 .then(if (androidChrome) Modifier.chromeSurface(shape) else Modifier.background(PlezyColors.Background.copy(alpha = TvOverlayOpacity)))
                 .border(1.dp, Color.White.copy(alpha = TvPanelBorderOpacity), shape)
+                .then(if (desktopFlyout) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .layoutProbe("settings.tvPanel", reportsFocus = false)) {
                 CompositionLocalProvider(
@@ -420,9 +433,15 @@ internal fun SettingsPageFrame(
     scrolled: () -> Boolean = { false },
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val dismissFlyout = LocalSettingsFlyoutDismiss.current
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (hub && LocalHandheldSettingsRoot.current) {
+            if (dismissFlyout != null) {
+                ScreenHeader(title, Modifier.layoutProbe("settings.title", reportsFocus = false), onBack = onBack.takeUnless { hub }, scrolled = scrolled, actions = {
+                    actions?.invoke(this)
+                    PlezyIconButton(PlezyIcons.Close, T.common.close, dismissFlyout, style = IconButtonStyle.PLAIN)
+                })
+            } else if (hub && LocalHandheldSettingsRoot.current) {
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
                     Text(
                         title,
@@ -494,7 +513,8 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
     val prepared = preparedPages(app)
     SettingsEvents(app, store.events, toasts, dialogs, store, place, prepare = if (beside) { page -> prepared.prepare(app, page) } else null)
     ResumeOnReturn(app, route, store::resumed)
-    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android)
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    val moveSupport = id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalAppearance.current.android || desktopSidebar)
     val groups = state.groups.map { group -> group to group.rows.filter { it !is SettingSlotRow || slotShown(it.slot, app) } }
     val support = if (moveSupport) groups.flatMap { it.second }.filterIsInstance<SettingSlotRow>().firstOrNull { it.slot == SettingSlot.SUPPORTER } else null
     val shown = if (support == null) groups else groups.map { (group, rows) -> group to (rows - support) }.filter { it.second.isNotEmpty() }
@@ -534,7 +554,13 @@ private fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId, s
                         rows.map { row ->
                             SettingsItem(row.id) { shape ->
                                 SettingRowItem(
-                                    if (id == SettingsPageId.HUB && (LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current) && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) row.copy(caption = null, icon = null) else row,
+                                    if (id == SettingsPageId.HUB && row is SettingLinkRow && row.trailing == LinkTrailing.CHEVRON) {
+                                        when {
+                                            desktopSidebar -> row.copy(caption = null)
+                                            LocalCompactGroupRows.current || LocalHandheldSettingsRoot.current -> row.copy(caption = null, icon = null)
+                                            else -> row
+                                        }
+                                    } else row,
                                     store, shape, memory, onOpen = { dialogs.row = it },
                                     selected = selection != null && row.id == (if (stack.size > 1) selection.id else HubGeneral),
                                     onActivated = { selection?.id = row.id },

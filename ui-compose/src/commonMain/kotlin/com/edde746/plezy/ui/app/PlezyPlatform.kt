@@ -22,6 +22,9 @@ import java.io.File
  * made by the app itself. Called on the main thread.
  */
 interface PlezyPlatform : AppPlatform {
+    /** Use the expandable TV-style sidebar with desktop input. */
+    val desktopNavigationStyle: Boolean get() = false
+
     /** The video of [engine] (a playback's, [AppPlatform.createPlayback]), filling [modifier]'s bounds under the controls. */
     @Composable
     fun VideoSurface(engine: PlayerEngine, modifier: Modifier)

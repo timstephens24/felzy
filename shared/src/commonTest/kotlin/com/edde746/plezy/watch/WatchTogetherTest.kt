@@ -121,7 +121,7 @@ class WatchTogetherTest {
     }
 
     @Test
-    fun `a code without a room is refused and a display name without text is Plezy`() = runTest {
+    fun `a code without a room is refused and a display name without text is Felzy`() = runTest {
         watchWorld {
             val h = member("\u202E\n")
             settle { h.watch.createRoom() }
@@ -129,7 +129,7 @@ class WatchTogetherTest {
 
             assertEquals(PartyException.ROOM_NOT_FOUND, refusal { g.watch.joinRoom("K7M-Q2Y") })
             assertFalse(g.state.inSession)
-            assertEquals("Plezy", h.watch.participants.single().name)
+            assertEquals("Felzy", h.watch.participants.single().name)
         }
     }
 

@@ -268,7 +268,8 @@ fun NavigationScaffold(
     val nav = remember { SideFocus() }
     val entry = nav.entry
     val tv = side != null && kind == NavigationKind.TV_SIDE
-    val television = LocalWindowLayout.current.formFactor == FormFactor.TV
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    val television = LocalWindowLayout.current.formFactor == FormFactor.TV || desktopSidebar
     var tvExpanded by remember { mutableStateOf(false) }
     val slide = animateDpAsState(
         if (tv && !television && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
@@ -844,6 +845,7 @@ private fun TvSideNavigation(
     onExpandedChanged: (Boolean) -> Unit,
 ) {
     val touchSidebar = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    val keyboard = touchSidebar && LocalKeyboardHeight.current() > 0
     var touchExpanded by remember { mutableStateOf(false) }
     val open = if (touchSidebar) touchExpanded else nav.focused && nav.expansionAllowed
     var librariesExpanded by remember { mutableStateOf(false) }
@@ -902,12 +904,12 @@ private fun TvSideNavigation(
                 ) { touchExpanded = !touchExpanded }
             }
             Box(
-                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null) 8.dp else 0.dp),
+                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null && !keyboard) 8.dp else 0.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(if (touchSidebar) RailSpacing.ROOMY.itemGap else 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (keyboard) 0.dp else if (touchSidebar) RailSpacing.ROOMY.itemGap else 2.dp),
                 ) {
                     val entered = selected ?: destinations.first()
                     val actionSelected = actions.any { it.selected }
@@ -965,7 +967,7 @@ private fun TvSideNavigation(
                     }
                 }
             }
-            footer?.invoke(open)
+            if (!keyboard) footer?.invoke(open)
         }
         // The screen under the open column dims towards it, eased so the dim shows no edge.
         AnimatedVisibility(open, enter = fadeIn(tween(effectMillis(180))), exit = fadeOut(tween(effectMillis(180)))) {
@@ -992,6 +994,8 @@ private fun TelevisionSidebar(
     onFocusChanged: (Boolean) -> Unit,
     onSidebarBack: (() -> Unit)?,
 ) {
+    val desktopSidebar = LocalWindowLayout.current.desktopSidebar
+    var hovered by remember { mutableStateOf(false) }
     var managingLibraries by remember { mutableStateOf(false) }
     var returningToManage by remember { mutableStateOf(false) }
     val manageFocus = remember { FocusRequester() }
@@ -1004,16 +1008,35 @@ private fun TelevisionSidebar(
             returningToManage = false
         }
     }
-    val open = keepExpanded || managingLibraries || returningToManage || nav.focused && nav.expansionAllowed
+    LaunchedEffect(keepExpanded) {
+        if (desktopSidebar && !keepExpanded) {
+            hovered = false
+            nav.expansionAllowed = false
+        }
+    }
+    val open = keepExpanded || managingLibraries || returningToManage || hovered || nav.focused && nav.expansionAllowed
     val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
     val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
     val background = PlezyColors.Background
     val primary = listOf(TopLevelDestination.EXPLORE, TopLevelDestination.SEARCH, TopLevelDestination.HOME)
         .filter { it in destinations }
     val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
+    val hover = if (desktopSidebar) Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                when (awaitPointerEvent(PointerEventPass.Initial).type) {
+                    PointerEventType.Enter -> hovered = true
+                    PointerEventType.Exit -> hovered = false
+                }
+            }
+        }
+    } else Modifier
 
     SystemBackHandler(enabled = nav.focused && !managingLibraries && (onSidebarBack != null || open && !keepExpanded)) {
-        if (onSidebarBack != null) onSidebarBack() else nav.showContent {}
+        if (onSidebarBack != null) onSidebarBack() else {
+            hovered = false
+            nav.showContent {}
+        }
     }
     Column(
         Modifier
@@ -1024,6 +1047,7 @@ private fun TelevisionSidebar(
                 layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
             }
             .fillMaxHeight()
+            .then(hover)
             .then(
                 if (androidChrome) {
                     if (open) Modifier.padding(4.dp).chromeSurface(AndroidChrome.panel) else Modifier
@@ -1187,7 +1211,11 @@ private fun TvItem(
 ) {
     var focused by remember { mutableStateOf(false) }
     val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
-    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else TvSidebarRowHeight
+    val rowHeight = when {
+        handheld && LocalKeyboardHeight.current() > 0 -> 36.dp
+        handheld -> RailPillHeight + RailSpacing.ROOMY.itemPadding * 2
+        else -> TvSidebarRowHeight
+    }
     val iconSize = if (handheld) 22.dp else TvSidebarIconSize
     PlezySurface(
         onClick = onClick,

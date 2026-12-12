@@ -37,6 +37,7 @@ class HomeScreenSyncTest {
     fun `a profile switch clears the old shelf before the new owner publishes and the poster setting republishes`() = runTest {
         val home = FakeHomeScreen(HomeScreenArtwork.POSTER)
         val data = LocalData(inMemoryDatabase(), { 0L }, StandardTestDispatcher(testScheduler))
+        data.deviceSettings.set(AppSettings.episodePosterMode, EpisodePosterMode.SERIES_POSTER)
         val active = MutableStateFlow<Profile?>(profile("a"))
         val continueWatching = MutableStateFlow<ContinueWatchingShelf?>(null)
         HomeScreenSync(SystemShelf(home) { 0L }, active, MutableStateFlow(listOf(profile("a"), profile("b"))), continueWatching, { if (it == client.serverId) client else null }, data.deviceSettings, backgroundScope).start()

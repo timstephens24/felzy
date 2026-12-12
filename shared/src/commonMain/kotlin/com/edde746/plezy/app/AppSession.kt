@@ -285,7 +285,7 @@ class AppSession(
     val supporterSheet = SupporterSheetStore(supporter, offersAppIcons = supporterPlatform.appIcons != null, scope)
 
     /** Settings › Appearance's App icon row and picker. */
-    val appIconPicker = AppIconPickerStore(appIcons, supporter, scope, ::notify)
+    val appIconPicker = AppIconPickerStore(appIcons, supporter, scope, notify = ::notify)
 
     /** Where Settings' donation tile links ([SupporterPlatform.donationUrl]); null where the build has no donation tile. */
     val donationUrl: String? = supporterPlatform.donationUrl

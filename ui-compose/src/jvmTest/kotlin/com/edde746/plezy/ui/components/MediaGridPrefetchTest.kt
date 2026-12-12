@@ -129,7 +129,7 @@ class MediaGridPrefetchTest {
         val last = info.visibleItemsInfo.last().index
         val expected = (0..last + rows * info.maxSpan).map(::url).toSet()
 
-        waitUntil(timeoutMillis = 10_000) { asked.keys == expected }
+        waitForPosters(expected)
         waitForIdle()
 
         assertEquals(expected, asked.keys)
@@ -175,14 +175,26 @@ class MediaGridPrefetchTest {
                 }
             }
         }
-        runOnIdle { first.requestFocus() }
+        runOnIdle { check(first.requestFocus()) { "The first poster should accept focus" } }
+        mainClock.advanceTimeBy(200)
         waitForIdle()
         val last = state.layoutInfo.visibleItemsInfo.last().index
         val expected = (0..last + 6).map(::url).toSet()
-        waitUntil(timeoutMillis = 10_000) { asked.keys.containsAll(expected) }
+        waitForPosters(expected)
         val belowLast = belowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         assertFalse(asked.keys.any { it.startsWith("https://srv/below/") && it.substringAfterLast('/').toInt() > belowLast })
         assertFalse(asked.keys.any { it.startsWith("https://srv/poster/") && it.substringAfterLast('/').toInt() > last + 6 })
+    }
+
+    private fun ComposeUiTest.waitForPosters(expected: Set<String>) {
+        try {
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeBy(16)
+                asked.keys.containsAll(expected)
+            }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Missing posters: ${expected - asked.keys}; requested: ${asked.keys}", failure)
+        }
     }
 
     private fun url(index: Int) = "https://srv/poster/$index"

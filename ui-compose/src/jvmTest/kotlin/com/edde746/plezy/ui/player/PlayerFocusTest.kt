@@ -57,7 +57,7 @@ class PlayerFocusTest {
         player(FormFactor.TV, probe = probe, onCommand = { commands += it }) { state }
         waitForIdle()
         assertEquals("player.playPause", probe.focused)
-        repeat(3) { press(Key.DirectionLeft) }
+        repeat(4) { press(Key.DirectionLeft) }
         assertEquals("player.previous", probe.focused)
         state = state.copy(episodes = EpisodeButtons(previous = false, next = true))
         waitForIdle()

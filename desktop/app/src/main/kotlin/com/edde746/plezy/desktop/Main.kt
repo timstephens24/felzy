@@ -1,7 +1,12 @@
 package com.edde746.plezy.desktop
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,12 +15,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowExceptionHandler
 import com.edde746.plezy.app.AppBootstrap
 import com.edde746.plezy.app.AppSession
@@ -295,7 +304,8 @@ private fun createWindow(test: TestLaunch?, created: (JFrame) -> Unit) {
     val scale = DesktopWindow.uiScale
     window.paintTheme(palette)
     // Packaged builds get their icon from nativeDistributions; this covers the title bar and taskbar of `run`.
-    DesktopApp::class.java.getResource("/icons/plezy.png")?.let { window.iconImage = ImageIO.read(it) }
+    val icon = if (isWindows) "/icons/felzy-app-icon.png" else "/icons/plezy.png"
+    DesktopApp::class.java.getResource(icon)?.let { window.iconImage = ImageIO.read(it) }
     window.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
     window.addWindowListener(StartupClose(window, test))
     if (isLinux) closeOnSignals(window)
@@ -508,6 +518,27 @@ private class DesktopApp(
     private val platform = object : PlezyPlatform {
         override val formFactor = FormFactor.DESKTOP
         override val appleTv = false
+        override val desktopNavigationStyle = isWindows
+
+        @Composable
+        override fun AppIconPreview(id: String, modifier: Modifier) {
+            if (isWindows) {
+                val icon = remember {
+                    DesktopApp::class.java.getResource("/icons/felzy-app-icon.png")?.let { ImageIO.read(it).toComposeImageBitmap() }
+                }
+                if (icon != null) Image(icon, contentDescription = null, modifier = modifier)
+            }
+        }
+
+        @Composable
+        override fun SidebarBrand(expanded: Boolean) {
+            if (isWindows) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIconPreview(com.edde746.plezy.supporter.AppIconCatalog.DEFAULT_ID, Modifier.size(28.dp))
+                    if (expanded) Text("Felzy")
+                }
+            } else super.SidebarBrand(expanded)
+        }
 
         override val device = desktopDeviceIdentity()
 

@@ -386,7 +386,7 @@ fun LoadingShelf(
 ) {
     val dimens = LocalPlezyDimens.current
     val appearance = LocalAppearance.current
-    val width = dimens.shelfCardWidth(shape, appearance.libraryDensity, android = useBrowseSizing && appearance.android)
+    val width = dimens.shelfCardWidth(shape, appearance.libraryDensity, android = useBrowseSizing && (appearance.android || LocalWindowLayout.current.desktopSidebar))
     ShelfRow(
         title = title,
         items = BLANK_CARDS,

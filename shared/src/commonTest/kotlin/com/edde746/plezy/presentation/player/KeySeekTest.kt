@@ -79,6 +79,7 @@ class KeySeekTest {
         playing(position = 25.0, duration = 3600.0)
         repeat(5) { tap(InputKey.LEFT) }
         assertEquals("25s", state.skipBadge?.label, "the readout reports the distance travelled, not five steps")
+        assertTrue(engine.seeks.isEmpty())
         advance(280.milliseconds)
         assertEquals(listOf(0.0), engine.seeks.map { it.first })
         assertFalse(state.controlsVisible)
@@ -116,7 +117,9 @@ class KeySeekTest {
         assertFalse(state.controlsVisible, "a held seek must not escalate to the scrub bar")
         assertTrue(engine.seeks.isEmpty(), "the burst is coalesced, not dispatched per repeat")
         input(InputEvent.KeyUp(InputKey.RIGHT))
-        advance(280.milliseconds)
+        advance(279.milliseconds)
+        assertTrue(engine.seeks.isEmpty())
+        advance(1.milliseconds)
         // 10 s, five repeats at 1.5×, three at 3×.
         assertEquals(listOf(775.0), engine.seeks.map { it.first })
     }

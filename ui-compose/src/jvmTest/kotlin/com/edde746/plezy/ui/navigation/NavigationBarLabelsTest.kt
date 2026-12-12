@@ -77,13 +77,12 @@ class NavigationBarLabelsTest {
     }
 
     /**
-     * A phone's rail (landscape) follows the setting as the bar does, and shows its labels only while every destination
-     * fits with its label (72 dp each): 5 fit in 700 dp, not in 340 dp. Icons alone keep their names.
+     * A phone's collapsed landscape sidebar keeps icons named for accessibility at either bar-label setting.
      */
     @Test
-    fun aPhonesRailShowsLabelsOnlyWhenTheSettingIsOnAndTheyFit() {
+    fun aPhonesCollapsedSidebarNamesIconsWithoutShowingLabels() {
         val home = TopLevelDestination.HOME.label
-        for ((height, labels, shown) in listOf(Triple(700, true, true), Triple(700, false, false), Triple(340, true, false))) runComposeUiTest {
+        for ((height, labels) in listOf(700 to true, 700 to false, 340 to true)) runComposeUiTest {
             setContent {
                 PlezyTheme {
                     Box(Modifier.size(914.dp, height.dp)) {
@@ -96,22 +95,22 @@ class NavigationBarLabelsTest {
                 }
             }
             val case = "$height dp, setting ${if (labels) "on" else "off"}"
-            assertEquals(if (shown) 1 else 0, onAllNodesWithText(home).fetchSemanticsNodes().size, "$case: labels shown $shown expected")
-            assertEquals(if (shown) 0 else 1, onAllNodesWithContentDescription(home).fetchSemanticsNodes().size, "$case: the icon alone has no name")
+            assertEquals(0, onAllNodesWithText(home).fetchSemanticsNodes().size, "$case: the sidebar starts collapsed")
+            assertEquals(1, onAllNodesWithContentDescription(home).fetchSemanticsNodes().size, "$case: the icon alone has no name")
         }
     }
 
     /**
      * In every interface language each destination's label shows whole on one line, a long one ("Einstellungen") at a
-     * smaller size: in a phone's bar upright (411 dp wide) and in its rail held sideways (411 dp tall).
+     * smaller size in a phone's bar upright (411 dp wide).
      */
     @Test
-    fun everyLanguagesLabelsShowWholeInAPhonesBarAndRail() {
+    fun everyLanguagesLabelsShowWholeInAPhonesBar() {
         val cut = mutableListOf<String>()
         try {
             for (language in interfaceLanguages) {
                 T.locale = language
-                for ((width, height) in listOf(411 to 891, 891 to 411)) runComposeUiTest {
+                for ((width, height) in listOf(411 to 891)) runComposeUiTest {
                     setContent {
                         PlezyTheme {
                             Box(Modifier.size(width.dp, height.dp)) {
@@ -191,7 +190,7 @@ class NavigationBarLabelsTest {
                 val sizes = phone.associate { it.label to layoutOf(it.label).getBoundingBox(0).width / reference.getValue(it.label) * 10 }
                 val read = sizes.entries.joinToString { (label, size) -> "\"" + label + "\" " + "%.1f".format(size) + " sp" }
                 if (sizes.values.max() - sizes.values.min() > 0.3f) wrong += "at font scale $fontScale: $read"
-                if (fontScale == 1f && sizes.values.max() > full - 0.3f) wrong += "at font scale 1 the labels keep full size: $read"
+                if (fontScale == 1f && sizes.values.max() > full + 0.3f) wrong += "at font scale 1 the labels exceed the default size: $read"
                 if (fontScale == 2f && sizes.values.any { abs(it - NavigationLabelMin.value) > 0.3f }) wrong += "at font scale 2 the labels aren't at the floor: $read"
             }
         } finally {

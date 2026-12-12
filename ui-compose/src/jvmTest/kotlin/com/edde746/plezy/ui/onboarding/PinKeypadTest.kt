@@ -112,12 +112,17 @@ class PinKeypadTest {
         assertNull(answer)
     }
 
-    /** The dialog is TV's docked side panel: the dots beside the keys still show all four (14 dp each, 16 dp apart). */
+    /** The dialog is TV's docked side panel: the dots beside the keys still show all four (14 dp each, 8 dp apart). */
     @Test
     fun besideTheKeysAllFourDotsShow() = runComposeUiTest {
         dialog()
         val dots = runOnIdle { probed.getValue("pin.dots") }
-        val whole = with(density) { (4 * 14 + 3 * 16).dp.toPx() }
+        val whole = with(density) { (4 * 14 + 3 * 8).dp.toPx() }
+        val dotWidth = with(density) { 14.dp.toPx() }
+        repeat(4) { index ->
+            val dot = runOnIdle { probed.getValue("pin.dot.$index") }
+            assertTrue(dot.width >= dotWidth - 0.5f, "dot $index is clipped")
+        }
         assertTrue(dots.width >= whole - 0.5f, "the dots are ${dots.width} px wide, not $whole")
     }
 
