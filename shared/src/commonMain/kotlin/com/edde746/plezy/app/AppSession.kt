@@ -951,7 +951,8 @@ class AppSession(
         links.start(
             servers,
             downloadedItems,
-            isOffline = { offline },
+            // The offline shell can be temporary while the servers reconnect after a launch link.
+            isOffline = { graph.offlineHeld.value },
             plexCatalog = { catalogSources.value.connected.firstOrNull { it.id == CatalogSourceId.PLEX } },
             stopPlayback = ::stopVideo,
             screensFor = ::awaitScreensFor,

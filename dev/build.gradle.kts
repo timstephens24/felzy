@@ -14,7 +14,7 @@ plugins {
     alias(libs.plugins.android.kmp.library) apply false
 }
 
-// SKIE, as :shared applies it for Release's PlezyKit (only on macOS, where Apple frameworks build), for Debug's
+// SKIE, as :shared applies it for Release's FelzyKit (only on macOS, where Apple frameworks build), for Debug's
 // below.
 if (System.getProperty("os.name").startsWith("Mac")) {
     apply(plugin = libs.plugins.skie.get().pluginId)
@@ -56,13 +56,13 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 
-    // The Apple Debug configuration's PlezyKit (the one umbrella framework, since each KMP framework would embed a
+    // The Apple Debug configuration's FelzyKit (the one umbrella framework, since each KMP framework would embed a
     // Kotlin runtime of its own): :shared exported with the development session, built by the Xcode script phase
-    // (`:dev:embedAndSignAppleFrameworkForXcode`). Release links :shared's PlezyKit, which has no development
+    // (`:dev:embedAndSignAppleFrameworkForXcode`). Release links :shared's FelzyKit, which has no development
     // session.
     listOf(iosArm64(), iosSimulatorArm64(), macosArm64(), macosX64(), tvosArm64(), tvosSimulatorArm64()).forEach { target ->
         target.binaries.framework(listOf(NativeBuildType.DEBUG)) {
-            baseName = "PlezyKit"
+            baseName = "FelzyKit"
             isStatic = true
             // Explicit, or Kotlin/Native warns on every link that it cannot infer one.
             binaryOption("bundleId", "com.edde746.plezy.PlezyKit")
