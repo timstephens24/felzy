@@ -70,7 +70,7 @@ import kotlin.experimental.ExperimentalNativeApi
  */
 @OptIn(ExperimentalForeignApi::class)
 class KeychainSecretStore internal constructor(private val service: String, private val useLoginKeychain: Boolean = false) : SecretStore {
-    constructor() : this(if (macDebug) "$SERVICE.debug" else SERVICE, useLoginKeychain = macDebug)
+    constructor() : this(if (macDebug) MAC_DEBUG_SERVICE else SERVICE, useLoginKeychain = macDebug)
 
     override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
         memScoped {
@@ -171,8 +171,9 @@ class KeychainSecretStore internal constructor(private val service: String, priv
     }
 
     companion object {
-        /** The Keychain service of every item. */
+        /** The established service for protected credentials, including existing installations. */
         const val SERVICE = "com.edde746.plezy"
+        private const val MAC_DEBUG_SERVICE = "com.timstephens24.felzy.debug"
 
         private val lock = Mutex()
 

@@ -445,27 +445,32 @@ struct AppShell: View {
         let visibleStack = browseStack.map { stack in
             showsLiveTv(shell, screens: stack) ? Array(stack.drop(while: { !($0 is RouteLiveTv) })) : stack
         }
+        let reservedWidth: CGFloat = keep ? 230 : 72
+        let panelInset = max(railWidth - reservedWidth, 0)
+        let sidebar =
+        Sidebar(
+            app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
+            covered: covered, liveTv: shell.liveTv, openProfile: {
+                if settingsVisible, let macBrowseDestination {
+                    app.navigator.pick(destination: macBrowseDestination)
+                } else {
+                    macProfileVisible.toggle()
+                }
+            },
+            expanded: railExpanded,
+            focusRequest: macRailFocusRequest, focusRelease: macRailFocusRelease,
+            onFocusChanged: { macRailFocused = $0 }, leaveRail: leaveMacRail
+        )
+        .onHover { inside in
+            macRailHovered = inside
+            if !inside { macRailSuppressHover = false }
+        }
         return NavigationSplitView(columnVisibility: $columns) {
-            Sidebar(
-                app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
-                covered: covered, liveTv: shell.liveTv, openProfile: {
-                    if settingsVisible, let macBrowseDestination {
-                        app.navigator.pick(destination: macBrowseDestination)
-                    } else {
-                        macProfileVisible.toggle()
-                    }
-                },
-                expanded: railExpanded,
-                focusRequest: macRailFocusRequest, focusRelease: macRailFocusRelease,
-                onFocusChanged: { macRailFocused = $0 }, leaveRail: leaveMacRail
-            )
-            .onHover { inside in
-                macRailHovered = inside
-                if !inside { macRailSuppressHover = false }
-            }
-            .toolbar(removing: keep ? .sidebarToggle : nil)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
-            .navigationSplitViewColumnWidth(min: railWidth, ideal: railWidth, max: railWidth)
+            Color.clear
+                .accessibilityHidden(true)
+                .toolbar(removing: keep ? .sidebarToggle : nil)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
+                .navigationSplitViewColumnWidth(min: reservedWidth, ideal: reservedWidth, max: reservedWidth)
         } detail: {
             ZStack(alignment: .bottomLeading) {
                 if let visibleStack, !visibleStack.isEmpty {
@@ -505,6 +510,7 @@ struct AppShell: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                     .environment(\.colorScheme, .dark)
                     .padding(16)
+                    .padding(.leading, panelInset)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("settings.mac.panel")
                 } else if macProfileVisible {
@@ -524,6 +530,7 @@ struct AppShell: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                     .environment(\.colorScheme, .dark)
                     .padding(16)
+                    .padding(.leading, panelInset)
                     .onExitCommand { macProfileVisible = false }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("nav.profile.panel")
@@ -536,6 +543,14 @@ struct AppShell: View {
             }
         }
         .macMusicPlayer(macPlayer, chrome: music, sidebarWidth: columns == .detailOnly ? 0 : sidebarWidth, nowPlaying: nowPlaying)
+        .overlay(alignment: .leading) {
+            if columns != .detailOnly {
+                sidebar
+                    .frame(width: railWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(.black)
+            }
+        }
         .toolbar(nowPlaying ? .hidden : .visible, for: .windowToolbar)
         // In full screen the screens come down with the title bar the pointer brings down at the screen's top edge.
         .fullScreenTitleBarDrop()

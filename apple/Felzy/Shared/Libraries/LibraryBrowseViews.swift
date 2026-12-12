@@ -224,13 +224,15 @@ struct LibraryPagedGrid: View {
                     Group {
                         if list {
                             LazyVStack(alignment: .leading, spacing: 0) { cells(layout: layout, list: true) }
-                                #if os(tvOS)
+                                #if os(tvOS) || os(macOS)
                                 .scrollTargetLayout()
                                 #endif
                         } else {
                             CardGrid(cells: layout) { cells(layout: layout, list: false) }
-                                #if os(tvOS)
+                                #if os(tvOS) || os(macOS)
                                 .scrollTargetLayout()
+                                #endif
+                                #if os(tvOS)
                                 .environment(\.tvHomeShelf, matchesHome)
                                 #endif
                         }
@@ -246,8 +248,8 @@ struct LibraryPagedGrid: View {
                 .scrollIndicators(.hidden)
                 .prefetchArtwork(nearbyArtwork(layout: layout, list: list),
                     size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)))
-                #if os(tvOS)
-                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { indices in
+                #if os(tvOS) || os(macOS)
+                .reportVisibleGridTargets { indices in
                     let visible = Set(indices)
                     guard visible != shown.visible else { return }
                     shown.visible = visible
@@ -260,6 +262,8 @@ struct LibraryPagedGrid: View {
                     }
                 }
                 .onDisappear { shown.rangeUpdate?.cancel() }
+                #endif
+                #if os(tvOS)
                 .task(id: focusRequest) {
                     guard focusRequest > 0 else { return }
                     let moves = FocusRestore.userMoves
@@ -378,12 +382,14 @@ struct LibraryPagedGrid: View {
             #endif
             .onAppear {
                 shown.indices.insert(index)
-                #if !os(tvOS)
+                #if os(macOS)
+                if #unavailable(macOS 15), let first = shown.indices.min() { onVisible(first, shown.indices.count) }
+                #elseif os(iOS)
                 if let first = shown.indices.min() { onVisible(first, shown.indices.count) }
                 #endif
             }
             .onDisappear { shown.indices.remove(index) }
-            #if !os(tvOS)
+            #if os(iOS)
             .artworkVisibility { visible in
                 if visible, !list { visiblePosters.insert(index) } else { visiblePosters.remove(index) }
             }
@@ -417,10 +423,23 @@ struct LibraryPagedGrid: View {
     }
 }
 
+#if os(tvOS) || os(macOS)
+private extension View {
+    @ViewBuilder
+    func reportVisibleGridTargets(_ report: @escaping ([Int]) -> Void) -> some View {
+        if #available(macOS 15, *) {
+            onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { report($0) }
+        } else {
+            self
+        }
+    }
+}
+#endif
+
 /// The indices mounted by the lazy grid.
 private final class ShownCells {
     var indices: Set<Int> = []
-    #if os(tvOS)
+    #if os(tvOS) || os(macOS)
     var visible: Set<Int> = []
     var rangeUpdate: Task<Void, Never>?
     #endif
