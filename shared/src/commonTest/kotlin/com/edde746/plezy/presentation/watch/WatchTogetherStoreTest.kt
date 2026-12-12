@@ -273,7 +273,7 @@ class WatchTogetherStoreTest {
 
             assertEquals(text.hostBadge, store.room.row(text.nameYou("Host")).hostBadge)
             assertNull(store.room.row("Ben").hostBadge)
-            val idle = listOf("Plezy", text.connected, WatchLabels.playerStateText(PlayerState.IDLE)).joinToString(" · ")
+            val idle = listOf("Felzy", text.connected, WatchLabels.playerStateText(PlayerState.IDLE)).joinToString(" · ")
             assertEquals(idle, store.room.row("Ben").details)
 
             hostPlays(host, hostAlien)
@@ -435,7 +435,7 @@ class WatchTogetherStoreTest {
             assertEquals(WatchBannerUi(text.reconnecting, text.reconnectingDescription), guestStore.room.reconnecting)
             assertEquals("K7M-Q2X", guestStore.room.header.code, "the room stays on screen")
             until("the host sees the drop") { !host.participant(guest.peerId).connected }
-            assertEquals(listOf("Plezy", text.disconnected).joinToString(" · "), hostStore.room.row("Ben").details)
+            assertEquals(listOf("Felzy", text.disconnected).joinToString(" · "), hostStore.room.row("Ben").details)
         }
     }
 
@@ -771,7 +771,7 @@ class WatchTogetherStoreTest {
         assertEquals(
             WatchMatchUi.Unavailable(
                 title = "You don't have this video",
-                description = "Plezy couldn't find it in your libraries. Pick a copy yourself or search again.",
+                description = "Felzy couldn't find it in your libraries. Pick a copy yourself or search again.",
                 choose = "Choose a Copy",
                 searchAgain = "Search Again",
             ),

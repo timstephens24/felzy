@@ -2,6 +2,7 @@ package com.edde746.plezy.presentation.supporter
 
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.supporter.AppIconCatalog
+import com.edde746.plezy.supporter.AppIconOption
 import com.edde746.plezy.supporter.AppIcons
 import com.edde746.plezy.supporter.FakeAppIconSwitch
 import com.edde746.plezy.supporter.FakeAppStoreBilling
@@ -144,15 +145,17 @@ class SupporterStoresTest {
         assertTrue(store.state.value.unlocked)
     }
 
+    private val iconOptions = AppIconCatalog.options + listOf(AppIconOption("ember"), AppIconOption("neon"))
+
     // ---- App icon picker -----------------------------------------------------------------------------------------
 
     @Test
     fun theAppIconRowShowsOnlyWherePerksShowAndTheDeviceCanSwitch() = runTest {
         for ((availability, supported) in listOf(SupporterAvailability.FREE to true, SupporterAvailability.HIDDEN to true, SupporterAvailability.FREE to false)) {
             val supporter = Supporter(availability, null, MemoryEntitlementCache(), cached = false, backgroundScope)
-            val switch = FakeAppIconSwitch().apply { this.supported = supported; current = "ember" }
+            val switch = FakeAppIconSwitch(iconOptions).apply { this.supported = supported; current = "ember" }
             val icons = AppIcons(switch.takeIf { supporter.available }, supporter.unlocked, backgroundScope)
-            val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+            val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
 
             icons.refresh()
             runCurrent()
@@ -166,13 +169,13 @@ class SupporterStoresTest {
     @Test
     fun lockedAlternatesCarryALockTheDefaultNeverDoes() = runTest {
         val supporter = purchasable(FakePlayBilling(), MemoryEntitlementCache(), backgroundScope)
-        val icons = AppIcons(FakeAppIconSwitch(), supporter.unlocked, backgroundScope)
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+        val icons = AppIcons(FakeAppIconSwitch(iconOptions), supporter.unlocked, backgroundScope)
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
         icons.refresh()
         runCurrent()
 
         val tiles = picker.state.value.tiles
-        assertEquals(AppIconCatalog.options.map { it.id }, tiles.map { it.id })
+        assertEquals(iconOptions.map { it.id }, tiles.map { it.id })
         val default = tiles.first()
         assertTrue(default.current)
         assertFalse(default.locked)
@@ -185,9 +188,9 @@ class SupporterStoresTest {
     fun aLockedAlternateOpensTheSupporterSheetAndAPurchaseThereAppliesIt() = runTest {
         val appStore = FakeAppStoreBilling()
         val supporter = purchasable(appStore, MemoryEntitlementCache(), backgroundScope)
-        val switch = FakeAppIconSwitch()
+        val switch = FakeAppIconSwitch(iconOptions)
         val icons = AppIcons(switch, supporter.unlocked, backgroundScope)
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
         supporter.init()
         icons.refresh()
 
@@ -205,9 +208,9 @@ class SupporterStoresTest {
     @Test
     fun closingTheSupporterSheetWithoutBuyingLeavesTheIcon() = runTest {
         val supporter = purchasable(FakePlayBilling(), MemoryEntitlementCache(), backgroundScope)
-        val switch = FakeAppIconSwitch()
+        val switch = FakeAppIconSwitch(iconOptions)
         val icons = AppIcons(switch, supporter.unlocked, backgroundScope)
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
         icons.refresh()
 
         picker.choose("neon")
@@ -225,10 +228,10 @@ class SupporterStoresTest {
     @Test
     fun aRefusedSwitchShowsANoticeOverTheAppAndKeepsTheCurrentIcon() = runTest {
         val supporter = Supporter(SupporterAvailability.FREE, null, MemoryEntitlementCache(), cached = false, backgroundScope)
-        val switch = FakeAppIconSwitch().apply { refuseWith = com.edde746.plezy.supporter.AppIconError.FAILED }
+        val switch = FakeAppIconSwitch(iconOptions).apply { refuseWith = com.edde746.plezy.supporter.AppIconError.FAILED }
         val icons = AppIcons(switch, supporter.unlocked, backgroundScope)
         val notices = mutableListOf<String>()
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) { notices += it }
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) { notices += it }
         icons.refresh()
 
         picker.choose("ember")
@@ -241,9 +244,9 @@ class SupporterStoresTest {
     @Test
     fun aChoiceIsIgnoredWhileAnotherIsStillBeingApplied() = runTest {
         val supporter = Supporter(SupporterAvailability.FREE, null, MemoryEntitlementCache(), cached = false, backgroundScope)
-        val switch = FakeAppIconSwitch().apply { setGate = CompletableDeferred() }
+        val switch = FakeAppIconSwitch(iconOptions).apply { setGate = CompletableDeferred() }
         val icons = AppIcons(switch, supporter.unlocked, backgroundScope)
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
         icons.refresh()
 
         picker.choose("ember")
@@ -264,9 +267,9 @@ class SupporterStoresTest {
     @Test
     fun aLockedChoiceWaitingForTheSupporterSheetHoldsOffOtherChoices() = runTest {
         val supporter = purchasable(FakePlayBilling(), MemoryEntitlementCache(), backgroundScope)
-        val switch = FakeAppIconSwitch()
+        val switch = FakeAppIconSwitch(iconOptions)
         val icons = AppIcons(switch, supporter.unlocked, backgroundScope)
-        val picker = AppIconPickerStore(icons, supporter, backgroundScope) {}
+        val picker = AppIconPickerStore(icons, supporter, backgroundScope, iconOptions) {}
         icons.refresh()
         switch.current = "ember"
         icons.refresh()

@@ -50,6 +50,7 @@ class KeySeekTest {
         assertTrue(state.skipBadge!!.forward)
         input(InputEvent.KeyUp(InputKey.RIGHT))
         assertFalse(state.controlsVisible)
+        advance(280.milliseconds)
         assertEquals(listOf(610.0), engine.seeks.map { it.first })
     }
 
@@ -74,7 +75,9 @@ class KeySeekTest {
         playing(position = 25.0, duration = 3600.0)
         repeat(5) { tap(InputKey.LEFT) }
         assertEquals("25s", state.skipBadge?.label, "the readout reports the distance travelled, not five steps")
-        assertEquals(listOf(15.0, 5.0, 0.0), engine.seeks.map { it.first })
+        assertTrue(engine.seeks.isEmpty())
+        advance(280.milliseconds)
+        assertEquals(listOf(0.0), engine.seeks.map { it.first })
         assertFalse(state.controlsVisible)
     }
 
@@ -86,6 +89,7 @@ class KeySeekTest {
         assertTrue(engine.seeks.isEmpty())
         tap(InputKey.RIGHT)
         assertEquals("10s", state.skipBadge?.label)
+        advance(280.milliseconds)
         assertEquals(listOf(10.0), engine.seeks.map { it.first })
     }
 
@@ -98,16 +102,20 @@ class KeySeekTest {
         advance(5.seconds)
         hold(InputKey.LEFT, repeats = 3)
         assertEquals("25s", state.skipBadge?.label)
+        advance(280.milliseconds)
         assertEquals(listOf(0.0), engine.seeks.map { it.first })
     }
 
     @Test
-    fun aHeldArrowAcceleratesAndCommitsExactlyOneSeekOnRelease() = remoteTest {
+    fun aHeldArrowAcceleratesAndCommitsExactlyOneSeekAfterRelease() = remoteTest {
         input(InputEvent.KeyDown(InputKey.RIGHT, source = KeySource.REMOTE))
         repeat(8) { input(InputEvent.KeyDown(InputKey.RIGHT, repeat = true, source = KeySource.REMOTE)) }
         assertFalse(state.controlsVisible, "a held seek must not escalate to the scrub bar")
         assertTrue(engine.seeks.isEmpty(), "the burst is coalesced, not dispatched per repeat")
         input(InputEvent.KeyUp(InputKey.RIGHT))
+        advance(279.milliseconds)
+        assertTrue(engine.seeks.isEmpty())
+        advance(1.milliseconds)
         // 10 s, five repeats at 1.5×, three at 3×.
         assertEquals(listOf(775.0), engine.seeks.map { it.first })
     }
@@ -130,6 +138,7 @@ class KeySeekTest {
         input(InputEvent.KeyDown(InputKey.RIGHT, source = KeySource.REMOTE))
         repeat(16) { input(InputEvent.KeyDown(InputKey.RIGHT, repeat = true, source = KeySource.REMOTE)) }
         input(InputEvent.KeyUp(InputKey.RIGHT))
+        advance(280.milliseconds)
         // 60, five at 90, ten at 120 (180 clamped), one at 120 (360 clamped).
         assertEquals(listOf(600.0 + 60 + 5 * 90 + 11 * 120), engine.seeks.map { it.first })
     }

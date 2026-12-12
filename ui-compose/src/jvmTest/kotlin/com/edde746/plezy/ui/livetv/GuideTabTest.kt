@@ -259,7 +259,7 @@ class GuideTabTest {
         onNodeWithText("Now").assertDoesNotExist()
         onNodeWithText("Today").assertExists()
 
-        // Up to the day pill, Left to two hours back, Select: the window opens at its start, the airing on now off screen.
+        // Up to the day pill, then move the visible window back by one half-hour slot.
         for (key in listOf(Key.DirectionUp, Key.DirectionLeft, Key.DirectionCenter)) {
             onRoot().performKeyInput { pressKey(key) }
             waitForIdle()
@@ -267,12 +267,13 @@ class GuideTabTest {
         waitUntil { !guide.state.value.isLoading }
         waitForIdle()
         runOnIdle { assertEquals(GuideZone.TIME_NAV, guide.state.value.focus.zone) }
-        onNodeWithText("About slot -6").assertExists()
+        val windowSlot = ((guide.state.value.windowStart - halfHour) / 1800L).toInt()
+        onNodeWithText("About slot $windowSlot").assertExists()
 
         onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         waitForIdle()
         runOnIdle { assertEquals(GuideColumn.CHANNEL, guide.state.value.focus.column) }
-        onNodeWithText("About slot -6").assertExists()
+        onNodeWithText("About slot $windowSlot").assertExists()
         onNodeWithText("About slot 0").assertDoesNotExist()
     }
 

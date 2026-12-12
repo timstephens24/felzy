@@ -845,6 +845,7 @@ private fun TvSideNavigation(
     onExpandedChanged: (Boolean) -> Unit,
 ) {
     val touchSidebar = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
+    val keyboard = touchSidebar && LocalKeyboardHeight.current() > 0
     var touchExpanded by remember { mutableStateOf(false) }
     val open = if (touchSidebar) touchExpanded else nav.focused && nav.expansionAllowed
     var librariesExpanded by remember { mutableStateOf(false) }
@@ -903,12 +904,12 @@ private fun TvSideNavigation(
                 ) { touchExpanded = !touchExpanded }
             }
             Box(
-                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null) 8.dp else 0.dp),
+                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (footer != null && !keyboard) 8.dp else 0.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(if (touchSidebar) RailSpacing.ROOMY.itemGap else 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (keyboard) 0.dp else if (touchSidebar) RailSpacing.ROOMY.itemGap else 2.dp),
                 ) {
                     val entered = selected ?: destinations.first()
                     val actionSelected = actions.any { it.selected }
@@ -966,7 +967,7 @@ private fun TvSideNavigation(
                     }
                 }
             }
-            footer?.invoke(open)
+            if (!keyboard) footer?.invoke(open)
         }
         // The screen under the open column dims towards it, eased so the dim shows no edge.
         AnimatedVisibility(open, enter = fadeIn(tween(effectMillis(180))), exit = fadeOut(tween(effectMillis(180)))) {
@@ -1210,7 +1211,11 @@ private fun TvItem(
 ) {
     var focused by remember { mutableStateOf(false) }
     val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
-    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else TvSidebarRowHeight
+    val rowHeight = when {
+        handheld && LocalKeyboardHeight.current() > 0 -> 36.dp
+        handheld -> RailPillHeight + RailSpacing.ROOMY.itemPadding * 2
+        else -> TvSidebarRowHeight
+    }
     val iconSize = if (handheld) 22.dp else TvSidebarIconSize
     PlezySurface(
         onClick = onClick,

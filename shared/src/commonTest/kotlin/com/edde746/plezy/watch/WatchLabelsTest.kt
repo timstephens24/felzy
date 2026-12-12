@@ -101,13 +101,13 @@ class WatchLabelsTest {
         assertEquals("+15.1s", WatchLabels.offsetText(15_100))
         assertEquals("2x", WatchLabels.rateText(2.0))
         assertEquals("0.5x", WatchLabels.rateText(0.5))
-        assertEquals("Plezy", WatchLabels.clientApp("Felzy/2.23.0"))
+        assertEquals("Felzy", WatchLabels.clientApp("Felzy/2.23.0"))
     }
 
     @Test
     fun aParticipantsAppIsItsClientUpToTheFirstSlash() {
         assertEquals("Infuse", WatchLabels.clientApp("Infuse/0.9"))
-        assertEquals("Plezy", WatchLabels.clientApp("Felzy/1.2.3/beta"))
+        assertEquals("Felzy", WatchLabels.clientApp("Felzy/1.2.3/beta"))
         assertEquals("Kodi Addon", WatchLabels.clientApp("Kodi Addon"), "a client without a slash shows whole")
     }
 }

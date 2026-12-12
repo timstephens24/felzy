@@ -100,7 +100,7 @@ class PlaybackOutputTest {
     }
 
     private fun outputTest(
-        settings: DeviceSettings = DeviceSettings.DEFAULT.copy(matchFrameRate = true, audioPassthrough = true),
+        settings: DeviceSettings = DeviceSettings.DEFAULT.copy(matchFrameRate = true, matchResolution = false, audioPassthrough = true),
         formFactor: FormFactor = FormFactor.TV,
         body: suspend Fixture.(TestScope) -> Unit,
     ) = runTest { Fixture(this, modes, settings, formFactor).body(this) }

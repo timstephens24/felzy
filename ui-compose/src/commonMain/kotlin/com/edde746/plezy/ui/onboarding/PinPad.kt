@@ -166,9 +166,9 @@ fun PinPad(
     val heading: @Composable () -> Unit = {
         header?.invoke()
         Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Row(Modifier.layoutProbe("pin.dots", reportsFocus = false), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.layoutProbe("pin.dots", reportsFocus = false), horizontalArrangement = Arrangement.spacedBy(if (beside) 8.dp else 16.dp)) {
             repeat(length) { index ->
-                Box(Modifier.size(14.dp).background(if (index < entered) MaterialTheme.colorScheme.onSurface else PlezyColors.SurfaceHighest, CircleShape))
+                Box(Modifier.size(14.dp).layoutProbe("pin.dot.$index", reportsFocus = false).background(if (index < entered) MaterialTheme.colorScheme.onSurface else PlezyColors.SurfaceHighest, CircleShape))
             }
         }
         // Beside the keys the column is narrow: room for a wrapped error is kept, so neither the title nor Cancel moves.
