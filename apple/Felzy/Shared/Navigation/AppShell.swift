@@ -51,6 +51,7 @@ struct AppShell: View {
     /// too, which the split view otherwise opened with its sidebar collapsed.
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var macBrowseDestination: TopLevelDestination?
+    @State private var macProfileVisible = false
     #endif
     #if os(macOS)
     /// The Mac's music player: the playback bar and its side panel (`MacNowPlaying`).
@@ -249,7 +250,11 @@ struct AppShell: View {
             .castNotice(app.cast, shown: !covered && !playerShown, in: toasts)
             .environment(\.cast, app.cast)
             // Game controllers' menu key and Back (and on the Mac the window's Escape).
+            #if os(macOS)
+            .gamepadInput(app, playerShown: playerShown && overPlayer == nil, dismissPanel: dismissMacPanel)
+            #else
             .gamepadInput(app, playerShown: playerShown && overPlayer == nil)
+            #endif
             .task { await app.observe() }
             // The start's work that waits for the app's first frame (`afterFirstFrame`): the shell is on screen.
             .onAppear {
@@ -399,6 +404,18 @@ struct AppShell: View {
     /// Sidebar Open the sidebar stays shown: no toggle, and a collapse (View → Hide Sidebar, the divider dragged) is
     /// undone at once. On the Mac the music's playback bar floats over the detail and its side panel opens beside it
     /// (`macMusicPlayer`); while Now Playing (`nowPlaying`, on top of the stack) covers the window the toolbar hides.
+    private func dismissMacPanel() -> Bool {
+        if macProfileVisible {
+            macProfileVisible = false
+            return true
+        }
+        if app.backStack.last is RouteSettings, let macBrowseDestination {
+            app.navigator.pick(destination: macBrowseDestination)
+            return true
+        }
+        return false
+    }
+
     private func splitChrome(shell: ShellUiState, screens: [any Route], nowPlaying: Bool = false) -> some View {
         let keep = app.appearance.state.alwaysKeepSidebarOpen
         let covered = screens.last is RoutePlayer
@@ -413,7 +430,13 @@ struct AppShell: View {
         return NavigationSplitView(columnVisibility: $columns) {
             Sidebar(
                 app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
-                covered: covered, liveTv: shell.liveTv
+                covered: covered, liveTv: shell.liveTv, openProfile: {
+                    if settingsVisible, let macBrowseDestination {
+                        app.navigator.pick(destination: macBrowseDestination)
+                    } else {
+                        macProfileVisible.toggle()
+                    }
+                }
             )
             .toolbar(removing: keep ? .sidebarToggle : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
@@ -423,8 +446,8 @@ struct AppShell: View {
             ZStack(alignment: .bottomLeading) {
                 if let visibleStack, !visibleStack.isEmpty {
                     RouteStack(app: app, stack: visibleStack, toasts: settingsVisible ? nil : toasts, acceptsBack: !settingsVisible)
-                        .disabled(settingsVisible)
-                        .accessibilityHidden(settingsVisible)
+                        .disabled(settingsVisible || macProfileVisible)
+                        .accessibilityHidden(settingsVisible || macProfileVisible)
                 }
                 if settingsVisible {
                     if let macBrowseDestination {
@@ -456,11 +479,32 @@ struct AppShell: View {
                     .padding(16)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("settings.mac.panel")
+                } else if macProfileVisible {
+                    Palette.background.opacity(0.38)
+                        .onTapGesture { macProfileVisible = false }
+                        .accessibilityHidden(true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            ProfileHeader(app: app).actions { macProfileVisible = false }
+                        }
+                        .padding(20)
+                        .buttonStyle(.plain)
+                    }
+                    .frame(width: 320)
+                    .frame(maxHeight: 320)
+                    .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 20))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .environment(\.colorScheme, .dark)
+                    .padding(16)
+                    .onExitCommand { macProfileVisible = false }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("nav.profile.panel")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onChange(of: current, initial: true) { _, destination in
                 if let destination, destination != .settings { macBrowseDestination = destination }
+                macProfileVisible = false
             }
         }
         .macMusicPlayer(macPlayer, chrome: music, sidebarWidth: columns == .detailOnly ? 0 : sidebarWidth, nowPlaying: nowPlaying)

@@ -22,6 +22,7 @@ struct Sidebar: View {
     /// stay in the window's Tab order, disabled or not, and take Tab away from the player's controls.
     var covered = false
     var liveTv = false
+    var openProfile: (() -> Void)?
 
     @State private var hiddenOpen = false
     #if os(macOS)
@@ -51,7 +52,7 @@ struct Sidebar: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 ShellNoticeLine(app: app, compact: true)
-                ProfileHeader(app: app)
+                ProfileHeader(app: app, open: openProfile)
                     .padding(.leading, 19)
                     .padding(.trailing, 16)
             }
@@ -200,7 +201,7 @@ struct Sidebar: View {
     /// The destinations' rows: Libraries' only where no libraries stand for it (no libraries' store).
     private var rows: [TopLevelDestination] {
         #if os(macOS)
-        let visible = destinations.filter { $0 != .settings || destinations.count == 1 }
+        let visible = destinations.filter { $0 != .settings || !destinations.contains(.home) }
         #else
         let visible = destinations
         #endif
@@ -235,55 +236,78 @@ struct ProfileHeader: View {
     /// The avatar's side: 32 pt at the default text size, following Dynamic Type as the name beside it does.
     @ScaledMetric(relativeTo: .headline) private var avatarSide: CGFloat = 32
 
-    init(app: AppModel, expanded: Bool = true) {
+    var open: (() -> Void)?
+
+    init(app: AppModel, expanded: Bool = true, open: (() -> Void)? = nil) {
         self.app = app
         self.expanded = expanded
+        self.open = open
     }
 
     var body: some View {
         let state = app.userMenu.state
-        let store = app.session.userMenu
-        // A divider between the groups, not sections: a menu's section drops its entries' accessibility identifiers.
-        Menu {
-            ForEach(Array(state.profiles.enumerated()), id: \.offset) { index, profile in
-                Button { store.switchTo(id: profile.id) } label: {
-                    Label(profile.name, systemImage: profile.locked ? "lock.fill" : "person.crop.circle")
-                }
-                .accessibilityIdentifier("nav.profile.\(index)")
+        Group {
+            if let open {
+                Button(action: open) { title(state) }
+                    .buttonStyle(.plain)
+            } else {
+                Menu { actions() } label: { title(state) }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
             }
-            if !state.profiles.isEmpty { Divider() }
-            #if os(tvOS)
-            Button(T.shared.screens.switchProfile, systemImage: "arrow.left.arrow.right") {
-                app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false))
-            }
-            .accessibilityIdentifier("nav.profile.switch")
-            #endif
-            ForEach(state.actions, id: \.self) { action in
-                let (probe, symbol) = Self.entry(action)
-                Button(role: action == .logout ? .destructive : nil) { store.act(action: action) } label: {
-                    Label(action.label, systemImage: symbol)
-                }
-                .accessibilityIdentifier("nav.profile.\(probe)")
-            }
-        } label: {
-            HStack(spacing: 10) {
-                if let active = state.active {
-                    ProfileAvatar(name: active.name, url: active.avatarUrl, size: avatarSide)
-                    if expanded { Text(active.name).font(.headline).lineLimit(1) }
-                } else {
-                    Image(systemName: "person.crop.circle.fill").font(.system(size: avatarSide - 2))
-                    if expanded { Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1) }
-                }
-            }
-            .foregroundStyle(Palette.onBackground)
-            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .disabled(state.switching)
         .accessibilityLabel(state.active?.name ?? T.shared.profiles.sectionTitle)
         .accessibilityIdentifier("nav.profile")
+    }
+
+    @ViewBuilder
+    func actions(onChoose: @escaping () -> Void = {}) -> some View {
+        let state = app.userMenu.state
+        let store = app.session.userMenu
+        ForEach(Array(state.profiles.enumerated()), id: \.offset) { index, profile in
+            Button {
+                onChoose()
+                store.switchTo(id: profile.id)
+            } label: {
+                Label(profile.name, systemImage: profile.locked ? "lock.fill" : "person.crop.circle")
+            }
+            .accessibilityIdentifier("nav.profile.\(index)")
+        }
+        if !state.profiles.isEmpty { Divider() }
+        #if os(tvOS)
+        Button(T.shared.screens.switchProfile, systemImage: "arrow.left.arrow.right") {
+            app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false))
+        }
+        .accessibilityIdentifier("nav.profile.switch")
+        #endif
+        ForEach(state.actions, id: \.self) { action in
+            let (probe, symbol) = Self.entry(action)
+            Button(role: action == .logout ? .destructive : nil) {
+                onChoose()
+                store.act(action: action)
+            } label: {
+                Label(action.label, systemImage: symbol)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("nav.profile.\(probe)")
+        }
+    }
+
+    private func title(_ state: UserMenuUiState) -> some View {
+        HStack(spacing: 10) {
+            if let active = state.active {
+                ProfileAvatar(name: active.name, url: active.avatarUrl, size: avatarSide)
+                if expanded { Text(active.name).font(.headline).lineLimit(1) }
+            } else {
+                Image(systemName: "person.crop.circle.fill").font(.system(size: avatarSide - 2))
+                if expanded { Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1) }
+            }
+        }
+        .foregroundStyle(Palette.onBackground)
+        .contentShape(Rectangle())
     }
 
     private static func entry(_ action: UserMenuAction) -> (String, String) {

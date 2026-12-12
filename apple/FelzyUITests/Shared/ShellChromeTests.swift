@@ -540,6 +540,7 @@ final class ShellChromeTests: FelzyUITestCase {
     func testShortWindowSidebarListEndsAboveItsFooter() throws {
         try launch()
         require("home.screen", timeout: 60, "Home")
+        pick("nav.libraries")
         let library = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'nav.library.'")).firstMatch
         XCTAssertTrue(library.exists(within: 30), "the sidebar's libraries")
         resizeWindow(by: -440)
@@ -606,7 +607,6 @@ final class ShellChromeTests: FelzyUITestCase {
         openMovie("Two Versions")
         openSettingsFromAnotherDestination()
         require("settings.screen", timeout: 30, "Settings")
-        // The rows settle first: Support Plezy's row comes in above General as the store answers.
         sleep(2)
         hit(require("settings.row.general", "Settings' General row"))
         require("settings.page.general", "General")
@@ -628,7 +628,8 @@ final class ShellChromeTests: FelzyUITestCase {
         require("home.userMenu", "Search's profile button").tap()
         require("nav.more.nav.settings", "Settings in the profile panel").tap()
         #else
-        pick("nav.settings")
+        pick("nav.profile")
+        pick("nav.profile.settings")
         #endif
     }
 
@@ -636,8 +637,10 @@ final class ShellChromeTests: FelzyUITestCase {
         #if os(iOS)
         require("settings.close", "Close Settings").tap()
         require("search.screen", "Search after dismissing Settings")
-        #endif
         pick("nav.home")
+        #else
+        pick("settings.mac.close")
+        #endif
     }
 
     /// Opens `title`'s card on Home, scrolling down to it.
@@ -679,7 +682,7 @@ final class ShellChromeTests: FelzyUITestCase {
         if !element("offline.reconnect").waitForNonExistence(timeout: 30) { fail("the shell doesn't come back online") }
         requireTabs("back online")
         #if os(macOS)
-        pick("nav.settings")
+        openSettingsFromAnotherDestination()
         require("settings.screen", "Settings")
         #endif
         pick("nav.search")
@@ -691,8 +694,8 @@ final class ShellChromeTests: FelzyUITestCase {
 
     private func requireTabs(_ when: String) {
         #if os(macOS)
-        let tabs = [("nav.home", "Home"), ("nav.downloads", "Downloads"), ("nav.search", "Search"), ("nav.settings", "Settings")]
-        XCTAssertFalse(element("nav.libraries").exists, "no Libraries row beside the libraries \(when)")
+        let tabs = [("nav.home", "Home"), ("nav.downloads", "Downloads"), ("nav.search", "Search"), ("nav.libraries", "Libraries")]
+        XCTAssertFalse(element("nav.settings").exists, "Settings is in the profile panel \(when)")
         #else
         let tabs = [("nav.home", "Home"), ("nav.libraries", "Libraries"), ("nav.search", "Search")]
         for id in ["nav.more", "nav.downloads", "nav.settings"] {
@@ -922,7 +925,11 @@ final class ShellChromeTests: FelzyUITestCase {
     /// A destination of the chrome picked: its tab, or its row in the Mac's sidebar. On iPhone Search's keyboard covers
     /// the tab bar: dragged away first.
     private func pick(_ id: String) {
-        #if os(iOS)
+        #if os(macOS)
+        if id.hasPrefix("nav.library."), !element(id).exists {
+            hit(require("nav.libraries", "Libraries disclosure"))
+        }
+        #elseif os(iOS)
         // On Search, a tap off the field (its empty prompt) puts the keyboard away, as in the system's apps.
         if element("search.screen").exists, app.keyboards.count > 0 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
