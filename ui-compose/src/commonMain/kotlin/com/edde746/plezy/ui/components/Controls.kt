@@ -44,6 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
@@ -120,12 +123,13 @@ private fun surfaceState(interactions: MutableInteractionSource, color: Color, c
     val primary = MaterialTheme.colorScheme.primary
     val colors = LocalPlezyColors.current
     val tv = LocalPlezyDimens.current.focusGrows
+    val androidTv = tv && LocalAndroidChrome.current
     val tvPrimary = tv && color == primary
     val restsPrimary = color == primary && !tv
     val rest = if (tvPrimary) colors.primaryRest else color
     val target = when {
         !enabled -> if (color.alpha == 0f) color else colors.surfaceHigh.copy(alpha = 0.6f)
-        focused && !restsPrimary -> colors.focusFill(tv)
+        focused && !restsPrimary -> if (androidTv) AndroidChrome.focusFill else colors.focusFill(tv)
         pressed || hovered -> when {
             restsPrimary -> lerp(primary, colors.onAccent, 0.12f)
             rest.alpha < 1f -> colors.hoverTint.compositeOver(rest)
@@ -135,11 +139,12 @@ private fun surfaceState(interactions: MutableInteractionSource, color: Color, c
     }
     val content = when {
         !enabled -> colors.textFaint
-        focused && !restsPrimary -> colors.onFocusFill(tv)
+        focused && !restsPrimary -> if (androidTv) AndroidChrome.focusText else colors.onFocusFill(tv)
         tvPrimary -> colors.text
         else -> contentColor
     }
-    return SurfaceState(animateColorAsState(target, tween(durationMillis = effectMillis(120)), label = "fill"), content)
+    val fill = if (androidTv) rememberUpdatedState(target) else animateColorAsState(target, tween(durationMillis = effectMillis(120)), label = "fill")
+    return SurfaceState(fill, content)
 }
 
 /** [fill] in [shape] behind the content, read while drawing. */

@@ -18,6 +18,7 @@ struct BrowseTab: View {
     @State private var indexFocused = false
     /// Asks the grid to take focus back on a visible item (Left or Back from the index on Apple TV).
     @State private var gridFocusRequest = 0
+    @State private var focusedPosterTitle: String?
     /// The index's letters as last shown: a reload empties the items (and the store's letters with them), and the index
     /// stays through it so focus on it does too.
     @State private var heldLetters: [String] = []
@@ -57,6 +58,7 @@ struct BrowseTab: View {
                         onVisible: { browse.visibleRange(first: Int32($0), count: Int32($1)) },
                         onScrolling: { browse.setScrolling(value: $0) },
                         onMove: { pinned = nil },
+                        onFocusedTitle: { focusedPosterTitle = $0 },
                         onMissing: { browse.ensureIndexLoaded(index: Int32($0)) },
                         onOpen: { store.open(cardId: $0.id) },
                         onMenu: { store.menu(cardId: $0.id) }
@@ -78,7 +80,8 @@ struct BrowseTab: View {
             if index {
                 AlphabetIndex(
                     letters: letters, current: mark, rows: { browse.alphaRows(count: Int32($0)) },
-                    focused: $indexFocused, onLetter: pick
+                    focused: $indexFocused, entryLetter: indexEntry(letters: letters, current: mark),
+                    onLetter: pick
                 ) { gridFocusRequest += 1 }
                     .padding(.trailing, AlphabetIndex.gap(side: sides.trailing))
                     #if os(macOS)
@@ -98,6 +101,18 @@ struct BrowseTab: View {
             state = observer
             await observer.observe()
         }
+    }
+
+    private func indexEntry(letters: [String], current: String?) -> String? {
+        if let title = focusedPosterTitle {
+            let normalized = title.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: .current)
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if let letter = letters.first(where: { $0 != "#" && normalized.hasPrefix($0.uppercased()) }) {
+                return letter
+            }
+            if normalized.first?.isNumber == true, letters.contains("#") { return "#" }
+        }
+        return current
     }
 
     /// A letter of the index: Plex scrolls to its first item, loading its page; Jellyfin and Emby filter (the store).
@@ -168,6 +183,7 @@ struct LibraryPagedGrid: View {
     var onVisible: (Int, Int) -> Void = { _, _ in }
     var onScrolling: (Bool) -> Void = { _ in }
     var onMove: () -> Void = {}
+    var onFocusedTitle: (String) -> Void = { _ in }
     let onMissing: (Int) -> Void
     let onOpen: (MediaCardUi) -> Void
     let onMenu: (MediaCardUi) -> Void
@@ -208,6 +224,9 @@ struct LibraryPagedGrid: View {
                     Group {
                         if list {
                             LazyVStack(alignment: .leading, spacing: 0) { cells(layout: layout, list: true) }
+                                #if os(tvOS)
+                                .scrollTargetLayout()
+                                #endif
                         } else {
                             CardGrid(cells: layout) { cells(layout: layout, list: false) }
                                 #if os(tvOS)
@@ -229,15 +248,30 @@ struct LibraryPagedGrid: View {
                     size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)))
                 #if os(tvOS)
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { indices in
-                    if !list { visiblePosters = Set(indices) }
-                }
-                .task(id: nearbyIndices(columns: layout.columns, list: list)) {
-                    // Keep loading mounted placeholders immediately, but coalesce speculative paging during a swipe.
-                    try? await Task.sleep(for: .milliseconds(65))
-                    guard !Task.isCancelled else { return }
-                    for index in nearbyIndices(columns: layout.columns, list: list) where card(index) == nil {
-                        onMissing(index)
+                    let visible = Set(indices)
+                    guard visible != shown.visible else { return }
+                    shown.visible = visible
+                    shown.rangeUpdate?.cancel()
+                    shown.rangeUpdate = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(100))
+                        guard !Task.isCancelled, let first = visible.min(), let last = visible.max() else { return }
+                        visiblePosters = visible
+                        onVisible(first, last - first + 1)
                     }
+                }
+                .onDisappear { shown.rangeUpdate?.cancel() }
+                .task(id: focusRequest) {
+                    guard focusRequest > 0 else { return }
+                    let moves = FocusRestore.userMoves
+                    await Task.yield()
+                    guard !Task.isCancelled, FocusRestore.userMoves == moves else { return }
+                    let visible = shown.visible.isEmpty ? shown.indices : shown.visible
+                    let columns = list ? 1 : layout.columns
+                    guard let first = visible.min() else { return }
+                    let topRight = min(first - first % columns + columns - 1, total - 1)
+                    let nearest = visible.sorted { abs($0 - topRight) < abs($1 - topRight) }
+                    let target = card(topRight) ?? nearest.lazy.compactMap(card).first
+                    await FocusRestore.restore($cellFocus, to: target?.id, hold: 0.25, since: moves, replacing: true)
                 }
                 #else
                 .onChange(of: nearbyIndices(columns: layout.columns, list: list)) { _, indices in
@@ -276,7 +310,7 @@ struct LibraryPagedGrid: View {
         .shelfFocusSection()
         #if os(tvOS)
         // Focus enters on the first item once it loads, unless a controller's shoulder button put it on the view menu.
-        .task(id: "\(card(0) != nil)|\(claimsFocus)|\(active)|\(tabBarHoldsFocus)") {
+        .task(id: "\(card(0) != nil)|\(active)|\(tabBarHoldsFocus)") {
             guard claimsFocus, active, !tabBarHoldsFocus, !tvRailEngaged, let first = card(0) else { return }
             await FocusRestore.restore($cellFocus, to: first.id, hold: 1)
         }
@@ -293,10 +327,11 @@ struct LibraryPagedGrid: View {
             let target = shown.indices.sorted().lazy.compactMap(card).first ?? card(0)
             await FocusRestore.restore($cellFocus, to: target?.id, hold: 1)
         }
-        .onChange(of: focusRequest) {
-            if let first = shown.indices.min(), let item = card(first) { cellFocus = item.id }
-        }
+
         .onChange(of: cellFocus) { old, new in
+            if let new, let item = shown.indices.lazy.compactMap(card).first(where: { $0.id == new }) {
+                onFocusedTitle(item.title)
+            }
             if old != nil, new != nil { onMove() }
         }
         #endif
@@ -343,7 +378,9 @@ struct LibraryPagedGrid: View {
             #endif
             .onAppear {
                 shown.indices.insert(index)
+                #if !os(tvOS)
                 if let first = shown.indices.min() { onVisible(first, shown.indices.count) }
+                #endif
             }
             .onDisappear { shown.indices.remove(index) }
             #if !os(tvOS)
@@ -368,6 +405,7 @@ struct LibraryPagedGrid: View {
         let before = 0
         let after = 2 * columns
         #else
+        // Match Android TV artwork warm-up. Missing pages load through the mounted grid.
         let before = 6 * columns
         let after = before
         #endif
@@ -382,6 +420,10 @@ struct LibraryPagedGrid: View {
 /// The indices mounted by the lazy grid.
 private final class ShownCells {
     var indices: Set<Int> = []
+    #if os(tvOS)
+    var visible: Set<Int> = []
+    var rangeUpdate: Task<Void, Never>?
+    #endif
 }
 
 #if os(iOS)
@@ -464,6 +506,7 @@ private struct AlphabetIndex: View {
     /// The rows for a number of rows, where every letter doesn't get one.
     let rows: (Int) -> [[String]]
     @Binding var focused: Bool
+    var entryLetter: String?
     let onLetter: (String) -> Void
     let onLeave: () -> Void
 
@@ -473,6 +516,9 @@ private struct AlphabetIndex: View {
     #if os(tvOS)
     @FocusState private var focus: String?
     @State private var settle: Task<Void, Never>?
+    @State private var initialFocusTarget: String?
+    @Environment(\.tvAlphabetBack) private var tvAlphabetBack
+    @Namespace private var focusScope
     #else
     /// The letter under the finger or pointer while it is down, and where: a drag jumps once per letter it moves onto,
     /// so a pause on a letter doesn't pick it again (Jellyfin and Emby: a letter picked again clears its filter).
@@ -568,24 +614,17 @@ private struct AlphabetIndex: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         #if os(tvOS)
         .focusSection()
+        .focusScope(focusScope)
+        .defaultFocus($focus, entryLetter ?? current, priority: .userInitiated)
         .onMoveCommand { direction in
-            switch direction {
-            case .up, .down:
-                settle?.cancel()
-                settle = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(150))
-                    // Focus coming to rest on the current letter picks nothing: picked, Jellyfin's would clear.
-                    guard !Task.isCancelled, let letter = focus, letter != current else { return }
-                    jump(letter)
-                }
-            case .left:
-                onLeave()
-            default:
-                break
-            }
+            if direction == .left { leaveIndex() }
         }
-        .onExitCommand(perform: onLeave)
-        .onChange(of: focus) { _, letter in focused = letter != nil }
+        .onExitCommand(perform: leaveIndex)
+        .onChange(of: focus) { focusChanged(from: $0, to: $1) }
+        .onDisappear {
+            settle?.cancel()
+            tvAlphabetBack?.wrappedValue = nil
+        }
         #else
         .contentShape(Rectangle())
         .gesture(
@@ -636,6 +675,42 @@ private struct AlphabetIndex: View {
         .accessibilityLabel(T.shared.accessibility.alphabetNavigation)
         .accessibilityIdentifier("libraries.alpha")
     }
+
+    #if os(tvOS)
+    private func focusChanged(from previous: String?, to letter: String?) {
+        focused = letter != nil
+        settle?.cancel()
+        guard let letter else {
+            tvAlphabetBack?.wrappedValue = nil
+            initialFocusTarget = nil
+            return
+        }
+        tvAlphabetBack?.wrappedValue = { leaveIndex() }
+        if previous == nil {
+            let target = entryLetter ?? current
+            if let target, letters.contains(target), target != letter {
+                initialFocusTarget = target
+                focus = target
+            }
+            return
+        }
+        if let initialFocusTarget {
+            self.initialFocusTarget = nil
+            if initialFocusTarget == letter { return }
+        }
+        guard letter != current else { return }
+        settle = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, focus == letter else { return }
+            jump(letter)
+        }
+    }
+
+    private func leaveIndex() {
+        settle?.cancel()
+        onLeave()
+    }
+    #endif
 
     /// Picks `letter`, the current one too: Jellyfin and Emby clear their letter when it is picked again.
     private func jump(_ letter: String) {

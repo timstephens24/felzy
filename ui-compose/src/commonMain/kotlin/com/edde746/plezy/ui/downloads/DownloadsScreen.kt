@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import com.edde746.plezy.ui.navigation.LocalHandheldBarInset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -660,7 +661,7 @@ private fun BackgroundBanner(text: String, actionLabel: String, blocked: Boolean
 @Composable
 private fun TabContent(tab: DownloadsTab, content: DownloadsContent, card: (MediaItem) -> MediaCardUi, artworkOf: (MediaItem) -> String?, actions: DownloadsScreenActions) {
     val side = sidePadding()
-    val padding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 24.dp)
+    val padding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 24.dp + LocalHandheldBarInset.current)
     when (content) {
         is DownloadsContent.Empty -> EmptyState(
             content.description ?: content.title,

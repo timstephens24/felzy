@@ -146,6 +146,32 @@ final class ShellChromeTests: FelzyUITestCase {
         XCTAssertFalse(profile.hasFocus)
     }
 
+    func testTVAlphabetAppliesTheLetterWhenFocusSettles() throws {
+        try launch("libraries")
+        let steps = LibrarySteps(test: self)
+        require("libraries.grid", timeout: 30, "the Browse grid")
+        let z = require("libraries.alpha.Z", timeout: 20, "the index's Z")
+        steps.tvFocus([(.down, 2), (.right, 12)]) { steps.focused(prefix: "libraries.alpha.") }
+        let focusedLetter = app.descendants(matching: .any).matching(
+            NSPredicate(format: "hasFocus == YES AND identifier BEGINSWITH 'libraries.alpha.'")
+        ).firstMatch
+        XCTAssertTrue(focusedLetter.exists)
+        XCTAssertEqual(focusedLetter.identifier, "libraries.alpha.A", "An Alpha poster enters on A")
+        XCTAssertFalse(focusedLetter.isSelected, "Entering the alphabet does not apply the focused letter")
+
+        steps.tvFocus([(.down, 30)]) { z.hasFocus }
+        XCTAssertTrue(waitUntil(5) { z.hasFocus && z.isSelected })
+        XCTAssertTrue(steps.card(prefix: "Zulu").exists(within: 15))
+        let grid = element("libraries.grid")
+        let cards = grid.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.'"))
+            .allElementsBoundByIndex.filter { !$0.frame.isEmpty && grid.frame.intersects($0.frame) }
+        let top = try XCTUnwrap(cards.map { $0.frame.minY }.min())
+        let topRight = try XCTUnwrap(cards.filter { abs($0.frame.minY - top) < 2 }.max { $0.frame.minX < $1.frame.minX })
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitUntil(5) { topRight.hasFocus },
+                      "Back should focus \(topRight.identifier), got \(steps.focusedCard(within: 1)?.identifier ?? "no poster")")
+    }
+
     func testTVHomeLoadingKeepsTheFirstShelfPosition() throws {
         guard let slowServer = ProcessInfo.processInfo.environment["PLEZY_TEST_SLOW_HOME_SERVER"] else {
             throw XCTSkip("Requires a fixture with a slow Continue Watching response")

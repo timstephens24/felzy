@@ -2,6 +2,7 @@ package com.edde746.plezy.ui.onboarding
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.edde746.plezy.ui.components.LocalTvSettingsOverlay
 import com.edde746.plezy.ui.settings.SettingsContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -18,7 +19,8 @@ import com.edde746.plezy.ui.settings.SettingsSplit
 fun OnboardingRoute(app: AppSession, route: Route) {
     val stack by app.navigator.backStack.collectAsState()
     val connectionPage = route is Route.AddConnection || route is Route.AddPlexAccount || route is Route.AddMediaBrowser || route is Route.EditConnection || route is Route.BorrowConnection
-    if (stack.firstOrNull() == Route.Settings && connectionPage || route is Route.ProfilePicker && !route.required) {
+    val settings = stack.firstOrNull() == Route.Settings || LocalTvSettingsOverlay.current
+    if (settings && connectionPage || route is Route.ProfilePicker && !route.required) {
         SettingsContainer(app) { OnboardingContent(app, route) }
     } else OnboardingContent(app, route)
 }

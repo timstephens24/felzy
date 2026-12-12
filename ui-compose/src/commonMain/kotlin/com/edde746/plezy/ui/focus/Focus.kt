@@ -27,6 +27,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -163,12 +165,17 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
     override fun ContentDrawScope.draw() {
         val dimens = currentValueOf(LocalPlezyDimens)
         val visible = focusShown()
-        val scale = if (style == FocusStyle.ARTWORK) dimens.posterFocusScale else dimens.controlFocusScale
+        val androidTvPoster = style == FocusStyle.ARTWORK && dimens.focusGrows && currentValueOf(LocalAndroidChrome)
+        val scale = when {
+            androidTvPoster -> 1f
+            style == FocusStyle.ARTWORK -> dimens.posterFocusScale
+            else -> dimens.controlFocusScale
+        }
         val growth = if (visible && grows) min(scale - 1f, 2 * MaxFocusGrowth.toPx() / max(size.width, size.height)) else 0f
         scale(1f + growth * grown.value) {
             this@draw.drawContent()
             if (!focused || style == FocusStyle.CONTROL || !visible) return@scale
-            val width = dimens.focusRing.toPx()
+            val width = if (androidTvPoster) AndroidChrome.posterOutlineWidth.toPx() else dimens.focusRing.toPx()
             // Artwork: on its own edge, inside the bounds. A control: just outside, clear of its (primary) fill, in the
             // content colour of where it sits (white over the video); or, inset, as far inside it.
             val offset = when (style) {
@@ -181,7 +188,7 @@ private class FocusIndicationNode(var shape: Shape, var style: FocusStyle, var g
                 val color = if (style == FocusStyle.CONTROL_INSET) {
                     currentValueOf(LocalPlezyColors).onFocusFill(dimens.focusGrows)
                 } else {
-                    currentValueOf(LocalContentColor)
+                    if (androidTvPoster) AndroidChrome.posterOutline else currentValueOf(LocalContentColor)
                 }
                 drawOutline(outline, color, style = Stroke(width))
             }
@@ -496,11 +503,11 @@ internal val DirectionalMoves = setOf(FocusDirection.Left, FocusDirection.Right,
  * for an element in the group, and Tab, go where they would. The group competes as one rectangle in a move's search.
  */
 @Composable
-fun Modifier.focusEntry(entry: FocusRequester?): Modifier {
+fun Modifier.focusEntry(entry: FocusRequester?, preferEntry: Boolean = false): Modifier {
     val group = remember { FocusRequester() }
     return focusRequester(group).focusProperties {
         onExit = { group.saveFocusedChild() }
-        onEnter = { if (requestedFocusDirection in DirectionalMoves && !group.restoreFocusedChild()) entry?.requestFocus() }
+        onEnter = { if (requestedFocusDirection in DirectionalMoves && (preferEntry || !group.restoreFocusedChild())) entry?.requestFocus() }
     }.focusGroup()
 }
 

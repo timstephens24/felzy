@@ -6,6 +6,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.edde746.plezy.ui.components.LocalCompactGroupRows
+import com.edde746.plezy.ui.settings.SettingsItem
+import com.edde746.plezy.ui.settings.SettingsLinkRow
+import com.edde746.plezy.ui.settings.SettingsList
+import com.edde746.plezy.ui.settings.settingsGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -637,6 +643,27 @@ private fun ConnectionRow(connection: ProfileConnectionUi, index: Int, count: In
 fun AddConnectionScreen(title: String, options: List<AddConnectionOption>, onOpen: (Route) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val dimens = LocalPlezyDimens.current
     val memory = rememberFocusMemory()
+    if (LocalCompactGroupRows.current) {
+        val list = rememberLazyListState()
+        Column(modifier.fillMaxSize()) {
+            ScreenHeader(title, onBack = onBack, scrolled = { list.canScrollBackward })
+            SettingsList(Modifier.focusGroup(), state = list) {
+                settingsGroup("connections", null, options.mapIndexed { index, option ->
+                    SettingsItem("option.$index") { shape ->
+                        SettingsLinkRow(
+                            option.title, option.subtitle, value = null,
+                            onClick = { onOpen(option.route) },
+                            shape = shape,
+                            modifier = Modifier.rememberFocus(memory, "option.$index").layoutProbe("addconnection.$index"),
+                            icon = option.backend?.let(OnboardingMarks::backend) ?: PlezyIcons.Share,
+                        )
+                    }
+                })
+            }
+        }
+        RestoreFocus(memory, ready = options.isNotEmpty(), fallback = "option.0".takeIf { options.isNotEmpty() })
+        return
+    }
     Column(modifier.fillMaxSize()) {
         val scroll = rememberScrollState()
         ScreenHeader(title, onBack = onBack, scrolled = { scroll.canScrollBackward })
