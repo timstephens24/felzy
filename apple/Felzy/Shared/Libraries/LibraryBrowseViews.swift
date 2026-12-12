@@ -404,6 +404,10 @@ struct LibraryPagedGrid: View {
         #if os(macOS)
         let before = 0
         let after = 2 * columns
+        #elseif os(tvOS)
+        // Keep nearby rows warm without fetching twelve extra rows after each scroll pause.
+        let before = 2 * columns
+        let after = before
         #else
         // Match Android TV artwork warm-up. Missing pages load through the mounted grid.
         let before = 6 * columns
