@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -92,8 +93,8 @@ class NavigationRailTest {
         waitForIdle()
         assertTrue(shown(named(TopLevelDestination.HOME.label)).right <= 80.dp)
         press(Key.DirectionDown)
-        press(Key.DirectionCenter)
-        press(Key.DirectionDown)
+        onNodeWithText("Movies").requestFocus()
+        onNodeWithText("Movies").assertIsFocused()
         press(Key.DirectionCenter)
         waitForIdle()
         assertEquals(TopLevelDestination.LIBRARIES, selected)
@@ -116,7 +117,7 @@ class NavigationRailTest {
 
     /** Downloads follows Libraries on desktop, Search on TV; TV Settings follows Watch Together. */
     @Test
-    fun theDesktopAndTvMenusKeepTheirPlatformOrderAndTvItemsAreCentered() {
+    fun theDesktopAndTvMenusKeepTheirPlatformOrder() {
         for ((formFactor, size) in listOf(FormFactor.DESKTOP to (1280 to 800), FormFactor.TV to (960 to 540))) runComposeUiTest {
             val placed = ConcurrentHashMap<String, Rect>()
             val probe = LayoutProbe { name, bounds -> if (bounds == null) placed.remove(name) else placed[name] = bounds }
@@ -136,14 +137,16 @@ class NavigationRailTest {
             }
             waitForIdle()
             val top = { destination: TopLevelDestination -> checkNotNull(placed["nav.${destination.probeName}"]) { "$formFactor: no ${destination.label} item" }.top }
-            assertTrue(top(TopLevelDestination.LIBRARIES) < top(TopLevelDestination.DOWNLOADS), "$formFactor: Downloads isn't under Libraries")
             if (formFactor == FormFactor.TV) {
-                assertTrue(top(TopLevelDestination.SEARCH) < top(TopLevelDestination.DOWNLOADS))
-                assertTrue(top(TopLevelDestination.DOWNLOADS) < placed.getValue("nav.watchTogether").top)
-                assertTrue(placed.getValue("nav.watchTogether").top < top(TopLevelDestination.SETTINGS))
-                assertEquals(top(TopLevelDestination.HOME), 540f - placed.getValue("nav.footer").bottom, 1f,
-                    "TV menu leaves equal space above and below the items and profile")
+                assertTrue(placed.getValue("nav.footer").top < top(TopLevelDestination.EXPLORE))
+                assertTrue(top(TopLevelDestination.EXPLORE) < top(TopLevelDestination.SEARCH))
+                assertTrue(top(TopLevelDestination.SEARCH) < top(TopLevelDestination.HOME))
+                for (destination in listOf(TopLevelDestination.LIBRARIES, TopLevelDestination.DOWNLOADS, TopLevelDestination.SETTINGS)) {
+                    assertTrue(!placed.containsKey("nav.${destination.probeName}"))
+                }
+                assertTrue(!placed.containsKey("nav.watchTogether"))
             } else {
+                assertTrue(top(TopLevelDestination.LIBRARIES) < top(TopLevelDestination.DOWNLOADS))
                 assertTrue(top(TopLevelDestination.DOWNLOADS) < top(TopLevelDestination.SEARCH))
             }
         }

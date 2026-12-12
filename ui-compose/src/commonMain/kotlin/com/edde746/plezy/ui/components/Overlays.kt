@@ -1,6 +1,8 @@
 package com.edde746.plezy.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.rememberTransition
@@ -71,6 +73,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.edde746.plezy.ui.focus.focusGate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -134,6 +137,10 @@ import com.edde746.plezy.ui.focus.focusEntry
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalChromeBackdrop
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
 import com.edde746.plezy.ui.theme.LocalPlezyColors
 import com.edde746.plezy.ui.theme.OnVideoTheme
 import com.edde746.plezy.ui.theme.PlezyColors
@@ -730,6 +737,11 @@ fun PlezySheet(
     header: (@Composable RowScope.() -> Unit)? = null,
     dockInLandscape: Boolean = false,
     compactTv: Boolean = true,
+    wrapTvPanel: Boolean = false,
+    preview: Boolean = false,
+    dismissFocus: FocusRequester? = null,
+    dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val settingsBounds = LocalSettingsPanelBounds.current
@@ -743,14 +755,29 @@ fun PlezySheet(
     // Closing with focus (an entry picked, Back): focus goes back now, while the sheet's focused control is still there
     // to leave. Left to go with the control once the sheet has slid away, it drops, and Android hands it to the
     // window's first element, the navigation, where it would stay.
-    if (closing && focus.held && host != null) SideEffect { host.closed(focus.opener, held = true) }
+    if (closing && focus.held) SideEffect {
+        if (dismissFocus?.requestFocus() != true) host?.closed(focus.opener, held = true)
+    }
     if (!visible && !shown.currentState && shown.isIdle) return
-    HostedOverlay { isTop, pass ->
+    val backdrop = LocalChromeBackdrop.current
+    val androidChrome = LocalAndroidChrome.current
+    val layer: @Composable (() -> Boolean, OverlayPass) -> Unit = { isTop, pass ->
+        CompositionLocalProvider(LocalChromeBackdrop provides backdrop, LocalAndroidChrome provides androidChrome) {
         if (compactTv && LocalWindowLayout.current.formFactor == FormFactor.TV) {
             CompactTvPanelStyle {
-                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, content)
+                SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, true, settingsBounds, wrapTvPanel, preview, dismissTowardSidebar, content)
             }
-        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, content)
+        } else SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, false, settingsBounds, false, preview, false, content)
+    }
+    }
+    if (keepPreviewMounted) {
+        // The preview and active panel share a composition, including the asynchronously loaded avatar image.
+        val active by rememberUpdatedState(!preview)
+        TopOverlay(focus = null, onBack = onBack) { layer({ active }, InPlacePass) }
+    } else if (preview) {
+        TopOverlay(focus = null, onBack = onDismiss) { layer({ false }, InPlacePass) }
+    } else {
+        HostedOverlay(layer)
     }
     DisposableEffect(host) {
         onDispose {
@@ -781,8 +808,12 @@ private fun SheetFrame(
     pass: OverlayPass,
     compact: Boolean,
     settingsBounds: Rect?,
+    wrapTvPanel: Boolean,
+    preview: Boolean,
+    dismissTowardSidebar: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val tvPanelColor = if (wrapTvPanel) PlezyColors.Background.copy(alpha = TvOverlayOpacity) else Color.Black
     val layout = LocalWindowLayout.current
     val back by rememberUpdatedState(onBack)
     val press = LocalBackPress.current
@@ -790,7 +821,7 @@ private fun SheetFrame(
     val (sideStart, sideEnd) = layout.sheetSides(bottom)
     val start = if (compact) 16.dp else sideStart
     val end = if (compact) 16.dp else sideEnd
-    if (shown.targetState) SystemBackHandler { back() }
+    if (shown.targetState && !preview) SystemBackHandler { back() }
     // One transition for the scrim and the sheet, so the sheet counts as gone once both are.
     val transition = rememberTransition(shown, label = "sheet")
     // The window keeps the app clear of the system bars and a display cutout (Android; [appArea]): the scrim covers the
@@ -805,7 +836,8 @@ private fun SheetFrame(
     val after = with(density) { (if (direction == LayoutDirection.Ltr) insets.getRight(this, direction) else insets.getLeft(this, direction)).toDp() }
     BoxWithConstraints(Modifier.fillMaxSize().beyond(WindowInsets.appArea)) {
         transition.AnimatedVisibility(visible = { it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-            Box(Modifier.fillMaxSize().background(PlezyColors.Scrim).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            val scrim = if (wrapTvPanel) Color.Transparent else PlezyColors.Scrim
+            Box(Modifier.fillMaxSize().background(scrim).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
         }
         val trap = Modifier
             // Clicks on the sheet stay on it; directional and Tab moves never leave it while it is open and on top. Once
@@ -819,6 +851,13 @@ private fun SheetFrame(
             .then(if (probe != null) Modifier.layoutProbe(probe) else Modifier)
             .ignoreHeldSelect()
             .onFocusChanged { focus.held = it.hasFocus }
+            .onPreviewKeyEvent { event ->
+                val towardSidebar = if (direction == LayoutDirection.Ltr) Key.DirectionLeft else Key.DirectionRight
+                if (dismissTowardSidebar && !preview && shown.targetState && event.type == KeyEventType.KeyDown && event.key == towardSidebar) {
+                    back()
+                    true
+                } else false
+            }
             .onKeyEvent { event -> shown.targetState && press.handle(event, back) }
             // The sheet itself, which holds focus while none of its controls can take it; moves from it enter them.
             .focusRequester(focus.sheet)
@@ -833,8 +872,8 @@ private fun SheetFrame(
             transition.AnimatedVisibility(
                 visible = { it },
                 modifier = Modifier.align(if (settingsBounds != null) Alignment.TopStart else Alignment.CenterEnd),
-                enter = slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
-                exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
+                enter = if (wrapTvPanel) EnterTransition.None else slideInHorizontally(tween(240)) { it } + fadeIn(tween(240)),
+                exit = if (wrapTvPanel) ExitTransition.None else slideOutHorizontally(tween(200)) { it } + fadeOut(tween(200)),
             ) {
                 // On the desktop and a handheld a close button at the header's end (TV remotes have Back), composed
                 // after the content so focus still enters the content first. The panel reaches the display's edges
@@ -844,14 +883,16 @@ private fun SheetFrame(
                 val top = if (tv && !compact) 32.dp else 16.dp
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
-                val panel = if (compact) modifier.compactTvPanel(settingsBounds) else modifier.sidePanel()
-                Box(panel.then(trap).background(if (compact) Color.Black else PlezyColors.Surface)) {
+                val panel = if (compact) modifier.compactTvPanel(settingsBounds, wrapTvPanel) else modifier.sidePanel()
+                val glass = compact && wrapTvPanel && LocalAndroidChrome.current
+                val surface = if (glass) Modifier.chromeSurface(AndroidChrome.panel) else Modifier.background(if (compact) tvPanelColor else PlezyColors.Surface)
+                Box(panel.then(surface).then(trap)) {
                     Column(
-                        Modifier.fillMaxSize().padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
+                        (if (wrapTvPanel) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(start = start, end = end + after, top = top + above, bottom = 16.dp + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
                     ) {
                         val style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
-                        if (settingsBounds != null) ScreenHeader(title.orEmpty(), onBack = onBack)
+                        if (settingsBounds != null && !dismissTowardSidebar) ScreenHeader(title.orEmpty(), onBack = onBack)
                         else SheetHeader(
                             title,
                             contentTitle,
@@ -861,7 +902,9 @@ private fun SheetFrame(
                             closeRoom = close,
                             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         )
-                        ForPass(pass) { content() }
+                        Column(Modifier.weight(1f, fill = false).focusGate { !preview }) {
+                            ForPass(pass) { content() }
+                        }
                     }
                     if (close != null) {
                         PlezyIconButton(
@@ -907,7 +950,7 @@ private fun SheetFrame(
             }
         }
     }
-    if (shown.targetState) HoldFocus(focus, initialFocus, isTop)
+    if (shown.targetState && !preview) HoldFocus(focus, initialFocus, isTop)
 }
 
 /**

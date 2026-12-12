@@ -65,6 +65,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -80,6 +86,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -117,7 +124,10 @@ import com.edde746.plezy.presentation.probeName
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.adaptive.LocalWindowSize
 import com.edde746.plezy.ui.adaptive.NavigationKind
+import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.LocalOverlayOpeners
+import com.edde746.plezy.ui.components.TvOverlayOpacity
+import com.edde746.plezy.ui.components.TvSidebarMenu
 import com.edde746.plezy.ui.components.PlezySheet
 import com.edde746.plezy.ui.components.SheetOption
 import com.edde746.plezy.ui.components.PlezySurface
@@ -140,13 +150,15 @@ import com.edde746.plezy.ui.theme.PlezyColors
 private val RailWidth = 80.dp
 
 /** The width of the TV column while it is collapsed (icons only); the screens begin right after it. */
+internal val TvSidebarIconSize = 16.dp
+internal val TvSidebarRowHeight = 34.dp
 private val TvCollapsedWidth = 72.dp
 
 /** Between the collapsed TV column and the screen's content: room for a focused card's growth. */
 private val TvContentGap = 16.dp
 
 /** The width of the TV column while focus is in it (icons and labels, over the screen). */
-private val TvExpandedWidth = 200.dp
+internal val TvExpandedWidth = 200.dp
 
 /** The height of the [NavigationScaffold]'s footer (the profile's avatar in its round 4 dp frame). */
 private val FooterHeight = 48.dp
@@ -212,6 +224,14 @@ fun NavigationScaffold(
     tvActions: List<RailExtra> = emptyList(),
     tvLibraries: List<RailExtra> = emptyList(),
     tvSelectedLibrary: String? = null,
+    tvBrand: @Composable (expanded: Boolean) -> Unit = {},
+    tvLibraryOptions: List<ItemMenuEntry> = emptyList(),
+    tvKeepExpanded: Boolean = false,
+    tvHomeFocus: FocusRequester? = null,
+    tvReturnFromSettings: Boolean = false,
+    onTvSidebarFocusChanged: (Boolean) -> Unit = {},
+    onTvSidebarBack: (() -> Unit)? = null,
+    handheldBar: (@Composable () -> Unit)? = null,
     bottomAccessory: @Composable () -> Unit = {},
     atRoot: Boolean = true,
     footer: (@Composable (expanded: Boolean) -> Unit)? = null,
@@ -220,7 +240,10 @@ fun NavigationScaffold(
     // The content keeps one call site whatever the layout, so neither hiding the chrome (entering the player) nor a
     // change of layout (a phone turned to landscape, a window resized across a width class) recreates the screens.
     val show = showNavigation && destinations.isNotEmpty()
-    val kind = LocalWindowLayout.current.navigation
+    val showHandheldBar = show && handheldBar != null && LocalKeyboardHeight.current() == 0
+    var handheldBarHeight by remember { mutableIntStateOf(0) }
+    val handheldBarInset = if (showHandheldBar) with(LocalDensity.current) { handheldBarHeight.toDp() } else 0.dp
+    val kind = if (handheldBar != null) NavigationKind.BAR else LocalWindowLayout.current.navigation
     val screenPadding = LocalPlezyDimens.current.screenPadding
     val start = when {
         !show -> 0.dp
@@ -240,14 +263,15 @@ fun NavigationScaffold(
     // A phone's top-level screen reaches up under the status bar (the window pads the app below the system bars, as
     // far whether they show or not: [appArea]).
     val density = LocalDensity.current
-    val statusBar = if (show && kind == NavigationKind.BAR) with(density) { WindowInsets.appArea.getTop(this).toDp() } else 0.dp
+    val statusBar = if (show && kind == NavigationKind.BAR && handheldBar == null) with(density) { WindowInsets.appArea.getTop(this).toDp() } else 0.dp
     val overlap = remember(statusBar) { if (statusBar > 0.dp) StatusBarOverlap(statusBar) else null }
     val nav = remember { SideFocus() }
     val entry = nav.entry
     val tv = side != null && kind == NavigationKind.TV_SIDE
+    val television = LocalWindowLayout.current.formFactor == FormFactor.TV
     var tvExpanded by remember { mutableStateOf(false) }
     val slide = animateDpAsState(
-        if (tv && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
+        if (tv && !television && tvExpanded && selected == TopLevelDestination.HOME) TvExpandedWidth - TvCollapsedWidth else 0.dp,
         tween(effectMillis(180)), label = "homeSidebarSlide",
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -308,19 +332,33 @@ fun NavigationScaffold(
         Column(Modifier.fillMaxSize().padding(start = start).graphicsLayer {
             translationX = slide.value.toPx() * if (rtl) -1f else 1f
         }) {
-            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
-                CompositionLocalProvider(LocalStatusBarOverlap provides overlap, LocalSideNavigation provides side) { content() }
+            val homeEntry = television && selected == TopLevelDestination.HOME
+            Box(Modifier.weight(1f).extendUp(statusBar).then(if (tv) Modifier.towardTvColumn(nav, homeEntry) else Modifier).screenGroup(nav).layoutProbe("nav.content", reportsFocus = false)) {
+                CompositionLocalProvider(
+                    LocalStatusBarOverlap provides overlap,
+                    LocalSideNavigation provides side,
+                    LocalHandheldBarInset provides handheldBarInset,
+                ) { content() }
             }
             bottomAccessory()
             // The keyboard covers the bar, as it does the screen's foot: the screen keeps the room above the keyboard.
-            if (show && kind == NavigationKind.BAR && LocalKeyboardHeight.current() == 0) BottomBar(destinations, selected, libraryKind, onSelect, barLabels, Modifier)
+            if (show && kind == NavigationKind.BAR && handheldBar == null && LocalKeyboardHeight.current() == 0) BottomBar(destinations, selected, libraryKind, onSelect, barLabels, Modifier)
+        }
+        if (showHandheldBar && handheldBar != null) {
+            Box(Modifier.align(Alignment.BottomCenter).zIndex(1f).onSizeChanged { handheldBarHeight = it.height }) {
+                handheldBar()
+            }
         }
         if (side != null) {
             // Focus that sat on the navigation as an overlay opened goes to the screen as it closes.
             CompositionLocalProvider(LocalOverlayOpeners provides false) {
                 when (kind) {
                     NavigationKind.RAIL -> Rail(destinations, selected, libraryKind, onSelect, railExtra, footer, nav, barLabels)
-                    NavigationKind.TV_SIDE -> TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
+                    NavigationKind.TV_SIDE -> if (television) {
+                        TelevisionSidebar(destinations, selected, onSelect, footer, nav, tvActions, tvLibraries, tvSelectedLibrary, tvBrand, tvLibraryOptions, tvKeepExpanded, tvHomeFocus, tvReturnFromSettings, onTvSidebarFocusChanged, onTvSidebarBack)
+                    } else {
+                        TvSideNavigation(destinations, selected, onSelect, railExtra, footer, nav, tvActions, tvLibraries, tvSelectedLibrary) { tvExpanded = it }
+                    }
                     NavigationKind.BAR -> Unit
                 }
             }
@@ -387,6 +425,8 @@ class StatusBarOverlap internal constructor(val height: Dp)
 
 /** The current screen's [StatusBarOverlap]; null where the screen starts below the status bar. */
 val LocalStatusBarOverlap = staticCompositionLocalOf<StatusBarOverlap?> { null }
+
+internal val LocalHandheldBarInset = staticCompositionLocalOf { 0.dp }
 
 /** How far the top of the current screen lies under the status bar: start its content this much lower. */
 val statusBarOverlap: Dp
@@ -934,6 +974,149 @@ private fun TvSideNavigation(
     }
 }
 
+@Composable
+private fun TelevisionSidebar(
+    destinations: List<TopLevelDestination>,
+    selected: TopLevelDestination?,
+    onSelect: (TopLevelDestination) -> Unit,
+    profile: (@Composable (expanded: Boolean) -> Unit)?,
+    nav: SideFocus,
+    actions: List<RailExtra>,
+    libraries: List<RailExtra>,
+    selectedLibrary: String?,
+    brand: @Composable (expanded: Boolean) -> Unit,
+    libraryOptions: List<ItemMenuEntry>,
+    keepExpanded: Boolean,
+    homeFocus: FocusRequester?,
+    returnFromSettings: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    onSidebarBack: (() -> Unit)?,
+) {
+    var managingLibraries by remember { mutableStateOf(false) }
+    var returningToManage by remember { mutableStateOf(false) }
+    val manageFocus = remember { FocusRequester() }
+    val androidChrome = LocalAndroidChrome.current
+    var manageAnchor by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(returningToManage) {
+        if (returningToManage) {
+            withFrameNanos { }
+            if (libraryOptions.isNotEmpty()) manageFocus.requestFocus()
+            returningToManage = false
+        }
+    }
+    val open = keepExpanded || managingLibraries || returningToManage || nav.focused && nav.expansionAllowed
+    val width = animateDpAsState(if (open) TvExpandedWidth else TvCollapsedWidth, tween(effectMillis(180)), label = "tvSidebarWidth")
+    val opacity = animateFloatAsState(if (open) TvOverlayOpacity else 0f, tween(effectMillis(180)), label = "tvSidebarBackground")
+    val background = PlezyColors.Background
+    val primary = listOf(TopLevelDestination.EXPLORE, TopLevelDestination.SEARCH, TopLevelDestination.HOME)
+        .filter { it in destinations }
+    val entered = selected?.takeIf { it in primary } ?: primary.lastOrNull()
+
+    SystemBackHandler(enabled = nav.focused && !managingLibraries && (onSidebarBack != null || open && !keepExpanded)) {
+        if (onSidebarBack != null) onSidebarBack() else nav.showContent {}
+    }
+    Column(
+        Modifier
+            .zIndex(1f)
+            .layout { measurable, constraints ->
+                val px = constraints.constrainWidth(width.value.roundToPx())
+                val placeable = measurable.measure(constraints.copy(minWidth = px, maxWidth = px))
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .fillMaxHeight()
+            .then(
+                if (androidChrome) {
+                    if (open) Modifier.padding(4.dp).chromeSurface(AndroidChrome.panel) else Modifier
+                } else Modifier.drawBehind { drawRect(background, alpha = opacity.value) },
+            )
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .onFocusChanged {
+                nav.focused = it.hasFocus
+                onFocusChanged(it.hasFocus)
+            }
+            .focusEntry(if (returnFromSettings) homeFocus else nav.entry.takeIf { entered != null }, preferEntry = returnFromSettings)
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) nav.expansionAllowed = true
+                false
+            }
+            .backToScreen(nav, afterChild = true),
+    ) {
+        Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
+            brand(open)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val primaryHeight = TvSidebarRowHeight * (primary.size + if (profile == null) 0 else 1)
+            val libraryHeight = if (open) {
+                TvSidebarRowHeight * (libraries.size + actions.count { it.after == TopLevelDestination.LIBRARIES } +
+                    if (libraryOptions.isEmpty()) 0 else 1) +
+                    if (TopLevelDestination.LIBRARIES in destinations) 22.dp else 0.dp
+            } else 0.dp
+            val primaryTop = ((maxHeight - primaryHeight - libraryHeight - 28.dp) / 2).coerceAtLeast(4.dp)
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (open) Modifier.fillMaxHeight() else Modifier)
+                    .padding(top = primaryTop)
+                    .then(if (androidChrome && !open) Modifier.chromeSurface(AndroidChrome.capsule) else Modifier),
+            ) {
+                profile?.invoke(open)
+                for (destination in primary) {
+                    TvItem(
+                        destination.label,
+                        "nav.${destination.probeName}",
+                        { tint -> Icon(destination.icon(null), null, tint = tint) },
+                        selected == destination,
+                        open,
+                        nav.itemModifier(destination, entered ?: destination)
+                            .then(if (destination == TopLevelDestination.HOME && homeFocus != null) Modifier.focusRequester(homeFocus) else Modifier),
+                        showSelection = destination != TopLevelDestination.HOME,
+                    ) { nav.showContent { onSelect(destination) } }
+                }
+                if (open) {
+                    if (TopLevelDestination.LIBRARIES in destinations) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(T.navigation.libraries, style = MaterialTheme.typography.labelSmall, color = PlezyColors.TextMuted)
+                            HorizontalDivider(Modifier.weight(1f), color = PlezyColors.Hairline)
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        if (TopLevelDestination.LIBRARIES in destinations) {
+                            for (library in libraries) key(library.probe) {
+                                TvItem(
+                                    library.label, library.probe, library.icon,
+                                    selected = library.probe == selectedLibrary, open = true,
+                                    modifier = Modifier, subtitle = library.subtitle,
+                                ) { nav.showContent(library.onClick) }
+                            }
+                        }
+                        TvActions(actions.filter { it.after == TopLevelDestination.LIBRARIES }, true, nav) {}
+                    }
+                    if (libraryOptions.isNotEmpty()) {
+                        CompositionLocalProvider(LocalOverlayOpeners provides true) {
+                            TvItem(
+                                T.libraries.editLibraries, "nav.manageLibraries",
+                                { tint -> Icon(PlezyIcons.Edit, null, tint = tint) },
+                                selected = false, open = true,
+                                modifier = Modifier.focusRequester(manageFocus).onGloballyPositioned { manageAnchor = it.boundsInRoot() },
+                                submenuChevron = true, submenuActive = managingLibraries || returningToManage,
+                            ) { managingLibraries = true }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    TvSidebarMenu(
+        managingLibraries,
+        { returningToManage = true; managingLibraries = false },
+        libraryOptions, "nav.manageLibraries.menu", T.libraries.manageLibraries, dismissFocus = manageFocus,
+        anchor = manageAnchor.takeIf { androidChrome },
+    )
+}
+
 /** The screen's place as a focus group whose last focused element [backToScreen] returns to. */
 private fun Modifier.screenGroup(nav: SideFocus): Modifier =
     focusRequester(nav.screen).focusProperties { onExit = { nav.screen.saveFocusedChild() } }.focusGroup()
@@ -943,12 +1126,13 @@ private fun Modifier.screenGroup(nav: SideFocus): Modifier =
  * from: the open column covers the screen's start, so a move by geometry finds nothing there.
  */
 @Composable
-private fun Modifier.backToScreen(nav: SideFocus): Modifier {
+private fun Modifier.backToScreen(nav: SideFocus, afterChild: Boolean = false): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return onPreviewKeyEvent { event ->
+    val handle: (KeyEvent) -> Boolean = { event ->
         event.type == KeyEventType.KeyDown && event.key == (if (rtl) Key.DirectionLeft else Key.DirectionRight) &&
             (nav.screen.restoreFocusedChild() || nav.screen.requestFocus(FocusDirection.Enter))
     }
+    return if (afterChild) onKeyEvent(handle) else onPreviewKeyEvent(handle)
 }
 
 /**
@@ -956,7 +1140,7 @@ private fun Modifier.backToScreen(nav: SideFocus): Modifier {
  * into the column through [nav].
  */
 @Composable
-private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
+private fun Modifier.towardTvColumn(nav: SideFocus, homeEntry: Boolean): Modifier {
     val focusManager = LocalFocusManager.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return onKeyEvent { event ->
@@ -964,7 +1148,11 @@ private fun Modifier.towardTvColumn(nav: SideFocus): Modifier {
         val direction = if (rtl) FocusDirection.Right else FocusDirection.Left
         if (focusManager.moveFocus(direction)) {
             nav.expansionAllowed = nav.focused
+            if (homeEntry && nav.focused) nav.entry.requestFocus()
             true
+        } else if (homeEntry) {
+            nav.expansionAllowed = true
+            nav.entry.requestFocus()
         } else nav.enter()
     }
 }
@@ -992,19 +1180,22 @@ private fun TvItem(
     modifier: Modifier,
     subtitle: String? = null,
     expanded: Boolean? = null,
+    showSelection: Boolean = true,
+    submenuChevron: Boolean = false,
+    submenuActive: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
-    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else 34.dp
-    val iconSize = if (handheld) 22.dp else 16.dp
+    val rowHeight = if (handheld) RailPillHeight + RailSpacing.ROOMY.itemPadding * 2 else TvSidebarRowHeight
+    val iconSize = if (handheld) 22.dp else TvSidebarIconSize
     PlezySurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(rowHeight)
             .onFocusChanged { focused = it.hasFocus }.layoutProbe(probe)
             .then(if (open) Modifier else Modifier.semantics { contentDescription = label }),
         shape = CircleShape,
-        color = if (selected) PlezyColors.SurfaceHigh else Color.Transparent,
+        color = if (selected && showSelection) PlezyColors.SurfaceHigh else Color.Transparent,
         contentColor = Color.White,
         role = Role.Tab,
         selected = selected,
@@ -1023,6 +1214,12 @@ private fun TvItem(
                     if (subtitle != null) {
                         Text(subtitle, Modifier.focusedTextMarquee(focused), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = PlezyColors.MutedContent, maxLines = 1, softWrap = false, overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
                     }
+                }
+                if (submenuChevron) {
+                    Icon(
+                        PlezyIcons.ChevronRight, null, Modifier.size(TvSidebarIconSize),
+                        tint = if (focused || submenuActive) Color.Transparent else Color.White,
+                    )
                 }
                 if (expanded != null) Icon(if (expanded) PlezyIcons.KeyboardArrowDown else PlezyIcons.ChevronRight,
                     null, Modifier.size(20.dp), tint = LocalContentColor.current)

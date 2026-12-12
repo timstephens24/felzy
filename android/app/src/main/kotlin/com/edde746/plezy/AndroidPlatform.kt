@@ -26,13 +26,29 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.LocalActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.edde746.plezy.app.BrowserMode
@@ -456,6 +472,41 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
     /** The icon picker's thumbnails ([AppIconPreviews]). */
     @Composable
     override fun AppIconPreview(id: String, modifier: Modifier) = appIconPreviews.Preview(id, modifier)
+
+    @Composable
+    override fun SidebarBrand(expanded: Boolean) {
+        val bitmap = ImageBitmap.imageResource(R.drawable.sidebar_felzy_mark)
+        val mark = remember(bitmap) {
+            BitmapPainter(bitmap, srcOffset = IntOffset(81, 70), srcSize = IntSize(1127, 1134))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(mark, contentDescription = "Felzy", Modifier.size(26.dp))
+            if (expanded) {
+                val banner = ImageBitmap.imageResource(R.drawable.sidebar_felzy)
+                val word = remember(banner) {
+                    BitmapPainter(
+                        banner,
+                        srcOffset = IntOffset(banner.width * 44 / 100, banner.height * 37 / 100),
+                        srcSize = IntSize(banner.width * 28 / 100, banner.height * 26 / 100),
+                    )
+                }
+                val ink = remember {
+                    // The banner has white letters, black padding and an orange mark. Keep only the word's white ink.
+                    ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 3f, 0f, -510f,
+                    )))
+                }
+                Image(
+                    word, contentDescription = null,
+                    Modifier.offset(x = (-4).dp).height(17.dp).aspectRatio(word.intrinsicSize.width / word.intrinsicSize.height),
+                    colorFilter = ink,
+                )
+            }
+        }
+    }
 
     override fun saveFile(fileName: String, text: String, done: (SaveResult) -> Unit) = files.save(fileName, text, done)
 

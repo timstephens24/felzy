@@ -838,7 +838,10 @@ private fun MenuRow(
 ) {
     val formFactor = LocalWindowLayout.current.formFactor
     if (formFactor == FormFactor.DESKTOP) VolumeControl(state.volume, onCommand)
-    MenuButton(PlezyIcons.Tune, T.videoControls.settingsButton, PlayerMenu.OPTIONS, state.menu, buttons, onCommand, "player.options", adjusted = state.settingsHighlighted)
+    val settings: @Composable () -> Unit = {
+        MenuButton(PlezyIcons.Tune, T.videoControls.settingsButton, PlayerMenu.OPTIONS, state.menu, buttons, onCommand, "player.options", adjusted = state.settingsHighlighted)
+    }
+    if (formFactor != FormFactor.HANDHELD) settings()
     if (state.showsAudioMenu) {
         MenuButton(PlezyIcons.Audiotrack, T.player.menu.audio, PlayerMenu.AUDIO, state.menu, buttons, onCommand, "player.audio")
     }
@@ -894,9 +897,6 @@ private fun MenuRow(
                 tooltip = if (locked) T.videoControls.unlockRotation else T.videoControls.lockRotation,
             )
         }
-        if (formFactor == FormFactor.HANDHELD && MovableBarButton.SCREEN_LOCK !in moved) {
-            PlayerButton(PlezyIcons.Lock, T.videoControls.lockScreen, onClick = { onCommand(PlayerCommand.LockScreen) }, probe = "player.lock", tooltip = T.videoControls.lockScreen)
-        }
     }
     if (onMovableWidth == null) {
         movables()
@@ -905,6 +905,10 @@ private fun MenuRow(
         Row(Modifier.onSizeChanged { onMovableWidth(it.width) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             movables()
         }
+    }
+    if (formFactor == FormFactor.HANDHELD) {
+        settings()
+        PlayerButton(PlezyIcons.Lock, T.videoControls.lockScreen, onClick = { onCommand(PlayerCommand.LockScreen) }, probe = "player.lock", tooltip = T.videoControls.lockScreen)
     }
     state.alwaysOnTop?.let { onTop ->
         PlayerButton(
@@ -935,12 +939,10 @@ private fun videoFitOption(state: PlayerUiState): PlayerOption? =
 @Composable
 private fun presentMovableButtons(state: PlayerUiState): Set<MovableBarButton> {
     val pip = LocalPictureInPictureHost.current != null
-    val handheld = LocalWindowLayout.current.formFactor == FormFactor.HANDHELD
     return buildSet {
         if (pip) add(MovableBarButton.PICTURE_IN_PICTURE)
         if (videoFitOption(state) != null) add(MovableBarButton.VIDEO_FIT)
         if (state.rotationLocked != null) add(MovableBarButton.ROTATION_LOCK)
-        if (handheld) add(MovableBarButton.SCREEN_LOCK)
     }
 }
 

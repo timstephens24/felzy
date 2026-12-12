@@ -1,6 +1,9 @@
 package com.edde746.plezy.ui.app
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import com.edde746.plezy.app.AppPlatform
@@ -103,6 +106,12 @@ interface PlezyPlatform : AppPlatform {
      */
     @Composable
     fun AppIconPreview(id: String, modifier: Modifier) {}
+
+    @Composable
+    fun SidebarBrand(expanded: Boolean) {
+        if (expanded) Text("Felzy")
+        else AppIconPreview(com.edde746.plezy.supporter.AppIconCatalog.DEFAULT_ID, Modifier.size(42.dp))
+    }
 
     /**
      * How the product app updates itself here, one for the process ([PlezyRoot] runs its launch check and shows its

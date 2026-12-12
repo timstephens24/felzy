@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +60,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.edde746.plezy.ui.theme.AndroidChrome
+import com.edde746.plezy.ui.theme.chromeSurface
+import com.edde746.plezy.ui.theme.ColorsTheme
+import com.edde746.plezy.ui.theme.LocalAndroidChrome
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -312,6 +317,13 @@ fun ItemMenu(
     media: Boolean = false,
     contentTitle: Boolean = false,
     anchoredOnTv: Boolean = false,
+    wrapTvPanel: Boolean = false,
+    preview: Boolean = false,
+    dismissFocus: FocusRequester? = null,
+    header: (@Composable RowScope.() -> Unit)? = null,
+    translucent: Boolean = false,
+    dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
 ) {
     // Destructive entries at the end (Delete from server) sit apart, under a divider.
     val trailing = entries.takeLastWhile { it.destructive }.size
@@ -320,7 +332,7 @@ fun ItemMenu(
     } else {
         listOf(ItemMenuSection(null, entries.dropLast(trailing)), ItemMenuSection(null, entries.takeLast(trailing)))
     }
-    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv)
+    SectionedItemMenu(expanded, onDismiss, sections, probe, title, media, contentTitle, anchoredOnTv, wrapTvPanel, preview, dismissFocus, header, translucent, dismissTowardSidebar, keepPreviewMounted)
 }
 
 /**
@@ -339,6 +351,13 @@ fun SectionedItemMenu(
     media: Boolean = false,
     contentTitle: Boolean = false,
     anchoredOnTv: Boolean = false,
+    wrapTvPanel: Boolean = false,
+    preview: Boolean = false,
+    dismissFocus: FocusRequester? = null,
+    header: (@Composable RowScope.() -> Unit)? = null,
+    translucent: Boolean = false,
+    dismissTowardSidebar: Boolean = false,
+    keepPreviewMounted: Boolean = false,
 ) {
     val pages = remember { MenuPages() }
     // Each opening starts at the top level.
@@ -374,6 +393,12 @@ fun SectionedItemMenu(
             onBack = if (page.parent != null) back else onDismiss,
             contentTitle = if (page.parent != null) page.parent.contentLabel else contentTitle,
             compactTv = true,
+            wrapTvPanel = wrapTvPanel,
+            preview = preview,
+            dismissFocus = dismissFocus.takeUnless { picked.closing },
+            header = header.takeIf { page.parent == null },
+            dismissTowardSidebar = dismissTowardSidebar,
+            keepPreviewMounted = keepPreviewMounted,
         ) {
             // A long menu (a series' download choices) scrolls; focus brings the entry it moves to into view.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -410,8 +435,11 @@ fun SectionedItemMenu(
         if (picked.closing) SideEffect { picked.run() }
         return
     }
-    PlezyDropdownMenu(expanded = expanded && !picked.closing, onDismiss = onDismiss) {
+    PlezyDropdownMenu(expanded = expanded && !picked.closing, onDismiss = onDismiss, translucent = translucent) {
         DisposableEffect(Unit) { onDispose { picked.run() } }
+        if (header != null && page.parent == null) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, content = header)
+        }
         page.parent?.let { parent ->
             PlezyMenuItem(
                 label = parent.label,
@@ -532,7 +560,12 @@ internal fun MenuSectionTitle(text: String) {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun PlezyDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    translucent: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit) {
     val window = LocalWindowSize.current
     val host = LocalOverlayHost.current
     val focus = remember { MenuFocus() }
@@ -552,21 +585,32 @@ fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifi
         popupPositionProvider = rememberInSafeArea(MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAtAnchor), focus.pin),
     ) {
         TvDropdownStyle {
-        Surface(shape = MaterialTheme.shapes.medium, color = if (LocalAppearance.current.tv) Color.Black else PlezyColors.SurfaceHighest, shadowElevation = MenuDefaults.ShadowElevation) {
-            val scroll = rememberScrollState()
-            Column(
-                modifier
-                    .maxHeightOf(window, focus.pin)
-                    .onFocusChanged { focus.held = it.hasFocus }
-                    .ignoreHeldSelect()
-                    .arrowKeyFocus()
-                    .padding(vertical = 8.dp)
-                    .widthIn(min = MenuMinWidth)
-                    .width(IntrinsicSize.Max)
-                    .scrollThumb(scroll, MaterialTheme.colorScheme.onSurfaceVariant)
-                    .verticalScroll(scroll),
-                content = content,
-            )
+        val color = when {
+            LocalAppearance.current.tv -> Color.Black
+            translucent -> Color.Transparent
+            else -> PlezyColors.SurfaceHighest
+        }
+        val shape = if (translucent) AndroidChrome.panel else MaterialTheme.shapes.medium
+        Surface(
+            modifier = if (translucent) Modifier.chromeSurface(shape) else Modifier,
+            shape = shape, color = color, shadowElevation = MenuDefaults.ShadowElevation,
+        ) {
+            ColorsTheme(if (translucent) AndroidChrome.colors else com.edde746.plezy.ui.theme.LocalPlezyColors.current) {
+                val scroll = rememberScrollState()
+                Column(
+                    modifier
+                        .maxHeightOf(window, focus.pin)
+                        .onFocusChanged { focus.held = it.hasFocus }
+                        .ignoreHeldSelect()
+                        .arrowKeyFocus()
+                        .padding(vertical = 8.dp)
+                        .widthIn(min = MenuMinWidth)
+                        .width(IntrinsicSize.Max)
+                        .scrollThumb(scroll, MaterialTheme.colorScheme.onSurfaceVariant)
+                        .verticalScroll(scroll),
+                    content = content,
+                )
+            }
         }
         }
     }
@@ -824,7 +868,7 @@ fun SheetOption(
     PlezySurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else sheetOptionMinHeight(LocalAppearance.current.automotive, LocalPlezyDimens.current.controlHeight)),
-        shape = MaterialTheme.shapes.medium,
+        shape = if (compact && LocalAndroidChrome.current) AndroidChrome.capsule else MaterialTheme.shapes.medium,
         color = Color.Transparent,
         contentColor = if (destructive) PlezyColors.Error else MaterialTheme.colorScheme.onSurface,
         selected = if (choice || selected) selected else null,
