@@ -127,15 +127,19 @@ struct HomeView: View {
                     presentedSpotlight = card
                     updateTVHomeBackdrop?(card)
                 }
-                .onChange(of: presentedSpotlight?.id) { _, id in
-                    if let id { store.focus(cardId: id) }
+                .task(id: highlightedID(state)) {
+                    if let id = highlightedID(state) {
+                        store.focus(cardId: id)
+                    } else {
+                        store.clearFocus()
+                    }
                 }
+                .onDisappear { store.clearFocus() }
                 .firstFocus(firstFocus, to: tvRailEngaged ? nil : firstCard(shownRows(state)), isTop: app.isTop(route), focus: $focus, hold: 1.5)
                 .task(id: tvHomeResume) {
                     guard tvHomeResume > 0, app.isTop(route) else { return }
                     let target = firstCard(shownRows(state))
                     lastFocus = target
-                    if let target, let card = card(target, in: shownRows(state)) { store.focus(cardId: card.id) }
                     await FocusRestore.restore($focus, to: target, hold: 1.5, replacing: true)
                 }
                 .onChange(of: tvBrowseFocusRequest) {
@@ -366,6 +370,11 @@ struct HomeView: View {
     private func saveShelfPoster(_ cardID: String, _ image: UIImage) {
         guard let owner = app.userMenu.state.active?.id else { return }
         (app.platform.homeScreen as? TopShelfPublisher)?.useDisplayedPoster(image, cardID: cardID, owner: owner)
+    }
+
+    private func highlightedID(_ state: HomeUiState) -> String? {
+        guard app.isTop(route), !tvRailEngaged, let focus else { return nil }
+        return card(focus, in: shownRows(state))?.id
     }
 
     private func tvSpotlight(_ state: HomeUiState) -> MediaCardUi? {

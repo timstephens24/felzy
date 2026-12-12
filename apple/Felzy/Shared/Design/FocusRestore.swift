@@ -11,6 +11,9 @@ enum FocusRestore {
     private(set) static var userMoves = 0
 
     #if os(tvOS)
+    /// Consecutive moves along one vertical heading, signed by direction.
+    private(set) static var verticalMoves = 0
+
     /// Counts the user's moves (`userMoves`) from now on: once, as the app starts.
     static func countUserMoves() {
         _ = NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { notification in
@@ -20,6 +23,11 @@ enum FocusRestore {
                 guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
                       !context.focusHeading.isEmpty else { return }
                 userMoves += 1
+                switch context.focusHeading {
+                case .up: verticalMoves = min(0, verticalMoves) - 1
+                case .down: verticalMoves = max(0, verticalMoves) + 1
+                default: verticalMoves = 0
+                }
             }
         }
     }
