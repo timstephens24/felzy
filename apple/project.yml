@@ -292,7 +292,7 @@ targets:
       - Felzy/Shared
       - Felzy/AppKit
       - Felzy/Debug
-      - AppIcon.icon
+      - Felzy-iOS/AppIcon.icon
       # As the iOS app's.
       - path: ../android/mpv/src/main/assets/subtitle-fonts
         type: folder

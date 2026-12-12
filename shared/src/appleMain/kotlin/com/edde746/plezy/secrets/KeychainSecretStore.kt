@@ -62,16 +62,15 @@ import kotlin.experimental.ExperimentalNativeApi
  * the key), readable after the first unlock following a boot, so background refreshes work while the device is
  * locked. `ThisDeviceOnly` keeps the items out of iCloud Keychain and out of backups restored onto another device.
  *
- * On macOS the items go to the data protection keychain (the iOS-style one), not a file-based login keychain; that
- * needs the app to be signed with an application identifier (a team-signed build, as for every sandboxed app).
- * Items live in the app's default access group; every app and extension that should share them needs the same
- * `keychain-access-groups` entitlement.
+ * Release builds on macOS use the data protection keychain, which requires a provisioned access group.
+ * macOS debug builds use their own service in the login keychain so locally signed builds can store tokens securely.
+ * On the other Apple platforms apps and extensions share items through their provisioned access group.
  *
  * Failures other than "not found" throw [KeychainException] (e.g. -34018, a missing entitlement).
  */
 @OptIn(ExperimentalForeignApi::class)
-class KeychainSecretStore internal constructor(private val service: String) : SecretStore {
-    constructor() : this(SERVICE)
+class KeychainSecretStore internal constructor(private val service: String, private val useLoginKeychain: Boolean = false) : SecretStore {
+    constructor() : this(if (macDebug) MAC_DEBUG_SERVICE else SERVICE, useLoginKeychain = macDebug)
 
     override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
         memScoped {
@@ -151,7 +150,7 @@ class KeychainSecretStore internal constructor(private val service: String) : Se
             add(kSecClass, kSecClassGenericPassword)
             add(kSecAttrService, service)
             if (key != null) add(kSecAttrAccount, key)
-            if (isMacOs) add(kSecUseDataProtectionKeychain, kCFBooleanTrue)
+            if (isMacOs && !useLoginKeychain) add(kSecUseDataProtectionKeychain, kCFBooleanTrue)
             extra()
         }
         try {
@@ -168,12 +167,13 @@ class KeychainSecretStore internal constructor(private val service: String) : Se
 
     private fun CFMutableDictionaryRef.valueAndAccess(value: ByteArray) {
         add(kSecValueData, value)
-        add(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        if (!useLoginKeychain) add(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
     companion object {
-        /** The Keychain service of every item. */
+        /** The established service for protected credentials, including existing installations. */
         const val SERVICE = "com.edde746.plezy"
+        private const val MAC_DEBUG_SERVICE = "com.timstephens24.felzy.debug"
 
         private val lock = Mutex()
 
@@ -182,6 +182,9 @@ class KeychainSecretStore internal constructor(private val service: String) : Se
 
         @OptIn(ExperimentalNativeApi::class)
         private val isMacOs = Platform.osFamily == OsFamily.MACOSX
+
+        @OptIn(ExperimentalNativeApi::class)
+        private val macDebug = isMacOs && Platform.isDebugBinary
     }
 }
 

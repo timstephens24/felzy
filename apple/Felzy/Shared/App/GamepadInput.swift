@@ -349,8 +349,8 @@ extension View {
 
     /// The running app's part of the controllers' input (`GamepadInput`): the focused item's menu, and the app's Back
     /// (on the Mac also the keyboard's, `WindowBack`). `playerShown`: the player is up, which takes its own keys.
-    func gamepadInput(_ app: AppModel, playerShown: Bool) -> some View {
-        modifier(GamepadInputHost(app: app, playerShown: playerShown))
+    func gamepadInput(_ app: AppModel, playerShown: Bool, dismissPanel: @escaping () -> Bool = { false }) -> some View {
+        modifier(GamepadInputHost(app: app, playerShown: playerShown, dismissPanel: dismissPanel))
     }
 
     /// Registers this screen's top tabs for a controller's shoulder buttons while it is on screen: a press steps to the
@@ -393,6 +393,7 @@ private struct ItemMenuOpenerSource: ViewModifier {
 private struct GamepadInputHost: ViewModifier {
     let app: AppModel
     let playerShown: Bool
+    let dismissPanel: () -> Bool
 
     @FocusedValue(\.itemMenu) private var menu
 
@@ -402,7 +403,11 @@ private struct GamepadInputHost: ViewModifier {
                 GamepadInput.shared.menu = menu
             }
             #if os(macOS)
-            .onAppear { WindowBack.shared.action = { [app] keyboard in Self.back(app, keyboard: keyboard) } }
+            .onAppear {
+                WindowBack.shared.action = { keyboard in
+                    if !dismissPanel() { Self.back(app, keyboard: keyboard) }
+                }
+            }
             // Escape on a focused SwiftUI view (a card) is its exit command, which goes no further up the responder
             // chain: the root's, where no screen, sheet or overlay took it, is WindowBack's press.
             .onExitCommand { WindowBack.shared.cancelOperation(nil) }
@@ -423,7 +428,7 @@ private struct GamepadInputHost: ViewModifier {
             if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
             return
         }
-        if shell.back() == .exit { NSApp.terminate(nil) }
+        if shell.back(exitImmediately: false) == .exit { NSApp.terminate(nil) }
     }
     #elseif os(iOS)
     /// A controller's B: closes the sheet or cover over the app, else the shell's Back short of its root, where iPhone and
@@ -435,7 +440,7 @@ private struct GamepadInputHost: ViewModifier {
             return
         }
         let shell = app.session.shell
-        if !shell.atFirstRoot { _ = shell.back() }
+        if !shell.atFirstRoot { _ = shell.back(exitImmediately: false) }
     }
     #endif
 }

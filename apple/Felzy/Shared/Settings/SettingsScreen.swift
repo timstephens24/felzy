@@ -356,7 +356,7 @@ private struct SettingsRowsContent: View {
         _ state: SettingsPageUiState, groups: [ShownGroup], store: any SettingsPageStore
     ) -> some View {
         Form {
-            #if !os(iOS)
+            #if os(tvOS)
             if page == .hub { SettingsProfileSection(app: app) }
             #endif
             if let header = state.header {
@@ -368,13 +368,8 @@ private struct SettingsRowsContent: View {
             ForEach(groups, id: \.group.id) { shown in
                 Section {
                     ForEach(shown.rows, id: \.id) { row in
-                        #if os(iOS)
                         SettingRowView(app: app, row: row, store: store, showsLinkSubtitle: page != .hub)
                             .focused($focused, equals: row.id)
-                        #else
-                        SettingRowView(app: app, row: row, store: store)
-                            .focused($focused, equals: row.id)
-                        #endif
                         #if !os(macOS)
                         if page == .hub && row.id == "manage_libraries" {
                             Button { editingHome = true } label: {

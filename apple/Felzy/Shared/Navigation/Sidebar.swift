@@ -21,12 +21,21 @@ struct Sidebar: View {
     /// The Mac's player covers the window (`AppShell`): the list goes meanwhile, as AppKit's outline would otherwise
     /// stay in the window's Tab order, disabled or not, and take Tab away from the player's controls.
     var covered = false
+    var liveTv = false
+    var openProfile: (() -> Void)?
 
     @State private var hiddenOpen = false
     #if os(macOS)
+    var expanded = true
+    var focusRequest = 0
+    var focusRelease = 0
+    var onFocusChanged: (Bool) -> Void = { _ in }
+    var leaveRail: () -> Void = {}
+
     /// The list has the keyboard's focus (a click on a row, Tab), where Up and Down pick the row before or after the
     /// selected one, as a selecting list's arrows do.
     @FocusState private var listFocused: Bool
+    @State private var librariesOpen = false
     #endif
 
     var body: some View {
@@ -35,26 +44,59 @@ struct Sidebar: View {
             if covered {
                 Spacer(minLength: 0)
             } else {
+                #if os(macOS)
+                Image("logo.felzy")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: expanded ? 46 : 34, height: 46)
+                    .padding(.leading, expanded ? 19 : 0)
+                    .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                    .padding(.vertical, 10)
+                    .accessibilityLabel(Text(verbatim: "Felzy"))
+                #endif
                 list
             }
             VStack(alignment: .leading, spacing: 12) {
+                #if os(macOS)
+                if expanded { ShellNoticeLine(app: app, compact: true) }
+                ProfileHeader(app: app, expanded: expanded, open: openProfile)
+                    .padding(.leading, expanded ? 19 : 0)
+                    .padding(.trailing, expanded ? 16 : 0)
+                    .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                #else
                 ShellNoticeLine(app: app, compact: true)
-                ProfileHeader(app: app)
+                ProfileHeader(app: app, open: openProfile)
                     .padding(.leading, 19)
                     .padding(.trailing, 16)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
             .padding(.bottom, 16)
         }
+        #if os(macOS)
+        .background(.black.opacity(0.84))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(expanded ? "nav.mac.expanded" : "nav.mac.compact")
+        #endif
     }
 
     private var list: some View {
         #if os(macOS)
         List { listRows }
+            .scrollContentBackground(.hidden)
             .focusable()
             .focusEffectDisabled()
             .focused($listFocused)
+            .onChange(of: listFocused) { _, focused in onFocusChanged(focused) }
+            .onChange(of: focusRequest) { listFocused = true }
+            .onChange(of: focusRelease) { listFocused = false }
+            .onKeyPress(.rightArrow) {
+                guard listFocused else { return .ignored }
+                leaveRail()
+                return .handled
+            }
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 step(press.key == .downArrow ? 1 : -1)
                 return .handled
@@ -69,13 +111,14 @@ struct Sidebar: View {
     /// destinations', then the libraries' as listed, the hidden ones while their group is open.
     private func step(_ by: Int) {
         var tabs = rows.map { ShellTab.destination($0) }
-        if let libraries, destinations.contains(.libraries) {
+        if let libraries, librariesOpen, destinations.contains(.libraries) {
             let state = libraries.state.state
             tabs += state.railSections(hiddenOnes: false).flatMap { $0.rows }.map { .library($0.library.globalKey) }
             if hiddenOpen {
                 tabs += state.railEntries(hiddenOnes: true).compactMap(\.libraryRow).map { .library($0.library.globalKey) }
             }
         }
+        if liveTv { tabs.append(.liveTv) }
         guard !tabs.isEmpty else { return }
         let next = tabs.firstIndex(of: selection).map { min(max($0 + by, 0), tabs.count - 1) } ?? 0
         if tabs[next] != selection { selection = tabs[next] }
@@ -90,7 +133,34 @@ struct Sidebar: View {
                     .accessibilityIdentifier(destination.accessibilityId)
             }
         }
-        if let libraries, destinations.contains(.libraries) {
+        #if os(macOS)
+        if libraries != nil, destinations.contains(.libraries) {
+            Section {
+                Button {
+                    listFocused = true
+                    withAnimation { librariesOpen.toggle() }
+                } label: {
+                    HStack {
+                        if expanded {
+                            Label(T.shared.libraries.title, systemImage: "rectangle.stack")
+                            Spacer()
+                            Image(systemName: librariesOpen ? "chevron.down" : "chevron.right")
+                                .font(.caption)
+                        } else {
+                            Image(systemName: "rectangle.stack").frame(maxWidth: .infinity)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .accessibilityLabel(T.shared.libraries.title)
+                .help(T.shared.libraries.title)
+                .accessibilityIdentifier("nav.libraries")
+            }
+        }
+        #endif
+        if let libraries, destinations.contains(.libraries), showsLibraryRows {
             let state = libraries.state.state
             let sections = state.railSections(hiddenOnes: false)
             // No Libraries heading over nothing (libraries still loading, or none); Hidden libraries alone go under one.
@@ -122,6 +192,12 @@ struct Sidebar: View {
                 }
             }
         }
+        if liveTv {
+            Section {
+                row(Label(T.shared.navigation.liveTv, systemImage: "tv"), tab: .liveTv)
+                    .accessibilityIdentifier("nav.liveTv")
+            }
+        }
     }
 
     /// A row picking `tab`: on the Mac a button, drawn selected while `tab` is the selection; elsewhere the list's row,
@@ -133,15 +209,19 @@ struct Sidebar: View {
             listFocused = true
             selection = tab
         } label: {
-            label.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Group {
+                if expanded { label }
+                else { label.labelStyle(.iconOnly) }
+            }
+            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // The Mac draws sidebar icons in the system accent colour; the palette's own instead: the row's tint.
-        .listItemTint(Palette.onBackground)
-        // The list's selection colours: emphasized while the list has the keyboard.
+        .foregroundStyle(.white)
+        .listItemTint(.white)
         .listRowBackground(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(selected ? Color(nsColor: listFocused ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor) : .clear)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? .white.opacity(listFocused ? 0.28 : 0.16) : .clear)
                 .padding(.horizontal, 10)
         )
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -157,8 +237,21 @@ struct Sidebar: View {
 
     /// The destinations' rows: Libraries' only where no libraries stand for it (no libraries' store).
     private var rows: [TopLevelDestination] {
-        guard libraries != nil else { return destinations }
-        return destinations.filter { $0 != .libraries }
+        #if os(macOS)
+        let visible = destinations.filter { $0 != .settings || !destinations.contains(.home) }
+        #else
+        let visible = destinations
+        #endif
+        guard libraries != nil else { return visible }
+        return visible.filter { $0 != .libraries }
+    }
+
+    private var showsLibraryRows: Bool {
+        #if os(macOS)
+        expanded && librariesOpen
+        #else
+        true
+        #endif
     }
 
     private func libraryLabel(_ row: LibraryListEntryRow) -> some View {
@@ -180,55 +273,78 @@ struct ProfileHeader: View {
     /// The avatar's side: 32 pt at the default text size, following Dynamic Type as the name beside it does.
     @ScaledMetric(relativeTo: .headline) private var avatarSide: CGFloat = 32
 
-    init(app: AppModel, expanded: Bool = true) {
+    var open: (() -> Void)?
+
+    init(app: AppModel, expanded: Bool = true, open: (() -> Void)? = nil) {
         self.app = app
         self.expanded = expanded
+        self.open = open
     }
 
     var body: some View {
         let state = app.userMenu.state
-        let store = app.session.userMenu
-        // A divider between the groups, not sections: a menu's section drops its entries' accessibility identifiers.
-        Menu {
-            ForEach(Array(state.profiles.enumerated()), id: \.offset) { index, profile in
-                Button { store.switchTo(id: profile.id) } label: {
-                    Label(profile.name, systemImage: profile.locked ? "lock.fill" : "person.crop.circle")
-                }
-                .accessibilityIdentifier("nav.profile.\(index)")
+        Group {
+            if let open {
+                Button(action: open) { title(state) }
+                    .buttonStyle(.plain)
+            } else {
+                Menu { actions() } label: { title(state) }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
             }
-            if !state.profiles.isEmpty { Divider() }
-            #if os(tvOS)
-            Button(T.shared.screens.switchProfile, systemImage: "arrow.left.arrow.right") {
-                app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false))
-            }
-            .accessibilityIdentifier("nav.profile.switch")
-            #endif
-            ForEach(state.actions, id: \.self) { action in
-                let (probe, symbol) = Self.entry(action)
-                Button(role: action == .logout ? .destructive : nil) { store.act(action: action) } label: {
-                    Label(action.label, systemImage: symbol)
-                }
-                .accessibilityIdentifier("nav.profile.\(probe)")
-            }
-        } label: {
-            HStack(spacing: 10) {
-                if let active = state.active {
-                    ProfileAvatar(name: active.name, url: active.avatarUrl, size: avatarSide)
-                    if expanded { Text(active.name).font(.headline).lineLimit(1) }
-                } else {
-                    Image(systemName: "person.crop.circle.fill").font(.system(size: avatarSide - 2))
-                    if expanded { Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1) }
-                }
-            }
-            .foregroundStyle(Palette.onBackground)
-            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .disabled(state.switching)
         .accessibilityLabel(state.active?.name ?? T.shared.profiles.sectionTitle)
         .accessibilityIdentifier("nav.profile")
+    }
+
+    @ViewBuilder
+    func actions(onChoose: @escaping () -> Void = {}) -> some View {
+        let state = app.userMenu.state
+        let store = app.session.userMenu
+        ForEach(Array(state.profiles.enumerated()), id: \.offset) { index, profile in
+            Button {
+                onChoose()
+                store.switchTo(id: profile.id)
+            } label: {
+                Label(profile.name, systemImage: profile.locked ? "lock.fill" : "person.crop.circle")
+            }
+            .accessibilityIdentifier("nav.profile.\(index)")
+        }
+        if !state.profiles.isEmpty { Divider() }
+        #if os(tvOS)
+        Button(T.shared.screens.switchProfile, systemImage: "arrow.left.arrow.right") {
+            app.navigator.navigate(route: RouteProfilePicker(required: false, manage: false))
+        }
+        .accessibilityIdentifier("nav.profile.switch")
+        #endif
+        ForEach(state.actions, id: \.self) { action in
+            let (probe, symbol) = Self.entry(action)
+            Button(role: action == .logout ? .destructive : nil) {
+                onChoose()
+                store.act(action: action)
+            } label: {
+                Label(action.label, systemImage: symbol)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("nav.profile.\(probe)")
+        }
+    }
+
+    private func title(_ state: UserMenuUiState) -> some View {
+        HStack(spacing: 10) {
+            if let active = state.active {
+                ProfileAvatar(name: active.name, url: active.avatarUrl, size: avatarSide)
+                if expanded { Text(active.name).font(.headline).lineLimit(1) }
+            } else {
+                Image(systemName: "person.crop.circle.fill").font(.system(size: avatarSide - 2))
+                if expanded { Text(T.shared.profiles.sectionTitle).font(.headline).lineLimit(1) }
+            }
+        }
+        .foregroundStyle(Palette.onBackground)
+        .contentShape(Rectangle())
     }
 
     private static func entry(_ action: UserMenuAction) -> (String, String) {

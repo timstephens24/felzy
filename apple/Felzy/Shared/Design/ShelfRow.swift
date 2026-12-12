@@ -32,6 +32,7 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
     let id: KeyPath<Data.Element, ID>
     var loading = false
     var onEditHomeSections: (() -> Void)?
+    var macCardHeight: CGFloat?
     @ViewBuilder var action: () -> Action
     @ViewBuilder var content: (Data.Element) -> Content
     @ViewBuilder var end: () -> End
@@ -101,11 +102,14 @@ struct ShelfRow<Data: RandomAccessCollection, ID: Hashable, Action: View, Conten
                 // cards; over them the heading's gap holds it (`headingGap`).
                 .padding(.bottom, dimens.focusRoom)
                 #if os(macOS)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    if $0 > dimens.focusRoom { rowHeight = $0 }
+                }
                 #endif
             }
             #if os(macOS)
-            .frame(height: rowHeight)
+            .frame(height: macCardHeight.map { max(rowHeight ?? 0, $0 + dimens.focusRoom) } ?? rowHeight)
             #endif
             .scrollClipDisabled()
             .clearOfVerticalBar()
@@ -123,10 +127,11 @@ extension ShelfRow where End == EmptyView {
         items: Data,
         id: KeyPath<Data.Element, ID>,
         loading: Bool = false,
+        macCardHeight: CGFloat? = nil,
         @ViewBuilder action: @escaping () -> Action,
         @ViewBuilder content: @escaping (Data.Element) -> Content
     ) {
-        self.init(title: title, items: items, id: id, loading: loading, action: action, content: content, end: { EmptyView() })
+        self.init(title: title, items: items, id: id, loading: loading, macCardHeight: macCardHeight, action: action, content: content, end: { EmptyView() })
     }
 }
 
@@ -159,8 +164,9 @@ struct HubShelf: View {
     #if !os(macOS)
     @State private var visibleCards: Set<String> = []
     @State private var shelfVisible = false
-    @Environment(\.dimens) private var dimens
     #endif
+    @Environment(\.dimens) private var dimens
+    @ScaledMetric(relativeTo: .subheadline) private var macCaptionRoom: CGFloat = 40
 
     #if os(iOS)
     @State private var keyboard = KeyboardPresence.shared
@@ -168,7 +174,8 @@ struct HubShelf: View {
 
     var body: some View {
         let viewAll = hub.more ? onViewAll : nil
-        ShelfRow(title: hub.title, items: hub.items, id: \.id, onEditHomeSections: onEditHomeSections) {
+        ShelfRow(title: hub.title, items: hub.items, id: \.id, onEditHomeSections: onEditHomeSections,
+                 macCardHeight: dimens.cardWidth(hub.shape) / CGFloat(hub.shape.aspect) + (caption ? macCaptionRoom : 0)) {
             HStack(spacing: 16) {
                 #if !os(tvOS)
                 if let totalResults = hub.totalResults {
@@ -314,12 +321,15 @@ struct LoadingShelf: View {
     var shape: CardShape_ = .poster
 
     @Environment(\.screenSides) private var sides
+    @Environment(\.dimens) private var dimens
+    @ScaledMetric(relativeTo: .subheadline) private var macCaptionRoom: CGFloat = 40
     #if os(tvOS)
     @Environment(\.tvHomeShelf) private var tvHomeShelf
     #endif
 
     var body: some View {
-        ShelfRow(title: title ?? " ", items: Array(0..<12), id: \.self, loading: title != nil) {
+        ShelfRow(title: title ?? " ", items: Array(0..<12), id: \.self, loading: title != nil,
+                 macCardHeight: dimens.cardWidth(shape) / CGFloat(shape.aspect) + macCaptionRoom) {
             EmptyView()
         } content: { _ in
             BlankCard(shape: shape)
