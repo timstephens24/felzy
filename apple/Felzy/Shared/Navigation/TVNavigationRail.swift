@@ -14,6 +14,17 @@ extension EnvironmentValues {
     @Entry var tvHomeHasPosters: ((Bool) -> Void)?
 }
 
+/// Only focused library cards override native rail entry. Headers and the index keep their own navigation.
+enum LibraryRailPosition: PreferenceKey {
+    enum Position: Equatable { case outside, first, interior }
+    static let defaultValue = Position.outside
+
+    static func reduce(value: inout Position, nextValue: () -> Position) {
+        let next = nextValue()
+        if next != .outside { value = next }
+    }
+}
+
 enum TVRailReturnTarget: Equatable {
     case editLibraries
     case profileSettings
@@ -113,7 +124,7 @@ struct TVNavigationRail: View {
         .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { notification in
             guard entersFromLibrary, canNavigate, !engaged, !profileActionsActive, !FocusRestore.coverShown(),
                   let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-                  context.focusHeading.contains(.left) else { return }
+                  context.focusHeading == .left else { return }
             // The native focus engine can enter the rail directly from the library's top row.
             // Wait for SwiftUI to reflect that focus, then use the same Home entry as an explicit rail open.
             Task { @MainActor in
@@ -125,11 +136,11 @@ struct TVNavigationRail: View {
             guard canNavigate, !FocusRestore.coverShown(),
                   let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
             else { return }
-            let heading = context.focusHeading
+            guard context.focusHeading == .left, !expanded else { return }
+            let moves = FocusRestore.userMoves
             Task { @MainActor in
-                if heading.contains(.left), !expanded {
-                    onEnter()
-                }
+                guard moves == FocusRestore.userMoves, !expanded else { return }
+                onEnter()
             }
         }
         .background {
@@ -479,12 +490,15 @@ struct TVRailArrowPress: UIViewRepresentable {
     }
 
     final class ArrowView: UIView, UIGestureRecognizerDelegate {
-        var active = false
+        var active = false {
+            didSet { if !active { swipeAction = nil } }
+        }
         var action: () -> Void = {}
         private let direction: UIPress.PressType
         private let followsSwipe: Bool
         private let acceptsShortSwipe: Bool
         private var swipeAction: (() -> Void)?
+        private var movesAtTouchDown = 0
         private var peakTravel = CGPoint.zero
         private lazy var swipe: UIGestureRecognizer = {
             if acceptsShortSwipe {
@@ -549,7 +563,8 @@ struct TVRailArrowPress: UIViewRepresentable {
             }
             guard recognizer.state == .ended else { return }
             defer { swipeAction = nil }
-            guard active else { return }
+            // A native focus move already consumed this swipe, even if it ended on another edge cell.
+            guard active, movesAtTouchDown == FocusRestore.userMoves, !FocusRestore.coverShown() else { return }
             if let pan = recognizer as? UIPanGestureRecognizer {
                 let entering = direction == .leftArrow
                 let towardEdge = entering ? -peakTravel.x : peakTravel.x
@@ -564,17 +579,20 @@ struct TVRailArrowPress: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard followsSwipe, gestureRecognizer === swipe else { return false }
             // Capture focus at touch-down so a swipe arriving at the edge cannot also cross it.
+            movesAtTouchDown = FocusRestore.userMoves
             peakTravel = .zero
             swipeAction = active ? action : nil
             return active
         }
 
         @objc private func pressed() {
-            if recognizer.state == .began { action() }
+            guard recognizer.state == .began, active, !FocusRestore.coverShown() else { return }
+            swipeAction = nil
+            action()
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-            active && press.type == direction
+            gestureRecognizer === recognizer && active && press.type == direction
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

@@ -251,14 +251,9 @@ struct LibraryPagedGrid: View {
                     let visible = Set(indices)
                     guard visible != shown.visible else { return }
                     shown.visible = visible
-                    shown.rangeUpdate?.cancel()
-                    shown.rangeUpdate = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(100))
-                        guard !Task.isCancelled, let first = visible.min(), let last = visible.max() else { return }
-                        visiblePosters = visible
-                        onVisible(first, last - first + 1)
-                    }
+                    reportVisibleRange()
                 }
+                .onChange(of: active, initial: true) { reportVisibleRange() }
                 .onDisappear { shown.rangeUpdate?.cancel() }
                 .task(id: focusRequest) {
                     guard focusRequest > 0 else { return }
@@ -287,10 +282,16 @@ struct LibraryPagedGrid: View {
                 .task(id: jump) {
                     guard let jump, (0..<total).contains(jump.index) else { return }
                     // The slot keeps its scroll identity when the server fills in its poster.
+                    #if os(tvOS)
+                    let moves = FocusRestore.userMoves
+                    #endif
                     scroller.scrollTo(jump.index, anchor: .top)
                     for _ in 0..<12 {
                         try? await Task.sleep(for: .milliseconds(50))
                         guard !Task.isCancelled else { return }
+                        #if os(tvOS)
+                        guard FocusRestore.userMoves == moves else { return }
+                        #endif
                         scroller.scrollTo(jump.index, anchor: .top)
                         if shown.indices.contains(jump.index), card(jump.index) != nil { break }
                     }
@@ -324,12 +325,18 @@ struct LibraryPagedGrid: View {
         }
         .task(id: tvBrowseFocusRequest) {
             guard tvBrowseFocusRequest > 0, active, !tvRailEngaged else { return }
-            let target = shown.indices.sorted().lazy.compactMap(card).first ?? card(0)
-            await FocusRestore.restore($cellFocus, to: target?.id, hold: 1)
+            let visible = shown.visible.isEmpty ? shown.indices : shown.visible
+            if let lastCell = shown.lastCell, visible.contains(lastCell.index), card(lastCell.index)?.id == lastCell.id {
+                await FocusRestore.restore($cellFocus, to: lastCell.id, hold: 0.25, replacing: true)
+            } else {
+                let target = visible.sorted().lazy.compactMap(card).first ?? card(0)
+                await FocusRestore.restore($cellFocus, to: target?.id, hold: 0.25)
+            }
         }
 
         .onChange(of: cellFocus) { old, new in
-            if let new, let item = shown.indices.lazy.compactMap(card).first(where: { $0.id == new }) {
+            if let new, let index = shown.indices.first(where: { card($0)?.id == new }), let item = card(index) {
+                shown.lastCell = (index, new)
                 onFocusedTitle(item.title)
             }
             if old != nil, new != nil { onMove() }
@@ -350,6 +357,9 @@ struct LibraryPagedGrid: View {
                             card: item, shape: shape, density: app.appearance.state.libraryDensity,
                             onOpen: { onOpen(item) }, onMenu: { onMenu(item) }
                         )
+                        #if os(tvOS)
+                        .focused($cellFocus, equals: item.id)
+                        #endif
                     } else {
                         PosterCard(
                             card: item, shape: shape, width: layout.cell, caption: caption,
@@ -358,7 +368,11 @@ struct LibraryPagedGrid: View {
                     }
                 } else {
                     BlankCard(shape: shape, width: list ? nil : layout.cell)
+                        #if os(tvOS)
+                        .onChange(of: active, initial: true) { if active { onMissing(index) } }
+                        #else
                         .onAppear { onMissing(index) }
+                        #endif
                 }
             }
             .id(index)
@@ -369,6 +383,8 @@ struct LibraryPagedGrid: View {
                 Task { await FocusRestore.restore($cellFocus, to: old, hold: 1, replacing: true) }
             }
             #if os(tvOS)
+            .preference(key: LibraryRailPosition.self, value: active && cellFocus != nil && cellFocus == item?.id
+                ? (list || index.isMultiple(of: layout.columns) ? .first : .interior) : .outside)
             // Down from a card with none under it, above a short last row, lands on the last card: the
             // focus engine finds nothing straight below.
             .onMoveCommand { direction in
@@ -399,6 +415,21 @@ struct LibraryPagedGrid: View {
         onOpen(item)
     }
 
+    #if os(tvOS)
+    // Tabs stay mounted. Cancel deferred work when hidden and replay their current range on return.
+    private func reportVisibleRange() {
+        shown.rangeUpdate?.cancel()
+        guard active, !shown.visible.isEmpty else { return }
+        let visible = shown.visible
+        shown.rangeUpdate = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, let first = visible.min(), let last = visible.max() else { return }
+            visiblePosters = visible
+            onVisible(first, last - first + 1)
+        }
+    }
+    #endif
+
     private func nearbyIndices(columns: Int, list: Bool) -> [Int] {
         guard active, !list, let first = visiblePosters.min(), let last = visiblePosters.max(), first < total else { return [] }
         #if os(macOS)
@@ -425,6 +456,7 @@ struct LibraryPagedGrid: View {
 private final class ShownCells {
     var indices: Set<Int> = []
     #if os(tvOS)
+    var lastCell: (index: Int, id: String)?
     var visible: Set<Int> = []
     var rangeUpdate: Task<Void, Never>?
     #endif

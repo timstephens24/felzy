@@ -643,6 +643,7 @@ private struct RecommendedTab: View {
     @Environment(\.libraryTabActive) private var active
     @Environment(\.tabBarHoldsFocus) private var tabBarHoldsFocus
     #if os(tvOS)
+    @State private var lastCard: String?
     @Environment(\.tvBrowseFocusRequest) private var tvBrowseFocusRequest
     @Environment(\.tvRailEngaged) private var tvRailEngaged
     #endif
@@ -689,10 +690,22 @@ private struct RecommendedTab: View {
         #if os(tvOS)
         .environment(\.dimens, dimens.tvBrowseShelf(density: app.appearance.state.libraryDensity))
         .environment(\.tvHomeShelf, true)
+        .preference(key: LibraryRailPosition.self, value: !active || cardFocus == nil ? .outside :
+            (hubs.contains { hub in
+                hub.items.first.map { HubShelf.focusKey(hub: hub, card: $0) } == cardFocus
+            } ? .first : .interior))
+        .onChange(of: cardFocus) { _, key in
+            if let key { lastCard = key }
+        }
         // Focus enters the tab once it loads or when the user leaves the rail.
         .task(id: "\(current.load)|\(active)|\(tabBarHoldsFocus)|\(tvBrowseFocusRequest)") {
             guard active, !tabBarHoldsFocus, !tvRailEngaged, let hub = hubs.first, let card = hub.items.first else { return }
-            await FocusRestore.restore($cardFocus, to: HubShelf.focusKey(hub: hub, card: card), hold: 1)
+            if let lastCard, let shelf = hubs.first(where: { lastCard.hasPrefix("\($0.id)|") }),
+               shelf.items.contains(where: { HubShelf.focusKey(hub: shelf, card: $0) == lastCard }) {
+                await FocusRestore.restore($cardFocus, to: lastCard, hold: 0.25, replacing: true)
+            } else {
+                await FocusRestore.restore($cardFocus, to: HubShelf.focusKey(hub: hub, card: card), hold: 1)
+            }
         }
         #endif
         .task {

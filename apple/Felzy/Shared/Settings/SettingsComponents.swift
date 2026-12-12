@@ -546,6 +546,11 @@ private struct HeldArrowRepeat: UIViewRepresentable {
             }
         }
 
+        // A resting thumb or a slow swipe must never start the held-arrow timer.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            false
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
             guard active else { return false }
             right = press.type == .rightArrow

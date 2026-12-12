@@ -100,6 +100,7 @@ struct AppShell: View {
     @State private var tvClosingSettings = false
     @State private var tvBackgroundDestination: TopLevelDestination = .home
     @State private var tvHomeReady = false
+    @State private var libraryPosition = LibraryRailPosition.defaultValue
     @State private var tvHomeHasPosters = false
     @State private var tvProfileActionsActive = false
     @State private var tvHomeBackdropCard: MediaCardUi?
@@ -438,8 +439,9 @@ struct AppShell: View {
             ? (previousStack.flatMap { $0.isEmpty ? nil : $0 } ?? [tvBackgroundDestination.route])
             : screens
         let homeBehind = browseScreens.first is RouteHome
-        // On Home, the edge gesture owns rail entry so repeated focus moves stop at the first poster.
-        let takesExplicitRailEntry = browseScreens.last is RouteHome && tvHomeHasPosters
+        // A swipe reaching column one must end before a new gesture can enter the rail.
+        let libraryCardFocused = browseScreens.last is RouteLibraries && libraryPosition != .outside
+        let takesExplicitRailEntry = browseScreens.last is RouteHome && tvHomeHasPosters || libraryCardFocused
         let canNavigateRail = !drawerActive && !tvClosingSettings && !nowPlaying && !(screens.last is RoutePlayer)
             && (!homeBehind || tvHomeReady || settingsVisible || showsLiveTv(shell, screens: screens))
             && (!takesExplicitRailEntry || tvRailEngaged)
@@ -491,6 +493,16 @@ struct AppShell: View {
                 .environment(\.tvHomeResume, tvHomeResume)
                 .environment(\.tvBrowseFocusRequest, tvContentEntry)
                 .environment(\.tvAlphabetBack, $tvAlphabetBack)
+                .onPreferenceChange(LibraryRailPosition.self) { libraryPosition = $0 }
+                .background {
+                    TVRailArrowPress(
+                        direction: .leftArrow,
+                        active: libraryCardFocused && libraryPosition == .first && !tvRailEngaged &&
+                            !drawerActive && !settingsVisible && !nowPlaying && !tvProfileActionsActive,
+                        followsSwipe: true, acceptsShortSwipe: true, action: enterRail
+                    )
+                    .frame(width: 0, height: 0)
+                }
                 .focusScope(tvContentFocus)
                 .onExitCommand(perform: !settingsVisible && !tvProfileActionsActive &&
                     (selected != .destination(.home)) && browseScreens.count == 1 ? (tvAlphabetBack ?? enterRail) : nil)
