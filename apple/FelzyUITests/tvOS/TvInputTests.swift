@@ -57,6 +57,34 @@ final class TvInputTests: FelzyUITestCase {
         shot("home after one menu")
     }
 
+    /// Use a populated Browse grid. Starting below row one keeps the top boundary from hiding an extra Up.
+    func testRapidVerticalGridReversals() throws {
+        launchDev(arguments: ["--dev-server", try server(), "--dev-open", "libraries"])
+        require("libraries.grid", timeout: 60, "Library grid")
+        _ = focusCard()
+        press(.down)
+        let start = focusedId
+        var previous = start
+        for _ in 0..<7 {
+            press(.down)
+            let next = focusedId
+            guard next.hasPrefix("card."), next != previous else {
+                throw XCTSkip("This check needs at least nine populated rows")
+            }
+            previous = next
+        }
+        let end = previous
+        // Querying the accessibility tree between presses slows them enough to mask missed moves.
+        for _ in 0..<3 {
+            for _ in 0..<7 { XCUIRemote.shared.press(.up) }
+            sleep(1)
+            XCTAssertEqual(focusedId, start)
+            for _ in 0..<7 { XCUIRemote.shared.press(.down) }
+            sleep(1)
+            XCTAssertEqual(focusedId, end)
+        }
+    }
+
     func testShoulderButtonsStepThroughLibrariesTabs() throws {
         launchDev(arguments: ["--dev-server", try server(), "--dev-open", "libraries"])
         require("libraries.screen", timeout: 60, "Libraries")

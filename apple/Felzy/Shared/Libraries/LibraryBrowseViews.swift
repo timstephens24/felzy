@@ -18,7 +18,7 @@ struct BrowseTab: View {
     @State private var indexFocused = false
     /// Asks the grid to take focus back on a visible item (Left or Back from the index on Apple TV).
     @State private var gridFocusRequest = 0
-    @State private var focusedPosterTitle: String?
+    @State private var focusedLetter: String?
     /// The index's letters as last shown: a reload empties the items (and the store's letters with them), and the index
     /// stays through it so focus on it does too.
     @State private var heldLetters: [String] = []
@@ -58,7 +58,11 @@ struct BrowseTab: View {
                         onVisible: { browse.visibleRange(first: Int32($0), count: Int32($1)) },
                         onScrolling: { browse.setScrolling(value: $0) },
                         onMove: { pinned = nil },
-                        onFocusedTitle: { focusedPosterTitle = $0 },
+                        onFocusedTitle: { title in
+                            guard index else { return }
+                            let letter = indexEntry(title: title, letters: letters)
+                            if focusedLetter != letter { focusedLetter = letter }
+                        },
                         onMissing: { browse.ensureIndexLoaded(index: Int32($0)) },
                         onOpen: { store.open(cardId: $0.id) },
                         onMenu: { store.menu(cardId: $0.id) }
@@ -80,7 +84,7 @@ struct BrowseTab: View {
             if index {
                 AlphabetIndex(
                     letters: letters, current: mark, rows: { browse.alphaRows(count: Int32($0)) },
-                    focused: $indexFocused, entryLetter: indexEntry(letters: letters, current: mark),
+                    focused: $indexFocused, entryLetter: focusedLetter.flatMap { letters.contains($0) ? $0 : nil } ?? mark,
                     onLetter: pick
                 ) { gridFocusRequest += 1 }
                     .padding(.trailing, AlphabetIndex.gap(side: sides.trailing))
@@ -103,16 +107,13 @@ struct BrowseTab: View {
         }
     }
 
-    private func indexEntry(letters: [String], current: String?) -> String? {
-        if let title = focusedPosterTitle {
-            let normalized = title.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: .current)
-                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if let letter = letters.first(where: { $0 != "#" && normalized.hasPrefix($0.uppercased()) }) {
-                return letter
-            }
-            if normalized.first?.isNumber == true, letters.contains("#") { return "#" }
+    private func indexEntry(title: String, letters: [String]) -> String? {
+        let normalized = title.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: .current)
+            .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let letter = letters.first(where: { $0 != "#" && normalized.hasPrefix($0.uppercased()) }) {
+            return letter
         }
-        return current
+        return normalized.first?.isNumber == true && letters.contains("#") ? "#" : nil
     }
 
     /// A letter of the index: Plex scrolls to its first item, loading its page; Jellyfin and Emby filter (the store).
@@ -247,6 +248,10 @@ struct LibraryPagedGrid: View {
                 .prefetchArtwork(nearbyArtwork(layout: layout, list: list),
                     size: CGSize(width: layout.cell, height: layout.cell / CGFloat(shape.aspect)))
                 #if os(tvOS)
+                .background {
+                    GridFocusObserver(focus: $cellFocus, shown: shown, columns: list ? 1 : layout.columns,
+                                      active: active, card: card, onMove: onMove, onFocusedTitle: onFocusedTitle)
+                }
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { indices in
                     let visible = Set(indices)
                     guard visible != shown.visible else { return }
@@ -333,14 +338,6 @@ struct LibraryPagedGrid: View {
                 await FocusRestore.restore($cellFocus, to: target?.id, hold: 0.25)
             }
         }
-
-        .onChange(of: cellFocus) { old, new in
-            if let new, let index = shown.indices.first(where: { card($0)?.id == new }), let item = card(index) {
-                shown.lastCell = (index, new)
-                onFocusedTitle(item.title)
-            }
-            if old != nil, new != nil { onMove() }
-        }
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("libraries.grid")
@@ -383,8 +380,6 @@ struct LibraryPagedGrid: View {
                 Task { await FocusRestore.restore($cellFocus, to: old, hold: 1, replacing: true) }
             }
             #if os(tvOS)
-            .preference(key: LibraryRailPosition.self, value: active && cellFocus != nil && cellFocus == item?.id
-                ? (list || index.isMultiple(of: layout.columns) ? .first : .interior) : .outside)
             // Down from a card with none under it, above a short last row, lands on the last card: the
             // focus engine finds nothing straight below.
             .onMoveCommand { direction in
@@ -452,10 +447,78 @@ struct LibraryPagedGrid: View {
     }
 }
 
+#if os(tvOS)
+/// Read focus in one small view. Reading it in the grid and every mounted poster rebuilds
+/// the lazy layout during rapid focus moves, just as the scroll view needs the next row.
+private struct GridFocusObserver: View {
+    let focus: FocusState<String?>.Binding
+    let shown: ShownCells
+    let columns: Int
+    let active: Bool
+    let card: (Int) -> MediaCardUi?
+    let onMove: () -> Void
+    let onFocusedTitle: (String) -> Void
+
+    var body: some View {
+        let key = focus.wrappedValue
+        let index = key.flatMap { id in shown.indices.first { card($0)?.id == id } }
+        Color.clear
+            .preference(key: LibraryRailPosition.self, value: !active || key == nil ? .outside :
+                (index?.isMultiple(of: columns) == true ? .first : .interior))
+            .onChange(of: key, initial: true) { old, new in
+                if let new, let index, let item = card(index) {
+                    trackMove(to: index, id: new)
+                    shown.lastCell = (index, new)
+                    onFocusedTitle(item.title)
+                }
+                if old != nil, new != nil, old != new { onMove() }
+            }
+            .onChange(of: active) { if !active { shown.cancelCorrection() } }
+            .onDisappear { shown.cancelCorrection() }
+    }
+
+    // Several native moves can arrive in one SwiftUI update. During an upward scroll,
+    // the lazy grid can repeat a row as earlier posters mount. Keep native movement
+    // uninterrupted and reconcile only nearby, loaded cards in the same column.
+    private func trackMove(to index: Int, id: String) {
+        let moves = FocusRestore.userMoves
+        let delta = moves - shown.moves
+        let vertical = FocusRestore.verticalMoves
+        let step = vertical < 0 ? -columns : columns
+        let previous = shown.expected ?? shown.lastCell?.index
+        shown.cancelCorrection()
+        shown.moves = moves
+        guard active, columns > 1, shown.lastCell?.id != id, delta > 0, abs(vertical) >= delta, abs(vertical) > 1,
+              let previous, previous % columns == index % columns else { return }
+        let target = previous + step * delta
+        guard target == index + step || target == index + 2 * step else { return }
+        shown.expected = target
+        shown.correction = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+            // A newer native move may still be waiting for SwiftUI to publish its card.
+            guard FocusRestore.userMoves == moves else { return }
+            shown.expected = nil
+            guard !FocusRestore.coverShown(), focus.wrappedValue == id,
+                  shown.indices.contains(target), let item = card(target) else { return }
+            focus.wrappedValue = item.id
+        }
+    }
+}
+#endif
+
 /// The indices mounted by the lazy grid.
 private final class ShownCells {
     var indices: Set<Int> = []
     #if os(tvOS)
+    var moves = 0
+    var expected: Int?
+    var correction: Task<Void, Never>?
+    func cancelCorrection() {
+        correction?.cancel()
+        correction = nil
+        expected = nil
+    }
+
     var lastCell: (index: Int, id: String)?
     var visible: Set<Int> = []
     var rangeUpdate: Task<Void, Never>?
