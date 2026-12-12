@@ -205,7 +205,7 @@ class JellyfinCore(
 
     // Field sets. Emby withholds year, rating, dates and the played date on list rows unless named.
     val browseFields get() = withDialectRowFields(BROWSE_FIELDS)
-    val hubRowFields get() = withDialectRowFields(HUB_ROW_FIELDS)
+    val hubRowFields get() = withDialectRowFields(if (identity.compactRows) "DateCreated,CanDelete" else HUB_ROW_FIELDS)
     val episodeRowFields get() = withDialectRowFields(EPISODE_ROW_FIELDS)
     val folderBrowseFields get() = withDialectRowFields(FOLDER_BROWSE_FIELDS)
     val folderRowFields get() = withDialectRowFields(FOLDER_ROW_FIELDS)

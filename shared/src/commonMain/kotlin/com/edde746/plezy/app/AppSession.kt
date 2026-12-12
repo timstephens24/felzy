@@ -664,6 +664,7 @@ class AppSession(
             watchStates = servers.watchStates.events,
             deletions = servers.deletions.events,
             refreshes = servers.libraryRefresh.events,
+            compactCards = platform.device.platform == "tvOS",
             visible = navigator.covered(Route.Libraries).map { !it },
             navigate = navigator::navigate,
             playback = { request ->
@@ -1007,6 +1008,11 @@ class AppSession(
         CardOptions(appearance.episodePosterMode, values[1] as Boolean, values[0] as Boolean, values[2] as Boolean, values[3] as Boolean)
     }.stateIn(scope, SharingStarted.Eagerly, CardOptions())
 
+    private val browseCards = if (platform.device.platform == "tvOS") {
+        cardOptions.map { it.copy(compact = true) }
+            .stateIn(scope, SharingStarted.Eagerly, cardOptions.value.copy(compact = true))
+    } else cardOptions
+
     private val useGlobalHubs = setting(AppSettings.useGlobalHubs)
     private val mutableDiscover = MutableStateFlow(newDiscover(profiles.active.value?.id))
 
@@ -1250,7 +1256,7 @@ class AppSession(
             HomeStore(
                 discover,
                 servers.store::client,
-                cardOptions,
+                browseCards,
                 setting(AppSettings.showServerNameOnHubs),
                 servers.watchState,
                 mediaActions,

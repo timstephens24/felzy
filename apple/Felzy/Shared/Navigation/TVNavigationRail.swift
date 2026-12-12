@@ -14,6 +14,17 @@ extension EnvironmentValues {
     @Entry var tvHomeHasPosters: ((Bool) -> Void)?
 }
 
+/// Only focused library cards override native rail entry. Headers and the index keep their own navigation.
+enum LibraryRailPosition: PreferenceKey {
+    enum Position: Equatable { case outside, first, interior }
+    static let defaultValue = Position.outside
+
+    static func reduce(value: inout Position, nextValue: () -> Position) {
+        let next = nextValue()
+        if next != .outside { value = next }
+    }
+}
+
 enum TVRailReturnTarget: Equatable {
     case editLibraries
     case profileSettings
@@ -113,7 +124,7 @@ struct TVNavigationRail: View {
         .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { notification in
             guard entersFromLibrary, canNavigate, !engaged, !profileActionsActive, !FocusRestore.coverShown(),
                   let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-                  context.focusHeading.contains(.left) else { return }
+                  context.focusHeading == .left else { return }
             // The native focus engine can enter the rail directly from the library's top row.
             // Wait for SwiftUI to reflect that focus, then use the same Home entry as an explicit rail open.
             Task { @MainActor in
@@ -125,11 +136,11 @@ struct TVNavigationRail: View {
             guard canNavigate, !FocusRestore.coverShown(),
                   let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
             else { return }
-            let heading = context.focusHeading
+            guard context.focusHeading == .left, !expanded else { return }
+            let moves = FocusRestore.userMoves
             Task { @MainActor in
-                if heading.contains(.left), !expanded {
-                    onEnter()
-                }
+                guard moves == FocusRestore.userMoves, !expanded else { return }
+                onEnter()
             }
         }
         .background {
@@ -479,12 +490,21 @@ struct TVRailArrowPress: UIViewRepresentable {
     }
 
     final class ArrowView: UIView, UIGestureRecognizerDelegate {
-        var active = false
+        var active = false {
+            didSet {
+                if active && !oldValue { becameActive = CACurrentMediaTime() }
+                if !active { swipeAction = nil }
+            }
+        }
         var action: () -> Void = {}
         private let direction: UIPress.PressType
         private let followsSwipe: Bool
         private let acceptsShortSwipe: Bool
         private var swipeAction: (() -> Void)?
+        private var becameActive = 0.0
+        private var opensRail: Bool { acceptsShortSwipe && direction == .leftArrow }
+        private var movesAtTouchDown = 0
+        private var peakTravel = CGPoint.zero
         private lazy var swipe: UIGestureRecognizer = {
             if acceptsShortSwipe {
                 // A short horizontal Siri Remote slide can fall below UISwipeGestureRecognizer's threshold.
@@ -531,38 +551,82 @@ struct TVRailArrowPress: UIViewRepresentable {
             detach()
             window?.addGestureRecognizer(recognizer)
             if followsSwipe { window?.addGestureRecognizer(swipe) }
+            if opensRail, window != nil {
+                NotificationCenter.default.addObserver(self, selector: #selector(blockedLeft(_:)),
+                    name: UIFocusSystem.movementDidFailNotification, object: nil)
+            }
         }
 
         func detach() {
+            NotificationCenter.default.removeObserver(self, name: UIFocusSystem.movementDidFailNotification, object: nil)
             recognizer.view?.removeGestureRecognizer(recognizer)
             if followsSwipe { swipe.view?.removeGestureRecognizer(swipe) }
             swipeAction = nil
         }
 
+        // The focus engine can consume a remote swipe before the window pan reaches .ended.
+        // A failed left move on a leading card is itself a directional input.
+        @objc private func blockedLeft(_ notification: Notification) {
+            guard active, !FocusRestore.coverShown(),
+                  let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  context.focusHeading == .left else { return }
+            // Ignore momentum arriving from another column. A fresh edge touch can enter immediately.
+            let freshTouch = swipeAction != nil && movesAtTouchDown == FocusRestore.userMoves
+            guard freshTouch || CACurrentMediaTime() - becameActive > 0.25 else { return }
+            enterRail()
+        }
+
+        private func enterRail() {
+            active = false
+            action()
+        }
+
         @objc private func swiped(_ recognizer: UIGestureRecognizer) {
+            if let pan = recognizer as? UIPanGestureRecognizer {
+                // Keep the strongest horizontal displacement even if the thumb rolls back at lift-off.
+                let travel = pan.translation(in: pan.view)
+                if abs(travel.x) > abs(peakTravel.x) { peakTravel.x = travel.x }
+                peakTravel.y = max(peakTravel.y, abs(travel.y))
+                // A clear left slide can be cancelled by native focus before lift-off.
+                if opensRail, recognizer.state == .changed, active, swipeAction != nil,
+                   movesAtTouchDown == FocusRestore.userMoves, !FocusRestore.coverShown(),
+                   -travel.x >= 12, -travel.x > 2 * peakTravel.y {
+                    enterRail()
+                    return
+                }
+            }
             guard recognizer.state == .ended else { return }
             defer { swipeAction = nil }
+            // A native focus move already consumed this swipe, even if it ended on another edge cell.
+            guard active, movesAtTouchDown == FocusRestore.userMoves, !FocusRestore.coverShown() else { return }
             if let pan = recognizer as? UIPanGestureRecognizer {
-                let travel = pan.translation(in: pan.view)
-                let towardEdge = direction == .leftArrow ? -travel.x : travel.x
-                guard active, towardEdge >= 12, towardEdge > abs(travel.y) else { return }
+                let entering = direction == .leftArrow
+                let towardEdge = entering ? -peakTravel.x : peakTravel.x
+                // Allow a short slide into the rail, but require a deliberate exit while browsing its rows.
+                guard towardEdge >= (entering ? 10 : 20), towardEdge > 1.5 * peakTravel.y else { return }
+                let finalTravel = pan.translation(in: pan.view)
+                guard (entering ? -finalTravel.x : finalTravel.x) > 0 else { return }
             }
-            swipeAction?()
+            if opensRail, swipeAction != nil { enterRail() } else { swipeAction?() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard followsSwipe, gestureRecognizer === swipe else { return false }
             // Capture focus at touch-down so a swipe arriving at the edge cannot also cross it.
+            movesAtTouchDown = FocusRestore.userMoves
+            peakTravel = .zero
             swipeAction = active ? action : nil
             return active
         }
 
         @objc private func pressed() {
-            if recognizer.state == .began { action() }
+            guard recognizer.state == .began, active, !FocusRestore.coverShown() else { return }
+            swipeAction = nil
+            if opensRail { enterRail() } else { action() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-            active && press.type == direction
+            gestureRecognizer === recognizer && active && press.type == direction
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

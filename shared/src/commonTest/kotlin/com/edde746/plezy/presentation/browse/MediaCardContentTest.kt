@@ -30,6 +30,25 @@ class MediaCardContentTest {
         copy(parentId = "season-1", parentIndex = 2, index = 5, grandparentId = "show-1", grandparentTitle = "Regular Show", durationMs = 1_380_000)
     }
 
+    @Test
+    fun `compact posters keep navigation and progress without spotlight or list details`() {
+        val movie = item(MediaKind.MOVIE) {
+            copy(thumbPath = "/poster", summary = "Description", year = 2022, durationMs = 600000, viewOffsetMs = 120000)
+        }
+        val full = movie.toCardUi(backend)
+        val poster = movie.toCardUi(backend, CardOptions(compact = true))
+        assertEquals(full.id, poster.id)
+        assertEquals(full.artwork, poster.artwork)
+        assertEquals(full.progress, poster.progress)
+        assertEquals("Description", full.summary)
+        assertNull(poster.summary)
+        assertNull(poster.metadata)
+        assertNull(poster.listMetadata)
+        assertTrue(poster.spotlightMetadata.isNullOrEmpty())
+        assertTrue(poster.backdrops.isEmpty())
+        assertNull(poster.logo)
+    }
+
     @AfterTest
     fun forget() = FailedArtwork.clear()
 

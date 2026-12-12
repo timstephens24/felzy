@@ -37,6 +37,8 @@ data class CardOptions(
     val showUnwatchedCount: Boolean = true,
     val mixedHub: Boolean = false,
     val showTitleImplied: Boolean = false,
+    /** Poster rows without list or spotlight details. */
+    val compact: Boolean = false,
 )
 
 /**
@@ -61,12 +63,12 @@ fun MediaItem.toCardUi(client: MediaBackend?, options: CardOptions = CardOptions
         // 16:9 thumbs never fall back; posters and squares do.
         fallbackArtwork = if (shape == CardShape.WIDE) null else Artwork.of(client, posterThumbFallback(mode, options.mixedHub), shape.imageKind()),
         blurred = spoiler && mode == EpisodePosterMode.EPISODE_THUMBNAIL,
-        backdrops = heroBackdropPaths.mapNotNull { Artwork.of(client, it, ImageKind.ART) },
-        logo = Artwork.of(client, clearLogoPath, ImageKind.HERO_LOGO),
-        summary = if (spoiler) null else summary?.takeIf { it.isNotBlank() },
-        metadata = heroMetadata(),
-        spotlightMetadata = detailMetadataParts(this) + listOfNotNull(editionTitle?.takeIf { backend == BackendKind.PLEX && it.isNotBlank() }) + mediaQualityLabels(this) + genres.orEmpty().take(3),
-        spotlightRatings = ratings.orEmpty(),
+        backdrops = if (options.compact) emptyList() else heroBackdropPaths.mapNotNull { Artwork.of(client, it, ImageKind.ART) },
+        logo = if (options.compact) null else Artwork.of(client, clearLogoPath, ImageKind.HERO_LOGO),
+        summary = if (options.compact || spoiler) null else summary?.takeIf { it.isNotBlank() },
+        metadata = if (options.compact) null else heroMetadata(),
+        spotlightMetadata = if (options.compact) emptyList() else detailMetadataParts(this) + listOfNotNull(editionTitle?.takeIf { backend == BackendKind.PLEX && it.isNotBlank() }) + mediaQualityLabels(this) + genres.orEmpty().take(3),
+        spotlightRatings = if (options.compact) emptyList() else ratings.orEmpty(),
         // Music shows no watched marks: a played track or album is no video seen.
         watched = options.showWatchedIndicators && !kind.isMusic && isWatched && !hasActiveProgress,
         progress = if (hasActiveProgress && offset != null && duration != null && duration > 0) offset.toDouble() / duration else null,
@@ -74,8 +76,8 @@ fun MediaItem.toCardUi(client: MediaBackend?, options: CardOptions = CardOptions
         minutesLeft = if (hasActiveProgress && offset != null && duration != null) ((duration - offset) / 60_000.0).roundToInt() else null,
         titleLink = if (titleImplied) null else titleLinkOf(this),
         captionLink = if (titleImplied) null else seasonLink?.let { CardLink("S$parentIndex", it) },
-        listMetadata = listMetadataLine().takeIf { it.isNotEmpty() },
-        listSubtitle = if (seasonLink != null) gridCaption(options.showEpisodeNumber) else listSubtitle(options.showEpisodeNumber),
+        listMetadata = if (options.compact) null else listMetadataLine().takeIf { it.isNotEmpty() },
+        listSubtitle = if (options.compact) null else if (seasonLink != null) gridCaption(options.showEpisodeNumber) else listSubtitle(options.showEpisodeNumber),
         seriesKey = seriesGlobalKey,
     )
 }

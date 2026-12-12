@@ -99,12 +99,17 @@ internal class JellyfinBrowse(
         } else {
             query
         }
-        val fields = when (effective.kind) {
+        val posters = core.identity.compactRows && (effective.kind == MediaKind.MOVIE || effective.kind == MediaKind.SHOW)
+        val fields = if (posters) core.withDialectRowFields("CanDelete") else when (effective.kind) {
             MediaKind.ALBUM -> core.musicAlbumRowFields
             MediaKind.TRACK -> core.musicTrackRowFields
             else -> core.browseFields
         }
         val params = JellyfinLibraryQueryTranslator(core.userId, libraryId, fields).toQueryParameters(effective)
+        if (posters) {
+            params["EnableImageTypes"] = "Primary"
+            params["ImageTypeLimit"] = "1"
+        }
         // UserData on album folders makes the server compute recursive play state per album; IsUnplayed still filters.
         if (effective.kind == MediaKind.ALBUM) params["EnableUserData"] = "false"
         // `/Artists/AlbumArtists` lists tag-derived artists, which the folder-based `/Items` MusicArtist query misses.

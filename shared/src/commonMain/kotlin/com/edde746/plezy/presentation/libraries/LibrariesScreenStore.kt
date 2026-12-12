@@ -130,6 +130,7 @@ class LibrariesScreenStore(
     private val canAdminister: (MediaLibrary) -> Boolean,
     private val notify: (text: String, isError: Boolean) -> Unit,
     parentScope: CoroutineScope,
+    compactCards: Boolean = false,
 ) {
     private val scope = parentScope.childScope()
     private val mutableState = MutableStateFlow(LibrariesUiState())
@@ -146,8 +147,8 @@ class LibrariesScreenStore(
         settings.observe(AppSettings.hideSpoilers),
         settings.observe(AppSettings.showWatchedIndicators),
         settings.observe(AppSettings.showUnwatchedCount),
-    ) { mode, number, spoilers, watched, unwatched -> CardOptions(mode, number, spoilers, watched, unwatched) }
-        .stateIn(scope, SharingStarted.Eagerly, CardOptions())
+    ) { mode, number, spoilers, watched, unwatched -> CardOptions(mode, number, spoilers, watched, unwatched, compact = compactCards) }
+        .stateIn(scope, SharingStarted.Eagerly, CardOptions(compact = compactCards))
 
     init {
         scope.launch {
