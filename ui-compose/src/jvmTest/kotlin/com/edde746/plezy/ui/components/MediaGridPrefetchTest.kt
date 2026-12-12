@@ -175,7 +175,8 @@ class MediaGridPrefetchTest {
                 }
             }
         }
-        runOnIdle { first.requestFocus() }
+        runOnIdle { check(first.requestFocus()) { "The first poster should accept focus" } }
+        mainClock.advanceTimeBy(200)
         waitForIdle()
         val last = state.layoutInfo.visibleItemsInfo.last().index
         val expected = (0..last + 6).map(::url).toSet()
