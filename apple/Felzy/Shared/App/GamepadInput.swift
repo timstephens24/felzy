@@ -428,7 +428,7 @@ private struct GamepadInputHost: ViewModifier {
             if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
             return
         }
-        if shell.back() == .exit { NSApp.terminate(nil) }
+        if shell.back(exitImmediately: false) == .exit { NSApp.terminate(nil) }
     }
     #elseif os(iOS)
     /// A controller's B: closes the sheet or cover over the app, else the shell's Back short of its root, where iPhone and
@@ -440,7 +440,7 @@ private struct GamepadInputHost: ViewModifier {
             return
         }
         let shell = app.session.shell
-        if !shell.atFirstRoot { _ = shell.back() }
+        if !shell.atFirstRoot { _ = shell.back(exitImmediately: false) }
     }
     #endif
 }
