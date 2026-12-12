@@ -175,7 +175,7 @@ jobs:
             **/build/reports/tests/
           if-no-files-found: ignore
 
-  # The three apps, each with PlezyKit, which Xcode's Kotlin script phase builds through Gradle.
+  # The three apps, each with FelzyKit, which Xcode's Kotlin script phase builds through Gradle.
   apple-apps:
     if: github.event_name == 'workflow_dispatch' && inputs.full_suite
     name: Apple apps (iOS, tvOS, macOS)
@@ -207,12 +207,12 @@ jobs:
         run: |
           set -euo pipefail
           build() {
-            xcodebuild -project Plezy.xcodeproj -scheme "$1" -configuration Debug -destination "$2" \
+            xcodebuild -project Felzy.xcodeproj -scheme "$1" -configuration Debug -destination "$2" \
               -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
           }
-          build Plezy-iOS "generic/platform=iOS Simulator"
-          build Plezy-tvOS "generic/platform=tvOS Simulator"
-          build Plezy-macOS "platform=macOS,arch=arm64"
+          build Felzy-iOS "generic/platform=iOS Simulator"
+          build Felzy-tvOS "generic/platform=tvOS Simulator"
+          build Felzy-macOS "platform=macOS,arch=arm64"
           sysctl vm.swapusage
       - name: Test reports
         if: failure()

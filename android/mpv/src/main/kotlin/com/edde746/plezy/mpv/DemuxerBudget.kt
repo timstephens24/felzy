@@ -3,9 +3,7 @@ package com.edde746.plezy.mpv
 import android.content.ComponentCallbacks2
 
 /**
- * The demuxer cache an Android mpv session holds, from the device's heap class
- * (`ActivityManager.getLargeMemoryClass`): mpv knows nothing of the device's memory, and its fixed 150 MiB ahead plus
- * 50 MiB back crowds a 1 GB TV box until the low-memory killer ends the app.
+ * The demuxer cache for Android mpv sessions on Automatic starts at 150 MiB ahead and 50 MiB back.
  *
  * Android's memory pressure narrows it ([forTrimLevel], [narrowedTo]); Android never says when the pressure ends, so
  * the engine samples the low-memory killer's threshold and walks the budget back one rung at a time ([widenedToward],
@@ -29,7 +27,7 @@ data class DemuxerBudget(val aheadBytes: Long, val backBytes: Long) {
      */
     fun widenedToward(steady: DemuxerBudget): DemuxerBudget? = when {
         aheadBytes < steady.aheadBytes -> {
-            val rung = TIERS.firstOrNull { it.aheadBytes > aheadBytes }?.aheadBytes ?: steady.aheadBytes
+            val rung = RESTORE_RUNGS.firstOrNull { it > aheadBytes } ?: steady.aheadBytes
             copy(aheadBytes = minOf(rung, steady.aheadBytes))
         }
         backBytes < steady.backBytes -> copy(backBytes = steady.backBytes)
@@ -53,12 +51,9 @@ data class DemuxerBudget(val aheadBytes: Long, val backBytes: Long) {
         private const val TIGHT_TIER_MAX_MB = 256
         private const val MID_TIER_MAX_MB = 512
 
-        /** The tiers in ascending order; [widenedToward] climbs them. */
-        private val TIERS = listOf(
-            DemuxerBudget(aheadBytes = 32 * MIB, backBytes = 16 * MIB),
-            DemuxerBudget(aheadBytes = 64 * MIB, backBytes = 32 * MIB),
-            DemuxerBudget(aheadBytes = 100 * MIB, backBytes = 48 * MIB),
-        )
+        val AUTOMATIC = DemuxerBudget(aheadBytes = 150 * MIB, backBytes = 50 * MIB)
+
+        private val RESTORE_RUNGS = listOf(32 * MIB, 64 * MIB, 100 * MIB)
 
         /** How often the engine samples the memory while a budget is narrowed. */
         const val RESTORE_POLL_MS = 30_000L
@@ -69,7 +64,7 @@ data class DemuxerBudget(val aheadBytes: Long, val backBytes: Long) {
         private const val RESTORE_HEADROOM_FACTOR = 4L
         private const val UNKNOWN_THRESHOLD_BYTES = 256L * MIB
 
-        /** The read-ahead a critical device is held to, and the floor of every tier. */
+        /** The read-ahead a critical device is held to, and the minimum forward cache. */
         private const val CRITICAL_AHEAD_BYTES = 32L * MIB
 
         /**
@@ -80,14 +75,6 @@ data class DemuxerBudget(val aheadBytes: Long, val backBytes: Long) {
 
         /** The shortest cached span a rate is measured from ([streamByteRate]): less is a cache filling or starving. */
         private const val MIN_MEASURABLE_CACHE_SECONDS = 1.0
-
-        /** The budget for a heap class in MB; null for an unknown class (0 or less), which keeps mpv's defaults. */
-        fun forHeapClassMB(largeMemoryClassMB: Int): DemuxerBudget? = when {
-            largeMemoryClassMB <= 0 -> null
-            largeMemoryClassMB <= TIGHT_TIER_MAX_MB -> TIERS[0]
-            largeMemoryClassMB <= MID_TIER_MAX_MB -> TIERS[1]
-            else -> TIERS[2]
-        }
 
         /**
          * mpv's `stream-buffer-size` ceiling for a heap class ([com.edde746.plezy.playback.mpv.MpvLoad.fileProperties]):
@@ -108,18 +95,25 @@ data class DemuxerBudget(val aheadBytes: Long, val backBytes: Long) {
          * the device's memory. The levels aren't ordered by severity, so they are matched by name.
          */
         fun forTrimLevel(largeMemoryClassMB: Int, level: Int, streamByteRate: Long = 0L): DemuxerBudget? {
-            val steady = forHeapClassMB(largeMemoryClassMB) ?: return null
             @Suppress("DEPRECATION")
             return when (level) {
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
                 ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
-                -> DemuxerBudget(aheadBytes = criticalAheadBytes(steady.aheadBytes, streamByteRate), backBytes = 0)
+                -> DemuxerBudget(aheadBytes = criticalAheadBytes(criticalCapBytes(largeMemoryClassMB), streamByteRate), backBytes = 0)
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
                 ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
                 ComponentCallbacks2.TRIM_MEMORY_MODERATE,
-                -> steady.copy(backBytes = 0)
+                -> AUTOMATIC.copy(backBytes = 0)
                 else -> null
             }
+        }
+
+        /** Retain the previous heap-tier ceilings under critical pressure. */
+        private fun criticalCapBytes(largeMemoryClassMB: Int): Long = when {
+            largeMemoryClassMB <= 0 -> AUTOMATIC.aheadBytes
+            largeMemoryClassMB <= TIGHT_TIER_MAX_MB -> 32 * MIB
+            largeMemoryClassMB <= MID_TIER_MAX_MB -> 64 * MIB
+            else -> 100 * MIB
         }
 
         /** [CRITICAL_AHEAD_BYTES] or [CRITICAL_AHEAD_SECONDS] of [streamByteRate], the larger, at most [steadyAheadBytes]. */

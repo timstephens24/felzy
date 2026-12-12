@@ -146,7 +146,13 @@ internal object PlaybackInfo {
         // Passed through, mpv's audio parameters are the carrier's (192 kHz "stereo" for E-AC-3): the track's show.
         val passthrough = stats?.passthroughFormat != null
         return buildList {
-            (audio?.codec ?: track?.codec)?.let { add(InfoRow(info.codec, CodecNames.audio(it, track?.codecProfile))) }
+            (track?.codec ?: audio?.codec)?.let { codec ->
+                val name = if (stats?.audioOutput == "spatial" &&
+                    stats.audioRendering == AudioRendering.SPATIAL_AUDIO &&
+                    codec.lowercase().startsWith("dts")
+                ) "DTS:X" else CodecNames.audio(codec, track?.codecProfile)
+                add(InfoRow(info.codec, name))
+            }
             val channels = if (passthrough) {
                 CodecNames.channelLayout(null, stats?.sourceChannelCount ?: track?.channels)
             } else {
@@ -324,7 +330,7 @@ internal object PlaybackInfo {
             val height = stats.displayHeight?.takeIf { it > 0 }
             if (width != null && height != null) add(T.player.info.size(width.toString(), height.toString()))
             stats.displayRefreshRate?.takeIf { it > 0 }?.let { add(T.player.info.hertz(PlayerText.decimal(it, 0, 3))) }
-            range?.let { add(dynamicRangeName(it)) }
+            if (!stats.displayRangeRequested) range?.let { add(dynamicRangeName(it)) }
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)
     }
@@ -345,8 +351,13 @@ internal object PlaybackInfo {
     private fun audioOutput(stats: PlaybackStats, device: String, devices: List<AudioDevice>): String? {
         val description = devices.firstOrNull { it.name == device && device != PlayerOptions.AUTO_DEVICE }?.description?.takeIf { it.isNotBlank() }
         val rest = buildList {
-            stats.audioOutput?.takeIf { it.isNotBlank() }?.let { add(CodecNames.audioDriver(it)) }
-            stats.passthroughFormat?.takeIf { it.isNotBlank() }?.let { add(T.player.info.passthrough(CodecNames.audio(it))) }
+            stats.audioOutput?.takeIf { it.isNotBlank() }?.let {
+                add(if (it == "spatial") "${T.player.info.spatialAudio} (APAC)" else CodecNames.audioDriver(it))
+            }
+            // These drivers hand compressed audio to Apple's renderer, which owns the route from there.
+            if (stats.audioOutput != "avfoundation" && stats.audioOutput != "spatial") {
+                stats.passthroughFormat?.takeIf { it.isNotBlank() }?.let { add(T.player.info.passthrough(CodecNames.audio(it))) }
+            }
         }
         val parts = listOfNotNull(description?.let { if (rest.isEmpty()) it else isolate(it) }) + rest
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)

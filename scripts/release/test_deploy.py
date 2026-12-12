@@ -364,17 +364,17 @@ class AppleUploadTest(unittest.TestCase):
         )
 
     def test_archive_command_per_platform(self) -> None:
-        archive = Path("/tmp/Plezy-tvOS.xcarchive")
+        archive = Path("/tmp/Felzy-tvOS.xcarchive")
         command = deploy.apple_archive_command("tvos", archive, ["-allowProvisioningUpdates"])
         self.assertEqual(command[:2], ["xcodebuild", "archive"])
-        self.assertEqual(command[command.index("-project") + 1], str(deploy.ROOT / "apple/Plezy.xcodeproj"))
-        self.assertEqual(command[command.index("-scheme") + 1], "Plezy-tvOS")
+        self.assertEqual(command[command.index("-project") + 1], str(deploy.ROOT / "apple/Felzy.xcodeproj"))
+        self.assertEqual(command[command.index("-scheme") + 1], "Felzy-tvOS")
         self.assertEqual(command[command.index("-configuration") + 1], "Release")
         self.assertEqual(command[command.index("-destination") + 1], "generic/platform=tvOS")
         self.assertEqual(command[command.index("-archivePath") + 1], str(archive))
         self.assertEqual(command[-1], "-allowProvisioningUpdates")
         ios = deploy.apple_archive_command("ios", archive, [])
-        self.assertEqual(ios[ios.index("-scheme") + 1], "Plezy-iOS")
+        self.assertEqual(ios[ios.index("-scheme") + 1], "Felzy-iOS")
         self.assertEqual(ios[ios.index("-destination") + 1], "generic/platform=iOS")
 
     def test_archive_signs_automatically_with_the_asc_key(self) -> None:
@@ -394,7 +394,7 @@ class AppleUploadTest(unittest.TestCase):
     def test_export_uses_local_xcode_account_and_returns_ipa(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             apple_dir = Path(tmp) / "apple"
-            archive = Path(tmp) / "Plezy-tvOS.xcarchive"
+            archive = Path(tmp) / "Felzy-tvOS.xcarchive"
             archive.mkdir()
             ipa = apple_dir / "export-tvos/Plezy.ipa"
             with (
@@ -478,14 +478,14 @@ class AppleUploadTest(unittest.TestCase):
 class ArchiveProblemsTest(unittest.TestCase):
     @staticmethod
     def _archive(root: Path, version: str = "2.26.0", top_shelf: bool = True) -> Path:
-        archive = root / "Plezy-tvOS.xcarchive"
-        app = archive / "Products/Applications/Plezy.app"
+        archive = root / "Felzy-tvOS.xcarchive"
+        app = archive / "Products/Applications/Felzy Beta.app"
         app.mkdir(parents=True)
         info = {"CFBundleIdentifier": "com.edde746.plezy", "CFBundleShortVersionString": version,
                 "CFBundleVersion": "160"}
         (app / "Info.plist").write_bytes(plistlib.dumps(info))
         if top_shelf:
-            ext = app / "PlugIns/PlezyTopShelf.appex"
+            ext = app / "PlugIns/FelzyTopShelf.appex"
             ext.mkdir(parents=True)
             (ext / "Info.plist").write_bytes(plistlib.dumps(
                 {**info, "CFBundleIdentifier": "com.edde746.plezy.TopShelfExtension"}))
@@ -501,7 +501,7 @@ class ArchiveProblemsTest(unittest.TestCase):
             archive = self._archive(Path(tmp), version="2.25.0", top_shelf=False)
             problems = deploy.archive_problems(archive, "tvos", "2.26.0", 160)
             self.assertEqual(len(problems), 2)
-            self.assertIn("PlezyTopShelf.appex", problems[1])
+            self.assertIn("FelzyTopShelf.appex", problems[1])
             self.assertEqual(len(deploy.archive_problems(archive, "ios", "2.26.0", 160)), 1)
 
 

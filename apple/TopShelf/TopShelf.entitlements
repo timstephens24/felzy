@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
 The Top Shelf extension's entitlements (project.yml): the App Group it shares with the tvOS app
-(../Plezy/Shared/Plezy-tvOS.entitlements), whose defaults hold the shelf's payload (TopShelfContent). A profile
+(../Felzy/Shared/Felzy-tvOS.entitlements), whose defaults hold the shelf's payload (TopShelfContent). A profile
 carries the group only once team G88U5B5783 has registered it and enabled it on the App IDs com.timstephens24.felzy.dev and
 com.timstephens24.felzy.dev.TopShelfExtension; simulator builds need no profile.
 -->

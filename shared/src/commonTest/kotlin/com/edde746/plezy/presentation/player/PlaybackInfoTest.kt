@@ -25,6 +25,38 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 class PlaybackInfoTest {
+    @Test
+    fun requestedRangeIsNotReportedAsDisplayOutput() {
+        val stats = MpvState.stats(
+            text = { null },
+            number = { null },
+            display = MpvState.DisplayMode(3840, 2160, null, rangeRequested = true),
+        )
+        val state = EngineState(
+            video = VideoInfo(1920, 1080, "hevc", 23.976, DynamicRange.HDR10),
+            outputDynamicRange = DynamicRange.HDR10,
+            stats = stats,
+        )
+        val rows = sections(state).single { it.id == InfoSectionId.VIDEO }.rows
+        assertTrue(InfoRow(T.player.info.output, "3840×2160") in rows)
+        assertTrue(InfoRow(T.player.info.dynamicRange, "HDR10") in rows)
+    }
+
+    @Test
+    fun appleAudioDriversDoNotClaimReceiverPassthrough() {
+        for ((driver, format, label) in listOf(
+            Triple("avfoundation", "eac3", "AVFoundation"),
+            Triple("spatial", "truehd", T.player.info.spatialAudio),
+        )) {
+            val state = EngineState(
+                audio = AudioInfo(format, 2, 48000),
+                stats = PlaybackStats(audioOutput = driver, passthroughFormat = format),
+            )
+            val rows = sections(state).single { it.id == InfoSectionId.AUDIO }.rows
+            assertTrue(InfoRow(T.player.info.output, label, freeText = true) in rows)
+        }
+    }
+
     @Test fun decoderInputShowsRpuPqAndMasteringUnitsWithoutInventingMissingValues() {
         val metadata = com.edde746.plezy.playback.DolbyVisionMetadata(
             cmVersion = 29, sourceMinPq = 62, sourceMaxPq = 3696,

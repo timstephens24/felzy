@@ -5,6 +5,7 @@ import com.edde746.plezy.log.Redactor
 import com.edde746.plezy.playback.AudioDevice
 import com.edde746.plezy.playback.AudioInfo
 import com.edde746.plezy.playback.AudioRendering
+import com.edde746.plezy.playback.DolbyVisionStats
 import com.edde746.plezy.playback.Chapter
 import com.edde746.plezy.playback.DynamicRange
 import com.edde746.plezy.playback.EngineErrorKind
@@ -50,7 +51,7 @@ object MpvState {
     )
 
     /** The display's mode at a stats reading: its size in pixels and its refresh rate in Hz, each null when unknown. */
-    data class DisplayMode(val width: Int?, val height: Int?, val refreshRate: Double?)
+    data class DisplayMode(val width: Int?, val height: Int?, val refreshRate: Double?, val rangeRequested: Boolean = false)
 
     /** The video packets the demuxer holds: [seconds] of them ahead of the decoder, the pts of the one it took last. */
     data class VideoCache(val seconds: Double, val readerPts: Double?)
@@ -428,6 +429,7 @@ object MpvState {
         number: (String) -> Double?,
         display: DisplayMode?,
         audioRendering: AudioRendering? = null,
+        dolbyVision: DolbyVisionStats? = null,
     ): PlaybackStats {
         fun count(name: String): Long? = number(name)?.takeIf { it.isFinite() && it >= 0 }?.toLong()
         fun rate(name: String): Double? = number(name)?.takeIf { it.isFinite() && it >= 0 }
@@ -453,10 +455,12 @@ object MpvState {
             displayWidth = display?.width,
             displayHeight = display?.height,
             displayRefreshRate = display?.refreshRate,
+            displayRangeRequested = display?.rangeRequested ?: false,
             channelLayout = text("audio-params/hr-channels")?.takeIf { it.isNotBlank() },
             audioOutput = text("current-ao")?.takeIf { it.isNotBlank() },
             passthroughFormat = passthroughFormat(text("audio-out-params/format")),
             audioRendering = audioRendering,
+            dolbyVision = dolbyVision,
             cacheBytes = obj(text("demuxer-cache-state"))?.long("fw-bytes")?.takeIf { it >= 0 },
             downloadBytesPerSecond = count("cache-speed"),
             bufferingPercent = count("cache-buffering-state")?.toInt(),

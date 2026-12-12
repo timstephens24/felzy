@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Seeking with keys: a remote's arrows with the controls down seek without raising them, the seek badge counting what
- * they moved; a held arrow accelerates and seeks once as it comes up; the media keys skip chapters; the keyboard's seek
+ * they moved; a held arrow accelerates and seeks once after the tap window; the media keys skip chapters; the keyboard's seek
  * shortcuts badge their steps too.
  */
 class KeySeekTest {
@@ -50,7 +50,9 @@ class KeySeekTest {
         assertTrue(state.skipBadge!!.forward)
         input(InputEvent.KeyUp(InputKey.RIGHT))
         assertFalse(state.controlsVisible)
-        advance(280.milliseconds)
+        advance(279.milliseconds)
+        assertTrue(engine.seeks.isEmpty(), "the seek waits for another tap")
+        advance(1.milliseconds)
         assertEquals(listOf(610.0), engine.seeks.map { it.first })
     }
 
@@ -59,6 +61,8 @@ class KeySeekTest {
         repeat(3) { tap(InputKey.RIGHT) }
         assertEquals("30s", state.skipBadge?.label)
         assertFalse(state.controlsVisible)
+        advance(280.milliseconds)
+        assertEquals(listOf(630.0), engine.seeks.map { it.first })
     }
 
     @Test
@@ -107,7 +111,7 @@ class KeySeekTest {
     }
 
     @Test
-    fun aHeldArrowAcceleratesAndCommitsExactlyOneSeekAfterRelease() = remoteTest {
+    fun aHeldArrowAcceleratesAndCommitsExactlyOneSeekAfterTheTapWindow() = remoteTest {
         input(InputEvent.KeyDown(InputKey.RIGHT, source = KeySource.REMOTE))
         repeat(8) { input(InputEvent.KeyDown(InputKey.RIGHT, repeat = true, source = KeySource.REMOTE)) }
         assertFalse(state.controlsVisible, "a held seek must not escalate to the scrub bar")
@@ -240,6 +244,19 @@ class KeySeekTest {
     fun theBadgeGoesAfterItsTime() = remoteTest {
         tap(InputKey.RIGHT)
         advance(1199.milliseconds)
+        assertEquals("10s", state.skipBadge?.label)
+        advance(1.milliseconds)
+        assertNull(state.skipBadge)
+    }
+
+    @Test
+    fun aSeekRestartShortensTheBadgeTimeout() = remoteTest {
+        tap(InputKey.RIGHT)
+        advance(280.milliseconds)
+        engineState { it.copy(buffering = true) }
+        assertEquals("10s", state.skipBadge?.label)
+        engineState { it.copy(buffering = false, playbackRestarts = it.playbackRestarts + 1) }
+        advance(349.milliseconds)
         assertEquals("10s", state.skipBadge?.label)
         advance(1.milliseconds)
         assertNull(state.skipBadge)

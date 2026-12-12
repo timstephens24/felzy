@@ -167,14 +167,12 @@ class MpvPlayerEngineDeviceTest {
     }
 
     /**
-     * With the Read-ahead cache on Automatic the demuxer cache is the heap class's ([DemuxerBudget.forHeapClassMB]);
+     * With the Read-ahead cache on Automatic the demuxer cache starts at 150 MiB ahead and 50 MiB back;
      * critical memory pressure gives the back cache up and holds read-ahead to its floor, at once on the playing file.
      */
     @Test
-    fun theDemuxerCacheFollowsTheHeapClassAndNarrowsUnderMemoryPressure() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val heapClass = context.getSystemService(ActivityManager::class.java).largeMemoryClass
-        val steady = assertNotNull(DemuxerBudget.forHeapClassMB(heapClass), "heap class $heapClass")
+    fun theAutomaticDemuxerCacheNarrowsUnderMemoryPressure() {
+        val steady = DemuxerBudget.AUTOMATIC
         val cache = listOf("demuxer-max-bytes", "demuxer-max-back-bytes")
         assertEquals(listOf(steady.aheadBytes.toString(), steady.backBytes.toString()), engine.properties(cache).let { p -> cache.map { p[it] } })
 
