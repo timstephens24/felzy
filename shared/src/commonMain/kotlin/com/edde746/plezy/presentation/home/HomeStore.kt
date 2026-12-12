@@ -117,6 +117,13 @@ class HomeStore(
     private var ratingsJob: Job? = null
     private var focusedId: String? = null
 
+    fun clearFocus() {
+        ratingsJob?.cancel()
+        focusedId = null
+        focusedRatings.value = null
+        focusedMedia.value = null
+    }
+
     /** Load details only for the highlighted title, with the same community sources as Details. */
     fun focus(cardId: String) {
         if (focusedId == cardId) return
@@ -162,34 +169,51 @@ class HomeStore(
     /** Bumped by every [refresh]; only the latest one ends [refreshing]. */
     private var refreshes = 0
 
+    // A focus or ratings change should not rebuild the artwork for every shelf.
+    private val rows = combine(data, cardOptions, showServerName) { data, options, serverName ->
+        val items = if (options.compact) emptyMap() else
+            (data.onDeck + data.hubs.flatMap { it.items }).associateBy { it.globalKey }
+        Triple(uiState(data, options, serverName), options, items)
+    }
+
     val state: StateFlow<HomeUiState> = combine(
-        data,
-        cardOptions,
-        showServerName,
+        rows,
         mutableMessage,
         combine(libraries, shortcutsSettled, focusedInfo, sections) { libraries, settled, focus, sections ->
             Triple(libraries, settled, focus to sections)
         },
-    ) { data, options, serverName, message, (shortcuts, settled, focusAndSections) ->
+    ) { (base, options, items), message, (shortcuts, settled, focusAndSections) ->
         val (focus, sections) = focusAndSections
         val (ratings, focused, highest) = focus
-        val items = (data.onDeck + data.hubs.flatMap { it.items }).associateBy { it.globalKey }
-        val base = uiState(data, options, serverName)
-        fun enrich(hub: HubUi) = hub.copy(items = hub.items.map { card ->
-            val media = focused?.takeIf { it.first == card.id }?.second ?: items[card.id]
-            val versioned = media?.let { card.withPlaybackVersion(it, highest) } ?: card
-            if (card.id == ratings?.first) versioned.copy(spotlightRatings = ratings.second) else versioned
-        })
+        val spotlight = focused?.takeIf { options.compact }?.let { (id, media) ->
+            val full = media.toCardUi(client(media), options.copy(compact = false)).withPlaybackVersion(media, highest)
+            id to full.copy(spotlightRatings = ratings?.takeIf { it.first == id }?.second ?: full.spotlightRatings)
+        }
+        fun enrich(hub: HubUi): HubUi {
+            if (options.compact) {
+                if (spotlight == null || hub.items.none { it.id == spotlight.first }) return hub
+                val full = spotlight.second
+                return hub.copy(items = hub.items.map { card ->
+                    if (card.id != spotlight.first) card else card.copy(
+                        backdrops = full.backdrops, logo = full.logo, summary = full.summary,
+                        metadata = full.metadata, spotlightMetadata = full.spotlightMetadata,
+                        spotlightRatings = full.spotlightRatings,
+                    )
+                })
+            }
+            return hub.copy(items = hub.items.map { card ->
+                val media = focused?.takeIf { it.first == card.id }?.second ?: items[card.id]
+                val versioned = media?.let { card.withPlaybackVersion(it, highest) } ?: card
+                if (card.id == ratings?.first) versioned.copy(spotlightRatings = ratings.second) else versioned
+            })
+        }
         base.copy(continueWatching = base.continueWatching?.let(::enrich), hubs = base.hubs.map(::enrich),
             message = message, libraries = shortcuts, shortcutsSettled = settled, sections = sections)
     }.stateIn(scope, SharingStarted.Eagerly, uiState(DiscoverState(), cardOptions.value, showServerName.value).copy(shortcutsSettled = false))
 
     init {
         scope.launch { discover.drop(1).collect {
-            ratingsJob?.cancel()
-            focusedId = null
-            focusedRatings.value = null
-            focusedMedia.value = null
+            clearFocus()
         } }
         // Home in view again (its tab, the player or a screen over it closing), or picked again while it shows: stale
         // hubs reload, else Continue Watching takes what was played.

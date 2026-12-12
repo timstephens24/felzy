@@ -64,6 +64,7 @@ data class JellyfinDeviceIdentity(
     val clientVersion: String,
     /** The app-wide client identifier (UUID v4, generated once). */
     val deviceId: String,
+    val compactRows: Boolean = false,
 ) {
     fun authorization(accessToken: String? = null) =
         JellyfinAuthHeader.build(clientName, clientVersion, deviceName, deviceId, accessToken)

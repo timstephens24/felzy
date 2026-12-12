@@ -349,7 +349,7 @@ class AppServers internal constructor(
     private suspend fun currentClientIdentifier(): String = identity.getOrCreateClientIdentifier().also { clientIdentifier = it }
 
     private fun jellyfinIdentity(deviceId: String) =
-        JellyfinDeviceIdentity(device.jellyfinClientName, device.jellyfinDeviceName, graph.appVersion, deviceId)
+        JellyfinDeviceIdentity(device.jellyfinClientName, device.jellyfinDeviceName, graph.appVersion, deviceId, compactRows = device.platform == "tvOS")
 
     private suspend fun mediaBrowserConnections(): List<JellyfinConnection> = connections.list().mapNotNull { it.mediaBrowser() }
 
