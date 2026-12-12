@@ -11,17 +11,8 @@ class DemuxerBudgetTest {
     private val mib = 1024L * 1024L
 
     @Test
-    fun anUnknownHeapClassKeepsMpvsDefaults() {
-        assertNull(DemuxerBudget.forHeapClassMB(0))
-        assertNull(DemuxerBudget.forHeapClassMB(-1))
-    }
-
-    @Test
-    fun theHeapClassPicksTheTier() {
-        assertEquals(DemuxerBudget(32 * mib, 16 * mib), DemuxerBudget.forHeapClassMB(256))
-        assertEquals(DemuxerBudget(64 * mib, 32 * mib), DemuxerBudget.forHeapClassMB(257))
-        assertEquals(DemuxerBudget(64 * mib, 32 * mib), DemuxerBudget.forHeapClassMB(512))
-        assertEquals(DemuxerBudget(100 * mib, 48 * mib), DemuxerBudget.forHeapClassMB(513))
+    fun automaticStartsAt150MiBAheadAnd50MiBBack() {
+        assertEquals(DemuxerBudget(150 * mib, 50 * mib), DemuxerBudget.AUTOMATIC)
     }
 
     @Test
@@ -34,8 +25,8 @@ class DemuxerBudgetTest {
 
     @Test
     fun runningLowFreesTheBackCacheAndLeavesReadAheadAlone() {
-        for (heapClass in listOf(256, 512, 1024)) {
-            val steady = DemuxerBudget.forHeapClassMB(heapClass)!!
+        for (heapClass in listOf(0, 256, 512, 1024)) {
+            val steady = DemuxerBudget.AUTOMATIC
             val low = DemuxerBudget.forTrimLevel(heapClass, ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)!!
             assertEquals(steady.aheadBytes, low.aheadBytes, "heap class $heapClass")
             assertEquals(0L, low.backBytes, "heap class $heapClass")
@@ -43,13 +34,12 @@ class DemuxerBudgetTest {
     }
 
     @Test
-    fun runningCriticalShrinksTheTotalButNeverBelowTheTightestTier() {
-        val tightest = DemuxerBudget.forHeapClassMB(256)!!
-        for (heapClass in listOf(256, 512, 1024)) {
-            val steady = DemuxerBudget.forHeapClassMB(heapClass)!!
+    fun runningCriticalShrinksTheTotalButKeepsAtLeast32MiBAhead() {
+        for (heapClass in listOf(0, 256, 512, 1024)) {
+            val steady = DemuxerBudget.AUTOMATIC
             val critical = DemuxerBudget.forTrimLevel(heapClass, ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)!!
             assertTrue(critical.totalBytes < steady.totalBytes, "heap class $heapClass")
-            assertTrue(critical.aheadBytes >= tightest.aheadBytes, "heap class $heapClass")
+            assertTrue(critical.aheadBytes >= 32 * mib, "heap class $heapClass")
         }
     }
 
@@ -76,12 +66,11 @@ class DemuxerBudgetTest {
         assertNull(DemuxerBudget.forTrimLevel(512, ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
         @Suppress("DEPRECATION")
         assertNull(DemuxerBudget.forTrimLevel(512, ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
-        assertNull(DemuxerBudget.forTrimLevel(0, ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
     }
 
     @Test
     fun aMilderLevelAfterAHarsherOneCannotGrowTheBudget() {
-        val steady = DemuxerBudget.forHeapClassMB(1024)!!
+        val steady = DemuxerBudget.AUTOMATIC
         val critical = DemuxerBudget.forTrimLevel(1024, ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)!!
         val low = DemuxerBudget.forTrimLevel(1024, ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)!!
         assertTrue(low.aheadBytes > critical.aheadBytes)
@@ -90,11 +79,17 @@ class DemuxerBudgetTest {
 
     @Test
     fun theWayBackClimbsReadAheadARungAtATimeAndRestoresTheBackCacheLast() {
-        val steady = DemuxerBudget.forHeapClassMB(1024)!!
+        val steady = DemuxerBudget.AUTOMATIC
         val critical = steady.narrowedTo(DemuxerBudget.forTrimLevel(1024, ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)!!)
         val steps = generateSequence(critical) { it.widenedToward(steady) }.toList()
         assertEquals(
-            listOf(DemuxerBudget(32 * mib, 0), DemuxerBudget(64 * mib, 0), DemuxerBudget(100 * mib, 0), DemuxerBudget(100 * mib, 48 * mib)),
+            listOf(
+                DemuxerBudget(32 * mib, 0),
+                DemuxerBudget(64 * mib, 0),
+                DemuxerBudget(100 * mib, 0),
+                DemuxerBudget(150 * mib, 0),
+                DemuxerBudget(150 * mib, 50 * mib),
+            ),
             steps,
         )
         assertEquals(DemuxerBudget(64 * mib, 0), DemuxerBudget(60 * mib, 0).widenedToward(steady))
