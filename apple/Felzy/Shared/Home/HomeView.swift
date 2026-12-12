@@ -221,12 +221,6 @@ struct HomeView: View {
                     LoadingShelf(title: T.shared.discover.continueWatching, shape: state.loadingShape)
                         .accessibilityIdentifier("home.continueWatching.loading")
                 }
-                #if os(macOS)
-                HomeShortcuts(
-                    app: app, focus: $focus, libraries: state.libraries, settled: state.shortcutsSettled, onRefresh: store.refresh,
-                    onOpenLibrary: store.openLibrary(globalKey:)
-                )
-                #endif
                 #endif
                 switch state.load {
                 case .loading:
@@ -289,8 +283,13 @@ struct HomeView: View {
             #endif
         }
         #endif
-        #if os(iOS)
+        #if !os(tvOS)
         .environment(\.dimens, dimens.withShelfDensity(app.appearance.state.libraryDensity))
+        #endif
+        #if os(macOS)
+        .environment(\.rowUsesVerticalWheel, false)
+        #endif
+        #if os(iOS)
         .refreshable {
             // The spinner holds until the refresh's pass ends; the rows stay meanwhile.
             store.refresh()

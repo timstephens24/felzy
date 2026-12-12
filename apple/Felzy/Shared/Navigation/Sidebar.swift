@@ -28,6 +28,7 @@ struct Sidebar: View {
     /// The list has the keyboard's focus (a click on a row, Tab), where Up and Down pick the row before or after the
     /// selected one, as a selecting list's arrows do.
     @FocusState private var listFocused: Bool
+    @State private var librariesOpen = false
     #endif
 
     var body: some View {
@@ -36,6 +37,16 @@ struct Sidebar: View {
             if covered {
                 Spacer(minLength: 0)
             } else {
+                #if os(macOS)
+                Image("logo.felzy")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 46, height: 46)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 19)
+                    .padding(.vertical, 10)
+                    .accessibilityLabel(Text(verbatim: "Felzy"))
+                #endif
                 list
             }
             VStack(alignment: .leading, spacing: 12) {
@@ -75,7 +86,7 @@ struct Sidebar: View {
     /// destinations', then the libraries' as listed, the hidden ones while their group is open.
     private func step(_ by: Int) {
         var tabs = rows.map { ShellTab.destination($0) }
-        if let libraries, destinations.contains(.libraries) {
+        if let libraries, librariesOpen, destinations.contains(.libraries) {
             let state = libraries.state.state
             tabs += state.railSections(hiddenOnes: false).flatMap { $0.rows }.map { .library($0.library.globalKey) }
             if hiddenOpen {
@@ -97,7 +108,26 @@ struct Sidebar: View {
                     .accessibilityIdentifier(destination.accessibilityId)
             }
         }
-        if let libraries, destinations.contains(.libraries) {
+        #if os(macOS)
+        if libraries != nil, destinations.contains(.libraries) {
+            Section {
+                Button {
+                    withAnimation { librariesOpen.toggle() }
+                } label: {
+                    HStack {
+                        Label(T.shared.libraries.title, systemImage: "rectangle.stack")
+                        Spacer()
+                        Image(systemName: librariesOpen ? "chevron.down" : "chevron.right")
+                            .font(.caption)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("nav.libraries")
+            }
+        }
+        #endif
+        if let libraries, destinations.contains(.libraries), showsLibraryRows {
             let state = libraries.state.state
             let sections = state.railSections(hiddenOnes: false)
             // No Libraries heading over nothing (libraries still loading, or none); Hidden libraries alone go under one.
@@ -169,8 +199,21 @@ struct Sidebar: View {
 
     /// The destinations' rows: Libraries' only where no libraries stand for it (no libraries' store).
     private var rows: [TopLevelDestination] {
-        guard libraries != nil else { return destinations }
-        return destinations.filter { $0 != .libraries }
+        #if os(macOS)
+        let visible = destinations.filter { $0 != .settings || destinations.count == 1 }
+        #else
+        let visible = destinations
+        #endif
+        guard libraries != nil else { return visible }
+        return visible.filter { $0 != .libraries }
+    }
+
+    private var showsLibraryRows: Bool {
+        #if os(macOS)
+        librariesOpen
+        #else
+        true
+        #endif
     }
 
     private func libraryLabel(_ row: LibraryListEntryRow) -> some View {

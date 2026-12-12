@@ -72,11 +72,16 @@ struct RowFade: View {
 }
 
 #if os(macOS)
+extension EnvironmentValues {
+    @Entry var rowUsesVerticalWheel = true
+}
+
 /// `SideScroll` on the Mac: the row's scroll view in AppKit (`RowScroller`) scrolled by its buttons, a drag and the
 /// wheel, faded where more lies past an end.
 private struct PointerRow<Content: View>: View {
     let content: Content
 
+    @Environment(\.rowUsesVerticalWheel) private var usesVerticalWheel
     @State private var scroller = RowScroller()
     @State private var ends = RowEnds()
     @State private var hovered = false
@@ -104,7 +109,7 @@ private struct PointerRow<Content: View>: View {
         }
         .onHover { inside in
             hovered = inside
-            scroller.followWheel(inside)
+            scroller.followWheel(inside && usesVerticalWheel)
         }
         .onDisappear { scroller.followWheel(false) }
     }

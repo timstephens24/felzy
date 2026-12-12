@@ -50,6 +50,7 @@ struct AppShell: View {
     /// The split view's columns (`splitChrome`): the sidebar shown as each shell starts, a profile switch's new shell
     /// too, which the split view otherwise opened with its sidebar collapsed.
     @State private var columns = NavigationSplitViewVisibility.all
+    @State private var macBrowseDestination: TopLevelDestination?
     #endif
     #if os(macOS)
     /// The Mac's music player: the playback bar and its side panel (`MacNowPlaying`).
@@ -401,6 +402,14 @@ struct AppShell: View {
     private func splitChrome(shell: ShellUiState, screens: [any Route], nowPlaying: Bool = false) -> some View {
         let keep = app.appearance.state.alwaysKeepSidebarOpen
         let covered = screens.last is RoutePlayer
+        let current = TopLevelDestination.companion.selectedIn(backStack: screens)
+        let settingsVisible = current == .settings
+        let browseStack = settingsVisible
+            ? macBrowseDestination.flatMap { app.stacks.state.stack(destination: $0) }
+            : screens
+        let visibleStack = browseStack.map { stack in
+            showsLiveTv(shell, screens: stack) ? Array(stack.drop(while: { !($0 is RouteLiveTv) })) : stack
+        }
         return NavigationSplitView(columnVisibility: $columns) {
             Sidebar(
                 app: app, destinations: shell.destinations, libraries: libraries, selection: selectionBinding(shell, screens: screens),
@@ -411,7 +420,48 @@ struct AppShell: View {
             // Wide enough for a library name of a dozen letters beside its symbol; a longer one shows whole on hover.
             .navigationSplitViewColumnWidth(min: 180, ideal: 230)
         } detail: {
-            RouteStack(app: app, stack: screens, toasts: toasts)
+            ZStack(alignment: .bottomLeading) {
+                if let visibleStack, !visibleStack.isEmpty {
+                    RouteStack(app: app, stack: visibleStack, toasts: settingsVisible ? nil : toasts, acceptsBack: !settingsVisible)
+                        .disabled(settingsVisible)
+                        .accessibilityHidden(settingsVisible)
+                }
+                if settingsVisible {
+                    if let macBrowseDestination {
+                        Palette.background.opacity(0.38)
+                            .onTapGesture { app.navigator.pick(destination: macBrowseDestination) }
+                            .accessibilityHidden(true)
+                    }
+                    VStack(spacing: 0) {
+                        if let macBrowseDestination {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    app.navigator.pick(destination: macBrowseDestination)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(T.shared.common.close)
+                                .accessibilityIdentifier("settings.mac.close")
+                            }
+                            .padding(14)
+                        }
+                        RouteStack(app: app, stack: screens, toasts: toasts)
+                    }
+                    .frame(idealWidth: 620, maxWidth: 620, maxHeight: 640)
+                    .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 20))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .environment(\.colorScheme, .dark)
+                    .padding(16)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("settings.mac.panel")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: current, initial: true) { _, destination in
+                if let destination, destination != .settings { macBrowseDestination = destination }
+            }
         }
         .macMusicPlayer(macPlayer, chrome: music, sidebarWidth: columns == .detailOnly ? 0 : sidebarWidth, nowPlaying: nowPlaying)
         .toolbar(nowPlaying ? .hidden : .visible, for: .windowToolbar)
