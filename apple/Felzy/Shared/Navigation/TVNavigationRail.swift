@@ -491,13 +491,18 @@ struct TVRailArrowPress: UIViewRepresentable {
 
     final class ArrowView: UIView, UIGestureRecognizerDelegate {
         var active = false {
-            didSet { if !active { swipeAction = nil } }
+            didSet {
+                if active && !oldValue { becameActive = CACurrentMediaTime() }
+                if !active { swipeAction = nil }
+            }
         }
         var action: () -> Void = {}
         private let direction: UIPress.PressType
         private let followsSwipe: Bool
         private let acceptsShortSwipe: Bool
         private var swipeAction: (() -> Void)?
+        private var becameActive = 0.0
+        private var opensRail: Bool { acceptsShortSwipe && direction == .leftArrow }
         private var movesAtTouchDown = 0
         private var peakTravel = CGPoint.zero
         private lazy var swipe: UIGestureRecognizer = {
@@ -546,12 +551,34 @@ struct TVRailArrowPress: UIViewRepresentable {
             detach()
             window?.addGestureRecognizer(recognizer)
             if followsSwipe { window?.addGestureRecognizer(swipe) }
+            if opensRail, window != nil {
+                NotificationCenter.default.addObserver(self, selector: #selector(blockedLeft(_:)),
+                    name: UIFocusSystem.movementDidFailNotification, object: nil)
+            }
         }
 
         func detach() {
+            NotificationCenter.default.removeObserver(self, name: UIFocusSystem.movementDidFailNotification, object: nil)
             recognizer.view?.removeGestureRecognizer(recognizer)
             if followsSwipe { swipe.view?.removeGestureRecognizer(swipe) }
             swipeAction = nil
+        }
+
+        // The focus engine can consume a remote swipe before the window pan reaches .ended.
+        // A failed left move on a leading card is itself a directional input.
+        @objc private func blockedLeft(_ notification: Notification) {
+            guard active, !FocusRestore.coverShown(),
+                  let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  context.focusHeading == .left else { return }
+            // Ignore momentum arriving from another column. A fresh edge touch can enter immediately.
+            let freshTouch = swipeAction != nil && movesAtTouchDown == FocusRestore.userMoves
+            guard freshTouch || CACurrentMediaTime() - becameActive > 0.25 else { return }
+            enterRail()
+        }
+
+        private func enterRail() {
+            active = false
+            action()
         }
 
         @objc private func swiped(_ recognizer: UIGestureRecognizer) {
@@ -560,6 +587,13 @@ struct TVRailArrowPress: UIViewRepresentable {
                 let travel = pan.translation(in: pan.view)
                 if abs(travel.x) > abs(peakTravel.x) { peakTravel.x = travel.x }
                 peakTravel.y = max(peakTravel.y, abs(travel.y))
+                // A clear left slide can be cancelled by native focus before lift-off.
+                if opensRail, recognizer.state == .changed, active, swipeAction != nil,
+                   movesAtTouchDown == FocusRestore.userMoves, !FocusRestore.coverShown(),
+                   -travel.x >= 12, -travel.x > 2 * peakTravel.y {
+                    enterRail()
+                    return
+                }
             }
             guard recognizer.state == .ended else { return }
             defer { swipeAction = nil }
@@ -573,7 +607,7 @@ struct TVRailArrowPress: UIViewRepresentable {
                 let finalTravel = pan.translation(in: pan.view)
                 guard (entering ? -finalTravel.x : finalTravel.x) > 0 else { return }
             }
-            swipeAction?()
+            if opensRail, swipeAction != nil { enterRail() } else { swipeAction?() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -588,7 +622,7 @@ struct TVRailArrowPress: UIViewRepresentable {
         @objc private func pressed() {
             guard recognizer.state == .began, active, !FocusRestore.coverShown() else { return }
             swipeAction = nil
-            action()
+            if opensRail { enterRail() } else { action() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
