@@ -226,9 +226,9 @@ window.screenFor('home');`;
        await page.evaluate(()=>window.screenFor('tvForm','Jellyfin'));
        const checkBack=async()=>{
          await page.keyboard.press('ArrowLeft');
-         assert.equal(await button('Back').getAttribute('aria-selected'),'true');
+         await button('Back').evaluate(el=>getComputedStyle(el).backgroundColor).then(color=>assert.equal(color,'rgb(255, 255, 255)'));
          await page.keyboard.press('ArrowRight');
-         assert.equal(await button('Back').getAttribute('aria-selected'),'false');
+         await button('Back').evaluate(el=>getComputedStyle(el).backgroundColor).then(color=>assert.equal(color,'rgb(36, 36, 39)'));
        };
        await button('Quick Connect').waitFor();
        await checkBack();
