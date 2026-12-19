@@ -151,6 +151,17 @@ class ProviderBackendTest {
         assertEquals(7, directSource(base, movie, result.copy(mediaInfo = info)).doviProfile)
         val versions = listOf(MediaVersion("4k", width = 3840, height = 2160),
             MediaVersion("hd", width = 1920, height = 1080))
+        val tracks=info.copy(
+            audioTracks=listOf(9,17).map { com.timstephens24.felzy.model.MediaAudioTrack(it,index=it,selected=it==17) },
+            subtitleTracks=listOf(32,47,93).map { com.timstephens24.felzy.model.MediaSubtitleTrack(it,index=it,
+                selected=it==93,forced=false,key=if(it==47) "/library/streams/47" else null) })
+        val resolved=directSource(base,movie,result.copy(mediaInfo=tracks))
+        assertEquals(2,resolved.audioTrack)
+        assertEquals(2,resolved.subtitleTrack)
+        assertEquals(0,directSource(base,movie,result.copy(mediaInfo=tracks.copy(defaultSubtitleStreamIndex=-1))).subtitleTrack)
+        val external=result.copy(mediaInfo=tracks.copy(defaultSubtitleStreamIndex=47),
+            subtitleSidecars=listOf(PlaybackSubtitleSidecar(47,SubtitleSidecar("$base/sub.srt"))))
+        assertEquals(-1,directSource(base,movie,external).subtitleTrack)
         val selected = result.copy(availableVersions = versions, selectedMediaIndex = 1)
         val hd = directSource(base, movie, selected)
         assertEquals(1920, hd.outputWidth)

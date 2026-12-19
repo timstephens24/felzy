@@ -92,7 +92,7 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
   assert.equal(pages['Video & Audio'].some(r=>r&&r.go==='Video processing'),true);
   assert.equal(pages['Video processing'].some(r=>r&&r.key==='toneMap'),platform!=='ios');
   assert.equal(pages.Audio.some(r=>r&&r.go==='Audio passthrough'),platform!=='ios');
-  assert.deepEqual(pages['Manage Libraries'].map(v=>v.go),['refresh','edit','editHome']);
+  assert.deepEqual(pages['Manage Libraries'].map(v=>v.go),['edit','editHome','refresh']);
   assert.ok(pages['Quality & codecs'][0].key==='onlyDirect');
   assert.ok(pages['Playback controls'].some(v=>v.key==='speed'));
   assert.equal(defaults.matchResolution,true);

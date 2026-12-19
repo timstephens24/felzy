@@ -302,7 +302,7 @@ function Live() {
       const version=parts.length===5?decodeURIComponent(parts[3]):
         !extra&&preferences.versionChoice==='Highest Bitrate'&&copies?.length?
           copies.reduce((a,b)=>b.pixels>a.pixels||b.pixels===a.pixels&&b.bitrate>a.bitrate?b:a).id:undefined;
-      setSelected({...(extra||item),version,picks:parts.length===4?parts.slice(1,3).map(Number):null,resume:key==='resume'?item.resume:0});
+      setSelected({...(extra||item),version,picks:parts.length>=4?parts.slice(1,3).map(Number):null,resume:key==='resume'?item.resume:0});
     } else if(key==='search') setSearch(true);
     else if(key==='library') go('/section/'+page.sectionKeys[id]+'/0');
     else if(key==='account') location.assign('/account');

@@ -1,5 +1,19 @@
 const assert=require('node:assert/strict');
 let manifest,stops=0;
+const {serverTracks,selectedSidecar}=require('./library.cjs');
+const sub={streamType:3,key:'/library/streams/42',selected:true,codec:'ass'};
+assert.equal(selectedSidecar([sub]).path,'/library/streams/42.ass?encoding=utf-8');
+assert.equal(selectedSidecar([{...sub,selected:false}]),null);
+assert.equal(selectedSidecar([{...sub,key:'https://example.com/track'}]),null);
+const plexTracks={Media:[{id:1},{id:2,Part:[{Stream:[
+  {streamType:2},{streamType:2,selected:true},{streamType:3,key:'/sub'}, {streamType:3},{streamType:3,selected:1}]}]}]};
+assert.deepEqual(serverTracks(true,plexTracks,'2'),[2,2]);
+assert.deepEqual(serverTracks(true,plexTracks,'1'),[0,0]);
+const jelly={MediaSources:[{DefaultSubtitleStreamIndex:-1,DefaultAudioStreamIndex:5,MediaStreams:[
+  {Type:'Audio',Index:2},{Type:'Audio',Index:5},{Type:'Subtitle',Index:7,IsDefault:true}]}]};
+assert.deepEqual(serverTracks(false,jelly),[2,0]);
+jelly.MediaSources[0].DefaultSubtitleStreamIndex=7;
+assert.deepEqual(serverTracks(false,jelly),[2,1]);
 require('./accounts.cjs').request=async (_,path)=>{
   assert(!path.includes('secret'));
   if(path==='/library/metadata/7')return Response.json({});

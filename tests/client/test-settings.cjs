@@ -2,6 +2,12 @@ const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
 const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
+for(const platform of ['android','ios','web']){
+  assert.equal(preferencesFor({},platform).audio,'Server Selected');
+  assert.equal(preferencesFor({subtitle:'Off'},platform).subtitle,'Server Selected');
+  assert.equal(preferencesFor({trackDefaults:1,subtitle:'Off'},platform).subtitle,'Off');
+  assert.equal(preferencesFor({subtitle:'Spanish'},platform).subtitle,'Spanish');
+}
 for(const platform of ['android','ios']){
   assert.equal(preferencesFor({},platform).switchDelay,-1);
   assert.equal(preferencesFor({switchDelay:3},platform).switchDelay,3);
@@ -18,6 +24,13 @@ assert.equal(preferencesFor({},'android').buffer,6);
 for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true]){
   let count=0;
   const pages=settingsPages(platform,plex,[],displays,mobile),seen=new Set(),keys=new Set();
+  const order=name=>pages[name].filter(Boolean).map(v=>v.go||v.key);
+  assert.deepEqual(order('Settings').slice(0,4),['General','Video & Audio','Subtitles','Appearance']);
+  assert.deepEqual(order('Video & Audio').slice(0,4),['Playback controls','Behavior','Auto-Play & Skip','Audio']);
+  assert.deepEqual(order('Behavior').slice(0,2),['resumeBehavior','rewind']);
+  assert.deepEqual(order('Audio').slice(0,3),['audio','volume','audioDelay']);
+  assert.deepEqual(order('Subtitles').slice(0,4),['subtitle','subtitleDelay','Text style','Border and background']);
+  assert.deepEqual(order('Advanced').slice(-2),['clearImages','reset']);
   function visit(name){
     if(seen.has(name))return;
     seen.add(name);
@@ -27,7 +40,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
       assert(Object.hasOwn(defaults,row.key),row.key);
       keys.add(row.key);
       for(const value of row.choices||[false,true]){
-        const saved=JSON.parse(JSON.stringify({displayDefaults:true,[row.key]:value}));
+        const saved=JSON.parse(JSON.stringify({displayDefaults:true,trackDefaults:1,[row.key]:value}));
         const label=[platform,name,row.key,value].join(' ');
         assert.equal(preferencesFor(saved,platform,mobile)[row.key],value,label);
         if(platform==='web'){

@@ -115,7 +115,17 @@ function controller(getWindow,screen) {
     const p=settings(saved,playbackDisplays?.());
     if(!p.onlyDirect&&['Automatic','Transcode'].includes(item.delivery))p.videoDelivery=item.delivery;
     if(item.restart)p.rewind=0;
-    const vod=!offline&&!live&&!p.onlyDirect&&p.videoDelivery==='Transcode'?await transcode(account,item,p):null;
+    let sidecar;
+    if(!offline&&!live&&media.selectedTracks&&(!item.picks||item.picks.includes(-1))){
+      const selection=await media.selectedTracks(item.art,item.version).catch(()=>null);
+      const preferred=selection?.tracks||[0,0];
+      if(selection?.sidecar&&(item.picks?.[1]??-1)<0){
+        sidecar=selection.sidecar;
+        preferred[1]=selection.index;
+      }
+      item.picks=preferred.map((track,i)=>item.picks?.[i]>=0?item.picks[i]:track);
+    }
+    const vod=!offline&&!live&&!p.onlyDirect&&p.videoDelivery==='Transcode'?await transcode(account,item,p,false,sidecar?.id):null;
     const resource=live?item.stream:vod?'/vod/0':'/stream/'+item.art;
     const secret=randomBytes(24).toString('hex');
     const init=config(p,item,live,!!vod);
@@ -124,6 +134,7 @@ function controller(getWindow,screen) {
       init.options.demuxer='lavf';
       init.options['demuxer-lavf-format']='hls';
     }
+    if(sidecar&&!vod)init.options['sub-files-append']=origin+'/selected-subtitle';
     init.options['http-header-fields']='X-Felzy-Playback: '+secret;
     const h=getWindow().getNativeWindowHandle();
     init.handle=h.length===8?Number(h.readBigUInt64LE()):h.readUInt32LE();
@@ -135,7 +146,7 @@ function controller(getWindow,screen) {
     let child;
     try {child=spawn(path.join(dir,'FelzyPlayer.exe'),[],{cwd:dir,windowsHide:true,stdio:['pipe','pipe','ignore']});}
     catch(error){restore();throw error;}
-    const s=active={child,secret,resource,vod,media,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
+    const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
     if(offline)s.context={};
     else if(!live)s.tracker=media.track(item.art,!!vod);
     if(!offline&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
@@ -183,9 +194,10 @@ function controller(getWindow,screen) {
     access(req,media) {
       const s=active;
       return !!s&&media===s.media&&req.method==='GET'&&req.headers['x-felzy-playback']===s.secret&&
-        (req.url===s.resource||(!s.resource.startsWith('/stream/')&&
+        ((s.subtitle&&req.url==='/selected-subtitle')||req.url===s.resource||(!s.resource.startsWith('/stream/')&&
         req.url.startsWith(s.resource.slice(0,-1))&&/\/[0-9]+$/.test(req.url)));
     },
+    subtitle:range=>active.subtitle(range),
     get version(){return active?.version;},
     segment:(url,res)=>active.vod.relay(url,res),
     command(data,media,account,origin,saved) {

@@ -8,8 +8,8 @@ import Overlay from './PlayerOverlay';
 const root=createRoot(document.body.appendChild(document.createElement('div')));
 const input={current:null},memory={current:new Map()};
 window.commands=[];window.input=input;
-window.render=preferences=>root.render(<Overlay key={String(preferences.paused)} input={input} memory={memory} command={(...args)=>window.commands.push(args)}
- state={{title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
+window.render=preferences=>root.render(<Overlay key={String(preferences.paused)+String(preferences.scale)} input={input} memory={memory} command={(...args)=>window.commands.push(args)}
+ state={{gpu:preferences.gpu,animeSingle:preferences.single,fastShaders:preferences.fast,animeTier:preferences.tiers,animeWidth:preferences.w,animeHeight:preferences.h,shaderScale:preferences.scale,shaderSwitch:preferences.direct,shaderLocked:preferences.locked,gamma:preferences.gamma,profile:preferences.profile,effect:preferences.effect,title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
    display:'1920 × 1080','frame-drop-count':preferences.dropped||0,'video-params/max-cll':1000,'video-params/gamma':'pq','current-vo':'AVPlayer','audio-codec-name':'aac'}),supportsDiagnostics:preferences.supportsDiagnostics||!!preferences.diagnostics,series:preferences.series,episodeLabel:preferences.episodeLabel,summary:'A story about a journey.',markers:preferences.markers,paused:preferences.paused!==false,ready:!preferences.loading,info:['Plex','Decoder · VideoToolbox','Channels · 7.1','DV Profile · 7','Dropped Frames · '+(preferences.dropped||0)],duration:3600,position:900,speed:2,
  chapters:[{title:'Opening',time:0},{title:'Crossing',time:600}],preferences}}/>);
 window.render({loading:true});`;
@@ -162,6 +162,82 @@ window.render({loading:true});`;
    await key('playbackInfo');
    await stats.waitFor({state:'hidden'});
    await page.waitForFunction(()=>window.commands.at(-1)[0]==='diagnostics:off');
+   const button=name=>page.getByRole('button',{name});
+   const shaders=async prefs=>{
+     await page.evaluate(p=>{window.commands=[];window.render(p);},prefs);
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+     await key('down');
+     await button(/^Settings$/).click();
+     const shaderButton=button(/^Shaders /);
+     if(prefs.locked||prefs.gamma==='pq'||prefs.gamma==='hlg'||prefs.profile){
+       await button(/^File Info /).waitFor();
+       assert.equal(await shaderButton.count(),0);
+       return;
+     }
+     await shaderButton.waitFor();
+     const order=()=>page.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')).filter(v=>/ [0-9]+$/.test(v)).map(v=>v.replace(/ [0-9]+$/,'')));
+     const options=await order();
+     assert.ok(options.indexOf('Playback Speed')>=0&&options.indexOf('Playback Speed')<options.indexOf('Sleep Timer'));
+     assert.ok(options.indexOf('Sleep Timer')<options.indexOf('Shaders')&&options.indexOf('Shaders')<options.indexOf('File Info'));
+     await shaderButton.click();
+     await button(/^Off /).waitFor();
+     const filters=await order();
+     assert.ok(filters.indexOf('Off')<filters.indexOf('Sharpen')&&filters.indexOf('Sharpen')<filters.indexOf('Ambient Lighting'));
+     if(prefs.single)assert.ok(filters.findIndex(v=>v.startsWith('Anime4K Presets'))<filters.findIndex(v=>v.startsWith('NVScaler')));
+
+   };
+   await shaders({paused:true,direct:true,shaderScope:'Everywhere'});
+   await button(/^ArtCNN Upscaling only/).click();
+   assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',2]]);
+   const playerChanges=await page.evaluate(()=>window.commands.find(([op])=>op==='remember')[1]);
+   const remembered={shaderScope:'Everywhere',playerChanges};
+   await shaders({paused:true,direct:true,scale:1,...remembered});
+   assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',2]]);
+   await button(/^NVScaler Upscaling only/).click();
+   assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader').pop()),['shader',1]);
+   for(const [name,id] of [['Sharpen',6],['Denoise',7],['Anime4K Restore',8]]){
+     await shaders({paused:true,gpu:true,scale:id/10});
+     await button(new RegExp('^'+name+' ')).click();
+     assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',id]]);
+   }
+   for(const [name,id] of [['Fast Upscale',9],['Anime Lite',10]]){
+     await shaders({paused:true,direct:true,fast:true,scale:id/10});
+     await button(new RegExp('^'+name+' Upscaling only')).click();
+     assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',id]]);
+   }
+   for(const [name,w,h,id] of [['Auto',1920,1080,10],['Auto',1280,720,30],['Restore S',1920,1080,29],['Upscale S',1920,1080,30]]){
+     await shaders({paused:true,direct:true,fast:true,tiers:0,single:true,scale:name+w,w,h});
+     await button(/^Anime4K Presets/).click();
+     assert.equal(await button(/^(Small|Fast |High Quality)/).count(),0);
+     await button(new RegExp('^'+name+' ')).click();
+     assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',id]]);
+   }
+   for(const [fast,tiers,tier,label,w,h,id] of [
+     [true,2,'Small','Auto',1920,800,11],[true,2,'Fast','Auto',1280,720,18],
+     [false,3,'High Quality','Auto',720,480,25],[false,3,'High Quality','Mode C\\+A',1920,1080,28]]){
+     await shaders({paused:true,gpu:true,scale:id,fast,tiers,w,h});
+     await button(/^Anime4K Presets/).click();
+     assert.equal(await button(/^High Quality /).count(),tiers===3?1:0);
+     await button(new RegExp('^'+tier+' ')).click();
+     await key('back');
+     await button(new RegExp('^'+tier+' ')).click();
+     await button(new RegExp('^'+label+' ')).click();
+     assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',id]]);
+   }
+   await shaders({paused:false,gpu:true,scale:1,effect:2});
+   await button(/^ArtCNN Inactive at this size/).waitFor();
+   await shaders({paused:false,gpu:true,effect:2});
+   await button(/^Off /).click();
+   assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',0]]);
+   await shaders({paused:true,direct:true,locked:true});
+   await shaders({paused:false,gpu:true,gamma:'pq',...remembered});
+   assert.equal(await page.evaluate(()=>window.commands.some(([op])=>op==='shader')),false);
+   await shaders({paused:true,gpu:true,gamma:'hlg'});
+   await shaders({paused:false,gpu:true,profile:7,...remembered});
+   assert.equal(await page.evaluate(()=>window.commands.some(([op])=>op==='shader')),false);
+   await shaders({paused:true,direct:true,...remembered});
+   assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',2]]);
+   console.log('PASS direct SDR Shaders, Off and hidden HDR/Dolby Vision controls');
    console.log('PASS live TV diagnostics, native FEL isolation, metadata, route changes and sampling lifetime');
    console.log('PASS episode heading, Menu toggle, bottom dashboard and file information');
    console.log('PASS overlay chapter title, percentage, visibility and ten-second forward seek');

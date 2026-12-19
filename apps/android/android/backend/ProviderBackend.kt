@@ -464,6 +464,10 @@ class LiveCard internal constructor(
     val resolution get() = displayVersion?.videoResolution?.uppercase()
     val codec get() = displayVersion?.videoCodec
     private val streams get() = displayVersion?.parts?.firstOrNull()?.streams.orEmpty()
+    val serverAudio get() = streams.filter { it.kind==MediaStreamKind.AUDIO && !it.isExternal }.indexOfFirst { it.selected }+1
+    val serverSidecar get() = streams.firstOrNull { it.kind==MediaStreamKind.SUBTITLE && it.isExternal && it.selected }
+        ?.let { it.displayTitle ?: it.title ?: it.language ?: "External subtitles" }
+    val serverSubtitle get() = streams.filter { it.kind==MediaStreamKind.SUBTITLE && !it.isExternal }.indexOfFirst { it.selected }+1
     val audioTracks get() = trackNames(MediaStreamKind.AUDIO)
     val subtitleTracks get() = trackNames(MediaStreamKind.SUBTITLE)
     private fun trackNames(kind: MediaStreamKind) = streams.filter { it.kind == kind && !it.isExternal }
@@ -525,6 +529,7 @@ class PlaySource internal constructor(
     @Volatile var queue = "[]"
     @Volatile var queueIndex = -1
     var skips: List<LongArray> = emptyList()
+    var hdrSource = false
     var doviProfile: Int? = null
     var outputWidth = 0
     var outputHeight = 0
@@ -560,7 +565,29 @@ internal fun directSource(origin: String, item: MediaItem, result: PlaybackIniti
         item.viewOffsetMs?.coerceAtLeast(0) ?: 0L).also { source ->
         val version = result.availableVersions.getOrNull(result.selectedMediaIndex)
             ?: item.mediaVersions?.getOrNull(result.selectedMediaIndex)
+        // mpv uses one-based positions per track type, not provider IDs or container indexes.
+        val streams=version?.parts?.firstOrNull()?.streams.orEmpty()
+        val info=result.mediaInfo
+        val audio=info?.audioTracks.orEmpty().filterNot { it.external }
+        val captions=info?.subtitleTracks.orEmpty()
+        val embedded=captions.filterNot { it.isExternal }
+        val preferredAudio=info?.defaultAudioStreamIndex
+        val preferredSub=info?.defaultSubtitleStreamIndex
+        source.audioTrack=if(audio.isNotEmpty()) audio.indexOfFirst {
+            if(preferredAudio!=null) it.index==preferredAudio else it.selected
+        }+1 else streams.filter { it.kind==MediaStreamKind.AUDIO && !it.isExternal }.indexOfFirst { it.selected }+1
+        source.subtitleTrack=if(preferredSub==-1) 0 else if(captions.isNotEmpty()) embedded.indexOfFirst {
+            if(preferredSub!=null) it.index==preferredSub else it.selected
+        }+1 else streams.filter { it.kind==MediaStreamKind.SUBTITLE && !it.isExternal }.indexOfFirst { it.selected }+1
+        if(source.subtitleTrack==0 && preferredSub!=-1) {
+            val sideId=captions.firstOrNull { it.isExternal &&
+                (if(preferredSub!=null) it.index==preferredSub else it.selected) }?.id
+                ?: streams.firstOrNull { it.kind==MediaStreamKind.SUBTITLE && it.isExternal && it.selected }?.id?.toIntOrNull()
+            if(sideId!=null)source.subtitleTrack= -1-result.subtitleSidecars.filter { accepted(it.track.url) }.indexOfFirst { it.sourceStreamId==sideId }
+        }
         val criteria = result.mediaInfo?.displayCriteria
+        source.hdrSource=streams.any { it.hdr || it.dolbyVision } ||
+            criteria?.transfer?.lowercase() in setOf("pq","smpte2084","smpte-st-2084","hlg","arib-std-b67")
         source.outputWidth = criteria?.width ?: version?.width ?: 0
         source.outputHeight = criteria?.height ?: version?.height ?: 0
         source.outputFps = criteria?.fps

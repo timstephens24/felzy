@@ -28,6 +28,15 @@ async function serve(secret,dir,vault,native,appVersion) {
         await native.cast.open(account,req.url.slice(6));
         return end(204);
       }
+      if(playback&&req.url==='/selected-subtitle'){
+        const upstream=await native.subtitle(req.headers.range);
+        for(const key of ['content-length','content-range','accept-ranges']){
+          const value=upstream.headers.get(key);
+          if(value)res.setHeader(key,value);
+        }
+        res.writeHead(upstream.status,{'Content-Type':'application/octet-stream'});
+        return await pipeline(Readable.fromWeb(upstream.body),res);
+      }
       if(playback&&req.url.startsWith('/vod/')) return await native.segment(req.url,res);
       if(req.method==='POST' && req.headers.origin===origin &&
          req.url==='/accounts') {

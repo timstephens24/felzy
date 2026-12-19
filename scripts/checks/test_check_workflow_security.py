@@ -43,7 +43,7 @@ jobs:
         for old, new in (
             ("name: CI\n", "name: Continuous integration\n"),
             ("  shared-client:\n", "  ubuntu:\n"),
-            ("name: Website\n", "name: Site checks\n"),
+            ("name: Shared TV, touch and Windows renderer\n", "name: Renderer checks\n"),
             ("runs-on: ubuntu-latest", "runs-on: internal-linux"),
             ("scripts/ci_server_checks.sh", "scripts/server_checks.sh"),
         ):

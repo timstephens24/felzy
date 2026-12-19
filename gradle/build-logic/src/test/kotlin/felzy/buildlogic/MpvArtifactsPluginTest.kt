@@ -130,7 +130,7 @@ class MpvArtifactsPluginTest {
         assertEquals(TaskOutcome.SUCCESS, gradle("help", "--configuration-cache").task(":help")?.outcome)
         val failed = GradleRunner.create().withProjectDir(dir).withPluginClasspath()
             .withArguments("fetchMpvX8664", "--configuration-cache", "--no-watch-fs").buildAndFail()
-        assertTrue("Missing " in failed.output && "apps/apple/mpv.yml" in failed.output, failed.output)
+        assertTrue("Missing " in failed.output && "apps/apple/mpv.yml" in failed.output.replace('\\', '/'), failed.output)
         assertTrue(requests.isEmpty(), "nothing fetched: $requests")
     }
 

@@ -686,7 +686,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         if offset < 1 { resolve(0); return }
         menu([("Resume at "+clock(offset),{self.resolve(offset)}),("Play from start",{self.resolve(0)})])
     }
-    private func resolve(_ offset:Int, audioChoice:Int = 0, subtitleChoice:Int = 0, version:String?=nil) {
+    private func resolve(_ offset:Int, audioChoice:Int = -1, subtitleChoice:Int = -1, version:String?=nil) {
         guard let library,let key = current["ratingKey"] as? String else { return }
         deliveryOverride = nil
         episodeQueue = []
@@ -742,6 +742,13 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     private var seekSerial = 0
     private var selectedAudio:Int?
+    private static func sidecar(_ streams:[Row]) -> Row? {
+        streams.first { stream in
+            guard stream["streamType"] as? Int == 3,stream["selected"] as? Bool == true,
+                  let path=stream["key"] as? String else { return false }
+            return path.range(of:"^/library/streams/[0-9]+$",options:.regularExpression) != nil
+        }
+    }
     private var selectedSubtitle:Int?
     private var captionRendition = false
     private var sourceTracks = [Row]()
@@ -750,7 +757,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var restarting = false
     private var trackMessage = ""
 
-    private func play(retry: Bool = false, skipFile:Bool = false, paused:Bool = false, audioChoice:Int = 0, subtitleChoice:Int = 0) {
+    private func play(retry: Bool = false, skipFile:Bool = false, paused:Bool = false, audioChoice:Int = -1, subtitleChoice:Int = -1) {
         guard let library,let media = Self.media(current),let id = current["ratingKey"] as? String,
               let file = (media["Part"] as? [Row])?.first,let part = file["key"] as? String else { return }
         let tag = Self.fingerprint(library,id)
@@ -763,11 +770,15 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             sourceTracks = (file["Stream"] as? [Row] ?? []).filter { $0["key"] == nil }
             func streamID(_ type:Int,_ choice:Int) -> Int? {
                 let rows = sourceTracks.filter { $0["streamType"] as? Int == type }
+                if choice < 0 { return rows.first { $0["selected"] as? Bool == true }?["id"] as? Int }
                 guard choice > 0, choice <= rows.count else { return nil }
                 return rows[choice-1]["id"] as? Int
             }
             selectedAudio = streamID(2,audioChoice)
             selectedSubtitle = streamID(3,subtitleChoice)
+            if subtitleChoice<0,service == .plex,let side=Self.sidecar(file["Stream"] as? [Row] ?? []) {
+                selectedSubtitle=side["id"] as? Int
+            }
             captionRendition = false
             trackMessage = ""
             mark("available-\(sourceTracks.filter { $0["streamType"] as? Int == 2 }.count)-\(sourceTracks.filter { $0["streamType"] as? Int == 3 }.count)")
@@ -820,7 +831,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             let high = allowCopy && !captionRendition && !retry && profile != 7
             mode = high ? "HLS · Original quality requested" : "HLS · Compatibility"
             mark(high ? "original-hls":"compatible-hls")
-            guard let address = try? library.stream(current,session:sid,original:high,audio:selectedAudio,copyAudio:copyAudio,limit:limit) else { playbackFailed(); return }
+            guard let address = try? library.stream(current,session:sid,original:high,audio:selectedAudio,subtitle:selectedSubtitle,copyAudio:copyAudio,limit:limit) else { playbackFailed(); return }
             if service == .emby && high {
                 // Some Emby masters advertise no compatible variant to AVPlayer
                 // even when the original video can play in a media playlist.
@@ -898,6 +909,15 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             }
             trackIndex=index(2,selectedAudio,0)
             subtitleIndex=index(3,selectedSubtitle,-1)
+            if service == .plex,guest==nil,cachedRow==nil,let selectedSubtitle,
+               let file=(Self.media(current)?["Part"] as? [Row])?.first,
+               let side=Self.sidecar(file["Stream"] as? [Row] ?? []),
+               side["id"] as? Int == selectedSubtitle,let path=side["key"] as? String {
+                let codec=side["codec"] as? String ?? "srt"
+                let ext=["srt","ssa","ass","vtt"].contains(codec) ? codec:"srt"
+                state["subtitleFile"]=base+path+"."+ext+"?encoding=utf-8"
+                subtitleIndex=sourceTracks.filter { $0["streamType"] as? Int == 3 }.count
+            }
             state["audioIndex"]=trackIndex
             state["captionIndex"]=subtitleIndex
             selectedAudio=nil
@@ -2033,6 +2053,14 @@ extension FelzyPlex {
                 }
                 data["audioTracks"] = names(2)
                 data["subtitleTracks"] = names(3)
+                if let side=Self.sidecar(streams ?? []) {
+                    data["serverSidecar"]=side["displayTitle"] as? String ?? side["language"] as? String ?? "External subtitles"
+                }
+                for type in [2,3] {
+                    let rows = (streams ?? []).filter { $0["streamType"] as? Int == type && $0["key"] == nil }
+                    let index = rows.firstIndex { $0["selected"] as? Bool == true }
+                    data[type == 2 ? "serverAudio":"serverSubtitle"] = (index ?? -1)+1
+                }
             }
             data["profile"] = streams?.first { $0["streamType"] as? Int == 1 }?["DOVIProfile"]
             data["genres"] = genres.isEmpty ? item["genres"] : genres
@@ -2736,10 +2764,10 @@ extension FelzyPlex {
                         return
                     }
                     #endif
-                    let choices = args.count == 4
+                    let choices = args.count == 4 || args.count == 5
                     resolve(key.hasPrefix("resume:") ? savedOffset(current) : 0,
-                            audioChoice:choices ? Int(args[1]) ?? 0 : 0,
-                            subtitleChoice:choices ? Int(args[2]) ?? 0 : 0,
+                            audioChoice:choices ? Int(args[1]) ?? -1 : -1,
+                            subtitleChoice:choices ? Int(args[2]) ?? -1 : -1,
                             version:args.count==5 ? String(args[3]).removingPercentEncoding:nil)
                 }
             }

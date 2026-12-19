@@ -82,10 +82,13 @@ sealed class DisplayMode {
     }
     public bool Changed { get { return changed; } }
     public void Match(IntPtr parent,int width,int height,double fps,bool resolution,bool rate) {
-        if(changed || (!resolution&&!rate)) return;
-        name=System.Windows.Forms.Screen.FromHandle(parent).DeviceName;
-        original.size=(ushort)Marshal.SizeOf(typeof(Mode));
-        if(!EnumDisplaySettings(name,-1,ref original)) return;
+        // Re-evaluate against the original monitor mode when a shader toggles.
+        if(!changed) {
+            if(!resolution&&!rate)return;
+            name=System.Windows.Forms.Screen.FromHandle(parent).DeviceName;
+            original.size=(ushort)Marshal.SizeOf(typeof(Mode));
+            if(!EnumDisplaySettings(name,-1,ref original)) return;
+        }
         var modes=new List<Mode>();
         for(int i=0;i<2048;i++) {
             Mode m=new Mode { size=original.size };
@@ -99,15 +102,15 @@ sealed class DisplayMode {
             var match=usable.Where(m=>Math.Abs(m.hz-fps)<1).OrderBy(m=>m.hz==(int)fps?0:1).FirstOrDefault();
             if(match.hz!=0) best=match;
         }
-        if(best.hz==0 || (best.hz==original.hz&&best.width==original.width&&best.height==original.height)) return;
+        if(best.hz==0)return;
+        if(best.hz==original.hz&&best.width==original.width&&best.height==original.height){Restore();return;}
         best.fields=0x5c0000;
         if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,2,IntPtr.Zero)==0)
-            changed=ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0;
+            if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0)changed=true;
     }
     public void Restore() {
         if(!changed) return;
         original.fields=0x5c0000;
-        ChangeDisplaySettingsEx(name,ref original,IntPtr.Zero,0,IntPtr.Zero);
-        changed=false;
+        if(ChangeDisplaySettingsEx(name,ref original,IntPtr.Zero,0,IntPtr.Zero)==0)changed=false;
     }
 }

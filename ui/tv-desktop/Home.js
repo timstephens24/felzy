@@ -310,13 +310,15 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     choose('Playback',[item.resume>0?'Resume from '+elapsedTime(item.resume):'Resume from Current Position','Play from Beginning'],
       0,i=>begin(i===0?'resume':'play'));
   }
+  // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
+  const trackChoice=(tracks,pref)=>pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
     const resume=(item.resumable||item.resume)&&preferences.continueAction==='Play';
     if(resume||(item.kind==='episode'&&preferences.episodeAction==='Play')) {
-      const a=trackIndex(item.audioTracks||[],preferences.audio),s=trackIndex(item.subtitleTracks||[],preferences.subtitle);
-      return startMode(item,mode=>dispatch(item.action.replace('item:',(a||s?[mode,a,s].join(':'):mode)+':'),item));
+      const a=trackChoice(item.audioTracks,preferences.audio),s=trackChoice(item.subtitleTracks,preferences.subtitle);
+      return startMode(item,mode=>dispatch(item.action.replace('item:',(a!==-1||s!==-1?[mode,a,s].join(':'):mode)+':'),item));
     }
     showDetails(item);
   }
@@ -357,12 +359,13 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     picker.apply(i);
   }
   function play(mode,version) {
+    const audio=audioChoice,subs=subtitleChoice;
     if(preferences.remember) memory.current.set(trackKey,{audio,subs});
     if(preferences.remember&&preferences.trackScope==='On Device') {
       const next={...storedTracks,[trackId]:{audio,subs}};
       savePreferences({...preferences,trackChanges:JSON.stringify(Object.fromEntries(Object.entries(next).slice(-30)))});
     }
-    const prefix=version?[mode,0,0,encodeURIComponent(version)].join(':'):audio||subs?[mode,audio,subs].join(':'):mode;
+    const prefix=version?[mode,-1,subs===0?0:-1,encodeURIComponent(version)].join(':'):audio!==-1||subs!==-1?[mode,audio,subs].join(':'):mode;
     dispatch(subject.action.replace('item:',prefix+':'),subject);
   }
   const actions=subject?[
@@ -389,11 +392,15 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     try {return JSON.parse(preferences.trackChanges)||{};} catch {return {};}
   },[preferences.trackChanges]);
   const savedTracks=preferences.remember?(preferences.trackScope==='On Device'?storedTracks[trackId]:memory.current.get(trackKey)):null;
-  const audio=manualAudio??savedTracks?.audio??trackIndex(sounds,preferences.audio);
-  const subs=manualSubs??savedTracks?.subs??trackIndex(captions,preferences.subtitle);
+  const audioChoice=manualAudio??savedTracks?.audio??trackChoice(sounds,preferences.audio);
+  const subtitleChoice=manualSubs??savedTracks?.subs??trackChoice(captions,preferences.subtitle);
+  const audio=audioChoice<0?(record?.serverAudio||0):audioChoice;
+  const subs=subtitleChoice<0?(record?.serverSubtitle||0):subtitleChoice;
   if(record&&!folder&&(mobile||!narrow)) {
     if(sounds.length) actions.push(['Audio',()=>choose('Audio',['Automatic',...sounds],audio,setAudio)]);
-    if(captions.length) actions.push(['Subtitles',()=>choose('Subtitles',['Off',...captions],subs,setSubs)]);
+    if(captions.length||record.serverSidecar) actions.push(['Subtitles',()=>choose('Subtitles',
+      ['Off',...captions,...(record.serverSidecar?[record.serverSidecar]:[])],
+      subtitleChoice<0&&record.serverSidecar?captions.length+1:subs,i=>setSubs(i>captions.length?-1:i))]);
   }
   function localCopies() {
     const {entries,busy,status}=source.localCopies;
@@ -408,7 +415,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   useLayoutEffect(()=>{
     if(mobile&&picker?.transferPending&&source.localCopies?.busy===false)localCopies();
   },[mobile,picker?.transferPending,source.localCopies?.busy]);
-  const trackLabels={Audio:sounds[audio-1]||sounds[0],Subtitles:captions[subs-1]||'Off'};
+  const trackLabels={Audio:sounds[audio-1]||sounds[0],Subtitles:(subtitleChoice<0&&record?.serverSidecar)||captions[subs-1]||'Off'};
   const detailStart=actions.length;
   if(record&&(mobile||!narrow)) {
     actions.push(['Info',()=>{
@@ -615,18 +622,16 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const channelRow=([name,shows],index)=><View key={name} style={mobile?{height:rowHeight*scale}:frame(0,top+(index-start)*rowHeight,W,rowHeight-2)}>
         {press('Channel '+name,{...frame(right,0,left-right-8,rowHeight-3),borderRadius:8*scale,backgroundColor:index===epg.channel?white:"#000"},
           ()=>setEpg({...epg,channel:index}),<>
-            {mobile&&shows[0].station?<>
-              <View style={{...(stackIcon?frame((left-right-42)/2,2,34,29):frame(5,5,48,41)),backgroundColor:'#161618',borderRadius:5*scale}}>
+            {(mobile||!narrow)&&shows[0].station&&
+              <View testID="guide-station-background" style={{...(stackIcon?frame((left-right-42)/2,2,34,29):frame(5,5,48,41)),backgroundColor:'#161618',borderRadius:5*scale}}>
                 <Art station item={{art:shows[0].station,version:source.version,guideRevision:source.guideRevision}} style={stackIcon?frame(2,2,30,25):frame(2,2,44,37)}/>
-              </View>
+              </View>}
+            {mobile&&shows[0].station?
               <Text numberOfLines={1} style={{...(stackIcon?frame(3,32,left-right-14,17):frame(59,15,left-right-74,21)),
                 textAlign:stackIcon?'center':'left',fontSize:(stackIcon?11:13)*scale,fontWeight:'600',color:index===epg.channel?ink:white}}>
                 {[preferences.guideNumbers&&shows[0].number,name].filter(Boolean).join('  ')}
               </Text>
-            </>:<>
-              {!narrow&&shows[0].station&&<Art station item={{art:shows[0].station,version:source.version,guideRevision:source.guideRevision}} style={frame(6,6,45,39)}/>}
-              {label([preferences.guideNumbers&&shows[0].number,name].filter(Boolean).join('  '),!narrow&&shows[0].station?57:10,15,left-right-(!narrow&&shows[0].station?67:20),13,index===epg.channel?ink:white)}
-            </>}
+            :label([preferences.guideNumbers&&shows[0].number,name].filter(Boolean).join('  '),!narrow&&shows[0].station?57:10,15,left-right-(!narrow&&shows[0].station?67:20),13,index===epg.channel?ink:white)}
           </>,name)}
         {shows.filter(v=>v.start<time+7200&&v.end>time).map(v=>{
           const x=Math.max(0,(v.start-time)/1800),end=Math.min(4,(v.end-time)/1800);
@@ -883,16 +888,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     choose(titleCase(page),entries.map(v=>v.title),index,i=>{
       const {go,key,choices,title}=entries[i];
       const again=(values=current)=>settingsPage(page,i,values);
-      if(Platform.OS==='android'&&page==='Video processing'&&current.hardware&&current.directSurface&&!['deinterlace','hardware','fit'].includes(key)) {
-        return choose('GPU processing required',['Cancel','Use GPU video output'],0,n=>{
-          if(!n) return again();
-          const next={...current,directSurface:false};
-          savePreferences(next);
-          again(next);
-        },{anchor:'profile',back:()=>again()});
-      }
       const save=value=>{
         const next={...current,[key]:value};
+        if(Platform.OS==='android'&&['debBand','interpolation','dither','toneMap','targetPeak'].includes(key)&&value!==defaults[key])next.directSurface=false;
         if(key==='hdr'&&!value&&Platform.OS==='android') next.directSurface=false;
         if(key==='directSurface'&&value&&Platform.OS==='android') next.hdr=true;
         savePreferences(next);
