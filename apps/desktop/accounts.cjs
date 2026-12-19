@@ -9,6 +9,14 @@ function endpoint(address,allowLocal=false) {
   return url.href.replace(/\/$/,'');
 }
 
+function connectEndpoint(address) {
+  const base=endpoint(address,true);
+  const {protocol,hostname}=new URL(base);
+  if(protocol==='http:'&&(!require('node:net').isIP(hostname.replace(/^\[|\]$/g,''))||
+      hostname==='127.0.0.1'||hostname==='[::1]'))throw Error('Expected a private server IP');
+  return base;
+}
+
 async function send(base,path,headers,method='GET',body,range) {
   // A file can play for hours. Bound the wait for its headers without expiring its body.
   const stream=range||/^\/(library\/parts|Videos\/[^/]+\/stream)/i.test(path);
@@ -267,7 +275,7 @@ function accounts(state,save) {
         const list=await (await send(base,'/servers?userId='+user,{...headers,'X-Connect-UserToken':token})).json();
         for(const row of list)for(const url of new Set([row.Url,row.LocalAddress])){
           if(!url||!row.SystemId||!row.AccessKey)continue;
-          try {embyChoices.push({base:endpoint(url),name:row.Name,id:row.SystemId,user,key:row.AccessKey,until:Date.now()+300000});}
+          try {embyChoices.push({base:connectEndpoint(url),name:row.Name,id:row.SystemId,user,key:row.AccessKey,until:Date.now()+300000});}
           catch {}
         }
         if(!embyChoices.length)throw Error();
@@ -276,7 +284,7 @@ function accounts(state,save) {
       case 'embySelect': {
         const choice=embyChoices[index];
         if(!choice||Date.now()>choice.until)throw Error();
-        const account={base:endpoint(choice.base),service:'Emby',device:randomUUID()};
+        const account={base:connectEndpoint(choice.base),service:'Emby',device:randomUUID()};
         const info=await (await request(account,'/System/Info/Public')).json();
         if(info.Id!==choice.id)throw Error();
         const data=await (await request({...account,token:choice.key},'/Connect/Exchange?format=json&ConnectUserId='+choice.user)).json();

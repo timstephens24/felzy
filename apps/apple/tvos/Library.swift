@@ -90,6 +90,14 @@ struct Library {
         var v4 = in_addr(), v6 = in6_addr()
         return inet_pton(AF_INET,host,&v4)==1 || inet_pton(AF_INET6,host.trimmingCharacters(in:CharacterSet(charactersIn:"[]")),&v6)==1
     }
+    static func connectEndpoint(_ address:String) -> Bool {
+        guard let u=URLComponents(string:address),let host=u.host,!host.isEmpty,
+              u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
+              (1...65535).contains(u.port ?? 443) else { return false }
+        if u.scheme=="https" { return true }
+        let ip=host.trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
+        return u.scheme=="http" && ipAddress(ip) && localAddress(ip) && ip != "::1" && ip != "127.0.0.1"
+    }
     static func localAddress(_ host:String) -> Bool {
         let h = host.lowercased().trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
         if h == "localhost" || h.hasSuffix(".local") || h == "::1" || h == "127.0.0.1" { return true }
@@ -165,9 +173,7 @@ struct Library {
         for row in list {
             guard let machine=row["SystemId"] as? String,safe(machine),let key=row["AccessKey"] as? String,!key.isEmpty else { continue }
             for field in ["Url","LocalAddress"] {
-                guard var address=row[field] as? String,let u=URLComponents(string:address),let host=u.host,!host.isEmpty,
-                      u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
-                      u.scheme=="https", (1...65535).contains(u.port ?? 443) else { continue }
+                guard var address=row[field] as? String,connectEndpoint(address) else { continue }
                 while address.hasSuffix("/") { address.removeLast() }
                 if choices.contains(where:{$0.address==address}) { continue }
                 choices.append(ConnectChoice(name:row["Name"] as? String ?? "Emby",address:address,machine:machine,user:user,key:key))
@@ -177,7 +183,7 @@ struct Library {
         return choices
     }
     static func exchange(_ choice:ConnectChoice,client:String) async throws -> Library {
-        guard URLComponents(string:choice.address)?.scheme=="https" else { throw Problem.address }
+        guard connectEndpoint(choice.address) else { throw Problem.address }
         let server=Library(service:.emby,base:choice.address,token:"",user:"",id:choice.machine,client:client)
         let info=try await server.get("/System/Info/Public")
         guard info["Id"] as? String == choice.machine else { throw Problem.address }

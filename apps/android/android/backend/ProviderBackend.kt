@@ -312,11 +312,19 @@ internal class ProviderBackend(
         return Account("",connection.serverMachineId,connection.displayName,connection)
     }
 
-    private fun secureConnectEndpoint(address:String) = address.startsWith("https://") && mediaEndpoint(address)
+    private fun connectEndpoint(address:String):Boolean {
+        if (!mediaEndpoint(address)) return false
+        if (address.startsWith("https://")) return true
+        // A hostname returned by discovery can resolve outside the LAN.
+        val host = java.net.URI(address).host
+        return host.startsWith("[") && host != "[::1]" ||
+            host.all { it.isDigit() || it == '.' } && host != "127.0.0.1"
+    }
 
     class ConnectServer(val label:String,val address:String,val machine:String,val user:String,val key:String)
-    private suspend fun connectJson(url:String,headers:Map<String,String>,body:String?=null):JsonElement {
-        require(url.startsWith("https://"))
+    private suspend fun connectJson(url:String,headers:Map<String,String>,body:String?=null,server:ConnectServer?=null):JsonElement {
+        if (server == null) require(url.startsWith("https://connect.emby.media/service/"))
+        else require(body == null && connectEndpoint(server.address) && url.startsWith(server.address+"/"))
         val response=http.request(url) {
             headers.forEach { (k,v)->header(k,v) }
             if(body!=null) {
@@ -347,22 +355,22 @@ internal class ProviderBackend(
         return servers.flatMap { entry ->
             val row=entry.jsonObject
             fun field(key:String)=row[key]?.jsonPrimitive?.contentOrNull.orEmpty()
-            listOf(field("Url"),field("LocalAddress")).distinct().filter(::secureConnectEndpoint).map {
+            listOf(field("Url"),field("LocalAddress")).distinct().filter(::connectEndpoint).map {
                 ConnectServer(field("Name")+" · "+it,it.trimEnd('/'),field("SystemId"),user,field("AccessKey"))
             }
         }
     }
     suspend fun exchange(server:ConnectServer):Account {
-        require(secureConnectEndpoint(server.address))
+        require(connectEndpoint(server.address))
         val info=JellyfinAuthService(http,identity,MediaBrowserDialect.EMBY).probe(server.address)
         check(info.machineId==server.machine && server.machine.isNotBlank() && server.key.isNotBlank())
         val headers=mapOf("X-Emby-Token" to server.key,"X-Emby-Authorization" to
             "MediaBrowser Client=\"Felzy%20Beta\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"$appVersion\"")
-        val result=connectJson(server.address+"/Connect/Exchange?format=json&ConnectUserId="+server.user,headers).jsonObject
+        val result=connectJson(server.address+"/Connect/Exchange?format=json&ConnectUserId="+server.user,headers,server=server).jsonObject
         val id=result.getValue("LocalUserId").jsonPrimitive.content
         val token=result.getValue("AccessToken").jsonPrimitive.content
         check(id.matches(Regex("[a-zA-Z0-9_-]+")) && token.isNotBlank())
-        val profile=connectJson(server.address+"/Users/$id",headers+("X-Emby-Token" to token)).jsonObject
+        val profile=connectJson(server.address+"/Users/$id",headers+("X-Emby-Token" to token),server=server).jsonObject
         val connection=JellyfinConnection(id=server.machine+"/"+id,baseUrl=server.address,baseUrls=listOf(server.address),
             serverName=server.label.substringBefore(" · "),serverMachineId=server.machine,userId=id,
             userName=profile.getValue("Name").jsonPrimitive.content,accessToken=token,deviceId=deviceId,

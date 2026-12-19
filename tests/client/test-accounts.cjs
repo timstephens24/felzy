@@ -427,7 +427,7 @@ async function connections(){
     global.fetch=async(url,{headers,redirect,body})=>{
       assert.equal(redirect,'error');
       const {hostname,pathname}=new URL(url);
-      if(!pathname.startsWith('/QuickConnect/')&&pathname!=='/Users/AuthenticateWithQuickConnect')
+      if(hostname!=='192.168.1.42'&&!pathname.startsWith('/QuickConnect/')&&pathname!=='/Users/AuthenticateWithQuickConnect')
         assert.equal(new URL(url).protocol,'https:');
       if(hostname==='connect.emby.media'){
         if(pathname==='/service/user/authenticate'){
@@ -436,7 +436,8 @@ async function connections(){
           return Response.json({AccessToken:'cloud',User:{Id:'u'}});
         }
         assert.equal(headers['X-Connect-UserToken'],'cloud');
-        return Response.json([{Name:'Living Room',SystemId:'server',AccessKey:'grant',Url:'https://media.example.org',LocalAddress:'http://media.local:8096'}]);
+        return Response.json([{Name:'Living Room',SystemId:'server',AccessKey:'grant',Url:'https://media.example.org',LocalAddress:'http://192.168.1.42:8096'},
+          {SystemId:'remote',AccessKey:'grant',Url:'http://media.example.org',LocalAddress:'http://203.0.113.1:8096'}]);
       }
       assert.equal(headers['X-Connect-UserToken'],undefined);
       if(pathname==='/System/Info/Public')return Response.json({Id:mismatch?'wrong':'server'});
@@ -454,11 +455,11 @@ async function connections(){
     assert.deepEqual(await run('quick',{server:'http://media.local:8096'}),{quick:'123456'});
     await run('quickPoll');
     const list=await run('embyLogin',{username:'reader',password:'sample+&='});
-    assert.deepEqual(list.emby,['Living Room · https://media.example.org']);
+    assert.deepEqual(list.emby,['Living Room · https://media.example.org','Living Room · http://192.168.1.42:8096']);
     await assert.rejects(run('embySelect',{index:1}));
     await assert.rejects(run('embySelect',{index:0}));
     mismatch=false;
-    await run('embySelect',{index:0});
+    await run('embySelect',{index:1});
     assert.equal(state.list.length,2);
     assert(!/private|grant|cloud|sample/.test(JSON.stringify(state)));
     await run('servers');

@@ -69,7 +69,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const alternate=title?.includes('Emby')?'Emby Connect':'Quick Connect';
   const [manual,setManual]=useState(!!username&&alternate==='Quick Connect');
   const methods=form&&alternate==='Quick Connect'&&!manual;
-  const labels=methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'?[]:[link?'Get a New Code':'Try Again'];
+  const labels=methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'||kind==='loginError'?[]:[link?'Get a New Code':'Try Again'];
   const portHint=splitAddress(server.address,server.scheme)?.defaultPort||'Auto';
   const choose=i=>{
     notice('');

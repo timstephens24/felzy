@@ -2086,7 +2086,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             }
             if(dialect==MediaBrowserDialect.EMBY && address.isEmpty() && username.isNotBlank()) {
                 val choices=backend.embyServers(username,secret)
-                if(choices.isEmpty())throw ConnectFailure("No HTTPS servers available through Emby Connect. For local HTTP, choose Use Server.")
+                if(choices.isEmpty())throw ConnectFailure("No available Emby Connect servers. Use a private IP address on your local network or HTTPS for remote access.")
                 access("choices","Emby Connect",choices.map { it.label }) { i ->
                     runTask("Opening Emby…",panel=true) { connect(backend.exchange(choices[i])) }
                 }

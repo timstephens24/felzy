@@ -228,6 +228,7 @@ window.screenFor('home');`;
        for(const name of ['Jellyfin','Emby']){
          await page.evaluate(name=>window.screenFor('loginError',name),name);
          await button('Back').waitFor();
+         assert.equal(await button('Try Again').count(),0);
          await page.keyboard.press('Escape');
          assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['retry',0]);
          await page.evaluate(name=>window.screenFor('retryForm',name),name);

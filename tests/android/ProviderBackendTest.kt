@@ -296,23 +296,37 @@ class ProviderBackendTest {
         } finally { backend.close() }
     }
 
-    @Test fun embyConnectNeverSendsGrantsToPlainHttp() = runTest {
+    @Test fun embyConnectAllowsOnlyPrivateIpHttpAfterServerCheck() = runTest {
         val http = FakeHttp(this, handler = { request ->
+            if (request.url.host == "192.168.1.42") {
+                assertEquals("http", request.url.protocol.name)
+                assertEquals(null, request.headers["X-Connect-UserToken"])
+                return@FakeHttp when (request.url.encodedPath) {
+                    "/System/Info/Public" -> jsonResponse("""{"Id":"server","ServerName":"Home","Version":"4.9.0.0","ProductName":"Emby Server"}""")
+                    "/Connect/Exchange" -> {
+                        assertEquals("fake-grant", request.headers["X-Emby-Token"])
+                        jsonResponse("""{"LocalUserId":"member","AccessToken":"session"}""")
+                    }
+                    "/Users/member" -> jsonResponse("""{"Name":"Reader"}""")
+                    else -> error("Unexpected local endpoint")
+                }
+            }
             assertEquals("https", request.url.protocol.name)
             assertEquals("connect.emby.media", request.url.host)
             when (request.url.encodedPath) {
                 "/service/user/authenticate" -> jsonResponse("""{"AccessToken":"fake-token","User":{"Id":"reader"}}""")
-                "/service/servers" -> jsonResponse("""[{"Name":"Home","SystemId":"server","AccessKey":"fake-grant","LocalAddress":"http://media.local:8096","Url":"https://media.example.org"}]""")
+                "/service/servers" -> jsonResponse("""[{"Name":"Home","SystemId":"server","AccessKey":"fake-grant","LocalAddress":"http://192.168.1.42:8096","Url":"https://media.example.org"},{"Url":"http://example.org","LocalAddress":"http://203.0.113.1:8096"}]""")
                 else -> error("Unexpected endpoint")
             }
         })
         val backend = ProviderBackend("test-device", this, "test", "1.2.3", http.client)
         try {
             val choices = backend.embyServers("someone", "fake-password")
-            assertEquals(listOf("https://media.example.org"), choices.map { it.address })
+            assertEquals(listOf("https://media.example.org","http://192.168.1.42:8096"), choices.map { it.address })
             val invalid = ProviderBackend.ConnectServer("Home", "http://media.local:8096", "server", "reader", "fake-grant")
             assertFailsWith<IllegalArgumentException> { backend.exchange(invalid) }
             assertEquals(2, http.requests.size)
+            backend.exchange(choices.last())
         } finally { backend.close() }
     }
 

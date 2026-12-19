@@ -170,7 +170,7 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
             {qr}<Text selectable style={{...heading,fontSize:36,letterSpacing:6,margin:18}}>{code}</Text>
             <Button title="Open Plex Link" active go={()=>Linking.openURL('https://www.plex.tv/link/?pin='+encodeURIComponent(code))}/>
             <Button title="Get a New Code" go={()=>pick(0)}/>
-          </View>:(items.length?items:['Try Again']).map((v,i)=><Button key={i} title={v} active={i===(model.selection||0)} go={()=>pick(i)}/>)}
+          </View>:kind==='loginError'?null:(items.length?items:['Try Again']).map((v,i)=><Button key={i} title={v} active={i===(model.selection||0)} go={()=>pick(i)}/>)}
 
         </View>
       </ScrollView>
