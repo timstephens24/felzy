@@ -1,0 +1,98 @@
+import UIKit
+import React
+import React_RCTAppDelegate
+import ReactAppDependencyProvider
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {}
+
+#if os(tvOS)
+// Keep Select independent of the React focus target as screens mount and dismiss.
+// System alerts and the keyboard retain their own press handling.
+private final class RemoteWindow: UIWindow {
+  private var pending: DispatchWorkItem?
+
+  func cancelSelection() {
+    pending?.cancel()
+    pending = nil
+  }
+
+  private func deliver(_ key: String) {
+    NotificationCenter.default.post(name: .init("FelzyRemoteSelection"), object: key)
+  }
+
+  override func sendEvent(_ event: UIEvent) {
+    guard let presses = event as? UIPressesEvent,
+          let press = presses.allPresses.first(where: { $0.type == .select }) else {
+      super.sendEvent(event)
+      return
+    }
+    guard isKeyWindow, rootViewController?.presentedViewController == nil else {
+      cancelSelection()
+      super.sendEvent(event)
+      return
+    }
+    switch press.phase {
+    case .began:
+      cancelSelection()
+      let hold = DispatchWorkItem { [weak self] in
+        guard let self, self.pending != nil else { return }
+        self.pending = nil
+        if self.isKeyWindow && self.rootViewController?.presentedViewController == nil {
+          self.deliver("context")
+        }
+      }
+      pending = hold
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: hold)
+    case .ended:
+      if pending != nil {
+        cancelSelection()
+        deliver("select")
+      }
+    case .cancelled:
+      cancelSelection()
+    default: break
+    }
+    super.sendEvent(event)
+  }
+}
+#endif
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  private let delegate = ReactNativeDelegate()
+  private var factory: RCTReactNativeFactory?
+
+  #if os(tvOS)
+  func sceneWillResignActive(_ scene: UIScene) {
+    (window as? RemoteWindow)?.cancelSelection()
+  }
+  #endif
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+             options connectionOptions: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    #if os(tvOS)
+    let window = RemoteWindow(windowScene: scene)
+    #else
+    let window = UIWindow(windowScene: scene)
+    #endif
+    self.window = window
+    delegate.dependencyProvider = RCTAppDependencyProvider()
+    let factory = RCTReactNativeFactory(delegate: delegate)
+    self.factory = factory
+    factory.startReactNative(withModuleName: "FelzyPortable", in: window, launchOptions: nil)
+  }
+}
+
+final class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
+  override func sourceURL(for bridge: RCTBridge) -> URL? { bundleURL() }
+
+  override func bundleURL() -> URL? {
+#if DEBUG
+    RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
+#else
+    Bundle.main.url(forResource: "main", withExtension: "jsbundle")
+#endif
+  }
+}

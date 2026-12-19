@@ -8,7 +8,7 @@ pluginManagement {
 }
 
 plugins {
-    // Provisions the JDK toolchains a host lacks: 27 (shared, dev, ui-compose) and 25 (the
+    // Provisions the JDK toolchains a host lacks: 27 (shared) and 25 (the
     // desktop modules; JetBrains Runtime on Linux).
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -72,15 +72,15 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "plezy"
+rootProject.name = "felzy"
 
 // Android modules need an Android SDK. Hosts without one (the Windows/Linux desktop test machines) build with
-// -Pplezy.android=false or PLEZY_ANDROID=false; shared and ui-compose then drop their Android target too.
-val androidEnabled = providers.gradleProperty("plezy.android").orElse(providers.environmentVariable("PLEZY_ANDROID"))
+// -Pfelzy.android=false or FELZY_ANDROID=false; the shared core then drops its Android target too.
+val androidEnabled = providers.gradleProperty("felzy.android").orElse(providers.environmentVariable("FELZY_ANDROID"))
     .map { it.toBoolean() }.getOrElse(true)
 
-// The app's version, shared with the Apple project (version.xcconfig): `plezy.version` is MARKETING_VERSION
-// (major.minor.patch), `plezy.build` CURRENT_PROJECT_VERSION (the build number that grows with every release).
+// The app's version, shared with the Apple project (version.xcconfig): `felzy.version` is MARKETING_VERSION
+// (major.minor.patch), `felzy.build` CURRENT_PROJECT_VERSION (the build number that grows with every release).
 val appVersion = providers.fileContents(layout.rootDirectory.file("version.xcconfig")).asText.get().lineSequence()
     .mapNotNull { Regex("""^(\w+)\s*=\s*(\S+)$""").matchEntire(it.trim())?.destructured?.let { (key, value) -> key to value } }
     .toMap()
@@ -89,31 +89,26 @@ val buildNumber = checkNotNull(appVersion["CURRENT_PROJECT_VERSION"]) { "version
 
 // Where the Android and desktop builds are distributed (the shared BuildFlavor): store for Google Play and the
 // Microsoft Store, amazon for the Amazon Appstore (Android only), sideloaded (the default) for the GitHub release's
-// APKs and desktop packages. Set with -Pplezy.flavor=<name> or PLEZY_FLAVOR=<name>; `plezy.flavor` is the BuildFlavor
-// constant's name. The Apple apps take theirs from apple/project.yml's PLEZY_APPLE_FLAVOR
-// (another name: Xcode passes its build settings to the Gradle phase's environment).
-val flavor = providers.gradleProperty("plezy.flavor").orElse(providers.environmentVariable("PLEZY_FLAVOR"))
+// APKs and desktop packages. Set with -Pfelzy.flavor=<name> or FELZY_FLAVOR=<name>; `felzy.flavor` is the BuildFlavor
+// constant's name.
+val flavor = providers.gradleProperty("felzy.flavor").orElse(providers.environmentVariable("FELZY_FLAVOR"))
     .getOrElse("sideloaded")
-check(flavor in setOf("store", "amazon", "sideloaded")) { "plezy.flavor must be store, amazon or sideloaded, not '$flavor'" }
+check(flavor in setOf("store", "amazon", "sideloaded")) { "felzy.flavor must be store, amazon or sideloaded, not '$flavor'" }
 
 gradle.beforeProject {
-    extensions.extraProperties["plezy.android"] = androidEnabled
-    extensions.extraProperties["plezy.version"] = marketingVersion
-    extensions.extraProperties["plezy.build"] = buildNumber.toInt()
-    extensions.extraProperties["plezy.flavor"] = flavor.uppercase()
+    extensions.extraProperties["felzy.android"] = androidEnabled
+    extensions.extraProperties["felzy.version"] = marketingVersion
+    extensions.extraProperties["felzy.versionSuffix"] = appVersion["FELZY_VERSION_SUFFIX"].orEmpty()
+    extensions.extraProperties["felzy.build"] = buildNumber.toInt()
+    extensions.extraProperties["felzy.flavor"] = flavor.uppercase()
     extensions.extraProperties["mpv.aar"] = "edde746:mpv-android:${mpvAar.getValue("key")}@aar"
     extensions.extraProperties["felzy.mpvAar"] = felzyMpvAar ?: ""
     extensions.extraProperties["felzy.nativeFel"] = felzyNativeFel
 }
 
-// The Android and desktop modules live in android/ and desktop/ under project names of their own, which name their
-// outputs (app-android-debug.apk, ...).
-include(":shared", ":dev", ":ui-compose", ":mpv-jvm", ":app-desktop")
+include(":shared", ":mpv-jvm")
 project(":mpv-jvm").projectDir = file("desktop/mpv")
-project(":app-desktop").projectDir = file("desktop/app")
 if (androidEnabled) {
-    include(":mpv-android", ":app-android", ":baselineprofile")
+    include(":mpv-android")
     project(":mpv-android").projectDir = file("android/mpv")
-    project(":app-android").projectDir = file("android/app")
-    project(":baselineprofile").projectDir = file("android/baselineprofile")
 }

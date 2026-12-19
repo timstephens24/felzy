@@ -1,0 +1,78 @@
+const assert=require('node:assert/strict');
+let manifest,stops=0;
+require('./accounts.cjs').request=async (_,path)=>{
+  assert(!path.includes('secret'));
+  if(path==='/library/metadata/7')return Response.json({});
+  if(path.includes('/decision?')){
+    assert.equal(new URLSearchParams(path.split('?')[1]).get('maxVideoBitrate'),'8000');
+    return new Response('');
+  }
+  if(path.includes('/stop?')){stops++;return new Response('');}
+  if(path.includes('/start.m3u8?'))return new Response(manifest);
+  assert.equal(path,'/video/:/transcode/universal/session/test.ts');
+  return new Response('video');
+};
+const {settings,config,playbackWindow}=require('./native.cjs');
+{
+  const displays=[{id:'2',label:'Second'}];
+  const prefs=settings({playbackMonitor:'2',playbackFullscreen:true},displays);
+  assert.equal(settings(prefs,[]).playbackMonitor,'current');
+  const start={x:40,y:30,width:900,height:600};
+  let rect=start,full=false;
+  const win={getBounds:()=>rect,isMaximized:()=>false,isFullScreen:()=>full,isDestroyed:()=>false,
+    setBounds:r=>{rect=r;},setFullScreen:v=>{full=v;},getNormalBounds:()=>start};
+  const screen={getDisplayMatching:()=>({id:1}),getAllDisplays:()=>[{id:1},
+    {id:2,workArea:{x:-1200,y:0,width:1200,height:800}}]};
+  const restore=playbackWindow(win,screen,prefs);
+  assert.equal(full,true);
+  assert.deepEqual(rect,{x:-1050,y:100,width:900,height:600});
+  restore();
+  assert.equal(full,false);
+  assert.deepEqual(rect,start);
+  full=true;
+  playbackWindow(win,screen,{closeFullscreen:true})();
+  assert.equal(full,false);
+}
+const {transcode}=require('./vod.cjs');
+const item={art:'7',resume:90,picks:[1,2]};
+const build=(p={},live=false)=>config(settings(p),item,live,false);
+assert.equal(build({switchDelay:3}).delay,3);
+assert.equal(build({channels:'Stereo',centerBoost:3}).options['audio-swresample-o'],'center_mix_level=1.0000');
+assert.deepEqual(build({channels:'Stereo'}).formats,[]);
+assert.equal(build({channels:'Auto',centerBoost:6}).options['audio-swresample-o'],undefined);
+const auto=build({ac3:false});
+assert.deepEqual(auto.formats,['ac3','eac3','truehd','dts','dts-hd']);
+assert.equal(auto.rate,true);
+assert.equal(auto.size,true);
+assert.equal(build({displayDefaults:true,matchRate:false}).rate,false);
+assert.equal(build({displayDefaults:true,matchResolution:false}).size,false);
+const options=build({mpvConfig:'deband=yes\nscript=bad\nvo=null\ncontrast=4'}).options;
+assert.equal(options.deband,'yes');
+assert.equal(options.contrast,'4');
+assert.equal(options.vo,'gpu-next');
+assert.equal(options.script,undefined);
+assert.equal(auto.options.hwdec,'d3d11va,d3d11va-copy');
+assert.equal(auto.options['target-colorspace-hint'],'auto');
+assert.equal(auto.options.sid,'2');
+assert.equal(auto.options.start,'90');
+assert.equal(build({},true).options.start,undefined);
+assert.equal(settings({dvProcessing:'invalid'}).dvProcessing,'Auto');
+assert.equal(build({dvProcessing:'HDR fallback'}).options.vf,'format:dolbyvision=no');
+assert.equal(build({hardware:false}).options.hwdec,'no');
+assert.deepEqual(build({autoFormats:false,ac3:false}).formats,auto.formats.slice(1));
+for(const p of [{passthrough:false},{speed:1.5},{normalize:true}])assert.deepEqual(build(p).formats,[]);
+(async()=>{
+  const session=await transcode({base:'https://media.example.org',service:'Plex',device:'test'},item,settings());
+  const res={setHeader(){},end(data){this.data=String(data)}};
+  manifest='#EXTM3U\n/video/:/transcode/universal/session/test.ts?X-Plex-Token=secret';
+  await session.relay('/vod/0',res);
+  assert.equal(res.data,'#EXTM3U\n/vod/1');
+  await session.relay('/vod/1',res);
+  assert.equal(res.data,'video');
+  manifest='#EXTM3U\nhttps://elsewhere.example.org/segment.ts';
+  await assert.rejects(session.relay('/vod/0',res),/Unexpected/);
+  await session.stop();await session.stop();
+  assert.equal(stops,1);
+  await assert.rejects(session.relay('/vod/1',res),/Expired/);
+  console.log('Native playback settings and relay passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

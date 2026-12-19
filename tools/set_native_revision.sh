@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Moves Plezy's mpv dependency to commits of github.com/edde746/mpv-build.
+# Moves Felzy's mpv dependency to commits of github.com/edde746/mpv-build.
 #
 # mpv-build publishes content-addressed binaries on every push to main, so a commit names the exact bytes for
 # every platform. Each platform records its own commit, and these sites carry the pins:
 #   mpv-build.lock.json                 every platform's commit; Android's AAR and the Linux and Windows tarballs
-#                                       (Linux and Windows read by build-logic's plezy.mpv-artifacts plugin;
+#                                       (Linux and Windows read by build-logic's felzy.mpv-artifacts plugin;
 #                                       Android's by settings.gradle.kts)
 #   gradle/verification-metadata.xml    the Android AAR's sha256 again, which Gradle's dependency verification checks
-#   apple/project.yml                   the MPVKit Swift package revision (the line tagged "# mpv-build pin"), which
-#                                       must equal the lock's apple commit (the plezy.mpv-artifacts plugin fails
+#   apps/apple/mpv.yml                   the MPVKit Swift package revision (the line tagged "# mpv-build pin"), which
+#                                       must equal the lock's apple commit (the felzy.mpv-artifacts plugin fails
 #                                       the build when they differ)
 #
 # mpv-build.lock.json schema (JSON has no comments):
@@ -17,7 +17,7 @@
 #     "repo": "edde746/mpv-build",
 #     "artifacts": {
 #       "apple": {                    MPVKit, which Swift Package Manager resolves from mpv-build itself
-#         "commit": "<40-char sha>",  the revision apple/project.yml pins
+#         "commit": "<40-char sha>",  the revision apps/apple/mpv.yml pins
 #         "key": "<12-hex>"           its libmpv's content-address key
 #       },
 #       "android": {                  the mpv-android library (artifacts.json's mpv-android entry)
@@ -60,7 +60,7 @@
 #
 # Usage: tools/set_native_revision.sh [--only <android|linux|windows|apple>] <40-char sha | latest>
 #   latest = the current head of mpv-build's main branch. Without --only every platform moves to the commit; with it
-#   only that platform's entry (and for android gradle/verification-metadata.xml, for apple apple/project.yml) does.
+#   only that platform's entry (and for android gradle/verification-metadata.xml, for apple apps/apple/mpv.yml) does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="edde746/mpv-build"
@@ -172,7 +172,7 @@ print("gradle/verification-metadata.xml ->", aar["key"] if aar else "no mpv-andr
 EOF
 
 [[ -z "$only" || "$only" == apple ]] || exit 0
-yml=apple/project.yml
+yml=apps/apple/mpv.yml
 pin='^([[:space:]]*revision: )[0-9a-f]{40}([[:space:]]*# mpv-build pin)'
 n=$(grep -cE "$pin" "$yml" || [[ $? == 1 ]])
 [[ "$n" == 1 ]] || { echo "$yml: expected exactly one 'revision: <sha> # mpv-build pin' line, found $n" >&2; exit 1; }

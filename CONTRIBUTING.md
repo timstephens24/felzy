@@ -1,60 +1,68 @@
 # Contributing to Felzy
 
-## Start here
+Start with the [README](README.md). Search [issues](https://github.com/timstephens24/felzy/issues?q=is%3Aissue) and [pull requests](https://github.com/timstephens24/felzy/pulls) for related work. For changes across modules or shared APIs, discuss the approach in an issue first. Create a topic branch from current `main` and keep each pull request focused on one change.
 
-1. Read [README.md](README.md) for an overview. If you use a coding agent, have it read [AGENTS.md](AGENTS.md) before it starts. For local tools that need explicit context, attach that file to the task.
-2. Search [open and closed issues](https://github.com/timstephens24/felzy/issues?q=is%3Aissue) and check open pull requests for overlapping work. Add new details to a matching open issue. If a closed issue still affects the current version, open a new issue and link the earlier report.
-3. Create a topic branch from `main` in your fork or checkout. Record what you plan to change on the issue or in a draft PR. Open your pull request against `main`.
+## Reporting a problem
 
-## Reporting bugs
+Include the app version, device, OS, server type, steps to reproduce and expected and actual results. For playback, include the container, video and audio formats, direct play or transcoding, and display or receiver if relevant. Remove account details, server addresses, tokens, pairing codes and personal information from logs and screenshots. Keep copyrighted media out of reports.
 
-For playback issues, include the device and firmware, Felzy version and build, media profile and container, selected audio format, and HDMI setup when relevant. Describe what you expected, what happened, and how to reproduce it. Keep copyrighted test media, access tokens, and private server details out of the report.
+## Shared UI
 
-## What good contributions look like
+The React client uses two layouts. Start with the behavior that needs to change and follow it from the screen to the platform host.
 
-* Give each PR one goal. Describe the specific behavior it changes and keep the patch as small as possible while fully fixing the problem.
-* Follow the surrounding code style and reuse existing patterns where they fit. Update the docs when user behavior, commands, or paths change.
-* Preserve ordinary playback on supported devices. Keep third-party copyright notices, license texts, and source provenance when changing dependencies.
+| Area | Where to work |
+| --- | --- |
+| TV remote, keyboard and mouse navigation | [Home.js](ui/tv-desktop/Home.js) |
+| Touch navigation, responsive layout and rotation | [Mobile.js](ui/mobile/Mobile.js) |
+| Shared navigation state, preferences and playback controls | [Shared UI](ui/shared/), including [PlayerOverlay.js](ui/shared/PlayerOverlay.js) |
+| Platform events, authentication and server requests | [Android](apps/android/), [Apple](apps/apple/) and [Windows](apps/desktop/) |
+| Server models, shared policies and tests | [Kotlin core](shared/) |
+| Video surface, decoder and audio output | [Native playback adapters](playback/) |
 
-## What to avoid
+### Focus, state and playback
 
-* Unrelated refactors, formatting, dependency upgrades, and UI changes. Open a separate PR for each independent change.
-* Examples or instructions that refer to tools or paths the repository does not provide.
-* Duplicating shared agent rules across tool-specific files. Keep [AGENTS.md](AGENTS.md) as the shared guide.
-
-## If you change the structure
-
-Update links, commands, and examples affected by files you add, move, or remove. Check the module map in [AGENTS.md](AGENTS.md#project-structure). For agent instruction changes, check that Claude and Copilot still point to the shared guide.
+- Share behavior across layouts where it applies. Check remote focus, pointer input and touch after changing shared actions.
+- Keep focus on the same item when a row is reordered. Use stable item and row IDs. If an item disappears, choose an available neighbor. Dismiss the top overlay before leaving a screen.
+- Refresh account-specific data after a profile change. Cancel subscriptions when their owner leaves. Ignore late responses from the previous session.
+- Send a playback command once. Let the native player own the video surface and decoder. Verify opening, seeking, resuming and leaving playback on the affected platform.
+- Keep credentials, sign-in codes, private URLs and native handles out of renderer logs.
 
 ## Build and test
 
-Use the Gradle wrapper with an installed Android SDK. From the repository root:
+Run commands from the repository root. Edit tracked sources. The staging script copies them to `build/client`, so stage again after changes and add new source files to Git before staging.
+
+For the shared renderer, use Linux with Python 3.11+, Node 22.22+, npm and Google Chrome. Set `CHROME_BIN` if Chrome is outside PATH. The script stages the client, installs locked dependencies and tests the web bundle, remote, sign-in, resume, mobile and settings behavior.
 
 ```sh
-./gradlew :app-android:assembleDebug
+bash scripts/release/check-renderer.sh
 ```
 
-On Windows PowerShell:
+For a focused run after installing dependencies, use the [client tests](tests/client/) from the staged directory.
 
-```powershell
-.\gradlew.bat :app-android:assembleDebug
+```sh
+python3 scripts/client/stage.py
+(cd build/client/portable && node test-home.cjs && node test-remote.cjs)
 ```
 
-The debug APK is written under `android/app/build/outputs/apk/debug/`. See [Commands](AGENTS.md#commands) for relevant test and lint tasks.
+For shared Kotlin or native Android changes, use the Gradle wrapper with the Android SDK and Java toolchains specified in [CI](.github/workflows/ci.yml). On Windows use `gradlew.bat`.
 
-## Validation checklist
+```sh
+./gradlew :shared:jvmTest :shared:licenseTest
+./gradlew :mpv-android:testDebugUnitTest
+```
 
-* Review the diff and run `git diff --check`. Confirm that every changed file contributes to the PR's goal.
-* Run checks relevant to the change. Test affected playback behavior on the relevant hardware when available. Record what still needs testing.
-* Check links, file references, and command examples against the current repository.
+For Android provider changes, first stage the client, then run the provider suite with its export configuration.
 
-## Pull request checklist
+```sh
+./gradlew --no-configuration-cache -I build/client/android/export.gradle :shared:jvmTest --tests '*ProviderBackendTest'
+```
 
-* Link the issue and explain what changed and why.
-* List the checks you ran and their results, including any playback or device testing still needed.
-* Note related PRs, dependencies, or follow-up work. For AI-assisted contributions, identify the tool and model if known and review and verify the resulting code before submitting.
-* Use the [PR template](.github/pull_request_template.md) to capture those details.
+The [React Android build](scripts/release/android-beta.sh) requires a matching native AAR and its verified SHA-256 digest. Use the [Windows](scripts/release/windows-beta.ps1) and [Apple](scripts/release/apple-beta.sh) scripts for platform prerequisites. Keep signing keys outside the checkout.
 
-## Large changes
+## Licenses and notices
 
-Open an issue first if a change affects several areas, restructures a module, or changes a shared API. Explain why the wider scope is needed and agree on the approach before starting it.
+[Felzy's license](LICENSE) covers the project. Preserve third-party copyright notices, license texts and source attribution. The [license files](licenses/) are build inputs for different platforms. The release packager combines the tracked notices in `THIRD-PARTY-NOTICES.txt`. Native dependencies may also include notices inside their own packages.
+
+## Pull requests
+
+Use the [pull request template](.github/pull_request_template.md). Link related issues, explain the change and run `git diff --check`. Include checks, device results and gaps. Identify AI assistance and review generated changes yourself. Update affected documentation and keep unrelated formatting or dependency changes separate.

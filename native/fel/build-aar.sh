@@ -2,8 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run after the pinned mpv-build's download.sh has applied its own patches.
 set -euo pipefail
+# Noninteractive WSL shells do not load the rustup profile.
+if ! command -v rustup >/dev/null && [[ -x "$HOME/.cargo/bin/rustup" ]]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
 felzy="$(cd "$(dirname "$0")/../.." && pwd)"
-build="$(cd "${1:?Usage: build-aar.sh /path/to/pinned/mpv-build}" && pwd)"
+build="$(cd "${1:?Usage: build-aar.sh /path/to/pinned/mpv-build [base-source-tree]}" && pwd)"
+base="${2:-$build/dist/native-base}"
+[[ "$base" == /* ]] || base="$PWD/$base"
 source_revision() {
     if test -e "$1/.git"; then
         if ! git -C "$1" rev-parse HEAD 2>/dev/null; then
@@ -32,6 +38,7 @@ apply_once() {
 apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
 apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
+apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0004-mpv-mediacodec-start.patch"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
@@ -69,16 +76,40 @@ cmake -S "$felzy/android/mpv/src/main/cpp" -B "$build/dist/fel-companion" -G Nin
   -DFELZY_LIBDOVI="$build/platforms/android/prefix/armeabi-v7a/lib/libdovi.a"
 cmake --build "$build/dist/fel-companion" --parallel 4
 
-# Verify upstream tarballs before using their three unchanged ABIs. Replace
-# ARMv7 in this private staging directory, never in the published cache.
-stock="$(python3 platforms/android/lib/fetch-tarballs.py)"
+# Build the ordinary ABIs in a separate source tree. Its FFmpeg and mpv
+# must still accept the FEL patches in the forward direction.
+if [[ ! -e "$base" ]]; then
+    [[ -e "$build/.git" ]] || {
+        echo "Pass the extracted native base source tree as argument 2." >&2
+        exit 1
+    }
+    mkdir -p "$base"
+    git -C "$build" archive HEAD | tar -x -C "$base"
+    source_revision "$build" > "$base/SOURCE-REVISION"
+fi
+base="$(cd "$base" && pwd -P)"
+test "$(source_revision "$base")" = "$(source_revision "$build")"
+# Source archives already contain the dependencies. download.sh skips them.
+bash "$base/platforms/android/download.sh"
+for patch in "$felzy"/native/fel/000[1234]-*.patch; do
+    component=ffmpeg
+    [[ "${patch##*/}" == 000[34]-* ]] && component=mpv
+    git -C "$base/platforms/android/deps/$component" apply --check "$patch"
+done
 mkdir -p dist/fel-tarballs
+(
+    cd "$base"
+    export MPV_ANDROID_SDK="$sdk"
+    for arch in arm64 x86 x86_64; do
+        bash platforms/android/build.sh --arch "$arch"
+        bash platforms/android/package.sh --arch "$arch"
+    done
+)
 for abi in arm64-v8a x86 x86_64; do
-  matches=("$stock"/*-"$abi".tar.gz)
-  test "${#matches[@]}" = 1
-  cp "${matches[0]}" "dist/fel-tarballs/libmpv-android-$abi.tar.gz"
+    cp "$base/dist/release/libmpv-android-$abi.tar.gz" dist/fel-tarballs/
 done
 cp dist/release/libmpv-android-armeabi-v7a.tar.gz dist/fel-tarballs/
+(cd dist/fel-tarballs && sha256sum libmpv-android-*.tar.gz > ../release/native-inputs.sha256)
 bash platforms/android/lib/build-aar.sh --tarballs dist/fel-tarballs -- testDebugUnitTest
 
 # Add the optional companion after packaging so the upstream API-25 native
@@ -89,7 +120,7 @@ mkdir -p "$staging/jni/armeabi-v7a" "$staging/assets/licenses/felzy-fel"
 cp dist/fel-companion/libfelzy_dvfel.so "$staging/jni/armeabi-v7a/"
 cp dist/fel-companion/libfelzy_mpv_control.so "$staging/jni/armeabi-v7a/"
 cp "$felzy/native/fel/licenses/"* "$staging/assets/licenses/felzy-fel/"
-cp "$felzy/android/mpv/src/main/cpp/PROVENANCE.md" "$staging/assets/licenses/felzy-fel/"
+cp "$felzy/licenses/android/native-fel-playback/NOTICE.txt" "$staging/assets/licenses/felzy-fel/"
 output="$build/dist/release/mpv-android-fel.aar"
 cp dist/release/mpv-android.aar "$output"
 (cd "$staging" && zip -q -r "$output" jni assets)

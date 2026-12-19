@@ -1,0 +1,169 @@
+// Render the shared playback controls without connecting to a server.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const source=`
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import Overlay from './PlayerOverlay';
+const root=createRoot(document.body.appendChild(document.createElement('div')));
+const input={current:null},memory={current:new Map()};
+window.commands=[];window.input=input;
+window.render=preferences=>root.render(<Overlay key={String(preferences.paused)} input={input} memory={memory} command={(...args)=>window.commands.push(args)}
+ state={{title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
+   display:'1920 × 1080','frame-drop-count':preferences.dropped||0,'video-params/max-cll':1000,'video-params/gamma':'pq','current-vo':'AVPlayer','audio-codec-name':'aac'}),supportsDiagnostics:preferences.supportsDiagnostics||!!preferences.diagnostics,series:preferences.series,episodeLabel:preferences.episodeLabel,summary:'A story about a journey.',markers:preferences.markers,paused:preferences.paused!==false,ready:!preferences.loading,info:['Plex','Decoder · VideoToolbox','Channels · 7.1','DV Profile · 7','Dropped Frames · '+(preferences.dropped||0)],duration:3600,position:900,speed:2,
+ chapters:[{title:'Opening',time:0},{title:'Crossing',time:600}],preferences}}/>);
+window.render({loading:true});`;
+(async()=>{
+ const js=require('esbuild').buildSync({stdin:{contents:source,resolveDir:__dirname,loader:'jsx'},bundle:true,write:false,
+   loader:{'.js':'jsx','.png':'dataurl'},nodePaths:require.resolve.paths('react'),alias:{'react-native':'react-native-web'},
+   define:{global:'globalThis','process.env.NODE_ENV':'"production"'}}).outputFiles[0].text;
+ const browser=await chromium.launch({executablePath:process.argv[2]});
+ try{
+   const page=await browser.newPage({viewport:{width:1280,height:720}});
+   page.setDefaultTimeout(5000);
+   page.on('pageerror',e=>console.error(e.message));
+   await page.addScriptTag({content:js});
+   await page.waitForFunction(()=>[...document.querySelectorAll('div')].some(el=>getComputedStyle(el).backgroundColor==='rgb(0, 0, 0)'&&el.clientWidth===innerWidth));
+   assert.equal((await page.locator('body').innerText()).trim(),'');
+   await page.evaluate(()=>window.render({showPlaybackPercent:true,quietPause:false}));
+   await page.getByText('Crossing',{exact:true}).waitFor();
+   await page.getByText(/25%/).waitFor();
+   await page.evaluate(()=>window.render({quietPause:false,showChapterTitle:false,showPlaybackPercent:false,showEndTime:false}));
+   await page.getByText('Crossing',{exact:true}).waitFor({state:'hidden'});
+   assert(!/25%/.test(await page.locator('body').innerText()));
+   await page.getByRole('button',{name:'Forward',exact:true}).click();
+   assert(await page.evaluate(()=>window.commands.some(([k,v])=>k==='jump'&&v===910)));
+   await page.evaluate(()=>window.render({paused:false,seek:10}));
+   await page.waitForTimeout(350);
+   await page.evaluate(()=>{window.commands=[];for(const k of ['right','right','right'])window.input.current(k);});
+   await page.getByText('+30 s',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.commands),[['jump',910],['jump',920],['jump',930]]);
+   await page.evaluate(()=>window.input.current('left'));
+   await page.getByText('-10 s',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',920]);
+   assert.equal(await page.getByRole('button',{name:'Forward',exact:true}).evaluate(el=>{
+     for(;el;el=el.parentElement)if(getComputedStyle(el).opacity==='0')return true;
+     return false;
+   }),true);
+   const key=k=>page.evaluate(k=>window.input.current(k),k);
+   const hidden=()=>page.getByRole('button',{name:'Forward',exact:true}).evaluate(el=>{
+     for(;el;el=el.parentElement)if(getComputedStyle(el).opacity==='0')return true;
+     return false;
+   });
+   await key('down');await key('up');await key('right');await key('right');
+   await page.waitForTimeout(950);
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',960]);
+   await key('back');
+   await key('select');
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['toggle',undefined]);
+   await page.evaluate(()=>window.render({paused:true}));
+   await page.waitForTimeout(280);
+   assert(await hidden());
+   await key('down');
+   await page.waitForTimeout(250);
+   assert(!await hidden());
+   await key('back');
+   await page.waitForTimeout(280);
+   assert(await hidden());
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['toggle',undefined]);
+   await key('back');
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['back',undefined]);
+   await page.evaluate(()=>window.render({paused:false,markers:[{type:'intro',start:850,end:935}]}));
+   await page.getByRole('button',{name:'Skip Intro'}).waitFor();
+   await key('select');
+   await page.waitForTimeout(240);
+   assert(await hidden());
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',935]);
+   await key('up');
+   await page.getByText('A story about a journey.').waitFor();
+   assert.equal(await page.getByRole('button',{name:'Back',exact:true}).count(),0);
+   await key('down');
+   await page.getByText('A story about a journey.').waitFor({state:'hidden'});
+   await page.getByRole('button',{name:'Advanced Playback Information'}).click();
+   const dashboard=page.getByText('Source Metadata',{exact:true});
+   await dashboard.waitFor();
+   for(const name of ['Video','Processing','System','Audio','HDR'])await page.getByText(name,{exact:true}).first().waitFor();
+   await page.evaluate(()=>window.render({paused:false,dropped:5}));
+   await page.getByText('Dropped Frames',{exact:true}).waitFor();
+   await page.getByTestId('playback-dashboard').getByText('5',{exact:true}).waitFor();
+   await page.waitForTimeout(280);
+   assert(await hidden());
+   await key('right');
+   await dashboard.waitFor();
+   await key('back');
+   await dashboard.waitFor({state:'hidden'});
+   await key('down');
+   await key('down');
+   await page.getByRole('button',{name:'Chapter 2 · Crossing'}).waitFor();
+   const before=await page.evaluate(()=>window.commands.length);
+   await key('left');
+   await page.getByText('1 / 2',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.commands.length),before);
+   await key('select');
+   await page.getByRole('button',{name:'Close Chapters'}).waitFor({state:'hidden'});
+   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',0]);
+   await page.evaluate(()=>window.render({paused:true,series:'Example Show',episodeLabel:'S1 E3 · The Return'}));
+   await key('down');
+   await page.getByText(/S1 E3 · The Return/).waitFor();
+   await key('playbackInfo');
+   const stats=page.getByTestId('playback-dashboard');
+   await stats.waitFor();
+   assert.ok((await stats.boundingBox()).y>300);
+   assert.ok(await stats.locator('img').count()>=4);
+   await key('playbackInfo');
+   await stats.waitFor({state:'hidden'});
+   await key('down');
+   await page.getByRole('button',{name:'Settings',exact:true}).click();
+   const file=page.getByRole('button',{name:/^File Info /});
+   await file.waitFor();
+   assert.equal(await page.getByRole('button',{name:/^Advanced Playback Information [0-9]/}).count(),0);
+   await file.click();
+   const info=page.getByTestId('info-panel');
+   await info.getByText('Duration',{exact:true}).waitFor();
+   await info.getByText('1:00:00',{exact:true}).waitFor();
+   assert.equal(await info.getByRole('button').count(),1);
+   await key('back');
+   await file.waitFor();
+   await page.evaluate(()=>{
+     window.sample={display:'3840 × 2160',refresh:23.976,profile:7,backend:'Fire TV AV',
+       'current-tracks/video/dolby-vision-level':'6','video-format':'hevc',width:3840,height:2160,
+       'container-fps':'23.976','video-params/gamma':'pq','video-params/primaries':'bt.2020',
+       'video-params/colormatrix':'bt.2020-ncl','hwdec-current':'mediacodec','video-bitrate':61000000,
+       'frame-drop-count':1,'decoder-frame-drop-count':0,'demuxer-cache-duration':'11.3',rate:8000000,
+       'audio-out-params/format':'spdif-truehd','current-ao':'audiotrack','current-tracks/audio/lang':'eng',
+       'current-tracks/audio/codec':'truehd','current-tracks/audio/demux-channel-count':8,
+       'current-tracks/audio/demux-samplerate':48000,system:['App CPU · 18%','App Heap · 25/256 MiB','System RAM · 754/2000 MiB'],
+       fel:{active:1,cm:40,sourceMin:7,sourceMax:3079,l1Min:1,l1Max:2567,l1Avg:405,masteringMin:50,masteringMax:1000,cll:900,fall:310,bits:12}};
+     window.render({paused:false,supportsDiagnostics:true});
+   });
+   await page.waitForTimeout(250);
+   await key('playbackInfo');
+   await stats.getByText('Display',{exact:true}).waitFor();
+   const initialBounds=await stats.boundingBox();
+   assert.equal(await stats.getByText('Decoder · VideoToolbox').count(),0);
+   await page.evaluate(()=>window.render({paused:false,diagnostics:{}}));
+   await stats.getByText('Play Method',{exact:true}).waitFor();
+   await page.evaluate(()=>window.render({paused:false,diagnostics:window.sample}));
+   for(const line of ['Native Profile 7 FEL','Fire TV AV','7 / 6','Dolby Vision · Decoder Input','CM 4.0',
+     '1 / 2567 / 405','0.0050 / 1000 nits','900 / 310 nits','12-bit','TRUEHD · 7.1 · 48 kHz','Passthrough','64.00 Mbps'])
+     await stats.getByText(line,{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'diagnostics:on');
+   assert.deepEqual(await stats.boundingBox(),initialBounds);
+   const audio=await stats.getByText('Audio',{exact:true}).evaluate(el=>el.parentElement.parentElement.innerText);
+   assert.doesNotMatch(audio,/FEL|Dolby Vision/);
+   assert.match(audio,/Passthrough/);
+   if(process.env.DASHBOARD_CAPTURE)await page.screenshot({path:process.env.DASHBOARD_CAPTURE});
+   await page.evaluate(()=>window.render({paused:false,diagnostics:{...window.sample,fel:null,policy:'convert'}}));
+   await stats.getByText('P7 → 8.1 requested',{exact:true}).waitFor();
+   assert.equal(await stats.getByText('Native Profile 7 FEL').count(),0);
+   await page.evaluate(()=>window.render({paused:false,diagnostics:{...window.sample,profile:0,fel:null,policy:null,
+     'current-vo':'gpu-next','video-target-params/gamma':'pq',route:'HDMI'}}));
+   for(const value of ['Renderer','gpu-next','Target Transfer','Output Device','HDMI'])await stats.getByText(value,{exact:true}).first().waitFor();
+   await key('playbackInfo');
+   await stats.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>window.commands.at(-1)[0]==='diagnostics:off');
+   console.log('PASS live TV diagnostics, native FEL isolation, metadata, route changes and sampling lifetime');
+   console.log('PASS episode heading, Menu toggle, bottom dashboard and file information');
+   console.log('PASS overlay chapter title, percentage, visibility and ten-second forward seek');
+ }finally{await browser.close();}
+})();

@@ -53,3 +53,36 @@ server/Caddyfile
 
 # Python bytecode from the test scripts
 __pycache__/
+
+# Local private packages
+/beta-output/
+
+# Local caches retained by pre-reorganization development checkouts
+/experiments/ui/**/generated/
+/experiments/ui/**/node_modules/
+
+# Local contributor notes and per-machine assistant settings
+/AGENTS.local.md
+/CLAUDE.local.md
+/.claude/settings.local.json
+/.codex/config.toml
+/docs/private/
+/docs/release/public-transition.md
+/docs/client/FOLLOW-UP.md
+/docs/client/IDENTITY-AUDIT.md
+
+# Keep local notes and assistant instructions out of source exports.
+*.md
+*.mdx
+*.markdown
+!/PRIVACY.md
+!/TRADEMARKS.md
+!/README.md
+!/CONTRIBUTING.md
+!/.github/pull_request_template.md
+!/licenses/**/*.md
+/licenses/common/*/UPSTREAM-TRADEMARKS.md
+
+# The website is maintained separately.
+/website/
+/.github/workflows/mpv-native-fel.yml

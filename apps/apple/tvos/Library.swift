@@ -1,0 +1,957 @@
+import UIKit
+import Security
+import CryptoKit
+import ImageIO
+
+typealias Row = [String:Any]
+enum Problem: Error { case denied, expired, empty, offline, keychain, address, rejected }
+enum Service: String, CaseIterable { case plex = "Plex", jellyfin = "Jellyfin", emby = "Emby" }
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+// Each app keeps its own server sessions. Never persist a password or use
+// one server's authorization header for another host.
+struct Library {
+    static let appVersion = (Bundle.main.object(forInfoDictionaryKey:"FelzyBetaVersion") as? String)
+        ?? (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String) ?? "unknown"
+    // Lexicographic comparison keeps source order on exact ties.
+    static var preferQuality:Bool {
+        let prefs=UserDefaults.standard.dictionary(forKey:"homePreferences")
+        #if os(tvOS)
+        return prefs?["versionChoice"] as? String != "Server Default"
+        #else
+        return prefs?["versionChoice"] as? String == "Highest Bitrate"
+        #endif
+    }
+    static func versionLabel(_ row:Row,_ id:String) -> Row {
+        let video=(row["MediaStreams"] as? [Row])?.first { $0["Type"] as? String=="Video" }
+        let plex=(row["Part"] as? [Row])?.first?["Stream"] as? [Row]
+        let profile=plex?.first { $0["streamType"] as? Int==1 }?["DOVIProfile"] as? Int ?? video?["DvProfile"] as? Int
+        let h=row["height"] as? Int ?? video?["Height"] as? Int ?? 0
+        let codec=row["videoCodec"] as? String ?? video?["Codec"] as? String ?? ""
+        let score=quality(row)
+        return ["id":id,"size":h>0 ? String(h)+"p":"","codec":codec.uppercased(),"range":profile.map { "DV P"+String($0) } ?? "",
+                "pixels":score.0,"bitrate":video == nil ? score.1 : score.1/1000]
+    }
+    static func quality(_ source:Row) -> (Int,Int) {
+        let video=(source["MediaStreams"] as? [Row])?.first { $0["Type"] as? String=="Video" }
+        let h=source["height"] as? Int ?? video?["Height"] as? Int ?? 0
+        let w=source["width"] as? Int ?? video?["Width"] as? Int ?? 0
+        let bitrate=source["bitrate"] as? Int ?? source["Bitrate"] as? Int ?? video?["BitRate"] as? Int ?? 0
+        guard (1...65536).contains(w),(1...65536).contains(h) else { return (0,bitrate) }
+        return (w*h,bitrate)
+    }
+
+    static var originalsRoot:URL {
+        #if os(iOS)
+        let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        #else
+        let root=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+        #endif
+        return root.appendingPathComponent("originals")
+    }
+    let service: Service
+    let base, token, user, id, client: String
+    static let http = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+    static func entry(_ service:Service) -> Row {
+        [kSecClass as String:kSecClassGenericPassword,kSecAttrAccount as String:"account",
+         kSecAttrService as String:Bundle.main.bundleIdentifier! + "." + service.rawValue.lowercased()]
+    }
+    static func saved(_ service:Service, client:String) throws -> Library? {
+        var query = entry(service)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary,&result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess,let data = result as? Data,
+              let fields = try? JSONDecoder().decode([String].self,from:data),fields.count == 4
+        else { throw Problem.keychain }
+        return Library(service:service,base:fields[0],token:fields[1],user:fields[2],id:fields[3],client:client)
+    }
+    func save() throws {
+        precondition(service != .plex)
+        var item = Self.entry(service)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let data = try JSONEncoder().encode([base,token,user,id])
+        item[kSecValueData as String] = data
+        var rc = SecItemAdd(item as CFDictionary,nil)
+        if rc == errSecDuplicateItem {
+            rc = SecItemUpdate(Self.entry(service) as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        }
+        guard rc == errSecSuccess else { throw Problem.keychain }
+    }
+    static func login(_ service:Service,_ address:String,_ name:String,_ password:String,client:String) async throws -> Library {
+        guard let url = URLComponents(string:address),url.scheme == "https",url.host?.isEmpty == false,
+              url.user == nil,url.password == nil,url.query == nil,url.fragment == nil,!name.isEmpty else { throw Problem.address }
+        var root = address
+        while root.hasSuffix("/") { root.removeLast() }
+        let server = Library(service:service,base:root,token:"",user:"",id:"",client:client)
+        let info:Row
+        do { info = try await server.get("/System/Info/Public") }
+        catch { throw Problem.address }
+        guard let machine = info["Id"] as? String,!machine.isEmpty else { throw Problem.address }
+        if let product = info["ProductName"] as? String,!product.isEmpty,
+           !product.localizedCaseInsensitiveContains(service.rawValue) { throw Problem.address }
+        let result:Row
+        do { result = try await server.get("/Users/AuthenticateByName",post:["Username":name,"Pw":password]) }
+        catch Problem.denied { throw Problem.rejected }
+        guard let token = result["AccessToken"] as? String,!token.isEmpty,
+              let u = result["User"] as? Row,let uid = u["Id"] as? String, Self.safe(uid) else { throw Problem.rejected }
+        return Library(service:service,base:root,token:token,user:uid,id:machine,client:client)
+    }
+    static func safe(_ value:String) -> Bool {
+        !value.isEmpty && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+    private static func id(_ value:Any?) -> String? {
+        let key = value as? String ?? (value as? Int).map(String.init)
+        return key.flatMap { safe($0) ? $0 : nil }
+    }
+    var headers:[String:String] {
+        if service == .plex { return ["X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Version":Self.appVersion] }
+        #if os(iOS)
+        let device="iOS"
+        #else
+        let device="Apple TV"
+        #endif
+        var auth = "MediaBrowser Client=\"Felzy%20Beta\", Device=\"\(device)\", DeviceId=\"\(client)\", Version=\"\(Self.appVersion)\""
+        if !token.isEmpty { auth += ", Token=\"\(token)\"" }
+        var h = ["Authorization":auth,"X-Emby-Authorization":auth]
+        if !token.isEmpty { h["X-Emby-Token"] = token }
+        return h
+    }
+    func get(_ path:String,post:Row? = nil,timeout:Double? = nil) async throws -> Row {
+        guard path.hasPrefix("/"),let url = URL(string:base+path) else { throw Problem.offline }
+        // Large Jellyfin library reads can exceed 15 seconds even on the LAN.
+        let libraryRead = service == .jellyfin && post == nil && path.hasPrefix("/Users/")
+        var request = URLRequest(url:url,timeoutInterval:timeout ?? ((libraryRead || path.contains("/tune?") || path.contains("/PlaybackInfo?")) ? 45:15))
+        request.allHTTPHeaderFields = headers
+        request.setValue("application/json",forHTTPHeaderField:"Accept")
+        if post?.isEmpty == true { request.httpMethod = "POST" } else if let post {
+            request.httpMethod = "POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject:post)
+        }
+        let (data,response) = try await Self.http.data(for:request)
+        try Task.checkCancellation()
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 401 || status == 403 { throw Problem.denied }
+        if let status,(200...299).contains(status),data.isEmpty { return [:] }
+        guard status == 200,let result = try JSONSerialization.jsonObject(with:data) as? Row else { throw Problem.offline }
+        return result["MediaContainer"] as? Row ?? result
+    }
+    static func escape(_ value:String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? ""
+    }
+    struct Shelf {
+        var title:String
+        var path:String
+        var start = 0
+        var items = [Row]()
+        var selected = 0
+        var more = false
+        var home = false
+        var explore = false
+        var pendingHubs = [(String,String)]()
+        mutating func appendHub(_ title:String,_ rows:[Row]) {
+            guard !rows.isEmpty else { return }
+            let start=extrasStart ?? items.count
+            items.insert(contentsOf:rows,at:start)
+            if extrasStart != nil { extrasStart=start+rows.count }
+            homeRows.append((title,start..<(start+rows.count)))
+        }
+        var fromPicker = false
+        var metadata: (index:Int, fields:Row)?
+        var seasons = [Row]()
+        var seriesTitle = ""
+        var seasonIndex = 0
+        var streamFields=false
+        var sectionID:String?
+        var nextOffset:Int?
+        var fillFailed=false
+        var query:String?
+        var guide:[Row]?
+        var watching = 0
+        var extrasStart:Int?
+        var extrasOwner:Int?
+        var homeRows = [(title:String,indices:Range<Int>)]()
+        let scope = UUID().uuidString
+    }
+    static let limit = 40
+    func sections() async throws -> [Row] {
+        if service == .plex {
+            let body = try await get("/library/sections")
+            return (body["Directory"] as? [Row] ?? []).filter {
+                Int($0["key"] as? String ?? "") != nil && ["movie","show"].contains($0["type"] as? String ?? "")
+            }
+        }
+        let body = try await get("/Users/\(user)/Views")
+        return (body["Items"] as? [Row] ?? []).compactMap { item -> Row? in
+            guard let key = Self.id(item["Id"]) else { return nil }
+            let live=(item["CollectionType"] as? String)?.lowercased()=="livetv"
+            return ["key":key,"title":item["Name"] as? String ?? "Library","type":live ? "livetv":"video"]
+        }
+    }
+    var recent:String {
+        "/Users/\(user)/Items?Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DateCreated&SortOrder=Descending"
+    }
+    func firstShelf(_ views:[Row]) async throws -> Shelf {
+        // Keep either successful shelf. If both fail, preserve the network error
+        // so a slow catalog does not invalidate a verified server address.
+        async let movies = page("Recently Added Movies",recent.replacingOccurrences(of:"Movie,Episode",with:"Movie")+"&EnableTotalRecordCount=false")
+        async let episodes = page("Recently Added TV",recent.replacingOccurrences(of:"Movie,Episode",with:"Episode")+"&EnableTotalRecordCount=false")
+        let film = try? await movies
+        let tv: Shelf?
+        do { tv = try await episodes }
+        catch { if film == nil { throw error }; tv=nil }
+        try Task.checkCancellation()
+        guard var home = film ?? tv else { throw Problem.empty }
+        home.items = (film?.items ?? []) + (tv?.items ?? [])
+        if !home.items.isEmpty { return home }
+        // Some servers expose videos only when queried under a library.
+        for view in views {
+            try Task.checkCancellation()
+            guard let id = view["key"] as? String,Self.safe(id) else { continue }
+            if let list = try? await page(view["title"] as? String ?? "Library",recent+"&ParentId="+id),
+               !list.items.isEmpty { return list }
+        }
+        return home
+    }
+    func normalize(_ item:Row) -> Row? { normalize(item,version:nil) }
+    private func normalize(_ item:Row,version:String?) -> Row? {
+        if service == .plex {
+            guard Int(item["ratingKey"] as? String ?? "") != nil,
+                  ["movie","episode","show","season","clip","collection"].contains(item["type"] as? String ?? "") else { return nil }
+            return item
+        }
+        guard let key = Self.id(item["Id"]) else { return nil }
+        let data = item["UserData"] as? Row
+        let sources = item["MediaSources"] as? [Row] ?? []
+        let valid=sources.filter { ($0["Id"] as? String)?.isEmpty==false }
+        let selected:Row?
+        if let version {
+            guard let match=valid.first(where:{ $0["Id"] as? String==version }) else { return nil }
+            selected=match
+        } else {
+            selected=Self.preferQuality ? valid.max { Self.quality($0)<Self.quality($1) } ?? sources.first : sources.first
+        }
+        let versions:[Row]=valid.count>1 ? valid.map { Self.versionLabel($0,$0["Id"] as? String ?? "") } : []
+        let primary = selected?["MediaStreams"] as? [Row] ?? []
+        let streams = primary.isEmpty ? (item["MediaStreams"] as? [Row] ?? []) : primary
+        let video = streams.first { ($0["Type"] as? String) == "Video" }
+        let audio = streams.first { ($0["Type"] as? String) == "Audio" }
+        // Emby source IDs can include prefixes and punctuation. They belong
+        // in a query parameter, never in the item's URL path.
+        let source = selected?["Id"] as? String ?? key
+        let range = (video?["VideoRangeType"] as? String ?? "").uppercased()
+        let transfer = video?["ColorTransfer"] as? String ?? ""
+        let profile = video?["DvProfile"] as? Int ?? video?["DoviProfile"] as? Int ?? 0
+        let info:Row = ["streamType":1,"DOVIProfile":profile,
+                        "colorTrc":range.contains("HDR10") ? "smpte2084" : transfer]
+        // Preserve source indexes when the selected HLS rendition omits its
+        // alternate tracks. These indexes are local to this media source.
+        let alternatives:[Row] = streams.compactMap { entry in
+            guard entry["IsExternal"] as? Bool != true, entry["DeliveryMethod"] as? String != "External",
+                  let index = entry["Index"] as? Int,index >= 0,
+                  let type = entry["Type"] as? String,type == "Audio" || type == "Subtitle" else { return nil }
+            let title = entry["DisplayTitle"] as? String ?? entry["Language"] as? String ?? "Track \(index+1)"
+            return ["streamType":type == "Audio" ? 2 : 3,"id":index,"displayTitle":title,"language":entry["Language"] as? String ?? ""]
+        }
+        let media:Row = ["bitrate":(video?["BitRate"] as? Int ?? 0)/1000,"size":selected?["Size"] ?? 0,"audioChannels":audio?["Channels"] as? Int ?? 0,
+            "container":selected?["Container"] as? String ?? item["Container"] as? String ?? "",
+            "videoCodec":video?["Codec"] as? String ?? "","audioCodec":audio?["Codec"] as? String ?? "",
+            "width":video?["Width"] as? Int ?? 0,"height":video?["Height"] as? Int ?? 0,
+            "Part":[["Stream":[info]+alternatives,"key":"/Videos/\(key)/stream?Static=true&MediaSourceId=\(Self.escape(source))"]]]
+        let kind = ["Series":"show","Season":"season","Episode":"episode","BoxSet":"collection"][item["Type"] as? String ?? ""] ?? "movie"
+        let people = item["People"] as? [Row] ?? []
+        func credits(_ role:String) -> [Row] {
+            people.compactMap { person -> Row? in
+                guard person["Type"] as? String == role, let name = person["Name"] as? String else { return nil }
+                return ["tag":name]
+            }
+        }
+        return ["title":item["Name"] as? String ?? "Video","ratingKey":key,"type":kind,
+                "Role":credits("Actor"),"Director":credits("Director"),
+                "grandparentTitle":item["SeriesName"] as? String as Any,
+                "originallyAvailableAt":item["PremiereDate"] ?? "","year":item["ProductionYear"] ?? 0,"contentRating":item["OfficialRating"] ?? "",
+                "seriesId":item["SeriesId"] ?? "", "seasonId":item["SeasonId"] ?? "", "genres":item["Genres"] ?? [],
+                "rating":item["CommunityRating"] ?? 0, "unwatchedCount":data?["UnplayedItemCount"] ?? NSNull(), "viewCount":(data?["Played"] as? Bool == true ? 1 : 0),
+                "parentIndex":item["ParentIndexNumber"] ?? 0,"index":item["IndexNumber"] ?? 0,
+                "summary":item["Overview"] as? String ?? "","Media":[media],"versions":versions,"source":source,
+                "duration":(item["RunTimeTicks"] as? Int ?? 0)/10000,
+                "lastPlayedDate":data?["LastPlayedDate"] ?? "",
+                "viewOffset":(data?["PlaybackPositionTicks"] as? Int ?? 0)/10000]
+    }
+    func page(_ title:String,_ path:String,_ start:Int = 0) async throws -> Shelf {
+        let plex = service == .plex
+        let paging = plex ? "X-Plex-Container-Start=\(start)&X-Plex-Container-Size=40" :
+            "StartIndex=\(start)&Limit=40&Fields=Overview,Genres,MediaSources,MediaStreams,UserData,PremiereDate"
+        let body = try await get(path + (path.contains("?") ? "&" : "?") + paging)
+        let raw = body[plex ? "Metadata" : "Items"] as? [Row] ?? []
+        let count = body[plex ? "totalSize" : "TotalRecordCount"] as? Int
+        let items = raw.compactMap(normalize)
+        let more = !raw.isEmpty && (count.map { start+raw.count < $0 } ?? (raw.count == Self.limit))
+        return Shelf(title:title,path:path,start:start,items:items,more:more)
+    }
+    func section(_ id:String, title:String, query:String, streams:Bool=false, firstRows:Bool=false, start:Int=0) async throws -> Shelf {
+        let parts = query.components(separatedBy:":")
+        guard parts.count == 3, let filter = Int(parts[0]), (0...2).contains(filter),
+              let sort = Int(parts[1]), (0...3).contains(sort),
+              parts[2].range(of:"^[0A-Z]$",options:.regularExpression) != nil else { throw Problem.address }
+        let letter = parts[2]
+        let path:String
+        if service == .plex {
+            let order = ["titleSort:asc","titleSort:asc","titleSort:desc","year:desc"][sort]
+            let watched = ["","&unwatched=1","&unwatched!=1"][filter]
+            path = "/library/sections/\(id)/all?includeCollections=1&sort="+order+watched+(letter == "0" ? "" : "&title%3C="+letter)
+        } else {
+            let order = (sort == 3 ? "ProductionYear" : "SortName") + "&SortOrder=" + (sort > 1 ? "Descending" : "Ascending")
+            let watched = ["","&IsPlayed=false","&IsPlayed=true"][filter]
+            path = "/Users/\(user)/Items?ParentId=\(id)&Recursive=true&IncludeItemTypes=Movie,Series,Video&SortBy="+order+watched+(letter == "0" ? "" : "&NameStartsWith="+letter)
+        }
+        var list = Shelf(title:title,path:path)
+        var offset = start
+        let limit = firstRows ? 120 : 500
+        while true {
+            try Task.checkCancellation()
+            let paging = service == .plex ? "&X-Plex-Container-Start=\(offset)&X-Plex-Container-Size=\(limit)" :
+                "&StartIndex=\(offset)&Limit=\(limit)&Fields=SortName,Genres,UserData"
+            let extra = streams ? (service == .plex ? "&includeStreams=1" : ",MediaStreams") : ""
+            let body = try await get(path+paging+extra)
+            let raw = body[service == .plex ? "Metadata":"Items"] as? [Row] ?? []
+            list.items.append(contentsOf:raw.compactMap(normalize))
+            offset += raw.count
+            if raw.isEmpty || offset >= (body[service == .plex ? "totalSize":"TotalRecordCount"] as? Int ?? offset) { break }
+            if firstRows && !list.items.isEmpty { list.nextOffset=offset; break }
+        }
+        list.streamFields=streams
+        list.sectionID = id
+        list.query = query
+        return list
+    }
+
+    func recordingRules(_ cancel:String?) async throws -> [String] {
+        guard service == .plex else { throw Problem.empty }
+        func rules() async throws -> [Row] {
+            let box = try await get("/media/subscriptions")
+            return box["MediaSubscription"] as? [Row] ?? []
+        }
+        let list = try await rules()
+        func identifier(_ row:Row) -> String {
+            (row["key"] as? String) ?? (row["key"] as? Int).map { String($0) } ?? ""
+        }
+        guard let id=cancel else {
+            return ["rules"] + list.compactMap { row -> String? in
+                let key=identifier(row)
+                guard Int(key) != nil else { return nil }
+                let media = row["Video"] ?? row["Directory"] ?? row["Playlist"]
+                let detail = (media as? Row) ?? (media as? [Row])?.first
+                let title = (row["title"] as? String) ?? (detail?["title"] as? String)
+                return key+"|"+(title ?? "Recording "+key)
+            }
+        }
+        guard Int(id) != nil,list.contains(where:{identifier($0)==id}),
+              let url=URL(string:base+"/media/subscriptions/"+id) else { throw Problem.empty }
+        var request=URLRequest(url:url,timeoutInterval:15)
+        request.httpMethod="DELETE"
+        request.allHTTPHeaderFields=headers
+        let (_,reply)=try await Self.http.data(for:request)
+        guard let http=reply as? HTTPURLResponse,(200...299).contains(http.statusCode) else { throw Problem.offline }
+        let updated=try await rules()
+        guard !updated.contains(where:{identifier($0)==id}) else { throw Problem.offline }
+        return ["removed"]
+    }
+    private func canManageRecordings() async -> Bool {
+        guard let profile = try? await get("/Users/"+user),
+              let policy = profile["Policy"] as? Row else { return false }
+        return policy["EnableLiveTvManagement"] as? Bool == true
+    }
+
+    // Match JellyfinLiveTvDvr. A series rule may skip an individual airing.
+    static func recordingOptions(_ item:Row) -> (once:Bool, series:Bool) {
+        let once = id(item["TimerId"]) == nil
+        let series = item["IsSeries"] as? Bool == true && id(item["SeriesTimerId"]) == nil
+        return (once, series)
+    }
+
+    func schedule(_ guid:String,series:Bool) async throws {
+        if service != .plex {
+            guard Self.safe(guid), await canManageRecordings() else { throw Problem.denied }
+            let current = try await get("/LiveTv/Programs/"+guid+"?UserId="+user)
+            let options = Self.recordingOptions(current)
+            guard Self.id(current["Id"]) == guid, series ? options.series : options.once else { throw Problem.rejected }
+            let defaults = try await get("/LiveTv/Timers/Defaults?programId="+guid)
+            let iso = ISO8601DateFormatter()
+            let endText = current["EndDate"] as? String ?? ""
+            let whole = iso.date(from:endText)
+            iso.formatOptions.insert(.withFractionalSeconds)
+            guard Self.id(defaults["ProgramId"]) == guid,
+                  let end = whole ?? iso.date(from:endText), end > Date() else { throw Problem.rejected }
+            try Task.checkCancellation()
+            _ = try await get(series ? "/LiveTv/SeriesTimers" : "/LiveTv/Timers",post:defaults)
+            return
+        }
+        let box = try await get("/media/subscriptions/template?guid="+Self.escape(guid))
+        let choices = (box["SubscriptionTemplate"] as? [Row] ?? []).flatMap { $0["MediaSubscription"] as? [Row] ?? [] }
+        let selected = choices.first(where:{ $0["selected"] as? Bool == true }) ?? (choices.count == 1 ? choices.first:nil)
+        guard let row = series ? choices.first(where:{ $0["type"] as? Int == 2 }) : selected,
+              var query = row["parameters"] as? String,!query.isEmpty,row["targetLibrarySectionID"] != nil,
+              let settings = row["Setting"] as? [Row],settings.contains(where:{ $0["id"] as? String == "oneShot" }) else { throw Problem.offline }
+        for key in ["type","targetLibrarySectionID","targetSectionLocationID"] {
+            if let value = row[key] { query += "&"+key+"="+Self.escape(String(describing:value)) }
+        }
+        for setting in settings {
+            if let key = setting["id"] as? String,key != "oneShot",let value = setting["value"] ?? setting["default"] {
+                query += "&prefs%5B"+Self.escape(key)+"%5D="+Self.escape(String(describing:value))
+            }
+        }
+        let result = try await get("/media/subscriptions?"+query+"&prefs%5BoneShot%5D="+(series ? "false":"true"),post:[:])
+        guard (result["MediaSubscription"] as? [Row])?.first?["key"] != nil else { throw Problem.offline }
+    }
+    func nowPlayingGuide(_ slot:Int) async throws -> [Row] {
+        // Query the same half-hour boundary that the guide draws, not the cursor.
+        let windowStart=(Int(Date().timeIntervalSince1970)/1800+slot)*1800
+        if service != .plex {
+            let iso=ISO8601DateFormatter()
+            let fractional=ISO8601DateFormatter()
+            fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+            func stamp(_ t:Int)->String { Self.escape(iso.string(from:Date(timeIntervalSince1970:Double(t)))) }
+            func seconds(_ value:Any?)->Int? {
+                guard let date=value as? String else { return nil }
+                return (fractional.date(from:date) ?? iso.date(from:date)).map { Int($0.timeIntervalSince1970) }
+            }
+            async let permission = canManageRecordings()
+            let channels=try await get("/LiveTv/Channels?UserId="+user)["Items"] as? [Row] ?? []
+            let query="&MinEndDate="+stamp(windowStart)+"&MaxStartDate="+stamp(windowStart+7200)+"&Fields=Overview"
+            let programs=(try? await get("/LiveTv/Programs?UserId="+user+query)["Items"] as? [Row]) ?? []
+            let canRecord = await permission
+            let grouped=Dictionary(grouping:programs) { $0["ChannelId"] as? String ?? "" }
+            var rows=[Row]()
+            for channel in channels {
+                guard let id=Self.id(channel["Id"]) else { continue }
+                let name=channel["Name"] as? String ?? "Live TV"
+                let tag = (channel["ImageTags"] as? Row)?["Primary"] as? String
+                let station = tag.map { "/Items/"+id+"/Images/Primary?maxWidth=180&maxHeight=154&tag="+Self.escape($0) }
+                for item in grouped[id] ?? [[:]] {
+                    let title=item["Name"] as? String ?? "No program information"
+                    let end = seconds(item["EndDate"])
+                    var row:Row = ["title":name+" · "+title,"number":channel["Number"] ?? "",
+                                 "start":seconds(item["StartDate"]) ?? windowStart,"end":end ?? windowStart+7200,
+                                 "summary":item["Overview"] ?? "","tune":id,"episodic":item["IsSeries"] as? Bool == true]
+                    row["stationPath"] = station
+                    if canRecord, let program = Self.id(item["Id"]), end != nil {
+                        let options = Self.recordingOptions(item)
+                        if options.once || options.series { row["guid"] = program }
+                        row["record"] = options.once
+                        row["recordSeries"] = options.series
+                    }
+                    rows.append(row)
+                }
+            }
+            return rows
+        }
+        let dvrs = (try? await get("/livetv/dvrs")["Dvr"] as? [Row]) ?? []
+        let dvr = dvrs.count == 1 ? dvrs.first?["key"] as? String:nil
+        let providers = try await get("/media/providers")["MediaProvider"] as? [Row] ?? []
+        var programs = [Row]()
+        var stations=[String:String]()
+        var seen = Set<String>()
+        for provider in providers where (provider["protocols"] as? String)?.contains("livetv") == true {
+            if let id=provider["identifier"] as? String,!id.contains(".."),id.range(of:"^[a-zA-Z0-9_.:-]+$",options:.regularExpression) != nil {
+                var paths=["/"+id+"/lineups/dvr/channels"]
+                if id.hasPrefix("tv.plex.providers.epg") { paths.insert("/lineups/plex/channels",at:0) }
+                for path in paths {
+                    guard let data=try? await get(path) else {continue}
+                    for c in (data["Channel"] ?? data["Metadata"]) as? [Row] ?? [] {
+                        guard let image=(c["thumb"] ?? c["art"]) as? String else {continue}
+                        for k in ["key","identifier","callSign"] {
+                            if let value=c[k] { stations[String(describing:value)]=image }
+                        }
+                    }
+                }
+            }
+            for feature in provider["Feature"] as? [Row] ?? [] {
+                guard feature["type"] as? String == "grid",let path = feature["key"] as? String,
+                      path.range(of:"^/[a-zA-Z0-9_./:-]+$",options:.regularExpression) != nil,!path.contains(".."),
+                      let guide = try? await get(path+"?endsAt%3E=\(windowStart)&beginsAt%3C=\(windowStart+14400)") else { continue }
+                let hubs = guide["Hub"] as? [Row] ?? []
+                for group in [guide]+hubs {
+                    for row in group["Metadata"] as? [Row] ?? [] {
+                        guard let title = row["title"] as? String else { continue }
+                        let airings = row["Media"] as? [Row] ?? []
+                        for airing in airings.isEmpty ? [Row()] : airings {
+                            let channel = (airing["channelCallSign"] ?? row["channelCallSign"]) as? String
+                            let series=row["grandparentTitle"] as? String
+                            let display=series ?? title
+                            let label = channel.map { $0+" · "+display } ?? display
+                            if seen.insert(label+String(describing:airing["beginsAt"])).inserted {
+                                var program:Row = ["title":label,"summary":String((row["summary"] as? String ?? "").prefix(480))]
+                                let id=airing["channelIdentifier"].map { String(describing:$0) } ?? ""
+                                program["stationPath"]=stations[id] ?? stations[channel ?? ""] ?? (airing["channelThumb"] as? String)
+                                if series != nil { program["episode"]=title }
+                                program["seasonNumber"]=row["parentIndex"]
+                                program["episodeNumber"]=row["index"]
+                                program["premiere"] = ["1","true"].contains(String(describing: airing["premiere"] ?? "").lowercased())
+                                program["number"] = airing["channelNumber"]
+                                program["start"] = airing["beginsAt"]
+                                program["end"] = airing["endsAt"]
+                                if let dvr,Int(dvr) != nil,let id = airing["channelIdentifier"] as? String,Int(id) != nil {
+                                    program["tune"] = "/livetv/dvrs/"+dvr+"/channels/"+id+"/tune"
+                                    program["guid"] = row["guid"]
+                                    program["episodic"] = (row["type"] as? String) == "episode"
+                                }
+                                programs.append(program)
+                            }
+
+                        }
+                    }
+                }
+            }
+        }
+        return programs.isEmpty ? [["title":"No current listings"]] : programs
+    }
+
+    func hubs(_ path:String, title:String) async throws -> Shelf {
+        let body = try await get(path)
+        let groups = body["Hub"] as? [Row] ?? [body]
+        var seen = Set<String>()
+        let items = groups.flatMap { $0["Metadata"] as? [Row] ?? [] }.compactMap(normalize)
+            .filter { seen.insert($0["ratingKey"] as? String ?? "").inserted }
+        return Shelf(title:title,path:"",items:items)
+    }
+    func resume() async throws -> Shelf {
+        if service != .plex {
+            let path = "/Users/\(user)/Items/Resume?MediaTypes=Video"
+            if service == .emby { return try await page("Continue watching",path) }
+            async let next = try? page("Next Up","/Shows/NextUp?UserId=\(user)")
+            var combined = try await page("Continue watching",path)
+            if let episodes = await next { combined.items += episodes.items }
+            return combined
+        }
+        if let list = try? await hubs("/hubs/continueWatching/items?X-Plex-Container-Size=100",title:"Continue watching"),
+           !list.items.isEmpty { return list }
+        return try await hubs("/hubs?identifier=home.continue,home.ondeck&count=100",title:"Continue watching")
+    }
+    // A Discover rating key belongs to Plex's catalog, never to the local server.
+    static func discoverGuid(_ row:Row) -> String? {
+        guard let type=row["type"] as? String, ["movie","show"].contains(type) else { return nil }
+        let prefix="plex://"+type+"/"
+        if let guid=row["guid"] as? String,guid.hasPrefix(prefix),safe(String(guid.dropFirst(prefix.count))) { return guid }
+        guard let key=row["ratingKey"] as? String,key.count==24,key.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return prefix+key
+    }
+
+    func resolveDiscover(_ rows:[Row]) async -> [Row] {
+        let ids=Set(rows.compactMap(Self.discoverGuid))
+        var local=[String:Row]()
+        await withTaskGroup(of:[Row].self) { group in
+            for (type,code) in [("movie",1),("show",2)] {
+                let keys=ids.filter { $0.hasPrefix("plex://"+type+"/") }.sorted()
+                for start in stride(from:0,to:keys.count,by:40) {
+                    let batch=keys.dropFirst(start).prefix(40).map(Self.escape).joined(separator:",")
+                    group.addTask {
+                        let path="/library/all?type="+String(code)+"&includeGuids=1&guid="+batch
+                        return (try? await self.get(path,timeout:4)["Metadata"] as? [Row]) ?? []
+                    }
+                }
+            }
+            for await matches in group {
+                for match in matches {
+                    guard let guid=match["guid"] as? String,ids.contains(guid),local[guid]==nil,
+                          Self.discoverGuid(match)==guid,let normalized=normalize(match) else { continue }
+                    local[guid]=normalized
+                }
+            }
+        }
+        return rows.map { row in
+            if let guid=Self.discoverGuid(row),let match=local[guid] { return match }
+            var card=row.filter { ["type","title","art","thumb","summary","year","duration","contentRating","Genre"].contains($0.key) }
+            card["discover"]=true
+            return card
+        }
+    }
+
+    func search(_ query:String) async throws -> Shelf {
+        let text = Self.escape(query)
+        if service != .plex { return try await page("Search · "+query,recent.replacingOccurrences(of:"Movie,Episode",with:"Movie,Episode,Series,Season")+"&SearchTerm="+text) }
+        let path = "/library/search?query=\(text)&limit=60&searchTypes=movies,tv,otherVideos&X-Plex-Container-Size=60"
+        let body = try await get(path)
+        let results = body["SearchResult"] as? [Row] ?? []
+        let items = results.compactMap { $0["Metadata"] as? Row }.compactMap(normalize)
+        return Shelf(title:"Search · "+query,path:"",items:items)
+    }
+    func changeMedia(_ id:String,_ operation:String) async throws {
+        guard Self.safe(id) else { throw Problem.empty }
+        let path:String, method:String
+        if service == .plex {
+            let action:String
+            switch operation {
+            case "seen": action="scrobble"
+            case "unseen": action="unscrobble"
+            default:
+                guard let rating=Int(operation),(1...10).contains(rating) else { throw Problem.empty }
+                action="rate"
+            }
+            path="/:/"+action+"?key="+id+"&identifier=com.plexapp.plugins.library"+(action=="rate" ? "&rating="+operation : "")
+            method="PUT"
+        } else {
+            let root="/Users/"+user+"/"
+            switch operation {
+            case "seen","unseen": path=root+"PlayedItems/"+id
+            case "star","unstar": path=root+"FavoriteItems/"+id
+            case "like","dislike": path=root+"Items/"+id+"/Rating?Likes="+(operation=="like" ? "true":"false")
+            case "clear": path=root+"Items/"+id+"/Rating"
+            default: throw Problem.empty
+            }
+            method=["seen","star","like","dislike"].contains(operation) ? "POST":"DELETE"
+        }
+        guard let url=URL(string:base+path) else { throw Problem.offline }
+        var req=URLRequest(url:url)
+        req.allHTTPHeaderFields=headers
+        req.httpMethod=method
+        let (_,response)=try await Self.http.data(for:req)
+        guard let http=response as? HTTPURLResponse,(200...299).contains(http.statusCode) else { throw Problem.offline }
+    }
+
+    func collections(_ id:String, members:Bool=false, title:String="Collections") async throws -> Shelf {
+        guard Self.safe(id) else { throw Problem.empty }
+        let plex=service == .plex
+        let path=plex ? (members ? "/library/collections/"+id+"/children" : "/library/sections/"+id+"/collections") :
+            "/Items?UserId="+user+(members ? "&ParentId="+id : "&IncludeItemTypes=BoxSet&Recursive=true&SortBy=SortName")
+        var shelf=Shelf(title:title,path:path)
+        var offset=0
+        var seen=Set<String>()
+        while true {
+            let paging=plex ? "?X-Plex-Container-Size=120&X-Plex-Container-Start=" : "&Limit=120&StartIndex="
+            let data=try await get(path+paging+String(offset))
+            let raw=data[plex ? "Metadata":"Items"] as? [Row] ?? []
+            guard let first=raw.first,let key=Self.id(first[plex ? "ratingKey":"Id"]),seen.insert(key).inserted else { break }
+            shelf.items += raw.compactMap(normalize)
+            offset += raw.count
+            if offset >= (data[plex ? "totalSize":"TotalRecordCount"] as? Int ?? offset) { break }
+        }
+        return shelf
+    }
+    func relatedShows(_ id:String) async -> [Row] {
+        guard Self.safe(id) else { return [] }
+        let path = service == .plex ? "/hubs/metadata/"+id+"/related?count=10" :
+            "/Items/"+id+"/Similar?UserId="+user+"&Limit=10"
+        guard let data = try? await get(path) else { return [] }
+        let hubs = data["Hub"] as? [Row] ?? []
+        let raw = service == .plex ? hubs.flatMap { $0["Metadata"] as? [Row] ?? [] } : data["Items"] as? [Row] ?? []
+        var seen:Set<String> = [id]
+        var extras=[Row]()
+        if service == .plex, let data=try? await get("/library/metadata/"+id+"/extras") {
+            extras=Array((data["Metadata"] as? [Row] ?? []).compactMap(normalize).prefix(12))
+        }
+        return extras + Array(raw.compactMap(normalize).filter {
+            guard $0["type"] as? String == "show", let key=$0["ratingKey"] as? String else { return false }
+            return seen.insert(key).inserted
+        }.prefix(10))
+    }
+
+    func episodes(_ title:String,_ seasons:[Row],_ index:Int,_ related:[Row]) async throws -> Shelf {
+        guard seasons.indices.contains(index),let id=seasons[index]["ratingKey"] as? String,Self.safe(id) else { throw Problem.empty }
+        let name=seasons[index]["title"] as? String ?? "Episodes"
+        let path=service == .plex ? "/library/metadata/"+id+"/children" :
+            "/Users/"+user+"/Items?ParentId="+id+"&Recursive=false&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber"
+        var result=try await page(name,path)
+        while result.more && !result.items.isEmpty {
+            let part=try await page(name,path,result.items.count)
+            if part.items.isEmpty || part.items.first?["ratingKey"] as? String == result.items.first?["ratingKey"] as? String { break }
+            result.items += part.items
+            result.more=part.more
+        }
+        result.more=false
+        result.seriesTitle=title
+        result.seasons=seasons
+        result.seasonIndex=index
+        if !related.isEmpty && !result.items.isEmpty {
+            let count=result.items.count
+            result.items += related
+            let split=count+related.prefix { $0["type"] as? String != "show" }.count
+            result.homeRows=[(name,0..<count)]
+            if split>count { result.homeRows.append(("Trailers & Extras",count..<split)) }
+            if split<result.items.count { result.homeRows.append(("Related Shows",split..<result.items.count)) }
+        }
+        return result
+    }
+    func recommended(_ id:String,_ candidates:[Row]) async throws -> Shelf {
+        guard Self.safe(id) else { throw Problem.empty }
+        if service == .plex { return try await hubs("/hubs/sections/"+id+"?count=16",title:"Recommended") }
+        let filter=service == .emby ? "&Type=Movie,Series&ParentId="+id : ""
+        let data=try? await get("/Users/"+user+"/Suggestions?Limit=100"+filter)
+        try Task.checkCancellation()
+        let suggestions=data?["Items"] as? [Row] ?? []
+        var ranks=[String:Int]()
+        for (i,row) in suggestions.enumerated() {
+            if let key=Self.id(row["Id"]) { ranks[key]=i }
+        }
+        func rank(_ row:Row)->Int { ranks[row["ratingKey"] as? String ?? ""] ?? Int.max }
+        let picks=candidates.filter { row in
+            ["show","movie"].contains(row["type"] as? String ?? "") &&
+                (rank(row)<Int.max || (row["viewCount"] as? Int ?? 0)==0)
+        }.sorted { a,b in
+            if rank(a) != rank(b) { return rank(a)<rank(b) }
+            return (a["rating"] as? Double ?? 0) > (b["rating"] as? Double ?? 0)
+        }
+        return Shelf(title:"Recommended",path:"",items:Array(picks.prefix(40)))
+    }
+    func history(_ sections:[Row]) async throws -> Shelf {
+        if service != .plex {
+            return try await page("Watch history",recent.replacingOccurrences(of:"DateCreated",with:"DatePlayed")+"&Filters=IsPlayed")
+        }
+        var items = [Row]()
+        for section in sections {
+            guard let key = section["key"] as? String else { continue }
+            let type = section["type"] as? String == "movie" ? 1 : 4
+            let page = try await page("Recent","/library/sections/\(key)/all?type=\(type)&sort=lastViewedAt:desc")
+            items += page.items.filter { ($0["lastViewedAt"] as? Int ?? 0) > 0 }
+        }
+        items.sort { ($0["lastViewedAt"] as? Int ?? 0) > ($1["lastViewedAt"] as? Int ?? 0) }
+        return Shelf(title:"Watch history",path:"",items:Array(items.prefix(40)))
+    }
+    func info(_ key:String) async throws -> Row { try await info(key,version:nil) }
+    func info(_ key:String,version:String?) async throws -> Row {
+        guard Self.safe(key) else { throw Problem.offline }
+        if service == .plex {
+            let body = try await get("/library/metadata/"+key+"?includeMarkers=1&includeChapters=1")
+            if var row = (body["Metadata"] as? [Row])?.first {
+                row["chosenVersion"]=version
+                return row
+            }
+         } else {
+            let item = try await get("/Users/\(user)/Items/\(key)")
+            if var row = normalize(item,version:version) {
+                row["Chapter"] = (item["Chapters"] as? [Row] ?? []).enumerated().map { i,c -> Row in
+                    var chapter:Row=["startTimeOffset":(c["StartPositionTicks"] as? Int ?? 0)/10000]
+                    chapter["title"]=c["Name"]
+                    if let tag=c["ImageTag"] as? String {
+                        chapter["thumb"]="/Items/\(key)/Images/Chapter/\(i)?maxWidth=400&tag="+Self.escape(tag)
+                    }
+                    return chapter
+                }
+                return row
+            }
+        }
+        throw Problem.empty
+    }
+    func episodes(_ season:String) async throws -> [Row] {
+        guard Self.safe(season) else { return [] }
+        let box=try await get("/Users/\(user)/Items?ParentId=\(season)&IncludeItemTypes=Episode&SortBy=IndexNumber")
+        return (box["Items"] as? [Row] ?? []).compactMap(normalize)
+    }
+    func logo(_ item:Row) async throws -> Data {
+        guard let key = item["ratingKey"] as? String, Self.safe(key) else { throw Problem.empty }
+        if service != .plex {
+            let owner = (item["seriesId"] as? String).flatMap { Self.safe($0) ? $0 : nil } ?? key
+            return try await image("/Items/\(owner)/Images/Logo?maxWidth=820&format=png")
+        }
+        func path(_ row:Row) -> String? {
+            let images = row["Image"] as? [Row] ?? []
+            let image = images.first { $0["type"] as? String == "clearLogo" }
+            guard let logo = (image?["url"] ?? row["clearLogo"]) as? String,
+                  logo.hasPrefix("/library/metadata/"), !logo.contains("..") else { return nil }
+            return logo
+        }
+        if let logo = path(item) { return try await image(logo) }
+        let owner = item["grandparentRatingKey"] as? String ?? key
+        guard let logo = path(try await info(owner)) else { throw Problem.empty }
+        return try await image(logo)
+    }
+    func art(_ item:Row,wide:Bool = false,posterMode:String = "Series") async throws -> Data {
+        let path:String
+        if service == .plex {
+            let preferred = (posterMode == "Season" || (posterMode == "Series" && item["type"] as? String == "season")) ? item["parentThumb"] : posterMode == "Thumbnail" ? item["thumb"] : nil
+            let poster = preferred ?? item["grandparentThumb"] ?? item["thumb"]
+            let image = wide && item["type"] as? String != "clip" ? (item["art"] ?? item["grandparentArt"] ?? item["thumb"]) : poster
+            guard let thumb = image as? String,thumb.hasPrefix("/library/metadata/"),
+                  !thumb.contains("..") else { throw Problem.empty }
+            let size = wide ? "width=1280&height=720" : "width=270&height=405"
+            path = "/photo/:/transcode?"+size+"&minSize=1&upscale=0&url="+Self.escape(thumb)
+        } else {
+            guard let key = item["ratingKey"] as? String,Self.safe(key) else { throw Problem.empty }
+            let series = (item["seriesId"] as? String).flatMap { Self.safe($0) ? $0 : nil } ?? key
+            let season = (item["seasonId"] as? String).flatMap { Self.safe($0) ? $0 : nil } ?? series
+            let owner = posterMode == "Season" ? season : posterMode == "Thumbnail" ? key : series
+            path = "/Items/\(owner)/Images/"+(wide ? "Backdrop?maxWidth=1280&maxHeight=720" : "Primary?maxWidth=270&maxHeight=405")
+        }
+        return try await image(path)
+    }
+    func image(_ path:String) async throws -> Data {
+        guard let url = URL(string:base+path) else { throw Problem.offline }
+        var req = URLRequest(url:url,timeoutInterval:6)
+        req.allHTTPHeaderFields = headers
+        return try await Self.readImage(req)
+    }
+    static func discoverImage(_ item:Row,wide:Bool,token:String?) async throws -> Data {
+        guard let path=(wide ? item["art"] ?? item["thumb"] : item["thumb"] ?? item["art"]) as? String,
+              let url=URL(string:path.hasPrefix("/") ? "https://discover.provider.plex.tv"+path : path),
+              url.scheme=="https",url.user==nil,url.password==nil,url.port==nil,let host=url.host,
+              host.hasSuffix(".plex.tv") || host=="image.tmdb.org" else { throw Problem.empty }
+        var req=URLRequest(url:url,timeoutInterval:6)
+        if host=="discover.provider.plex.tv" { req.setValue(token,forHTTPHeaderField:"X-Plex-Token") }
+        return try await readImage(req)
+    }
+    private static func readImage(_ req:URLRequest) async throws -> Data {
+        let (bytes,res) = try await Self.http.bytes(for:req)
+        guard (res as? HTTPURLResponse)?.statusCode == 200,res.expectedContentLength <= 4194304 else { throw Problem.empty }
+        var data = Data()
+        for try await byte in bytes {
+            if data.count >= 4194304 { throw Problem.empty }
+            data.append(byte)
+        }
+        return data
+    }
+    func stream(_ row:Row,session:String,original:Bool,audio:Int?,copyAudio:Bool = true,limit:Int = 8,minSegments:Int = 1) throws -> String {
+        guard let key = row["ratingKey"] as? String,let source = row["source"] as? String,
+              Self.safe(key),!source.isEmpty else { throw Problem.empty }
+        var master = base+"/Videos/\(key)/master.m3u8?MediaSourceId=\(Self.escape(source))&DeviceId=\(client)&PlaySessionId=\(session)"
+        if let audio { master += "&AudioStreamIndex=\(audio)" }
+        if original {
+            if service == .emby {
+                // Request a single AC-3 rendition for surround output.
+                return master+"&VideoCodec=hevc,h264&AudioCodec=ac3&VideoBitrate=80000000&AudioBitrate=640000&MaxWidth=3840&MaxHeight=2160&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MinSegments=1&AllowVideoStreamCopy=true&AllowAudioStreamCopy=false"
+            }
+            return master+"&VideoCodec=hevc,h264&AudioCodec=ac3,eac3,aac&VideoBitrate=120000000&AudioBitrate=768000&MaxWidth=3840&MaxHeight=2160&TranscodingMaxAudioChannels=6&SegmentContainer=mp4&MinSegments=1&AllowVideoStreamCopy=true&AllowAudioStreamCopy="+(copyAudio ? "true":"false")
+        }
+        let size = limit <= 4 ? "MaxWidth=1280&MaxHeight=720" : "MaxWidth=1920&MaxHeight=1080"
+        return master+"&VideoCodec=h264&AudioCodec=aac&VideoBitrate=\(limit*1000000)&AudioBitrate=256000&\(size)&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MinSegments=\(minSegments)&AllowVideoStreamCopy=false&AllowAudioStreamCopy=false"
+    }
+    func closeChannel(_ id:String) async {
+        _=try? await get("/LiveStreams/Close?liveStreamId="+Self.escape(id),post:[:])
+    }
+    func openChannel(_ id:String) async throws -> (address:String,session:String,stream:String?) {
+        guard service != .plex,Self.safe(id) else {throw Problem.empty}
+        #if os(iOS)
+        let segments = service == .emby ? 3 : 1
+        #else
+        let segments = 1
+        #endif
+        let hls:Row=["Type":"Video","Context":"Streaming","Protocol":"hls","Container":"ts",
+                     "VideoCodec":"h264","AudioCodec":"aac","MaxAudioChannels":"2","MinSegments":segments]
+        let profile:Row=["Name":"Felzy Beta","MaxStreamingBitrate":8000000,"DirectPlayProfiles":[Row](),
+                         "TranscodingProfiles":[hls]]
+        let body:Row=["UserId":user,"DeviceProfile":profile,"AutoOpenLiveStream":true,
+                      "EnableDirectPlay":false,"EnableDirectStream":false,"EnableTranscoding":true,
+                      "AllowVideoStreamCopy":false,"AllowAudioStreamCopy":false,"MaxStreamingBitrate":8000000]
+        let options="&AutoOpenLiveStream=true&EnableDirectPlay=false&EnableDirectStream=false&EnableTranscoding=true&MaxStreamingBitrate=8000000"
+        let info=try await get("/Items/"+id+"/PlaybackInfo?UserId="+user+options,post:body)
+        guard let source=(info["MediaSources"] as? [Row])?.first else { throw Problem.empty }
+        let stream=source["LiveStreamId"] as? String
+        let sid=info["PlaySessionId"] as? String ?? UUID().uuidString
+        guard Self.safe(sid),let key=source["Id"] as? String,!key.isEmpty else {
+            if let stream {await closeChannel(stream)}
+            throw Problem.empty
+        }
+        var address=try self.stream(["ratingKey":id,"source":key],session:sid,original:false,audio:nil,minSegments:segments)
+        if let stream {address+="&LiveStreamId="+Self.escape(stream)}
+        #if os(iOS)
+        if service == .emby,let master=URL(string:address) { await prepareLivePlaylist(master) }
+        #endif
+        return (address,sid,stream)
+    }
+    #if os(iOS)
+    // AVPlayer can request the same new Emby playlist twice while the tuner
+    // is starting. Let one request finish first. Keep AVPlayer as fallback.
+    private func prepareLivePlaylist(_ master:URL) async {
+        func playlist(_ url:URL) async throws -> String {
+            var req=URLRequest(url:url,timeoutInterval:15)
+            req.allHTTPHeaderFields=headers
+            let (data,response)=try await Self.http.data(for:req)
+            guard (response as? HTTPURLResponse)?.statusCode==200 else {throw Problem.offline}
+            return String(decoding:data,as:UTF8.self)
+        }
+        guard let text=try? await playlist(master),text.contains("#EXT-X-STREAM-INF:"),
+              let line=text.split(whereSeparator:{ $0.isNewline }).first(where:{ !$0.hasPrefix("#") }),
+              let media=URL(string:String(line),relativeTo:master)?.absoluteURL,
+              media.scheme==master.scheme,media.host==master.host,media.port==master.port,
+              media.user==nil,media.password==nil,!Task.isCancelled else {return}
+        _=try? await playlist(media)
+    }
+    #endif
+    func endStream(_ sid:String) async {
+        guard let url = URL(string:base+"/Videos/ActiveEncodings?DeviceId=\(client)&PlaySessionId=\(sid)") else { return }
+        var req = URLRequest(url:url)
+        req.allHTTPHeaderFields = headers
+        req.httpMethod = "DELETE"
+        _ = try? await Self.http.data(for:req)
+    }
+    // Plex uses the part preference for embedded tracks even when a stream
+    // ID is also present in the HLS request. Only explicit user picks write it.
+    func selectStream(part:Int, audio:Bool, id:Int) async throws {
+        let name = audio ? "audioStreamID" : "subtitleStreamID"
+        guard service == .plex,part > 0,id >= 0,
+              let url = URL(string:base+"/library/parts/\(part)?\(name)=\(id)&allParts=1") else { throw Problem.empty }
+        var request = URLRequest(url:url,timeoutInterval:8)
+        request.httpMethod = "PUT"
+        request.allHTTPHeaderFields = headers
+        let (_,response) = try await Self.http.data(for:request)
+        try Task.checkCancellation()
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.offline }
+    }
+    static func playedAfter(_ row:Row,_ stamp:Double)->Bool {
+        if let viewed=row["lastViewedAt"] as? Int { return viewed>Int(stamp) }
+        guard let text=row["lastPlayedDate"] as? String,!text.isEmpty else { return false }
+        let iso=ISO8601DateFormatter()
+        let whole=iso.date(from:text)
+        iso.formatOptions.insert(.withFractionalSeconds)
+        guard let date=whole ?? iso.date(from:text) else {return false}
+        return date.timeIntervalSince1970>stamp
+    }
+    @discardableResult func timeline(_ item:Row,_ position:Int,_ state:String) async ->Bool {
+        guard service == .plex,let key = item["ratingKey"] as? String,Int(key) != nil,
+              let duration = item["duration"] as? Int,duration > 0,
+              let url = URL(string:base+"/:/timeline?ratingKey=\(key)&key=/library/metadata/\(key)&state=\(state)&time=\(min(position*1000,duration))&duration=\(duration)") else { return false }
+        var req = URLRequest(url:url,timeoutInterval:5)
+        req.allHTTPHeaderFields = headers
+        guard let (_,response)=try? await Self.http.data(for:req),let http=response as? HTTPURLResponse else {return false}
+        return (200...299).contains(http.statusCode)
+    }
+}
+
+@MainActor final class TVPoster {
+    private let view = UIImageView()
+    private var task:Task<Void,Never>?
+    private var identity = ""
+    static var window:UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow } ?? UIApplication.shared.delegate?.window ?? nil
+    }
+    func clear() {
+        task?.cancel()
+        identity = ""
+        view.image = nil
+        view.removeFromSuperview()
+    }
+    func display(_ library:Library,_ item:Row,ready:@escaping ()->Void) {
+        let key = library.id + ":" + (item["ratingKey"] as? String ?? "")
+        if identity == key { return }
+        clear()
+        identity = key
+        task = Task {
+            try? await Task.sleep(nanoseconds:100_000_000)
+            guard !Task.isCancelled,let data = try? await library.art(item),!Task.isCancelled,
+                  let src = CGImageSourceCreateWithData(data as CFData,nil),
+                  let picture = CGImageSourceCreateThumbnailAtIndex(src,0,[
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceCreateThumbnailWithTransform:true,
+                    kCGImageSourceThumbnailMaxPixelSize:810
+                  ] as CFDictionary),let window = Self.window else { return }
+            let scale = min(window.bounds.width/960,window.bounds.height/540)
+            view.frame = CGRect(x:678*scale,y:56*scale,width:222*scale,height:322*scale)
+            view.contentMode = .scaleAspectFit
+            view.isUserInteractionEnabled = false
+            view.image = UIImage(cgImage:picture)
+            view.alpha = 0
+            window.addSubview(view)
+            UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0 : 0.16) { self.view.alpha = 1 }
+            ready()
+        }
+    }
+}

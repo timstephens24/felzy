@@ -7,15 +7,15 @@
 # tools/media/matrix.json is rewritten from them.
 #
 # Output: tools/media/out/matrix/ (gitignored; serve.py serves it as /matrix/). Scratch space and downloads:
-# tools/media/out/matrix-work/. Override with PLEZY_MATRIX_OUT / PLEZY_MATRIX_WORK.
+# tools/media/out/matrix-work/. Override with FELZY_MATRIX_OUT / FELZY_MATRIX_WORK.
 # Options: --force rebuilds everything (unchanged files are otherwise only re-verified); --only ID... limits the run.
 #
 # Needs ffmpeg (libx264, libx265, libsvtav1), mkvmerge (MKVToolNix), dovi_tool and uv (which fetches the pinned
 # numpy and Pillow). Nothing is played.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-out="${PLEZY_MATRIX_OUT:-$here/out/matrix}"
-work="${PLEZY_MATRIX_WORK:-$here/out/matrix-work}"
+out="${FELZY_MATRIX_OUT:-$here/out/matrix}"
+work="${FELZY_MATRIX_WORK:-$here/out/matrix-work}"
 
 need() {
   command -v "$1" >/dev/null 2>&1 || { echo "make-matrix: '$1' not found; $2" >&2; exit 1; }

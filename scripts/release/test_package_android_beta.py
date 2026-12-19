@@ -28,14 +28,14 @@ class BetaPackagingTest(unittest.TestCase):
             root = Path(folder)
             (root / "version.xcconfig").write_text("MARKETING_VERSION = 1.0.0\n")
             validate("1.0.0-beta.1", 205, root)
-            for version in ["1.0.0", "2.0.0-beta.1", "1.0.0-beta.0", "1.0.0-beta.1/other"]:
+            for version in ["1.0.0-alpha.1", "1.0.0", "3.0.0-beta.1", "1.0.0-beta.0", "1.0.0-beta.1/other"]:
                 with self.assertRaises(ValueError):
                     validate(version, 205, root)
 
     def test_resetting_build_number_keeps_android_upgrade_order(self):
         for abi, band in ABIS.items():
             with self.subTest(abi=abi):
-                self.assertEqual(beta_version_code("1.0.0-beta.2", 222, abi), band * 1000 + 222)
+                self.assertEqual(beta_version_code("1.0.0-beta.2", 222, abi), 20000 + band * 1000 + 222)
                 first = beta_version_code("1.0.0-beta.3", 1, abi)
                 self.assertEqual(first, 30000 + band * 1000 + 1)
                 self.assertGreater(first, beta_version_code("1.0.0-beta.2", 999, abi))
@@ -54,7 +54,7 @@ class BetaPackagingTest(unittest.TestCase):
             apk, aar, metadata = root / "beta.apk", root / "native.aar", root / "output-metadata.json"
             libraries = {
                 "libfelzy_dvfel.so": elf(b"aaaa", b"dvfp_seek_handoff"),
-                "libfelzy_mpv_control.so": elf(b"bbbb", b"seekHandoffNative"),
+                "libfelzy_mpv_control.so": elf(b"bbbb", b"Java_com_timstephens24_felzy_mpv_NativeFelControl_seekHandoffNative"),
                 "libavcodec.so": elf(b"cccc", b"av_mediacodec_set_native_fel_enabled"),
             }
             with zipfile.ZipFile(aar, "w") as z:
@@ -65,9 +65,14 @@ class BetaPackagingTest(unittest.TestCase):
                     z.writestr("lib/armeabi-v7a/" + name, data)
                 z.writestr("assets/licenses/native-fel-playback/NOTICE.txt", "notices")
             value = {"applicationId": "com.timstephens24.felzy.dev", "elements": [
-                {"outputFile": apk.name, "versionName": "1.0.0-beta.1+build.205", "versionCode": 1205}]}
+                {"outputFile": apk.name, "versionName": "1.0.0-beta.1", "versionCode": 11205}]}
             metadata.write_text(json.dumps(value))
             self.assertEqual(len(verify_apk(apk, aar, metadata, "1.0.0-beta.1", 205)), 3)
+            value["elements"][0]["versionName"] += "+build.205"
+            metadata.write_text(json.dumps(value))
+            with self.assertRaises(ValueError):
+                verify_apk(apk, aar, metadata, "1.0.0-beta.1", 205)
+            value["elements"][0]["versionName"] = "1.0.0-beta.1"
             value["elements"][0]["versionCode"] = 1201
             metadata.write_text(json.dumps(value))
             with self.assertRaises(ValueError):
@@ -99,7 +104,7 @@ class BetaPackagingTest(unittest.TestCase):
                     z.writestr("assets/licenses/native-fel-playback/NOTICE.txt", "notices")
                 metadata.write_text(json.dumps({
                     "applicationId": "com.timstephens24.felzy.dev", "elements": [{
-                        "outputFile": apk.name, "versionName": "1.0.0-beta.1+build.205", "versionCode": offset + 205}]}))
+                        "outputFile": apk.name, "versionName": "1.0.0-beta.1", "versionCode": 10000 + offset + 205}]}))
                 self.assertEqual(set(verify_apk(apk, aar, metadata, "1.0.0-beta.1", 205, abi)), {"libavcodec.so"})
 
     def test_missing_native_component_fails_closed(self):

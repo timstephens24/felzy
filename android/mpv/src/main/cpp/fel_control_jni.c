@@ -15,14 +15,14 @@ static int seek_handoff(int enabled)
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_edde746_plezy_mpv_NativeFelControl_seekHandoffNative(JNIEnv *env, jobject self, jboolean enabled)
+Java_com_timstephens24_felzy_mpv_NativeFelControl_seekHandoffNative(JNIEnv *env, jobject self, jboolean enabled)
 {
     (void)env; (void)self;
     return seek_handoff(enabled != JNI_FALSE) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_edde746_plezy_mpv_NativeFelControl_playbackInfoNative(JNIEnv *env, jobject self)
+Java_com_timstephens24_felzy_mpv_NativeFelControl_playbackInfoNative(JNIEnv *env, jobject self)
 {
     (void)self;
     void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_NOLOAD);
@@ -36,7 +36,7 @@ Java_com_edde746_plezy_mpv_NativeFelControl_playbackInfoNative(JNIEnv *env, jobj
 }
 
 JNIEXPORT jint JNICALL
-Java_com_edde746_plezy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobject self, jboolean enabled)
+Java_com_timstephens24_felzy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobject self, jboolean enabled)
 {
     void *library;
     int (*set_enabled)(int);
@@ -53,7 +53,7 @@ Java_com_edde746_plezy_mpv_NativeFelControl_setEnabledNative(JNIEnv *env, jobjec
 
 /* Capability query only. dvfp_available validates the versioned INFO ioctl for the detected board. */
 JNIEXPORT jboolean JNICALL
-Java_com_edde746_plezy_mpv_NativeFelControl_availableNative(JNIEnv *env, jobject self)
+Java_com_timstephens24_felzy_mpv_NativeFelControl_availableNative(JNIEnv *env, jobject self)
 {
     (void)env; (void)self;
     void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
@@ -66,7 +66,7 @@ Java_com_edde746_plezy_mpv_NativeFelControl_availableNative(JNIEnv *env, jobject
 }
 
 JNIEXPORT jint JNICALL
-Java_com_edde746_plezy_mpv_NativeFelControl_seekFrameReadyNative(JNIEnv *env, jobject self)
+Java_com_timstephens24_felzy_mpv_NativeFelControl_seekFrameReadyNative(JNIEnv *env, jobject self)
 {
     (void)env; (void)self;
     void *library = dlopen("libfelzy_dvfel.so", RTLD_NOW | RTLD_NOLOAD);

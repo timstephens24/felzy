@@ -1,0 +1,347 @@
+package com.timstephens24.felzy.lab
+
+import com.timstephens24.felzy.model.MediaBrowserDialect
+import com.timstephens24.felzy.backend.*
+import com.timstephens24.felzy.model.MediaDisplayCriteria
+import com.timstephens24.felzy.model.MediaSourceInfo
+import com.timstephens24.felzy.model.MediaItem
+import com.timstephens24.felzy.model.MediaKind
+import com.timstephens24.felzy.model.MediaPart
+import com.timstephens24.felzy.model.MediaVersion
+import com.timstephens24.felzy.model.BackendKind
+import com.timstephens24.felzy.model.LibraryQuery
+import com.timstephens24.felzy.plex.tv.jsonResponse
+import com.timstephens24.felzy.playback.resolve.FakeHttp
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+class ProviderBackendTest {
+    @Test fun discoverCardsKeepCloudKeysSeparateFromPlaybackIds() {
+        val raw=kotlinx.serialization.json.Json.parseToJsonElement("""{"type":"movie","ratingKey":"456","guid":"plex://movie/abc","title":"Example","year":2025}""") as kotlinx.serialization.json.JsonObject
+        val card=requireNotNull(exploreItem(raw))
+        assertEquals("discover-movie-abc",card.id)
+        assertEquals("plex://movie/abc",card.guid)
+        assertEquals(2025,card.year)
+        assertNull(exploreItem(kotlinx.serialization.json.JsonObject(raw-"title")))
+        assertNull(exploreItem(kotlinx.serialization.json.JsonObject(raw-"type")))
+    }
+
+    @Test fun guideRecordingHonorsPolicyAndIndependentTimers() {
+        val show = com.timstephens24.felzy.livetv.LiveTvProgram(title="Show",guid="abc",beginsAt=10,endsAt=20,isSeries=true)
+        for (series in listOf(false,true)) {
+            assertTrue(show.canSchedule(true,series,15))
+            assertFalse(show.canSchedule(false,series,15))
+            assertFalse(show.canSchedule(true,series,20))
+            assertFalse(show.copy(guid=null).canSchedule(true,series,15))
+            assertEquals(series,show.copy(subscriptionId="timer").canSchedule(true,series,15))
+            assertEquals(!series,show.copy(seriesTimerId="rule").canSchedule(true,series,15))
+        }
+        assertFalse(show.copy(isSeries=false).canSchedule(true,true,15))
+    }
+
+    @Test fun previousPreferencesRespectTypesAndScope() {
+        val saved = PreviousSettings.convert(mapOf(
+            "match_content_resolution" to "false", "audio_passthrough" to "false",
+            "audio_passthrough_formats" to """["dts","ac3"]""", "library_density" to "3",
+            "episode_poster_mode" to "\"EPISODE_THUMBNAIL\"", "subtitle_sync_offset" to "-250",
+            "active_app_profile_id" to "\"private\"", "seek_time_small" to "bad",
+        ))
+        assertEquals("false", saved["matchResolution"].toString())
+        assertEquals("true", saved["displayDefaults"].toString())
+        assertEquals("true", saved["dts"].toString())
+        assertEquals("false", saved["truehd"].toString())
+        for ((raw, expected) in mapOf("episodeThumbnail" to "Thumbnail", "seriesPoster" to "Series", "seasonPoster" to "Season")) {
+            val converted = PreviousSettings.convert(mapOf("episode_poster_mode" to "\"$raw\""))
+            assertEquals("\"$expected\"", converted["episodePoster"].toString())
+        }
+        assertEquals("3", saved["density"].toString())
+        assertEquals("\"Thumbnail\"", saved["episodePoster"].toString())
+        assertEquals("-0.25", saved["subtitleDelay"].toString())
+        assertFalse("active_app_profile_id" in saved || "seek" in saved)
+        assertEquals(listOf("2","1"), PreviousSettings.libraries("""["ab:1","a:2","a:1","a:2"]""","a"))
+        assertTrue(PreviousSettings.libraries("bad","a").isEmpty())
+    }
+
+    @Test fun compatiblePlaybackUsesTheRequestedCopyAndStreamSession() {
+        val base="https://example.test"
+        val info=kotlinx.serialization.json.Json.parseToJsonElement("""
+            {"PlaySessionId":"default","MediaSources":[
+                {"Id":"one","TranscodingUrl":"/first"},
+                {"Id":"two","TranscodingUrl":"/second?PlaySessionId=actual"},
+                {"Id":"bad","TranscodingUrl":"//other.test/movie"}]}
+        """) as kotlinx.serialization.json.JsonObject
+        fun resolve(id:String)=compatibleStreamUrl(info,id,base) { base+it }
+        assertEquals("$base/second?PlaySessionId=actual" to "actual",resolve("two"))
+        assertEquals("$base/first" to "default",resolve("one"))
+        assertFailsWith<UnsupportedStream> { resolve("missing") }
+        assertFailsWith<UnsupportedStream> { resolve("bad") }
+        assertFailsWith<UnsupportedStream> { compatibleStreamUrl(info,"one",base) { "https://other.test/first" } }
+    }
+
+    @Test fun offlineConflictUsesNewerPlaybackEvenAfterARewindOrCompletion() {
+        val item = MediaItem("42", BackendKind.PLEX, MediaKind.MOVIE, lastViewedAt = 200L, viewOffsetMs = 12345L)
+        assertEquals(12, item.newerDownloadResume(199999L))
+        assertEquals(0, item.copy(viewOffsetMs = null).newerDownloadResume(199999L))
+        assertNull(item.newerDownloadResume(200500L))
+        assertNull(item.newerDownloadResume(201000L))
+        assertNull(item.copy(lastViewedAt = null).newerDownloadResume(199999L))
+    }
+
+    @Test fun libraryWindowUsesAQuickFirstBatchAndRespectsServerCaps() {
+        val window = LibraryWindow(0, true)
+        fun batch(start: Int, size: Int) = com.timstephens24.felzy.model.LibraryPage(
+            List(size) { MediaItem((start+it).toString(), BackendKind.PLEX, MediaKind.MOVIE) }, 532, start)
+        assertEquals(120, window.limit)
+        assertTrue(window.accept(batch(0, 90)))
+        assertEquals(90, window.offset)
+        assertEquals(500, window.limit)
+        assertTrue(window.accept(batch(90,442)))
+        assertFalse(window.more)
+        assertEquals(532,window.offset)
+        val repeated = LibraryWindow(0, true)
+        assertTrue(repeated.accept(batch(0,120)))
+        assertFalse(repeated.accept(batch(0,120)))
+        assertFalse(repeated.more)
+        assertEquals(500, LibraryWindow(0,false).limit)
+    }
+
+    @Test fun episodeCardUsesSeriesArtAndActualProgress() {
+        val item = com.timstephens24.felzy.model.MediaItem(
+            id = "ep", backend = com.timstephens24.felzy.model.BackendKind.PLEX,
+            kind = com.timstephens24.felzy.model.MediaKind.EPISODE, title = "Orbit",
+            grandparentTitle = "Stars", index = 3, parentIndex = 2, year = 2025,
+            thumbPath = "/still", grandparentThumbPath = "/poster", grandparentArtPath = "/art",
+            durationMs = 1200000, viewOffsetMs = 300000)
+        val card = item.card("Next")
+        assertEquals("Stars", card.title)
+        assertTrue(card.subtitle.contains("S2 E3"))
+        assertTrue(card.facts.contains("20 min"))
+        assertEquals(25, card.percent)
+        assertEquals("/poster", card.poster)
+        assertEquals("/art", card.backdrop)
+    }
+
+    @Test fun tvOriginalRanksPixelsThenBitrateAndKeepsTiesStable() {
+        val a=MediaVersion("a",3840,2160,bitrate=23730)
+        val b=a.copy(id="b",bitrate=61458)
+        val c=a.copy(width=1920,height=1080,bitrate=90000)
+        val missing=b.copy(bitrate=95000,parts=listOf(MediaPart("missing",exists=false)))
+        val card=MediaItem("movie",BackendKind.PLEX,MediaKind.MOVIE,mediaVersions=listOf(a,b)).card("Home")
+        assertEquals(23730,card.forDisplay(false).facets["bitrate"])
+        assertEquals(61458,card.forDisplay(true).facets["bitrate"])
+        assertEquals(card.versions,card.forDisplay(true).versions)
+        assertEquals(1,bestTvVersion(listOf(a,b,c,missing)))
+        assertEquals(0,bestTvVersion(listOf(b,a)))
+        assertEquals(0,bestTvVersion(listOf(b,b)))
+        assertEquals(0,bestTvVersion(emptyList()))
+    }
+
+    @Test fun directPlayRestrictsOriginsAndKeepsResumeAndSidecars() {
+        val base = "https://media.example.org"
+        val movie = MediaItem("42", BackendKind.PLEX, MediaKind.MOVIE, viewOffsetMs = 54000)
+        val result = PlaybackInitializationResult(emptyList(), "$base/file", subtitleSidecars =
+            listOf("$base/sub.srt", "$base.other.example.org/sub").map {
+                PlaybackSubtitleSidecar(null, SubtitleSidecar(it))
+            })
+        val source = directSource(base, movie, result)
+        assertEquals(54000L, source.resumeMs)
+        assertNull(source.doviProfile)
+        val info = MediaSourceInfo("$base/file", emptyList(), emptyList(), emptyList(),
+            displayCriteria = MediaDisplayCriteria(doviProfile = 7))
+        assertEquals(7, directSource(base, movie, result.copy(mediaInfo = info)).doviProfile)
+        val versions = listOf(MediaVersion("4k", width = 3840, height = 2160),
+            MediaVersion("hd", width = 1920, height = 1080))
+        val selected = result.copy(availableVersions = versions, selectedMediaIndex = 1)
+        val hd = directSource(base, movie, selected)
+        assertEquals(1920, hd.outputWidth)
+        assertEquals(1080, hd.outputHeight)
+        assertNull(hd.outputFps)
+        val cropped = info.copy(displayCriteria = MediaDisplayCriteria(width = 1920, height = 800, fps = 23.976))
+        val stream = directSource(base, movie, selected.copy(mediaInfo = cropped))
+        assertEquals(800, stream.outputHeight)
+        assertEquals(23.976, stream.outputFps)
+        assertEquals("$base/sub.srt", source.subtitles.single().url)
+        assertFailsWith<UnsupportedStream> { directSource(base, movie, result.copy(isTranscoding = true)) }
+        for (url in listOf("file:///local", "http://media.example.org/part", "$base.evil.test/file", null)) {
+            assertFailsWith<UnsupportedStream> { directSource(base, movie, result.copy(videoUrl = url)) }
+        }
+    }
+
+    @Test fun nextEpisodeFollowsTheSeriesQueueAcrossSeasons() {
+        val current = MediaItem("a", BackendKind.PLEX, MediaKind.EPISODE, grandparentId = "s", parentIndex = 1)
+        val next = current.copy(id = "b", parentIndex = 2)
+        val queue = listOf(current, current.copy(id = "other", grandparentId = "x"), next)
+        assertEquals(next, followingEpisode(queue, current))
+        assertNull(followingEpisode(queue, next))
+        assertNull(followingEpisode(queue, current.copy(id = "missing")))
+    }
+
+    @Test fun plexLinkAndRestore() = runTest {
+        val http = FakeHttp(this, handler = { request ->
+            if (request.url.encodedPath == "/library/sections") assertEquals("1.2.3", request.headers["X-Plex-Version"])
+            val body = when (request.url.encodedPath) {
+                "/hubs", "/hubs/promoted" -> {
+                    kotlinx.coroutines.delay(15000)
+                    """{"MediaContainer":{}}"""
+                }
+                "/library/recentlyAdded" -> """{"MediaContainer":{"Metadata":[{"ratingKey":"42","type":"movie","title":"Orbit"}]}}"""
+                "/hubs/continueWatching/items" -> """{"MediaContainer":{"Metadata":[{"ratingKey":"12","type":"episode","title":"Pilot"}]}}"""
+                "/library/search" -> {
+                    assertEquals("Orbit", request.url.parameters["query"])
+                    assertEquals("movies,tv,otherVideos", request.url.parameters["searchTypes"])
+                    """{"MediaContainer":{"SearchResult":[
+                        {"Metadata":{"ratingKey":"42","type":"movie","title":"Orbit"}},
+                        {"Metadata":{"ratingKey":"10","type":"show","title":"Orbit"}},
+                        {"Metadata":{"ratingKey":"12","type":"episode","title":"In Orbit","parentIndex":1,"index":1}},
+                        {},{"Metadata":{"ratingKey":"13","type":"track","title":"Orbit"}}]}}"""
+                }
+                "/api/v2/pins" -> """{"id":11,"code":"ABCD"}"""
+                "/api/v2/pins/11" -> """{"authToken":"test-account"}"""
+                "/api/v2/resources" -> """[{"name":"Home","provides":"server","clientIdentifier":"srv",
+                    "accessToken":"test-server","owned":true,"connections":[{"protocol":"https","address":"example.org",
+                    "port":443,"uri":"https://example.org","local":false,"relay":false,"IPv6":false}]}]"""
+                "/library/sections/1/all" -> """{"MediaContainer":{"totalSize":3,"Metadata":[
+                    {"ratingKey":"43","type":"movie","title":"First","lastViewedAt":100},
+                    {"ratingKey":"44","type":"movie","title":"Second","lastViewedAt":200},
+                    {"ratingKey":"45","type":"movie","title":"Third"}]}}"""
+                "/library/metadata/10/children" -> """{"MediaContainer":{"Metadata":[
+                    {"ratingKey":"11","type":"season","title":"Season 1","parentRatingKey":"10","index":1}]}}"""
+                "/library/metadata/11/children", "/library/metadata/10/grandchildren" ->
+                    """{"MediaContainer":{"totalSize":2,"Metadata":[
+                    {"ratingKey":"12","type":"episode","title":"Part 1","grandparentRatingKey":"10","parentRatingKey":"11","parentIndex":1,"index":1},
+                    {"ratingKey":"13","type":"episode","title":"Part 2","grandparentRatingKey":"10","parentRatingKey":"11","parentIndex":1,"index":2}]}}"""
+                "/library/metadata/42" -> """{"MediaContainer":{"Metadata":[{"ratingKey":"42","type":"movie","title":"Orbit",
+                    "Media":[{"id":11,"container":"mkv","Part":[{"id":7,"key":"/library/parts/7/file.mkv"}]}]}]}}"""
+                "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Films","type":"movie"}]}}"""
+                else -> """{"MediaContainer":{}}"""
+            }
+            jsonResponse(body)
+        })
+        val backend = ProviderBackend("test-device", this, "test", "1.2.3", http.client)
+        try {
+            val pin = backend.plex.createPin(false)
+            assertEquals("ABCD", pin.code)
+            val token = assertNotNull(backend.plex.checkPin(pin.id))
+            val saved = Account(token, "srv", "Home").encode()
+            val feed = backend.open(Account.decode(saved))
+            try {
+                assertEquals("Films", feed.libraries.single().title)
+                val fallback = feed.plexHomeFallback().single()
+                assertEquals(listOf("43", "44", "45"), fallback.items.map { it.id })
+                assertEquals("addedAt:desc", http.requests.last { it.url.encodedPath == "/library/sections/1/all" }.url.parameters["sort"])
+                val home = kotlinx.coroutines.withTimeout(6000L) { feed.loadHome() }
+                assertEquals(listOf("Continue Watching", "Recently Added"), home.cards.map { it.section })
+                assertFalse(home.reusable)
+                assertEquals(listOf("42", "10", "12"), feed.search("Orbit").map { it.id })
+                assertTrue(feed.image("/library/metadata/1/thumb", 240, 360).isNotEmpty())
+                assertEquals("/photo/:/transcode", http.requests.last().url.encodedPath)
+                assertEquals("Felzy Beta", http.requests.last().headers["X-Plex-Product"])
+                assertEquals("240", http.requests.last().url.parameters["width"])
+                val video = feed.resolve(MediaItem("42", BackendKind.PLEX, MediaKind.MOVIE))
+                assertTrue(video.url!!.startsWith("https://example.org/library/parts/7/file.mkv"))
+                assertEquals(listOf("44","43"), feed.recentlyViewed().map { it.id })
+                val request = http.requests.last { it.url.encodedPath == "/library/sections/1/all" }
+                assertEquals("lastViewedAt:desc", request.url.parameters["sort"])
+                val season = feed.children("10").single()
+                assertTrue(season.isSeason)
+                val episodes = feed.children(season.id)
+                assertEquals("13", feed.nextEpisode(episodes.first())?.id)
+                assertNull(feed.nextEpisode(episodes.last()))
+                val movie = MediaItem("42", BackendKind.PLEX, MediaKind.MOVIE)
+                val withoutClient = Viewing(movie, null, this)
+                withoutClient.sample(100, 100, false)
+                assertFalse(withoutClient.stop())
+                assertTrue(http.requests.none { it.url.encodedPath.contains("timeline") ||
+                    it.url.encodedPath.contains("scrobble") })
+                val normal = Viewing(movie, feed.plex, this)
+                normal.sample(20, 100, false)
+                testScheduler.runCurrent()
+                normal.sample(40, 100, true)
+                testScheduler.runCurrent()
+                assertTrue(normal.stop())
+                assertFalse(normal.stop())
+                val timeline = http.requests.filter { it.url.encodedPath == "/:/timeline" }
+                assertEquals(listOf("playing","paused","stopped"), timeline.map { it.url.parameters["state"] })
+                assertEquals("40000", timeline.last().url.parameters["time"])
+                feed.replayDownload(movie, 48000L, 1700000000000L)
+                val replay = http.requests.last().url.parameters
+                assertEquals("stopped", replay["state"])
+                assertEquals("1", replay["offline"])
+                assertEquals("1700000000", replay["updated"])
+                assertEquals("48000", replay["time"])
+                val end = Viewing(movie, feed.plex, this)
+                end.sample(99,100,false)
+                testScheduler.runCurrent()
+                assertTrue(end.stop())
+                assertEquals(1, http.requests.count { it.url.encodedPath == "/:/scrobble" })
+            } finally { feed.close() }
+        } finally { backend.close() }
+    }
+
+    @Test fun mediaBrowserLoginAndRestore() = runTest {
+        for (dialect in listOf(MediaBrowserDialect.JELLYFIN, MediaBrowserDialect.EMBY)) {
+            val http = FakeHttp(this, handler = { request ->
+                if (request.url.encodedPath.endsWith("/Users/AuthenticateByName")) {
+                    assertTrue(request.headers["Authorization"].orEmpty().contains("Client=\"Felzy%20Beta\""))
+                    assertTrue(request.headers["Authorization"].orEmpty().contains("Version=\"1.2.3\""))
+                }
+                val body = when {
+                    request.url.encodedPath.endsWith("/System/Info/Public") ->
+                        """{"Id":"srv","ServerName":"Home","Version":"10.10.0"}"""
+                    request.url.encodedPath.endsWith("/Users/AuthenticateByName") ->
+                        """{"AccessToken":"test-token","User":{"Id":"user","Name":"Test"}}"""
+                    request.url.encodedPath.endsWith("/Items") && request.url.parameters["SortBy"] == "DateCreated" -> {
+                        assertEquals("Movie", request.url.parameters["IncludeItemTypes"])
+                        assertEquals("Descending", request.url.parameters["SortOrder"])
+                        """{"Items":[{"Name":"Film","Id":"film","Type":"Movie"}]}"""
+                    }
+                    request.url.encodedPath.endsWith("/Items/Latest") ->
+                        if (dialect == MediaBrowserDialect.JELLYFIN && request.url.parameters["IncludeItemTypes"] == "Movie") "[]"
+                        else if (request.url.parameters["IncludeItemTypes"] == "Movie")
+                            """[{"Name":"Film","Id":"film","Type":"Movie"}]"""
+                        else """[{"Name":"Pilot","Id":"pilot","Type":"Episode","SeriesName":"Series"}]"""
+                    request.url.encodedPath.endsWith("/Items/movie/PlaybackInfo") ->
+                        """{"PlaySessionId":"session","MediaSources":[{"Id":"m1","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[]}]}"""
+                    request.url.encodedPath.endsWith("/Items/movie") ->
+                        """{"Id":"movie","Name":"Orbit","Type":"Movie","MediaSources":[{"Id":"m1","Container":"mp4","MediaStreams":[]}]}"""
+                    request.url.encodedPath.endsWith("/LiveTv/Channels",ignoreCase=true) ->
+                        """{"Items":[{"Id":"ch1","Name":"News","Number":"1"}],"TotalRecordCount":1}"""
+                    request.url.encodedPath.endsWith("/Views") ->
+                        """{"Items":[{"Id":"lib","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"},{"Id":"tv","Name":"Live TV","Type":"UserView","CollectionType":"livetv"}]}"""
+                    else -> """{"Items":[{"Id":"movie","Name":"Orbit","Type":"Movie"}],"TotalRecordCount":1}"""
+                }
+                jsonResponse(body)
+            })
+            val backend = ProviderBackend("test-device", this, "test", "1.2.3", http.client)
+            try {
+                val account = backend.login(dialect,"https://example.org","Test","dummy-password")
+                val saved = account.encode()
+                assertFalse(saved.contains("dummy-password"))
+                val restored = Account.decode(saved)
+                assertEquals(dialect, restored.browser?.dialect)
+                val feed = backend.open(restored)
+                try {
+                    val library = feed.libraries.single()
+                    assertEquals("Movies", library.title)
+                    assertEquals("ch1", assertNotNull(feed.liveTv).fetchChannels(null).single().key)
+                    val home = feed.home()
+                    assertEquals(listOf("Recently Added Movies", "Recently Added TV"), home.map { it.title })
+                    assertEquals(listOf("film", "pilot"), home.flatMap { it.items }.map { it.id })
+                    assertTrue(feed.image("/Items/movie/Images/Primary", 240, 360).isNotEmpty())
+                    assertEquals("240", http.requests.last().url.parameters["maxWidth"])
+                    assertFailsWith<IllegalArgumentException> { feed.image("https://other.example.org/art", 240, 360) }
+                    val item = feed.page(library, LibraryQuery()).items.single()
+                    assertEquals("Orbit", item.title)
+                    feed.replayDownload(item, 93000L, 1700000000000L)
+                    val reports = http.requests.takeLast(2)
+                    assertTrue(reports.first().url.encodedPath.endsWith("/Sessions/Playing"))
+                    assertTrue(reports.last().url.encodedPath.endsWith("/Sessions/Playing/Stopped"))
+                    val stream = assertNotNull(feed.resolve(item).url)
+                    assertTrue(stream.startsWith("https://example.org/"))
+                    assertTrue(stream.contains("/Videos/movie/stream"))
+                    assertTrue(http.requests.any { it.url.encodedPath.endsWith("/Items/movie/PlaybackInfo") })
+                } finally { feed.close() }
+            } finally { backend.close() }
+        }
+    }
+}

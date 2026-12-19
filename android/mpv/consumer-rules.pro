@@ -1,1 +1,1 @@
--keep class com.edde746.plezy.mpv.NativeFelControl { *; }
+-keep class com.timstephens24.felzy.mpv.NativeFelControl { *; }

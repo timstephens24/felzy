@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+python3 scripts/client/stage.py
+cd build/client/portable
+npm ci --legacy-peer-deps --no-audit --no-fund
+node web.cjs
+node build-watch.cjs
+node test-production.cjs --built
+node test-accounts.cjs
+node test-home.cjs
+node test-remote.cjs
+browser=${CHROME_BIN:-$(command -v google-chrome)}
+node test-signin.cjs "$browser"
+node test-resume.cjs "$browser"
+node test-mobile.cjs "$browser"
+node test-settings.cjs

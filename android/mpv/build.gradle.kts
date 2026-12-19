@@ -1,4 +1,4 @@
-// Plezy's Android engine (MpvPlayerEngine, its Surfaces and views).
+// Felzy's Android engine (MpvPlayerEngine, its Surfaces and views).
 //
 // It plays through mpv-build's mpv-android library (com.edde746.mpv): one AAR with the JNI glue and its Kotlin API,
 // the playback helpers (GpuVoPolicy, MediaCodecQuery, GlCapabilities, MpvPlaceholderSurface,
@@ -10,7 +10,7 @@ plugins {
 }
 
 android {
-    namespace = "com.edde746.plezy.mpv"
+    namespace = "com.timstephens24.felzy.mpv"
     compileSdk = 37
     buildFeatures { buildConfig = true }
 

@@ -1,0 +1,9 @@
+package com.timstephens24.felzy.lang
+
+import platform.Foundation.NSLocale
+import platform.Foundation.localizedStringForLocaleIdentifier
+
+internal actual fun localizedLanguageName(tag: String, displayLocale: String): String? {
+    val name = NSLocale(localeIdentifier = displayLocale).localizedStringForLocaleIdentifier(tag)
+    return name.takeUnless { it.isEmpty() || it.equals(tag, ignoreCase = true) }
+}

@@ -1,15 +1,19 @@
-## Issue and scope
+## Change
 
-<!-- Link the issue and describe the exact behavior this PR changes. If the fix spans multiple areas, explain why. -->
+<!-- Link the issue. Describe the previous behavior, expected result and what changed. -->
+
+## Affected clients
+
+<!-- Name the platforms and input methods. For shared UI changes, cover both TV/desktop and touch or explain why one is unaffected. Include sanitized screenshots for visible changes. -->
 
 ## Verification
 
-<!-- List checks and results. For playback changes, include the device, Felzy build, media format, and observed behavior. Call out checks still needed. -->
+<!-- List commands, results and checks still needed. For playback include device, OS, app version, media format, playback mode and observed result. Remove credentials, private URLs and identifying data. -->
 
-## Handoff
+## Follow-up
 
-<!-- Note overlapping PRs, dependencies, or remaining work, if any. -->
+<!-- Note dependencies, overlapping work and remaining risks. -->
 
 ## AI assistance
 
-<!-- If an agent helped, name the tool and model if known. Review the changes and verify the results before submitting. -->
+<!-- If used, name the tool and model if known and describe how you verified the changes. -->

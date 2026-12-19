@@ -48,7 +48,7 @@ MAX_ENVELOPE = 10 * 1024 * 1024
 # The test builds' crash (dev's DevCrashException): its message holds an addon URL with this made-up API key, which
 # no report may hold, at this addon's origin, which the scrubbed message keeps.
 PROBE_TYPE = "DevCrashException"
-PROBE_KEY = "PLEZYCRASHPROBEABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABC"
+PROBE_KEY = "FELZYCRASHPROBEABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABC"
 PROBE_ORIGIN = "https://addon.example/"
 
 # The event fields bugs reads with a type (src/sentry_protocol/types.rs at 1ed1ad6): an object's are checked where

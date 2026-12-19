@@ -1,8 +1,8 @@
 {
-  "android": ["common", "compose", "android", "subtitle-font"],
-  "windows": ["common", "compose", "desktop", "windows"],
-  "linux": ["common", "compose", "desktop", "linux"],
+  "android": ["common", "jvm", "android", "subtitle-font"],
+  "windows": ["common", "jvm", "desktop", "windows"],
+  "linux": ["common", "jvm", "desktop", "linux"],
   "ios": ["common", "apple", "subtitle-font"],
-  "macos": ["common", "apple", "macos", "subtitle-font"],
+  "macos": ["common", "apple", "subtitle-font"],
   "tvos": ["common", "apple", "subtitle-font"]
 }

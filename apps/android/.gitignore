@@ -1,0 +1,9 @@
+node_modules/
+build/
+.gradle/
+.cxx/
+android/media/
+*.aar
+local.properties
+*.log
+generated/

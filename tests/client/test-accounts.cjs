@@ -1,0 +1,409 @@
+const assert=require('node:assert/strict');
+const {accounts}=require('./accounts.cjs');
+const {library}=require('./library.cjs');
+
+async function test() {
+  let state={device:'test',list:[]};
+  const save=v=>{state=JSON.parse(JSON.stringify(v));};
+  let vault=accounts(state,save);
+  const run=(action,params={})=>vault.run(new URLSearchParams({action,...params}));
+  const login=service=>run('login',{server:'https://media.invalid',service,username:'test',password:'form-only'});
+  const json=data=>Response.json(data);
+  const plex=items=>json({MediaContainer:{Metadata:items}});
+  const original=global.fetch;
+  const profile={autoSelectAudio:true,autoSelectSubtitle:1,defaultAudioLanguage:'en',privateData:'never forward'};
+  const mutations=[];
+  const tuned=[],timers=[];
+  let permission=true,flags={};
+  const config={DisplayMissingEpisodes:false,Unrelated:22};
+  global.fetch=async(url,{headers,redirect,method,body})=>{
+    assert.equal(redirect,'error');
+    if(headers['X-Plex-Product']) assert.equal(headers['X-Plex-Product'],'Felzy Beta');
+    if(headers.Authorization?.startsWith('MediaBrowser')) assert.ok(headers.Authorization.includes('Client="Felzy%20Beta"'));
+    const {hostname,pathname}=new URL(url);
+    if(hostname==='clients.plex.tv'&&pathname==='/api/v2/user/profile') {
+      assert.equal(headers['X-Plex-Token'],'link');
+      if(method==='PUT') Object.assign(profile,Object.fromEntries(new URL(url).searchParams));
+      return json({profile});
+    }
+    if(hostname==='clients.plex.tv'&&pathname==='/api/v2/home/users') return json({users:[{uuid:'a',title:'Parent',protected:true}]});
+    if(hostname==='discover.provider.plex.tv'&&pathname.startsWith('/actions/')) {
+      assert.equal(headers['X-Plex-Token'],'link');
+      assert.equal(new URL(url).searchParams.get('ratingKey'),'abc');
+      mutations.push(method+' '+pathname);
+      return new Response(null,{status:204});
+    }
+    if(hostname==='discover.provider.plex.tv') return pathname==='/hubs/sections/home'?
+      json({MediaContainer:{Hub:[{title:'Trending',key:'/trending'},{title:'Broken',key:'/broken'}]}}):
+      pathname==='/broken'?new Response(null,{status:503}):pathname==='/trending'?
+        plex([{title:'Outside',type:'show',guid:'plex://show/cloud',thumb:'https://example.invalid/no'}]):
+        plex([{title:'Featured',type:'movie',guid:'plex://movie/catalog'}]);
+    if(pathname==='/library/all')return plex([{title:'Local film',type:'movie',ratingKey:'789',guid:'plex://movie/catalog'},
+      {title:'Outside',type:'show',ratingKey:'888',guid:'plex://show/cloud2'}]);
+    if(hostname==='plex.tv') {
+      if(pathname==='/api/v2/pins') return json({id:1,code:'TEST'});
+      if(pathname==='/api/v2/pins/1') return json({authToken:'link'});
+      assert.equal(headers['X-Plex-Token'],'link');
+      return json([{name:'Movies',clientIdentifier:'machine',provides:'server',accessToken:'server',
+        connections:[{uri:'http://unsafe.invalid'},{uri:'https://plex.invalid'}]}]);
+    }
+    if(hostname==='plex.invalid') {
+      assert.equal(headers['X-Plex-Token'],'server');
+      if(['/:/scrobble','/:/unscrobble','/:/rate'].includes(pathname)) {
+        assert.equal(method,'PUT');
+        const params=new URL(url).searchParams;
+        assert.equal(params.get('key'),'8');
+        assert.equal(params.get('identifier'),'com.plexapp.plugins.library');
+        if(pathname==='/:/rate') assert.equal(params.get('rating'),'9');
+        return new Response(null,{status:204});
+      }
+      if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
+      if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'}]}});
+      if(pathname==='/media/providers') return json({MediaContainer:{MediaProvider:[
+        {identifier:'local:1',protocols:'livetv',Feature:[{type:'grid',key:'/local:1/grid'}]}]}});
+      if(pathname==='/local:1/lineups/dvr/channels') return json({MediaContainer:{Channel:[{callSign:'ABC',thumb:'/private/station'}]}});
+      if(pathname==='/local:1/grid') return plex([{title:'News',Media:[{channelCallSign:'ABC',beginsAt:1,endsAt:2},{channelCallSign:'XYZ',beginsAt:1,endsAt:2}]}]);
+      if(pathname==='/library/sections/1/all') {
+        const params=new URL(url).searchParams;
+        if(params.get('sort')==='lastViewedAt:desc') {
+          assert.equal(params.get('type'),'4');
+          return plex([{ratingKey:'9',type:'episode',title:'No Date'},{ratingKey:'10',type:'episode',title:'Last Played',lastViewedAt:55}]);
+        }
+        if(params.has('title<')) {
+          assert.equal(params.get('title<'),'Z');
+          assert.equal(params.get('unwatched'),'1');
+          assert.equal(params.get('sort'),'year:desc');
+          return plex([{ratingKey:'8',type:'movie',title:'Zenith'}]);
+        }
+        assert.equal(new URL(url).searchParams.get('includeCollections'),'1');
+        return plex([{ratingKey:'2',type:'show',title:'Series'},{ratingKey:'6',type:'collection',title:'Pair'}]);
+      }
+      if(pathname==='/library/sections/1/collections') return plex([{ratingKey:'6',type:'collection',title:'Pair'}]);
+      if(pathname==='/library/collections/6/children') return plex([{ratingKey:'7',type:'movie',title:'First'}]);
+      if(pathname==='/library/metadata/7') return plex([{ratingKey:'7',type:'movie',title:'First',
+        Rating:[{image:'imdb',value:8.9}],Media:[{Part:[{Stream:[{streamType:1,DOVIProfile:7}]}]}]}]);
+      if(pathname==='/library/metadata/2/extras') return plex([{ratingKey:'999',type:'clip',title:'Preview'}]);
+      if(pathname==='/hubs/metadata/2/related') return json({MediaContainer:{Hub:[{Metadata:[
+        {ratingKey:'2',type:'show',title:'Self'},{ratingKey:'5',type:'movie',title:'Wrong type'},
+        {ratingKey:'88',type:'show',title:'Similar',leafCount:25,viewedLeafCount:5},
+        {ratingKey:'89',type:'show',title:'Complete',leafCount:12,viewedLeafCount:12},
+        {ratingKey:'90',type:'show',title:'Unknown'},{ratingKey:'88',type:'show',title:'Duplicate'}]}]}});
+      if(pathname==='/library/metadata/2/children') return plex([{ratingKey:'3',type:'season',title:'Season 1',leafCount:1,viewedLeafCount:1},{ratingKey:'33',type:'season',title:'Season 2'}]);
+      if(pathname==='/library/metadata/33/children') {
+        const start=Number(new URL(url).searchParams.get('X-Plex-Container-Start'));
+        const Metadata=Array.from({length:Math.min(100,241-start)},(_,i)=>({
+          ratingKey:String(44+start+i),type:'episode',title:start+i?'Episode '+(start+i+1):'Return'
+        }));
+        return json({MediaContainer:{totalSize:241,Metadata}});
+      }
+      if(pathname==='/library/metadata/3/children') return plex([{ratingKey:'4',type:'episode',title:'Pilot'}]);
+      if(pathname==='/library/metadata/4') return plex([{ratingKey:'4',type:'episode',title:'Pilot',grandparentRatingKey:'2',parentRatingKey:'3',
+        Media:[{id:71,Part:[{key:'https://outside.invalid/path'}]},{id:72,width:3840,height:2160,bitrate:61000,Part:[{key:'/library/parts/72/file.mkv'}]}]}]);
+      if(pathname==='/library/parts/72/file.mkv')return json({selected:72});
+      if(pathname==='/library/search') return json({MediaContainer:{SearchResult:[{Metadata:{ratingKey:'5',title:'Feature',type:'movie'}}]}});
+      throw Error('Unexpected Plex request');
+    }
+    assert.equal(hostname,'media.invalid');
+    if(pathname==='/Users/AuthenticateByName') {
+      assert.equal(method,'POST');
+      return json({User:{Id:'abc',Name:'Viewer'},AccessToken:'saved'});
+    }
+    if(/^\/Users\/(a|abc)\/Items\/abc2$/.test(pathname)) return json({Id:'abc2',Type:'Movie',Name:'Member',
+      Genres:['Family'],CommunityRating:7.448,People:[{Type:'Actor',Name:'Actor A'}],
+      MediaSources:[{Id:'edition:1',MediaStreams:[{Type:'Video',Height:2160,Codec:'hevc'},
+        {Type:'Audio',Index:2,DisplayTitle:'Atmos'},{Type:'Subtitle',Index:3,IsExternal:true,Language:'External'},
+        {Type:'Subtitle',Index:5,Language:'English'}]},{Id:'alternate',MediaStreams:[{Type:'Audio',Language:'Other'}]}]});
+    if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
+    if(pathname==='/Users/abc/Configuration') {
+      assert.equal(method,'POST');
+      const next=JSON.parse(body);
+      assert.equal(next.Unrelated,22);
+      Object.assign(config,next);
+      return new Response(null,{status:204});
+    }
+    if(pathname==='/plugins/profiles/list') return json([{ProfileUserId:'a',ProfileName:'Child',RequiresPin:true}]);
+    if(pathname==='/plugins/profiles/switch') return json({ActiveProfileToken:'saved',JellyfinUserId:'a'});
+    assert.equal(headers['X-Emby-Token'],'saved');
+    if(pathname.endsWith('/Views'))return json({Items:[
+      {Id:'abc',Name:'Feature'},{Id:'ddd',CollectionType:'livetv',Name:'Live TV'}]});
+    if(pathname==='/LiveTv/Channels')return json({Items:[{Id:'ab12',Name:'ABC',Number:'7'}]});
+    if(pathname==='/LiveTv/Programs/abc1')return json({Id:'abc1',IsSeries:true,EndDate:new Date(Date.now()+60000),...flags});
+    if(pathname==='/LiveTv/Timers/Defaults'){
+      assert.equal(new URL(url).searchParams.get('programId'),'abc1');
+      return json({ProgramId:'abc1',PrePaddingSeconds:25});
+    }
+    if(['/LiveTv/Timers','/LiveTv/SeriesTimers'].includes(pathname)){
+      assert.equal(method,'POST');
+      assert.deepEqual(JSON.parse(body),{ProgramId:'abc1',PrePaddingSeconds:25});
+      timers.push(pathname);
+      return new Response(null,{status:204});
+    }
+    if(pathname==='/LiveTv/Programs'){
+      const params=new URL(url).searchParams;
+      const first=Date.parse(params.get('MinEndDate'));
+      assert.equal(first%1800000,0);
+      assert.equal(Date.parse(params.get('MaxStartDate'))-first,14400000);
+      return json({Items:[{ChannelId:'ab12',Id:'abc1',IsSeries:true,...flags,Name:'News',StartDate:new Date(first-1000).toISOString(),
+        EndDate:new Date(first+3600000).toISOString()}]});
+    }
+    if(pathname==='/Items/ab12/PlaybackInfo'){
+      assert.equal(JSON.parse(body).AutoOpenLiveStream,true);
+      tuned.push('open');
+      return json({PlaySessionId:'abc123',MediaSources:[{Id:'source',LiveStreamId:'tuner'}]});
+    }
+    if(pathname==='/Videos/ab12/master.m3u8'){
+      assert.equal(new URL(url).searchParams.get('LiveStreamId'),'tuner');
+      return new Response('#EXTM3U\nchunk.ts?api_key=private');
+    }
+    if(pathname==='/Videos/ActiveEncodings'||pathname==='/LiveStreams/Close'){
+      tuned.push(pathname);
+      return new Response(null,{status:204});
+    }
+    if(method==='POST'||method==='DELETE'){
+      mutations.push(method+' '+pathname+new URL(url).search);
+      return new Response(null,{status:204});
+    }
+    if(pathname==='/Items'&&new URL(url).searchParams.get('IncludeItemTypes')==='BoxSet')
+      return json({Items:[{Id:'abc1',Type:'BoxSet',Name:'Box'}]});
+    if(pathname.endsWith('/Items')&&new URL(url).searchParams.get('ParentId')==='abc1')
+      return json({Items:[{Id:'abc2',Type:'Movie',Name:'Member'}]});
+    if(pathname==='/Users/a/Suggestions') return json({Items:[
+      {Id:'bbb',Type:'Movie',Name:'Wrong library'},{Id:'abc',Type:'Series',Name:'Feature'}]});
+    if(pathname==='/Users/a/Items'&&new URL(url).searchParams.get('ParentId')==='ccc')
+      return json({Items:[{Id:'120',IndexNumber:0,Type:'Season',Name:'Specials'},{Id:'123',IndexNumber:1,Type:'Season',SeriesName:'Fallback',Name:'Season 1'}]});
+    if(pathname==='/Users/a/Items'&&new URL(url).searchParams.get('ParentId')==='120')return json({Items:[]});
+    if(pathname==='/Users/a/Items'&&new URL(url).searchParams.get('ParentId')==='123')
+      return json({Items:[{Id:'124',Type:'Episode',SeriesName:'Fallback',Name:'Pilot'}]});
+    if(pathname==='/Users/a/Items'&&new URL(url).searchParams.has('ParentId'))
+      return json({Items:[{Id:'ddd',Type:'Series',Name:'Watched',UserData:{Played:true}},
+        {Id:'ccc',Type:'Series',Name:'Fallback',CommunityRating:9},{Id:'abc',Type:'Series',Name:'Feature'}]});
+    return json({Items:[{Id:'abc',Type:'Movie',Name:'Feature'}]});
+  };
+  try {
+    await assert.rejects(run('login',{service:'Emby',server:'http://example.invalid'}));
+    await login('Emby');
+    assert.equal(vault.serverCount,1);
+    const embyLayout={artwork:['on','off','on','off'],order:['Movies'],hidden:[]};
+    vault.saveLayout(embyLayout);
+    assert.deepEqual((await run('profiles')).labels,[]);
+    await login('Jellyfin');
+    assert.equal(vault.serverCount,2);
+    assert.equal(vault.active.layout,undefined);
+    const parentLayout={artwork:['off','off','on','off'],order:['Episodes','Shows'],hidden:['Shows']};
+    vault.saveLayout(parentLayout);
+    vault.saveSidebar(['library-1']);
+    const preferences=index=>run('accountprefs',{index});
+    assert.deepEqual((await preferences('accountprefs:DisplayMissingEpisodes:true')).labels,['DisplayMissingEpisodes=true']);
+    assert.equal(config.DisplayMissingEpisodes,true);
+    await assert.rejects(preferences('accountprefs:Unrelated:false'));
+    assert.deepEqual((await run('profiles')).labels,['Child']);
+    assert.deepEqual(await run('member',{index:0}),{pin:true});
+    assert.deepEqual(await run('member',{index:0,pin:'1234'}),{ready:true});
+    assert.equal(vault.active.userId,'a');
+    assert.equal(vault.active.layout,undefined);
+    assert.deepEqual(vault.active.layouts['user:abc'],parentLayout);
+    assert.deepEqual(vault.active.hidden,[]);
+    assert.deepEqual(vault.active.sidebars['user:abc'],['library-1']);
+    vault.saveSidebar(['library-2']);
+    const childLayout={artwork:['on','on','off','on'],order:['Shows','Episodes'],hidden:[]};
+    vault.saveLayout(childLayout);
+    assert.deepEqual(accounts(JSON.parse(JSON.stringify(state)),save).active.layout,childLayout);
+    assert.equal(JSON.stringify(state).includes('form-only'),false);
+    assert.equal((await run('link')).code,'TEST');
+    assert.deepEqual(await run('poll'),{servers:['Movies']});
+    await run('connect',{index:0});
+    const prefs=await preferences('accountprefs:autoSelectAudio:0');
+    assert.deepEqual(prefs.labels,['defaultAudioLanguage=en','autoSelectAudio=0','autoSelectSubtitle=0']);
+    await assert.rejects(preferences('accountprefs:defaultAudioLanguage:en&unexpected=1'));
+    vault.savePreferences({density:3});
+    assert.equal(accounts(state,save).preferences.density,3);
+    assert.deepEqual((await run('profiles')).labels,['Parent']);
+    assert.deepEqual(await run('member',{index:0}),{pin:true});
+    assert.deepEqual((await run('watchlist')).labels,['Featured']);
+    const catalog=library(vault.active,vault);
+    const explore=await catalog.browse('/explore');
+    assert.equal(explore.view,'explore');
+    assert.deepEqual(explore.rows.map(r=>r.title),['Watchlist','Trending']);
+    assert.equal(explore.rows[0].items[0].action,'item:789');
+    const unknown=explore.rows[1].items[0];
+    assert.ok(unknown.action.startsWith('discover:'));
+    assert.equal(await catalog.asset('stream',unknown.art),null);
+    assert.equal(await catalog.asset('art',unknown.art),null);
+    assert.ok(!JSON.stringify(explore).includes('example.invalid'));
+    assert.deepEqual(await run('find',{index:0}),{term:'Featured'});
+    vault=accounts(state,save);
+    const media=library(vault.active);
+    assert.equal((await library(vault.active).castVideo('7')).title,'First');
+    await assert.rejects(media.castVideo('../7'));
+    assert.equal(vault.active.service,'Plex');
+    const first=async path=>(await media.browse(path)).rows[0].items[0];
+    assert.equal((await first('/libraries')).action,'section:1');
+    const section=await media.browse('/section/1/0');
+    assert.equal(section.sectionKeys[section.libraryIndex],'1');
+    assert.equal((await media.browse('/recommended/1')).libraryIndex,section.libraryIndex);
+    assert.equal((await first('/section/1/0/1:3:Z')).title,'Zenith');
+    assert.equal((await first('/recommended/1')).title,'Server Pick');
+    for(const op of ['watch','unwatch']) await media.change(op,'a',vault);
+    assert.deepEqual(mutations.splice(0),['PUT /actions/addToWatchlist','PUT /actions/removeFromWatchlist']);
+    const online=global.fetch;
+    try {
+      global.fetch=async()=>{throw new TypeError('offline')};
+      await assert.rejects(media.change('watch','a',vault));
+      await assert.rejects(media.browse('/history'));
+    } finally {global.fetch=online}
+    await media.change('seen','8');
+    await media.change('unseen','8');
+    await media.change('9','8');
+    await assert.rejects(media.change('11','8'));
+    await assert.rejects(media.change('seen','999999'));
+    assert.equal((await first('/history')).title,'Last Played');
+    assert.equal((await media.browse('/search/First%20Film')).searchTerm,'First Film');
+    const {guide}=await media.browse('/guide');
+    assert.equal(guide[0].station,'0');
+    assert.equal(guide[1].station,undefined);
+    assert.ok(!JSON.stringify(guide).includes('/private/station'));
+    assert.deepEqual(guide.map(p=>p.title),['ABC · News','XYZ · News']);
+    await assert.rejects(media.browse('/section/1/0/1:3:Z&extra=1'));
+    assert.deepEqual(section.rows[0].items.map(item=>item.kind),['show','collection']);
+    assert.equal((await first('/collections/1')).kind,'collection');
+    assert.equal((await first('/children/6/0')).title,'First');
+    assert.equal((await first('/lookup/7')).title,'First');
+    await assert.rejects(media.browse('/lookup/../7'));
+    const {full}=await media.browse('/metadata/7');
+    assert.equal(full.ratings.imdb,8.9);
+    assert.equal(full.profile,7);
+    assert.equal((await first('/children/2/0')).kind,'season');
+    assert.equal((await first('/children/3/0')).kind,'episode');
+    assert.equal((await media.browse('/series/2/start')).seasonIndex,1);
+    assert.equal((await media.browse('/series/2/first')).seasonIndex,0);
+    assert.equal((await media.browse('/series/4/show')).seasonIndex,1);
+    assert.equal((await media.browse('/series/4/season')).seasonIndex,0);
+    const episodes=await media.browse('/series/2/0');
+    assert.equal(episodes.rows[1].title,'Trailers & Extras');
+    assert.equal(episodes.rows[1].items[0].title,'Preview');
+    assert.equal(episodes.rows[2].title,'Related Shows');
+    assert.deepEqual(episodes.rows[2].items.map(v=>v.title),['Similar','Complete','Unknown']);
+    assert.deepEqual(episodes.rows[2].items.map(v=>[v.unwatchedCount,v.watched]),[[20,false],[0,true],[undefined,false]]);
+    assert.deepEqual(episodes.seasons,['Season 1','Season 2']);
+    assert.equal(episodes.rows[0].items[0].title,'Pilot');
+    assert.equal((await first('/series/2/1')).title,'Return');
+    assert.equal((await media.browse('/series/2/1')).rows[0].items.length,241);
+    await assert.rejects(media.browse('/series/2/abc'));
+    assert.equal(await media.asset('stream','4'),null);
+    assert.equal((await media.browse('/metadata/4')).full.versions[1].id,'72');
+    assert.equal(await media.asset('stream','4',undefined,'73'),null);
+    assert.equal((await (await media.asset('stream','4',undefined,'72')).json()).selected,72);
+    assert.equal((await first('/search/Feature')).kind,'movie');
+    for(const [index,name] of [[1,'Jellyfin'],[2,'Emby']]) {
+      await run('switch',{index});
+      assert.deepEqual(vault.active.layout,index===1?childLayout:embyLayout);
+      const server=library(vault.active);
+      await assert.rejects(server.browse('/explore'));
+      assert.equal((await library(vault.active).castVideo('abc2')).art,'abc2');
+      await assert.rejects(server.castVideo('../abc2'));
+      const result=await server.browse('/library');
+      assert.equal(result.hasLiveTV,true);
+      assert.deepEqual(result.libraries,['Feature']);
+      const {guide}=await server.browse('/guide/0');
+      assert.equal(guide[0].title,'ABC · News');
+      assert.equal(guide[0].start%1800,1799);
+      assert.equal(guide[0].channel,undefined);
+      assert.equal(guide[0].guid,undefined);
+      assert.equal(guide[0].record,true);
+      assert.equal(guide[0].recordSeries,true);
+      permission=false;
+      await assert.rejects(server.broadcast('record',0));
+      const denied=(await server.browse('/guide/0')).guide[0];
+      assert.equal(denied.record,false);
+      assert.equal(denied.recordSeries,false);
+      assert.equal(denied.watch,true);
+      permission=true;
+      for(const [state,once,series] of [[{TimerId:'t'},false,true],[{SeriesTimerId:'s'},true,false],
+          [{IsSeries:false},true,false],[{Id:null},false,false],[{},true,true]]){
+        flags=state;
+        const entry=(await server.browse('/guide/0')).guide[0];
+        assert.deepEqual([entry.record,entry.recordSeries],[once,series]);
+      }
+      for(const action of ['record','recordseries']){
+        assert.deepEqual(await server.broadcast(action,0),{scheduled:true});
+        await assert.rejects(server.broadcast(action,0));
+      }
+      assert.deepEqual(timers.splice(0),['/LiveTv/Timers','/LiveTv/SeriesTimers']);
+      const {stream}=await server.broadcast('live',0);
+      assert.match(stream,/^\/live\/[a-f0-9-]+\/0$/);
+      let playlist;
+      await server.relay(stream,{setHeader(){},end(v){playlist=v;}});
+      assert.equal(playlist,'#EXTM3U\n'+stream.slice(0,-1)+'1');
+      await server.stop();
+      assert.deepEqual(tuned.splice(0),['open','/Videos/ActiveEncodings','/LiveStreams/Close']);
+      const collections=await server.browse('/collections/abc');
+      assert.equal(collections.rows[0].items[0].kind,'collection');
+      assert.equal(collections.sectionKeys[collections.libraryIndex],'abc');
+      assert.equal((await server.browse('/children/abc1/0')).rows[0].items[0].title,'Member');
+      const detail=(await server.browse('/metadata/abc2')).full;
+      assert.deepEqual(detail.genres,['Family']);
+      assert.deepEqual(detail.facets.actors,['Actor A']);
+      assert.equal(detail.ratings.rating,7.448);
+      assert.equal(detail.resolution,'2160');
+      assert.equal(detail.codec,'hevc');
+      assert.deepEqual(detail.audioTracks,['Atmos']);
+      assert.deepEqual(detail.subtitleTracks,['English']);
+      assert.deepEqual(await server.browse('/metadata/unlisted'),{});
+      if(name==='Jellyfin') {
+        assert.deepEqual((await server.browse('/recommended/abc')).rows[0].items.map(v=>v.title),['Feature','Fallback']);
+        const episodeList=await server.browse('/series/ccc/start');
+        assert.deepEqual(episodeList.seasons,['Specials','Season 1']);
+        assert.equal(episodeList.seasonIndex,1);
+        assert.equal((await server.browse('/series/ccc/0')).rows.length,0);
+        assert.equal(episodeList.rows[0].items[0].kind,'episode');
+      }
+      for(const path of ['/recommended/abc','/history','/favorites'])
+        assert.equal((await server.browse(path)).rows[0].items[0].title,'Feature');
+      for(const op of ['star','unstar','like','dislike','clear']) await server.change(op,'abc');
+      const root='/Users/'+(name==='Jellyfin'?'a':'abc');
+      assert.deepEqual(mutations.splice(0),['POST '+root+'/FavoriteItems/abc','DELETE '+root+'/FavoriteItems/abc',
+        'POST '+root+'/Items/abc/Rating?Likes=true','POST '+root+'/Items/abc/Rating?Likes=false','DELETE '+root+'/Items/abc/Rating']);
+      await assert.rejects(server.change('watch','abc'));
+      assert.equal(result.name,name);
+      assert.equal(result.rows[0].items[0].title,'Feature');
+    }
+    await run('remove',{index:2});
+    await run('unlink');
+    assert.equal(state.list.length,1);
+    assert.equal(state.plex,null);
+    console.log('PASS Plex link, protected server selection, hierarchy, search, account restore, switch and removal');
+  } finally {global.fetch=original;}
+}
+async function castControls(){
+  const {PassThrough}=require('node:stream');
+  const cp=require('node:child_process'),original=cp.spawn;
+  const proc=new (require('node:events').EventEmitter)();
+  proc.stdout=new PassThrough();
+  proc.stdin=new PassThrough();
+  proc.kill=()=>proc.stdout.end();
+  const sent=[];
+  proc.stdin.on('data',chunk=>{
+    if(!chunk.toString().startsWith('{'))return;
+    const {action}=JSON.parse(chunk);
+    sent.push(action);
+    if(action==='open')proc.stdout.write(JSON.stringify({event:'cast',target:'tv',name:'TV',connected:true})+'\n');
+  });
+  const account={service:'Plex',userId:'viewer'};
+  let count=0;
+  cp.spawn=()=>proc;
+  try{
+    const cast=require('./cast.cjs').sender(async(title,buttons,transport)=>{
+      if(title.startsWith('Share'))return 1;
+      if(!transport)return 0;
+      if(++count===1)return 1;
+      transport(2);transport(2);transport(3);
+      return 0;
+    },()=>account);
+    await cast.open(account,{art:'7'});
+    cast.close();
+    assert.deepEqual(sent,['open','play','pause','pause','stop']);
+    assert.equal(count,2);
+    console.log('PASS persistent cast controls and single command delivery');
+  }finally{cp.spawn=original;}
+}
+test().then(castControls).catch(e=>{console.error(e);process.exitCode=1;});

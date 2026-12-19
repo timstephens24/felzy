@@ -1,0 +1,548 @@
+import {InfoPanel,TouchPlayer} from './Mobile';
+import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
+import icons from './PlayerIcons';
+import {Animated,Image,Platform,Pressable,Text,View,useWindowDimensions} from 'react-native';
+import {chapterMarker,clock,remembered,save,countdown} from './player-state';
+import {defaults} from './preferences';
+
+const web=Platform.OS==='web',apple=Platform.OS==='ios';
+const accent='#ffa124',white='#fff',muted='#d6d6da';
+const speeds=[0.5,0.75,1,1.25,1.5,1.75,2],delays=[-2,-1,-0.5,-0.25,-0.1,0,0.1,0.25,0.5,1,2];
+const effects=['Off','NVScaler','ArtCNN','ArtCNN Denoise','Anime4K','Ambient Lighting'];
+const settings={shader:effects,sleep:[0,15,30,45,60,90,120],speed:speeds,fit:['Contain','Cover'],zoom:[0,10,20,30,50],audioDelay:delays,subtitleDelay:delays};
+const names={file:'File Info',leaveRoom:'Leave Room',shader:'Video Shaders',queue:'Episode Queue',sleep:'Sleep Timer',speed:'Playback Speed',fit:'Aspect Ratio',zoom:'Zoom',audioDelay:'Audio Delay',subtitleDelay:'Subtitle Delay',audio:'Audio',subs:'Subtitles',chapters:'Chapters',quality:'Quality',options:'Playback Settings',info:'Advanced Playback Information'};
+const format=(k,v)=>k==='sleep'?(v?v+' min':'Off'):k==='speed'?(v===1?'Normal':v+'×'):k==='zoom'?(100+v)+'%':k.endsWith('Delay')?v+' s':String(v);
+// Keep the stats independent of control focus and the OSD idle timer.
+const sectionIcon={Video:'VideoLibrary',Processing:'Tune',System:'Memory',Audio:'VolumeUp','Source Metadata':'Movie',HDR:'Tv','Dolby Vision · Decoder Input':'Tv'};
+function episodeText(s){
+  if(s.episodeLabel)return s.episodeLabel;
+  let title=s.title||'';
+  if(s.series&&title.startsWith(s.series))title=title.slice(s.series.length).replace(/^[ ·–—:-]+/,'');
+  if(!title||/^episode$/i.test(title))title=s.queue?.[s.queueIndex]||'';
+  return title===s.series?'':title;
+}
+function fileDetails(s){
+  const info=s.details?.length?s.details:(s.info||[]).filter(v=>/^(Container|File|Format|Size|Width|Height|Video|Audio|Channels|Sample Rate|Frame Rate|Transfer|Color|Primaries|DV Profile|Codec|Bitrate|Resolution)/i.test(v));
+  return [...new Set([s.episodeLabel||s.title,s.duration>0&&'Duration · '+clock(s.duration),s.quality&&'Quality · '+s.quality,...info,
+    ...(s.audio||[]).filter(t=>t.selected&&t.name).map(t=>'Audio Track · '+t.name),
+    ...(s.subs||[]).filter(t=>t.selected&&t.name).map(t=>'Subtitles · '+t.name)].filter(Boolean))];
+}
+// Native properties are grouped by meaning, never by searching the audio output for a video flag.
+function playbackDashboard(s,d){
+  const video=[],processing=[],system=[],audio=[],source=[],hdr=[];
+  const waiting=!!s.supportsDiagnostics&&!d.display;
+  const row=(group,label,value)=>{
+    if(value!=null&&value!=='')group.push(label+' · '+value);
+    else if(waiting)group.push(label+' · —');
+  };
+  const join=(...parts)=>parts.filter(Boolean).join(' · ');
+  const hz=v=>Number(v)>0?Number(Number(v).toFixed(3))+' Hz':'';
+  const size=(w,h)=>w&&h?w+' × '+h:'';
+  const rate=v=>Number(v)>0?(Number(v)/1e6).toFixed(2)+' Mbps':'—';
+  const nice=v=>v?.replace(/^bt\.?/i,'BT.').replace(/^pq$/i,'PQ').replace(/^hlg$/i,'HLG');
+  const fel=d.fel?.active===1?d.fel:null;
+  const profile=Number(d.profile||d['current-tracks/video/dolby-vision-profile']);
+  const level=d['current-tracks/video/dolby-vision-level'];
+  const gamma=d['video-params/gamma'];
+  const range=profile?'Dolby Vision P'+profile:gamma==='pq'?'HDR10':gamma==='hlg'?'HLG':gamma?'SDR':'';
+  const width=d.width||s.width,height=d.height||s.height;
+  const aspect=Number(d['video-params/aspect'])||width/height;
+  const decoder=d['hwdec-current'];
+  row(video,'Display',join(d.display,hz(d.refresh)));
+  row(video,'Codec',(d['video-format']||s.format)?.toUpperCase());
+  row(video,'Resolution',join(size(width,height),+d['container-fps']>0&&Number(Number(d['container-fps']).toFixed(3))+' fps'));
+  row(video,'Decoder',decoder==='no'?'Software':decoder&&'Hardware ('+decoder+')');
+  row(video,'Aspect',aspect>0&&Number.isFinite(aspect)?aspect.toFixed(2)+':1':null);
+  row(processing,'Play Method',s.playMethod||(s.live?'Live TV':s.quality&&s.quality!=='Original'?'Transcoding · '+s.quality:'Direct Play'));
+  if(d['current-vo']&&d.policy==null)row(processing,'Renderer',d['current-vo']);
+  if(d['video-target-params/gamma']&&d.policy==null)row(processing,'Target Transfer',nice(d['video-target-params/gamma']));
+  if(fel){
+    row(processing,'Native Pipeline','Native Profile 7 FEL');
+    row(processing,'FEL Interface',d.backend);
+  }else if(profile&&d.policy){
+    const path=d.policy==='strip'?'Base layer':profile===7&&d.policy==='convert'?'P7 → 8.1 requested':
+      profile===7&&d.policy==='auto'?'Auto · FEL inactive':d.policy==='native'?'Original requested':'Dolby Vision source';
+    row(processing,'Native Pipeline',path);
+  }
+  row(processing,'Source Video',rate(d['video-bitrate']));
+  if(s.duration>0)row(processing,'Position',clock(s.position||0)+' / '+clock(s.duration));
+  system.push(...(d.system||[]).filter(v=>v.includes(' · ')&&!v.startsWith('Device ·')));
+  if(waiting&&!system.length)system.push('CPU · —','Memory · —','System RAM · —');
+  const seconds=d['demuxer-cache-duration'],bytes=+d['demuxer-cache-state/fw-bytes'];
+  row(system,'Buffered',join(seconds!=null&&Number(seconds).toFixed(1)+' s',bytes>0&&(bytes/1048576).toFixed(1)+' MiB')||d.buffer?.replace(/^Buffer · /,''));
+  row(system,'Dropped Frames',d['frame-drop-count']!=null?d['frame-drop-count']+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
+  row(system,'Last Transfer Rate',rate(d.rate*8));
+  const track=s.audio?.find(t=>t.selected);
+  const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
+  const format=d['audio-out-params/format'],passthrough=format?.startsWith('spdif-');
+  const channels=+d['current-tracks/audio/demux-channel-count'];
+  const layout=channels?({1:'Mono',2:'Stereo',6:'5.1',8:'7.1'}[channels]||channels+' ch'):!passthrough&&d['audio-params/hr-channels'];
+  const sample=+d['current-tracks/audio/demux-samplerate']||(!passthrough&&+d['audio-params/samplerate']);
+  row(audio,'Stream',join(codec?.toUpperCase(),layout,sample>0&&sample/1000+' kHz'));
+  row(audio,'Language',d['current-tracks/audio/lang']);
+  row(audio,'Audio Sink',join(d['current-ao'],format));
+  row(audio,'Rendering',format?(passthrough?'Passthrough':'PCM'):null);
+  if(d.route)row(audio,'Output Device',d.route);
+  if(s.unsupported?.length)row(audio,'Unavailable',s.unsupported.join(', '));
+  row(source,'Dynamic Range',range);
+  if(profile)row(source,'DV Profile / Level',profile+' / '+(level||'—'));
+  const pixel=d['video-params/pixelformat'];
+  const bits=fel?.bits>=8?fel.bits:pixel?.match(/(?:p|p0)(10|12|16)(?:le|be)?$/)?.[1];
+  row(source,bits?'Bit Depth':'Pixel Format',bits?bits+'-bit':pixel);
+  row(source,'Primaries',nice(d['video-params/primaries']));
+  row(source,'Transfer',nice(gamma));
+  row(source,'Matrix',nice(d['video-params/colormatrix']));
+  row(source,'Audio Format',track?.name);
+  if(fel){
+    if([29,40].includes(fel.cm))row(hdr,'Metadata','CM '+(fel.cm/10).toFixed(1));
+    if(fel.sourceMin!=null&&fel.sourceMax!=null)row(hdr,'Source PQ',fel.sourceMin+' / '+fel.sourceMax);
+    if([fel.l1Min,fel.l1Max,fel.l1Avg].every(Number.isFinite))row(hdr,'L1 Min/Max/Avg PQ',[fel.l1Min,fel.l1Max,fel.l1Avg].join(' / '));
+    if(fel.masteringMin!=null&&fel.masteringMax!=null)row(hdr,'L6 Mastering',(fel.masteringMin/10000).toFixed(4)+' / '+fel.masteringMax+' nits');
+    if(fel.cll!=null&&fel.fall!=null)row(hdr,'L6 CLL / FALL',fel.cll+' / '+fel.fall+' nits');
+  }
+  const input=hdr.length>0;
+  if(!input){
+    if(+d['video-params/max-luma']>0)row(hdr,'Mastering Display',join(d['video-params/min-luma'],d['video-params/max-luma'])+' nits');
+    if(+d['video-params/max-cll']>0)row(hdr,'CLL / FALL',d['video-params/max-cll']+' / '+(d['video-params/max-fall']||'—')+' nits');
+  }
+  return [[['Video',video],['Processing',processing]],[['System',system],['Audio',audio]],
+    [['Source Metadata',source],[input?'Dolby Vision · Decoder Input':'HDR',hdr]]];
+}
+function dashboardSections(columns,u,stacked,sampling,mobile){
+  return columns.map((groups,i)=><View key={i} style={{flex:stacked?undefined:1,paddingHorizontal:12*u,borderLeftWidth:i&&!stacked?u:0,borderColor:'#ffffff26'}}>
+        {/* Reserve space for delayed codec, audio route and HDR readings. */}
+        {groups.map(([title,lines],index)=>!!lines.length&&<View key={title} style={sampling&&!stacked&&!index?{minHeight:(24+17*[5,6,7][i])*u}:null}>
+          <View style={{flexDirection:'row',alignItems:'center'}}>
+            <Image source={{uri:icons[sectionIcon[title]]}} style={{width:16*u,height:16*u,tintColor:accent,marginRight:6*u}}/>
+            <Text style={{fontSize:15*u,fontWeight:'600',color:accent,lineHeight:24*u}}>{title}</Text>
+          </View>
+          {lines.map((line,n)=>{
+            const split=line.indexOf(' · ');
+            const style={fontSize:12*u,lineHeight:17*u,color:white};
+            return <View key={n} style={{flexDirection:'row',height:17*u,alignItems:'center'}}>
+              <Text numberOfLines={1} adjustsFontSizeToFit={!mobile} style={{...style,color:'#bec1ca',width:'40%'}}>{line.slice(0,split)}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit={!mobile} style={{...style,flex:1,textAlign:'right',fontVariant:['tabular-nums']}}>{line.slice(split+3)}</Text>
+            </View>;
+          })}
+        </View>)}
+      </View>);
+}
+export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,command:send,Picture,memory,loadRoom}) {
+  // The room selection expires and can only be consumed by one non-live title.
+  const party=useRef(null),native=useRef(send);
+  native.current=send;
+  const [roomLabel,report]=useState('');
+  const leave=()=>{
+    const c=party.current;party.current=null;c?.close();report('');
+  };
+  useEffect(()=>()=>{party.current?.close();party.current=null;},[]);
+  useEffect(()=>{
+    const intent=memory?.current.get('roomIntent');
+    if(!loadRoom||!intent||s.live||!s.ready||!s.duration||!s.title)return;
+    memory.current.delete('roomIntent');
+    if(intent.until<Date.now())return;
+    const title=s.series&&!s.title.startsWith(s.series+' · ')?s.series+' · '+s.title:s.title;
+    try {
+      const connection=loadRoom()(title,s.duration,(key,n)=>{
+        if(party.current!==connection)return;
+        if(key==='pause')return native.current(n?'pause':'play');
+        native.current(key,key==='speed'?n/1000:n);
+      },report,undefined,true);
+      party.current=connection;
+      report('Connecting…');
+      connection.open(intent.code,{...s,status:'playing'}).catch(()=>{
+        if(party.current===connection){connection.close();report('Unable to Join Room');}
+      });
+    } catch {report('Room Unavailable');}
+  },[s.ready,s.duration,s.title]);
+  useEffect(()=>{
+    party.current?.update({...s,status:s.ready?'playing':'loading'});
+  },[s.ready,s.paused,s.position,s.roomPosition,s.buffering]);
+  function command(k,v){
+    if(party.current?.control(k==='toggle'?'pause':k,k==='toggle'?(s.paused?0:1):v))return;
+    return send(k,v);
+  }
+  const {width,height}=useWindowDimensions();
+  const u=Math.min(width/960,height/540),w=width/u,h=height/u;
+  const p={...defaults,...s.preferences};
+  const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
+  const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
+  const [values,change]=useState({}),[left,tick]=useState(p.countdown);
+  const timer=useRef(),message=useRef(),applied=useRef(false),prefs=useRef(p);
+  const latest=useRef(command);latest.current=command;
+  const fade=useRef(new Animated.Value(0)).current;
+  const burst=useRef(null),seekTimer=useRef(null);
+  const [delta,showSkip]=useState(0);
+  const queue=s.queue||[],at=s.queueIndex??-1,next=at>=0?queue[at+1]:null;
+  const live=s.live,duration=s.duration||0,pos=preview??s.position??0;
+  const ratio=duration?Math.min(1,Math.max(0,pos/duration)):0;
+  const loading=!s.ready&&!s.failed&&!s.ended;
+  const summary=String(s.summary||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  const showingSummary=focus===-2&&!!summary;
+  const open=visible||page||preview!==null||s.failed||s.ended;
+  const chapters=s.chapters||[];
+  const cur=chapters.reduce((n,c,i)=>c.time<=pos?i:n,-1);
+  const still=s.ended&&next?'queue:'+(at+1):page==='queue'||page==='chapters'?page+':'+index:
+    preview!==null&&cur>=0?'chapters:'+cur:null;
+  const [target,resolve]=useState(null);
+  useEffect(()=>{
+    const id=setTimeout(()=>{
+      resolve(still);
+      if(!web&&!apple&&(still||target))latest.current('preview',still||'');
+    },still?130:0);
+    return ()=>clearTimeout(id);
+  },[still]);
+  function artwork(style,key=still){
+    if(!key||(page!=='chapters'&&target!==key))return null;
+    const [kind,id]=key.split(':');
+    if(web){
+      const item=s.queueKeys?.[id];
+      const uri=kind==='queue'?(item&&'/still/'+item):chapters[id]?.art;
+      return uri?<Image key={uri} source={{uri}} style={style} resizeMode="cover"/>:null;
+    }
+    const handle=apple?s.artScope+':preview:'+key:s.chapterPictures?.[id]||(s.previewKey===key&&s.picture);
+    return handle&&Picture?<Picture key={key} handle={handle} style={style}/>:null;
+  }
+  const controls=[
+    ['previous','Previous Episode',at<=0],['prevChapter','Previous Chapter',cur<0],['rewind','Rewind'],
+    ['back','Stop'],['toggle',s.paused?'Resume':'Pause'],['forward','Forward'],
+    ['nextChapter','Next Chapter',!chapters[cur+1]],['next','Next Episode',!next],
+    ...(!live&&chapters.length?[['chapters','Chapters']]:[]),['audio','Audio'],
+    ['subs','Subtitles'],['options','Settings'],['fit','Aspect Ratio'],['info','Advanced Playback Information'],...(web?[['full','Fullscreen']]:[])
+  ].filter(([k])=>!live||['back','toggle','options','audio','subs','fit','info','full'].includes(k));
+  const play=live?1:4;
+  const fallback=!live&&!s.ended&&chapterMarker(p,chapters,s.markers||[],pos,duration);
+  const skipped=useRef(new Set());
+  useEffect(()=>{
+    if(!fallback||!s.ready||s.paused||preview!==null||pos<fallback.start+p.skipDelay)return;
+    if(!(fallback.type==='intro'?p.skipIntro:p.skipCredits)||skipped.current.has(fallback.start))return;
+    skipped.current.add(fallback.start);
+    latest.current('jump',Math.ceil(fallback.end));
+  },[fallback?.start,pos,s.ready,s.paused,preview]);
+  const marker=(!live&&!s.ended&&s.markers?.find(m=>['intro','credits'].includes(m.type)&&m.start<=pos&&pos<m.end&&m.end<=duration))||fallback;
+  const skip=()=>{hide();command('jump',Math.ceil(marker.end));announce(marker.type==='intro'?'Intro Skipped':'Credits Skipped');};
+  const interval=[5,10,30].includes(p.seek)?p.seek:'';
+  const glyph={rewind:'Replay'+interval,forward:'Forward'+interval,toggle:s.paused?'PlayArrow':'Pause',
+    options:'Tune',audio:'Audiotrack',subs:'Subtitles',chapters:'MenuBook',info:'Info',next:'SkipNext',
+    previous:'SkipPrevious',prevChapter:'FirstPage',nextChapter:'LastPage',stop:'Stop',fit:'AspectRatio',
+    pip:'PictureInPicture',listen:'VolumeUp',full:s.full?'FullscreenExit':'Fullscreen',back:'ArrowBack'};
+  const icon=(key,on,size=(key==='toggle'?24:19)*u)=><Image source={{uri:icons[on?glyph[key]+'Dark':glyph[key]]}} resizeMode="contain" style={{width:size,height:size}}/>;
+  const current=k=>k==='shader'?effects[s.effect??0]:(values[k]??s[k]??p[k]??0);
+  const apply=(k,value)=>command(k,k==='shader'?effects.indexOf(value):value);
+  const options=[...(roomLabel?['leaveRoom']:[]),...(!live?['speed']:[]),'zoom',...(s.qualities?.length&&!p.onlyDirect&&!live?['quality']:[]),
+    'sleep',...(s.gpu?['shader']:[]),...(!apple||s.mpv?['audioDelay','subtitleDelay']:[]),...(!live?['chapters']:[]),...(queue.length?['queue']:[]),...(!live?['file']:[])];
+  const rows=page==='options'?options.map(k=>({name:names[k],detail:settings[k]||k==='quality'?format(k,current(k))+'  ›':'›',value:k})):
+    page==='file'?fileDetails(s).map(name=>({name,readOnly:true})):
+    page==='queue'?queue.map((name,i)=>({name,value:i,checked:i===at})):
+    page==='chapters'?chapters.map((c,i)=>({name:c.title||'Chapter '+(i+1),detail:clock(c.time),value:c.time,checked:i===cur})):
+    page==='audio'||page==='subs'?(s[page]||[]).map(t=>({name:t.name|| (page==='audio'?'Audio':'Subtitle')+' '+t.id,value:t.id,checked:t.selected,detail:t.selected?'Selected':undefined})):
+    (page==='quality'?s.qualities:settings[page]||[]).map(v=>({name:format(page,v),value:v,checked:v===current(page)}));
+  function hide(){
+    clearTimeout(timer.current);show(false);menu(null);scrub(null);setFocus(play);
+  }
+  function wake(){
+    show(true);clearTimeout(timer.current);
+    timer.current=setTimeout(()=>{show(false);setFocus(n=>n===-2?play:n);},p.controls*1000);
+  }
+  useEffect(()=>{
+    if(preview===null||focus!==-1||page||!s.ready)return;
+    const commit=setTimeout(()=>{command('jump',preview);scrub(null);wake();},750);
+    return ()=>clearTimeout(commit);
+  },[preview,focus,page,s.ready]);
+  function announce(v){flash(v);clearTimeout(message.current);message.current=setTimeout(()=>flash(''),1400);}
+  useEffect(()=>()=>{clearTimeout(timer.current);clearTimeout(message.current);clearTimeout(seekTimer.current);},[]);
+  const wasPaused=useRef(!!s.paused);
+  useEffect(()=>{
+    if(!s.ready)return;
+    if(!p.quietPause&&(s.paused||wasPaused.current!==!!s.paused))wake();
+    wasPaused.current=!!s.paused;
+  },[s.ready,s.paused,p.quietPause]);
+  const [stats,setStats]=useState(null);
+  const sampling=!!stats&&!!s.supportsDiagnostics;
+  const [sampleTimeout,setSampleTimeout]=useState(false);
+  useEffect(()=>{
+    if(!sampling)return;
+    const id=setTimeout(()=>setSampleTimeout(true),500);
+    return ()=>{clearTimeout(id);setSampleTimeout(false);};
+  },[sampling]);
+  const showDashboard=!!stats&&(!sampling||s.diagnostics?.display||sampleTimeout);
+  useEffect(()=>{
+    if(!sampling)return;
+    native.current('diagnostics:on');
+    return ()=>native.current('diagnostics:off');
+  },[sampling]);
+  const activity=useRef(s.activity);
+  useEffect(()=>{
+    if(s.activity!==activity.current){activity.current=s.activity;wake();}
+  },[s.activity]);
+  function quickSeek(direction){
+    // Player timestamps can lag behind the remote during repeated seeks.
+    const previous=burst.current;
+    const from=previous?.target??pos;
+    const target=Math.min(duration,Math.max(0,from+direction*p.seek));
+    const base=previous?.direction===direction?previous.base:from;
+    burst.current={direction,target,base};
+    showSkip(Math.round(target-base));
+    clearTimeout(seekTimer.current);
+    seekTimer.current=setTimeout(()=>{burst.current=null;showSkip(0);},1100);
+    if(target!==from)command('jump',target);
+  }
+  useEffect(()=>{Animated.timing(fade,{toValue:open?1:0,duration:open?120:210,useNativeDriver:!web}).start();},[!!open]);
+  useEffect(()=>{
+    if(!s.ready||s.awaitContext||applied.current)return;
+    applied.current=true;
+    prefs.current=p;
+    const v=remembered(p,s);
+    for(const k of [...options.filter(k=>k!=='shader'),'fit',...(s.gpu?['shader']:[])]) if(settings[k]?.includes(v[k])){if(k!=='shader'||v.shader!=='Ambient Lighting'||(!(v.zoom??p.zoom)&&(v.fit??p.fit)!=='Cover'))apply(k,v[k]);}
+    change(v);
+    if(p.playInfo)setStats('auto');
+  },[s.ready,s.awaitContext]);
+  useEffect(()=>{
+    if(stats==='auto'&&p.hideInfo){const id=setTimeout(()=>setStats(null),8000);return ()=>clearTimeout(id);}
+  },[stats,p.hideInfo]);
+  useEffect(()=>{
+    if(!s.ended)return;
+    if(!next||!p.autoplay){latest.current('back');return;}
+    if(!left){latest.current('next');return;}
+    const t=setTimeout(()=>tick(countdown(left,false)),1000);return ()=>clearTimeout(t);
+  },[s.ended,left]);
+  function enter(key) {
+    wake();scrub(null);
+    if(key==='leaveRoom'){leave();menu(null);return;}
+    if(key==='previous'||key==='next')return command('queue',at+(key==='previous'?-1:1));
+    if(key==='prevChapter'||key==='nextChapter'){
+      const to=key==='nextChapter'?cur+1:Math.max(0,cur-1);
+      if(chapters[to])command('jump',chapters[to].time);
+      return;
+    }
+    if(names[key]){
+      if(key==='info'){setStats(v=>v?null:'pinned');hide();return;}
+      menu(key);select(Math.max(0,key==='chapters'?cur:key==='queue'?at:key==='quality'?s.qualities.indexOf(s.quality):key==='audio'||key==='subs'?(s[key]||[]).findIndex(v=>v.selected):settings[key]?.indexOf(current(key))??0));
+    }else if(key==='rewind'||key==='forward'){
+      const delta=(key==='rewind'?-1:1)*p.seek;
+      command('jump',Math.min(duration,Math.max(0,pos+delta)));announce((delta>0?'+':'')+delta+' s');
+    }else command(key);
+  }
+  function pick(i){
+    const row=rows[i];if(row?.readOnly)return;wake();
+    if(!row){menu(null);return;}
+    if(page==='options')return enter(row.value);
+    if(page==='queue'){if(i!==at)command('queue',i);menu(null);return;}
+    if(page==='chapters'){command('jump',row.value);hide();return;}
+    else {
+      if(page==='shader'&&row.value==='Ambient Lighting'){
+        apply('fit','Contain');apply('zoom',0);
+        change(v=>({...v,fit:'Contain',zoom:0}));
+      }
+      if((page==='fit'||page==='zoom')&&s.effect===5)apply('shader','Off');
+      if(page!=='quality'||row.value!==current('quality'))apply(page,row.value);
+      if(settings[page]){
+        change(v=>({...v,[page]:row.value}));
+        const serialized=save(prefs.current,s,page,row.value);
+        if(serialized){
+          prefs.current.playerChanges=serialized;
+          command('remember',serialized);
+        }
+      }
+    }
+    if(page!=='shader')announce(row.name);menu(null);
+  }
+  const keyboard=useRef(false),fileScroll=useRef(null);
+  function key(k){
+    keyboard.current=true;
+    if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
+    if(!s.ended&&!s.failed){
+      if(k==='back'&&!page) {
+        if(open)return hide();
+        if(stats)return setStats(null);
+        return command('back');
+      }
+      if(!open&&marker&&k==='select')return skip();
+      if(!open&&(k==='select'||k==='toggle')) {
+        if(!p.quietPause)wake();
+        return command('toggle');
+      }
+      if(!open&&(k==='up'||k==='down')){
+        setFocus(k==='up'&&summary?-2:play);wake();return;
+      }
+    }
+    if(!open&&!live&&(k==='left'||k==='right')){
+      if(duration>0)quickSeek(k==='right'?1:-1);
+      return;
+    }
+    wake();
+    if(s.ended){if(['select','back'].includes(k))command(k==='back'?'back':'next');return;}
+    if(page){
+      if(page==='file'){
+        if(['select','back','left'].includes(k)){menu('options');select(options.indexOf('file'));}
+        if(k==='up'||k==='down')fileScroll.current?.(k==='up'?-1:1);
+        return;
+      }
+      if(page==='chapters'){
+        if(k==='left'||k==='right')select(i=>Math.max(0,Math.min(chapters.length-1,i+(k==='left'?-1:1))));
+        if(k==='up'||k==='back'){menu(null);setFocus(play);}
+        if(k==='down'&&queue.length)enter('queue');
+        if(k==='select')pick(index);
+        return;
+      }
+      if(page==='queue'&&queue.length&&(k==='left'||k==='right'))return enter(page==='queue'?'chapters':'queue');
+      if(k==='back'||k==='left'){menu((settings[page]&&page!=='fit')||page==='quality'?'options':null);select(Math.max(0,options.indexOf(page)));}
+      else if(k==='up'||k==='down')select(Math.max(0,Math.min(rows.length-1,index+(k==='up'?-1:1))));
+      else if(k==='select')pick(index);
+      return;
+    }
+    if(k==='back'){if(preview!==null){scrub(null);return;}return command('back');}
+    if(k==='toggle')return command('toggle');
+    if(!open)setFocus(play);
+    if(showingSummary){
+      if(k==='down'||k==='select')setFocus(play);
+      return;
+    }
+    if(k==='up'){
+      if(focus===-1&&marker)setFocus(-3);
+      else if((focus<0||live)&&summary){scrub(null);setFocus(-2);}
+      else if(!live)setFocus(-1);
+      return;
+    }
+    if(k==='down'){if(!live&&focus>=0)return enter(chapters.length||!queue.length?'chapters':'queue');scrub(null);setFocus(play);return;}
+    if(k==='select'){
+      if(focus===-3&&marker)return skip();
+      if(preview!==null){command('jump',preview);scrub(null);return;}
+      if(controls[focus]?.[2])return;
+      return enter(controls[focus]?.[0]||'toggle');
+    }
+    if(k==='left'||k==='right'){
+      const d=k==='right'?1:-1;
+      if(!live&&(!open||focus===-1||web&&focus===play)){
+        const t=Math.max(0,Math.min(duration,pos+d*(focus===-1?p.largeSeek:p.seek)));
+        if(focus===-1)scrub(t);else {command('jump',t);announce(clock(t));}
+      }else {
+        let n=focus+d;
+        while(controls[n]?.[2])n+=d;
+        if(controls[n])setFocus(n);
+      }
+    }
+  }
+  useLayoutEffect(()=>{input.current=key;return ()=>{if(input.current===key)input.current=null;};});
+  const frame=(x,y,a,b)=>({position:'absolute',left:x*u,top:y*u,width:a*u,height:b*u});
+  const text=(v,size,color=white,extra={})=><Text numberOfLines={1} style={{fontSize:size*u,fontWeight:'600',color,...extra}}>{v}</Text>;
+  const hit=(name,fn,style,body,hover)=> <Pressable key={name} focusable={false} accessibilityRole="button" accessibilityLabel={name}
+    onPress={fn} {...(web?{onHoverIn:()=>{if(!keyboard.current)hover?.();}}:null)} style={style}>{body}</Pressable>;
+  const center={justifyContent:'center',alignItems:'center'};
+  const chapterCount=Math.max(1,Math.ceil((w-12)/204));
+  const chapterStart=Math.max(0,Math.min(chapters.length-chapterCount+1,index-Math.floor(chapterCount/2)));
+  const count=Math.max(3,Math.min(8,Math.floor((h-108)/49)));
+  const start=Math.max(0,Math.min(rows.length-count,index-Math.floor(count/2)));
+  const end=p.showEndTime&&duration>pos?new Date(Date.now()+Math.max(0,duration-pos)*1000/Math.max(.1,Number(current('speed'))||1))
+    .toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
+  const chapter=cur>=0&&p.showChapterTitle?(chapters[cur].title||'Chapter '+(cur+1)):'';
+  const status=[p.showPlaybackPercent&&duration>0&&Math.floor(100*ratio)+'%',end].filter(Boolean).join(' · ');
+  const columns=stats?playbackDashboard(s,s.diagnostics||{}):[];
+  const logo=style=>!!s.playerLogo&&(web?<Image resizeMode="contain" style={style} source={{uri:s.playerLogo}}/>:
+        Picture?<Picture handle={s.playerLogo} {...(!apple?{contain:true}:{})} style={style}/>:null);
+  const stacked=mobile&&width<720;
+  const dashboardScale=mobile?(stacked?1.08:Math.min(1.25,Math.max(1,width/960))):u;
+  const dashboardGroups=showDashboard&&!page&&!s.ended&&!s.failed&&dashboardSections(columns,dashboardScale,stacked,sampling,mobile);
+  if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>
+    <Text style={{color:'white',fontSize:18,marginBottom:16}}>Starting Live TV…</Text>
+    <Pressable accessibilityRole="button" onPress={()=>command('back')} style={{borderRadius:24,paddingHorizontal:32,paddingVertical:14,backgroundColor:'#27272b'}}>
+      <Text style={{color:'white',fontSize:16}}>Stop</Text>
+    </Pressable>
+  </View>;
+  if(loading)return <View style={{...frame(0,0,w,h),backgroundColor:'#000'}}/>;
+  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={names[page]} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,hint,pip,listen,roomLabel}}
+    skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
+    {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
+  return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
+    {hit('Show Playback Controls',()=>{if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');},frame(0,0,w,h),null)}
+    {showDashboard&&!page&&!showingSummary&&!s.ended&&!s.failed&&<View pointerEvents="none"
+      testID="playback-dashboard" style={{position:'absolute',bottom:(open?140:18)*u,left:24*u,right:24*u,
+        flexDirection:'row',padding:12*u,borderRadius:14*u,backgroundColor:'#09090dce',minHeight:(sampling?276:0)*u}}>
+      {dashboardGroups}
+    </View>}
+    <Animated.View pointerEvents={open&&page!=='chapters'?'box-none':'none'} style={{...frame(0,0,w,h),opacity:page==='chapters'?0:fade}}>
+      <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:(showingSummary?194:88)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      <View pointerEvents="none" style={{position:'absolute',bottom:0,left:0,right:0,height:135*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      {showingSummary&&<Text numberOfLines={5} style={{...frame(48,78,w-96,108),color:white,fontSize:16*u,lineHeight:21*u}}>{summary}</Text>}
+      {logo(frame(38,10,134,66))}
+      <View style={{...(s.playerLogo?frame(188,14,w-236,55):frame(48,14,w-96,55)),justifyContent:'center'}}>
+        {text(s.series||s.title||'Live TV',21)}
+        {!live&&!!chapter&&!s.series&&text(chapter,15,muted)}
+        {!!roomLabel&&text(roomLabel,15,accent)}
+        {!!s.series&&text([...new Set([episodeText(s),chapter].filter(Boolean))].join('  ·  '),15,muted)}
+      </View>
+      {!live&&<View style={frame(48,h-98,w-96,40)}>
+        {text(clock(pos),14,white,frame(0,10,72,23))}
+        {hit('Seek',e=>{wake();scrub(null);command('jump',Math.round(duration*Math.min(1,Math.max(0,e.nativeEvent.locationX/((w-294)*u)))));},
+          {...frame(53,0,w-294,38),justifyContent:'center'},<View pointerEvents="none" style={{height:(focus===-1?7:4)*u,borderRadius:6*u,backgroundColor:'#ffffff66'}}>
+            <View style={{width:(ratio*100)+'%',height:'100%',backgroundColor:accent,borderRadius:4*u}}/>
+            {p.chapterMarkers&&(s.markers||[]).filter(m=>['intro','credits'].includes(m.type)&&
+              m.start>=0&&m.end>m.start&&m.end<=duration).map((m,i)=><View key={'range'+i}
+              style={{...frame(m.start/duration*(w-294),0,(m.end-m.start)/duration*(w-294),focus===-1?7:4),backgroundColor:'#ffce80'}}/>)}
+            {p.chapterMarkers&&chapters.filter(c=>duration>c.time&&c.time>0).map((c,i)=><View key={i} style={{...frame(c.time/duration*(w-294),0,2,5),backgroundColor:'#151515'}}/>)}
+            <View style={{...frame(ratio*(w-294)-6,-4,13,13),borderRadius:8*u,backgroundColor:white}}/>
+          </View>,()=>setFocus(-1))}
+        {text('−'+clock(Math.max(0,duration-pos))+(status?'  ·  '+status:''),p.showPlaybackPercent&&end?11:13,white,{...frame(w-244,10,148,24),textAlign:'right'})}
+      </View>}
+      {controls.map(([k,name,disabled],i)=>{
+        const on=i===focus&&!page;
+        const x=i<(live?2:8)?60+i*45+(!live&&i>=4?(i===4?3:6):0):w-60-(controls.length-1-i)*45;
+        return hit(name,()=>{if(!disabled)enter(k);},{...frame(x-22,h-61,44,44),borderRadius:999,overflow:'hidden',...center,opacity:disabled?0.35:1},
+          <View style={{...center,width:34*u,height:34*u,borderRadius:999,overflow:'hidden',backgroundColor:on?white:k==='info'&&stats?accent:'#34343be6'}}>{icon(k==='back'?'stop':k,on)}</View>,()=>{if(!disabled){wake();setFocus(i);}});
+      })}
+      {focus>=0&&!!controls[focus]&&!page&&focus!==(live?1:4)&&text(controls[focus][1]+(['rewind','forward'].includes(controls[focus][0])?' '+p.seek+'s':''),15,white,{...frame(48,h-125,w-96,25),textAlign:focus<(live?2:8)?'left':'right'})}
+    </Animated.View>
+    {!open&&delta!==0&&<View pointerEvents="none" style={{...frame(delta>0?w-152:40,h/2-32,112,64),
+      ...center,backgroundColor:'rgba(0,0,0,.68)',borderRadius:32*u}}>
+      {text((delta>0?'+':'')+delta+' s',23,white)}
+    </View>}
+    {!!still&&page!=='chapters'&&!s.ended&&artwork({...frame(page?(w-399)/2-148:w/2-118,page?h/2-98:h/2-172,page?296:236,page?167:133),borderRadius:10*u})}
+    {!!s.effectError&&!page&&open&&text(s.effectError,14,accent,frame(90,78,w-144,28))}
+    {!!(hint||preview!==null||s.failed||s.buffering)&&<View pointerEvents="none" style={{...frame(w/2-165,h/2-25,330,50),...center,backgroundColor:'#101012dc',borderRadius:25*u}}>
+      {text(s.failed?'Playback Failed':s.buffering?'Buffering…':preview!==null?[clock(pos),chapter].filter(Boolean).join('  ·  '):hint,17)}
+    </View>}
+    {!!marker&&!page&&hit(marker.type==='intro'?'Skip Intro':'Skip Credits',skip,
+      {...frame(w-201,h-(open?197:78),162,44),...center,borderRadius:24*u,backgroundColor:focus===-3||!open?white:'#111111de'},
+      text(marker.type==='intro'?'Skip Intro':'Skip Credits',16,focus===-3||!open?'black':white),()=>setFocus(-3))}
+    {page==='chapters'&&<View style={{...frame(0,h-190,w,190),backgroundColor:'rgba(0,0,0,.80)'}}
+      {...(web?{onWheel:e=>{e.stopPropagation();key((e.deltaY||e.deltaX)<0?'left':'right');}}:null)}>
+      {hit('Close Chapters',()=>key('up'),{...frame(12,4,180,30),justifyContent:'center'},text('Chapters',16))}
+      {text(chapters.length?(index+1)+' / '+chapters.length:'No Chapters',14,muted,{...frame(w-158,10,144,24),textAlign:'right'})}
+      {chapters.slice(chapterStart,chapterStart+chapterCount).map((chapter,j)=>{
+        const i=chapterStart+j,on=i===index,title=chapter.title||'Chapter '+(i+1);
+        return hit('Chapter '+(i+1)+' · '+title,()=>pick(i),frame(12+204*j,35,188,140),<>
+          <View style={{...frame(0,0,188,106),...center,backgroundColor:'#242428',borderRadius:7*u,overflow:'hidden'}}>
+            {text(String(i+1),24,muted)}
+            {artwork(frame(0,0,188,106),'chapters:'+i)}
+            {text(clock(chapter.time),12,white,{position:'absolute',bottom:6*u,right:6*u,backgroundColor:'#000b',padding:3*u,borderRadius:4*u})}
+            {on&&<View style={{...frame(0,0,188,106),borderWidth:3*u,borderRadius:7*u,borderColor:white}}/>}
+          </View>
+          {text(title,14,on?white:muted,frame(1,113,186,23))}
+        </>,()=>select(i));
+      })}
+    </View>}
+    {page==='file'&&<View style={{...frame(0,0,w,h),justifyContent:'center',backgroundColor:'#0009'}}>
+      <InfoPanel title={names.file} unit={u} items={rows.map(r=>r.name)} scrollBy={fileScroll} back={()=>key('back')}/>
+    </View>}
+    {!!page&&page!=='file'&&page!=='chapters'&&<View {...(web?{onWheel:e=>{e.stopPropagation();key(e.deltaY<0?'up':'down');}}:null)} style={{...frame(w-399,0,399,h),backgroundColor:'#101013f7',padding:24*u}}>
+      {hit('Close Menu',()=>key('back'),{height:53*u},text('‹   '+names[page],22))}
+      {(page==='chapters'||page==='queue')&&queue.length>0&&hit(page==='chapters'?'Queue':'Chapters',()=>enter(page==='chapters'?'queue':'chapters'),{...frame(260,24,116,43),...center},text(page==='chapters'?'Queue':'Chapters',16,accent))}
+      {!rows.length&&text('None Available',16,muted)}
+      {rows.slice(start,start+count).map((r,i)=>{
+        const n=start+i,on=n===index;
+        return hit(r.name+' '+n,()=>pick(n),{height:49*u,borderRadius:24*u,paddingHorizontal:15*u,flexDirection:'row',alignItems:'center',backgroundColor:on?white:'transparent'},
+          <>{text((r.checked?'✓  ':'')+r.name,15,on?'black':white,{flex:1,marginRight:8*u})}{!!r.detail&&text(r.detail,14,on?'black':muted)}</>,()=>select(n));
+      })}
+      {rows.length>count&&<View style={{flexDirection:'row',...center}}>
+        {hit('Scroll Up',()=>key('up'),{width:65*u,...center},text('▲',17))}
+        {text((index+1)+' / '+rows.length,13,muted)}
+        {hit('Scroll Down',()=>key('down'),{width:65*u,...center},text('▼',17))}
+      </View>}
+    </View>}
+    {s.ended&&!!next&&<View style={{...frame(w-380,h-165,352,140),padding:18*u,backgroundColor:'#18181b',borderRadius:20*u}}>
+      {artwork({...frame(232,10,104,58),borderRadius:6*u})}
+      {text('Up Next   ·   '+left+' s',14,accent)}{text(next,18,white,{width:210*u})}
+      <View style={{flexDirection:'row',marginTop:12*u}}>{['Play Now','Cancel'].map((v,i)=>hit(v,()=>command(i?'back':'next'),{...center,width:134*u,height:40*u,borderRadius:24*u,backgroundColor:i?'#343438':'white'},text(v,15,i?white:'black')))}</View>
+    </View>}
+  </View>;
+}

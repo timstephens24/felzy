@@ -6,8 +6,8 @@
 # and ImageMagick (`magick`).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-out="${PLEZY_MATRIX_OUT:-$here/out/matrix}"
-font="${PLEZY_SLATE_FONT:-/System/Library/Fonts/Supplemental/Arial.ttf}"
+out="${FELZY_MATRIX_OUT:-$here/out/matrix}"
+font="${FELZY_SLATE_FONT:-/System/Library/Fonts/Supplemental/Arial.ttf}"
 mkdir -p "$out"
 slate="$(mktemp -t error-slate).png"
 trap 'rm -f "$slate"' EXIT
@@ -16,7 +16,7 @@ magick -size 1920x1080 xc:'#1d2330' -font "$font" -fill '#f2f2f2' -gravity cente
   -pointsize 44 -annotate +0-60 'This stream can only be played from the same IP address' \
   -annotate +0+10 'that first requested it.' \
   -fill '#9aa3b5' -pointsize 36 -annotate +0+150 'Expected IP: 192.0.2.1   Current IP: 198.51.100.7' \
-  -pointsize 30 -annotate +0+380 'Plezy test slate (made-up service)' \
+  -pointsize 30 -annotate +0+380 'Felzy test slate (made-up service)' \
   "$slate"
 for spec in "error-slate.mp4 120" "error-slate-10s.mp4 10"; do
   read -r name seconds <<<"$spec"

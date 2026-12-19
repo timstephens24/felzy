@@ -1,8 +1,8 @@
 # Felzy privacy notice
 
-Last updated: November 29, 2026.
+Last updated December 19, 2026.
 
-This notice covers Felzy's Android builds and the services operated by Tim
+This notice covers Felzy clients and the services operated by Tim
 Stephens at `api.stephens.cc` and `bugs.stephens.cc`. Felzy is an independent
 Plezy fork. Other server operators and third-party services have their own policies.
 
@@ -15,10 +15,20 @@ your device. Information may also be stored or synchronized by your media server
 or a tracker you explicitly connect. Local storage should not be assumed to be
 encrypted or protected from someone with access to a rooted device.
 
+## Casting and Watch Together
+
+Casting can share your media server address, account access token and selected
+item with the paired receiver so it can play the media. Confirm the pairing
+code and approve account sharing only on devices you trust.
+
+Watch Together uses public OpenWatchParty relays to synchronize a room. The
+room shares the title, duration, playback position and playback actions.
+Each participant streams the media from their own source.
+
 ## Crash reports
 
-Builds with crash reporting enabled send errors to `bugs.stephens.cc`. The
-Crash Reporting setting is enabled by default and can be turned off in Settings.
+Builds with crash reporting enabled send errors to `bugs.stephens.cc`. In builds
+that offer a Crash Reporting setting, you can turn it off in Settings.
 Reports can include exception messages, stack traces, diagnostic breadcrumbs,
 device/OS information, application version and build identifiers. Felzy attempts
 to redact sensitive values such as tokens and server URLs; redaction is not a
@@ -69,16 +79,11 @@ that cache contacts the upstream dataset release from the server. Android builds
 do not check for or install app updates. Opening external links contacts
 their owners. These services' own privacy policies apply to those requests.
 
-## Donations
-
-Donations are optional and do not unlock or restrict the GPL-licensed source.
-If a donation page is configured, payments are handled by the external donation
-platform and its payment provider. Felzy does not collect payment-card details.
-Felzy's donation link opens [Tim Stephens' GitHub Sponsors page](https://github.com/sponsors/timstephens24).
+The optional sponsorship link opens GitHub Sponsors. GitHub and its payment providers handle payment details outside Felzy.
 
 ## Choices and contact
 
-You can turn off crash reporting, avoid uploading logs, disconnect trackers,
+Where available, you can turn off crash reporting, skip log uploads, disconnect trackers,
 revoke provider authorizations, and clear the app's data or uninstall it. Clearing
 the app does not delete provider accounts, media-server data or existing uploads.
 

@@ -15,3 +15,16 @@ See the accompanying license texts and source files for individual notices.
 Modified source, build files and native provenance:
 https://github.com/timstephens24/felzy
 Matching source archives accompany public beta release downloads.
+
+Source and modification credits
+-------------------------------
+Felzy modified the vendored Android playback bridge on November 27, 2026.
+Changes include module detection, synchronized shutdown, metadata snapshots,
+session retention during seeks and matching input timestamps to MediaCodec.
+The Onn S7D changes adapt the decoder, buffering and timestamp matching.
+The original libdvfelplay work is by Team CoreELEC and djnice. Thanks to
+signde and kushmint for the source revisions linked above.
+
+Interface references
+https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
+ONN4k-Dolby-Vision-FEL revision c63a2094bcd14a25eaa2c8e88b7cf0114974b3f9

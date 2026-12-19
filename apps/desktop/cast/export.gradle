@@ -1,0 +1,10 @@
+gradle.afterProject { p ->
+    if (p.path != ':shared') return
+    def dir = p.rootProject.file('apps/desktop/cast')
+    p.extensions.getByName('kotlin').sourceSets.jvmMain.kotlin.srcDir(new File(dir, 'jvm'))
+    p.tasks.register('exportCast', Sync) {
+        from p.tasks.named('jvmJar')
+        from p.configurations.jvmRuntimeClasspath
+        into p.rootProject.file('build/client/android/generated/cast')
+    }
+}
