@@ -44,13 +44,18 @@ async function run(action,params={}) {
       return;
     }
     const data=await res.json();
+    if(current!==generation)return;
     if(data.quick||data.quickWaiting){
       if(data.quick){
         document.querySelector('main').hidden=true;
-        const cancel=()=>{++generation;clearTimeout(timer);access.render(null);document.querySelector('main').hidden=false;};
+        const cancel=()=>{
+          ++generation;clearTimeout(timer);
+          fetch('/accounts/quick-cancel',{method:'POST',headers:{'X-Quick-Attempt':data.attempt}}).catch(()=>{});
+          access.render(null);document.querySelector('main').hidden=false;
+        };
         access.render(<PlexAccess model={{kind:'choices',title:'Jellyfin Quick Connect',code:data.quick,items:['Cancel']}} pick={cancel} cancel={cancel}/>);
       }
-      timer=setTimeout(()=>run('quickPoll'),2000);return;
+      timer=setTimeout(()=>run('quickPoll',{attempt:data.attempt}),2000);return;
     }
     if(data.emby){
       approval.replaceChildren();

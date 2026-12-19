@@ -17,7 +17,7 @@ function connectEndpoint(address) {
   return base;
 }
 
-async function send(base,path,headers,method='GET',body,range) {
+async function send(base,path,headers,method='GET',body,range,signal) {
   // A file can play for hours. Bound the wait for its headers without expiring its body.
   const stream=range||/^\/(library\/parts|Videos\/[^/]+\/stream)/i.test(path);
   const controller=new AbortController();
@@ -25,7 +25,7 @@ async function send(base,path,headers,method='GET',body,range) {
   let res;
   try {
     res=await fetch(base+path,{method,headers:{...headers,...(range?{Range:range}:{})},
-      body,redirect:'error',signal:controller.signal});
+      body,redirect:'error',signal:signal?AbortSignal.any([signal,controller.signal]):controller.signal});
   } finally {
     if(stream||!res) clearTimeout(timer);
     else timer.unref();
@@ -37,7 +37,7 @@ async function send(base,path,headers,method='GET',body,range) {
   return res;
 }
 
-function request(account,path,body,range,method=body?'POST':'GET') {
+function request(account,path,body,range,method=body?'POST':'GET',signal) {
   const {base,token,device,service}=account;
   const headers={Accept:'application/json'};
   if(service==='Plex') {
@@ -51,7 +51,7 @@ function request(account,path,body,range,method=body?'POST':'GET') {
     if(token) headers['X-Emby-Token']=token;
   }
   if(body) headers['Content-Type']='application/json';
-  return send(base,path,headers,method,body?JSON.stringify(body):undefined,range);
+  return send(base,path,headers,method,body?JSON.stringify(body):undefined,range,signal);
 }
 
 async function login(service,address,user,password) {
@@ -249,16 +249,20 @@ function accounts(state,save) {
         const account={service:'Jellyfin',base:endpoint(value('server'),true),device:randomUUID()};
         const result=await (await request(account,'/QuickConnect/Initiate',undefined,undefined,'POST')).json();
         if(!result.Secret||!result.Code)throw Error();
-        quick={account,secret:result.Secret,until:Date.now()+300000};
-        return {quick:result.Code};
+        quick={account,secret:result.Secret,until:Date.now()+300000,controller:new AbortController()};
+        return {quick:result.Code,attempt:account.device};
       }
       case 'quickPoll': {
         const pending=quick;
         if(!pending||Date.now()>pending.until){quick=null;throw Error();}
-        const {account,secret}=pending;
-        const status=await (await request(account,'/QuickConnect/Connect?secret='+encodeURIComponent(secret))).json();
-        if(!status.Authenticated)return {quickWaiting:true};
-        const data=await (await request(account,'/Users/AuthenticateWithQuickConnect',{Secret:secret})).json();
+        const {account,secret,controller}=pending;
+        if(value('attempt')!==account.device)throw Error();
+        const status=await (await request(account,'/QuickConnect/Connect?secret='+encodeURIComponent(secret),
+          undefined,undefined,'GET',controller.signal)).json();
+        if(quick!==pending)throw Error();
+        if(!status.Authenticated)return {quickWaiting:true,attempt:account.device};
+        const data=await (await request(account,'/Users/AuthenticateWithQuickConnect',{Secret:secret},
+          undefined,'POST',controller.signal)).json();
         if(quick!==pending||!data.AccessToken||!data.User?.Id)throw Error();
         quick=null;
         return select({...account,token:data.AccessToken,userId:encodeURIComponent(data.User.Id),
@@ -397,6 +401,11 @@ function accounts(state,save) {
     },
     get serverCount(){return state.list.length+servers.filter(s=>!state.list.some(a=>a.service==='Plex'&&a.userId===s.clientIdentifier)).length;},
     get active(){return state.list.find(a=>a.device===state.active);},
+    cancelQuick(attempt){
+      if(!quick||quick.account.device!==attempt)return;
+      quick.controller.abort();
+      quick=null;
+    },
     async run(form) {
       if(busy) throw Error('Busy');
       busy=true;

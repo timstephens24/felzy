@@ -115,8 +115,8 @@ function Live() {
       const data=await response.json();
       if(attempt!==linkRun.current) return;
       if(data.quick||data.quickWaiting){
-        setAdding(v=>({...v,quick:data.quick||v.quick,busy:false}));
-        setTimeout(()=>{if(attempt===linkRun.current)connect({action:'quickPoll'});},2000);return;
+        setAdding(v=>({...v,quick:data.quick||v.quick,quickAttempt:data.attempt,busy:false}));
+        setTimeout(()=>{if(attempt===linkRun.current)connect({action:'quickPoll',attempt:data.attempt});},2000);return;
       }
       if(data.emby)return setAdding({service:'Emby',cloud:true,emby:data.emby});
       if(data.ready) return location.reload();
@@ -408,7 +408,11 @@ function Live() {
   }}><label>Profile PIN <input autoFocus required name="pin" type="password" autoComplete="off"
     onKeyDown={e=>{if(e.key==='Escape') setPinFor(null);}}/></label>
     <button>Continue</button><button type="button" onClick={()=>setPinFor(null)}>Cancel</button></form>;
-  const cancel=()=>{linkRun.current++;setAdding(null);};
+  const cancel=()=>{
+    linkRun.current++;
+    if(adding?.quickAttempt)fetch('/accounts/quick-cancel',{method:'POST',headers:{'X-Quick-Attempt':adding.quickAttempt}}).catch(()=>{});
+    setAdding(null);
+  };
   if(adding?.quick&&!adding.error)return <PlexAccess model={{kind:'choices',title:'Jellyfin Quick Connect',code:adding.quick,items:['Cancel']}} pick={cancel} cancel={cancel}/>;
   if(adding&&(!adding.service||adding.service==='Plex')){
     const model=adding.error?{kind:'error',title:'Could Not Link Plex',detail:'Check your connection and try again.'}:
@@ -430,7 +434,9 @@ function Live() {
           const form=e.currentTarget,result=adding.cloud?{}:require('./serverAddress').updateForm(form,true);
           if(!adding.cloud&&result.error)return setAdding({...adding,message:result.error});
           if(adding.service==='Jellyfin'&&!adding.manual)return setAdding({...adding,manual:true,message:''});
-          connect({action:adding.cloud?'embyLogin':'login',service:adding.service,server:adding.cloud?'':result.url,username:form.elements.username.value,password:form.elements.password.value});
+          const password=form.elements.password.value;
+          form.elements.password.value='';
+          connect({action:adding.cloud?'embyLogin':'login',service:adding.service,server:adding.cloud?'':result.url,username:form.elements.username.value,password});
         }}>
         <strong>{adding.cloud?'Emby Connect':'Add '+adding.service}</strong>
           {adding.service==='Emby'?<button type="button" disabled={adding.busy} onClick={e=>{

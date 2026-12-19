@@ -452,8 +452,34 @@ async function connections(){
       if(pathname==='/Sessions/Logout')return Response.json({});
       throw Error('Unexpected request');
     };
-    assert.deepEqual(await run('quick',{server:'http://media.local:8096'}),{quick:'123456'});
-    await run('quickPoll');
+    const startQuick=()=>run('quick',{server:'http://media.local:8096'});
+    const normalFetch=global.fetch;
+    for(const pause of ['/QuickConnect/Connect','/Users/AuthenticateWithQuickConnect']){
+      const {attempt}=await startQuick();
+      let entered,release;
+      const reached=new Promise(resolve=>entered=resolve);
+      const wait=new Promise(resolve=>release=resolve);
+      global.fetch=async(url,options)=>{
+        if(new URL(url).pathname===pause){
+          entered(options.signal);
+          await wait; // A response may arrive even after abort.
+        }
+        return normalFetch(url,options);
+      };
+      const poll=run('quickPoll',{attempt});
+      const signal=await Promise.race([reached,poll.then(()=>{throw Error("Expected Quick Connect request");})]);
+      vault.cancelQuick(attempt);
+      assert(signal.aborted);
+      release();
+      await assert.rejects(poll);
+      assert.equal(state.list.length,0);
+      await assert.rejects(run('quickPoll',{attempt}));
+      global.fetch=normalFetch;
+    }
+    const {quick,attempt}=await startQuick();
+    assert.equal(quick,'123456');
+    vault.cancelQuick('stale');
+    await run('quickPoll',{attempt});
     const list=await run('embyLogin',{username:'reader',password:'sample+&='});
     assert.deepEqual(list.emby,['Living Room · https://media.example.org','Living Room · http://192.168.1.42:8096']);
     await assert.rejects(run('embySelect',{index:1}));
