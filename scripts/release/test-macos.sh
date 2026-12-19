@@ -18,7 +18,8 @@ chmod 700 "$FELZY_MPV"
 export CLIP="$tmp/sample.mp4"
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i anullsrc \
   -t 8 -c:v libx264 -c:a aac "$CLIP"
-ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Electron" - <<'EOF'
+test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = "Felzy Beta"
+ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Felzy Beta" - <<'EOF'
 const assert=require('node:assert/strict');
 const {controller}=require(process.env.PAYLOAD+'/native.cjs');
 const c=controller(()=>({isFullScreen:()=>false}),null);

@@ -70,3 +70,8 @@ requires a TCP connection to the advertised port (preferred 48640).
 Check reachability on the trusted network if the device appears without
 a pairing prompt. Match both codes before granting access. Use an isolated
 test account to verify playback and remote pause and stop.
+
+On a UFW host, check kernel logs during an incoming pairing attempt for
+blocked TCP traffic on the advertised port. If approved, scope any inbound
+rule to the trusted interface, LAN subnet and receiver port. No firewall
+changes are made by the package. Verify both cast directions separately.

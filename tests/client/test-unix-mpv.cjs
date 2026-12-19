@@ -21,31 +21,40 @@ test('native output follows platform, user settings and transport constraints',(
   assert.equal(options(init,true,false).hwdec,'no');
   assert.deepEqual(tracks([{type:'sub',title:'https://private/',id:1,codec:'ass'}],'sub'),[{id:1,name:'ass',selected:false}]);
 });
-test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:30000},async()=>{
+test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:45000},async t=>{
   const host=controller(()=>({isFullScreen:()=>false}),null);
   const art=host.authorizeFile(path.resolve(process.env.FELZY_TEST_MEDIA));
   const command=(op,value)=>host.command({op,value,id:'test'});
-  async function until(predicate){
-    for(let n=0;n<80;n++){
+  async function until(phase,predicate){
+    const start=performance.now();
+    let changed=start,previous;
+    for(;;){
       const m=await command('status');
-      assert.notEqual(m.status,'failed');
-      if(predicate(m))return m;
+      const now=performance.now(),elapsed=Math.round(now-start);
+      const {status,position,paused,buffering,vo,ao,hw}=m;
+      const details=phase+' after '+elapsed+' ms '+JSON.stringify({status,position,paused,buffering,vo,ao,hw});
+      assert.notEqual(status,'failed',details);
+      if(predicate(m)){t.diagnostic(details);return m;}
+      assert(!['closed','ended'].includes(status),details);
+      // WSLg may advance slowly. Bound both the time without progress and total wait.
+      if(position!==previous){previous=position;changed=now;}
+      assert(now-changed<10000&&elapsed<20000,details);
       await wait(125);
     }
-    assert.fail('Playback state timed out');
   }
   try{
     await host.command({op:'start',id:'test',item:{art}},null,null,null,
       {displayDefaults:true,matchRate:false,matchResolution:false,directSurface:true});
-    const m=await until(s=>s.position>0&&s.duration>3);
-    console.log(m.vo,m.hw,m.ao,m.video,m.sound,m.duration);
+    const m=await until('start',s=>s.position>0&&s.duration>3);
     assert(m.audio.length>0);
     await command('pause',1);
-    await until(s=>s.paused);
-    await command('jump',Math.floor(m.duration)-2);
-    await until(s=>s.position>=Math.floor(m.duration)-2);
+    await until('pause',s=>s.paused);
+    const target=Math.floor(m.duration)-2;
+    await command('jump',target);
+    await until('seek',s=>s.paused&&Math.abs(s.position-target)<0.25);
     await command('pause',0);
-    await until(s=>s.status==='ended');
+    await until('resume',s=>!s.paused&&s.position>target);
+    await until('EOF',s=>s.status==='ended');
   }finally{await host.close();}
 });
 

@@ -48,6 +48,14 @@ selected mode before playback, during playback and after stop. Rate
 matching accepts integer multiples of source fps. The helper skips
 unavailable modes and preserves the current pixel density.
 
+Run the normal app from the image as a separate check. Verify the Accounts
+screen and restart with a test account to exercise Keychain storage. The
+executable must be named Felzy Beta in both Contents/MacOS and Info.plist.
+An executable named Electron can select the development renderer path even
+inside a valid signed bundle. Node-mode tests alone cannot detect that.
+If an Intel FFmpeg shadows Homebrew on Apple Silicon, prepend
+`/opt/homebrew/bin` to PATH for the test command.
+
 ## Cast testing
 
 Use two different hosts with Java 21 or later. Discovery excludes local
