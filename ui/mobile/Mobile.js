@@ -120,10 +120,11 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
   const {kind,items=[],title,detail,code}=model;
   const {serverAddress,addressFields,splitAddress,warning}=require('./serverAddress');
   const [server,change]=useState(()=>addressFields(kind==='credentials'?items[0]||'':''));
-  const [fields,update]=useState(['','']);
+  const username=kind==='credentials'?items[1]||'':'';
+  const [fields,update]=useState([username,'']);
   const [issue,notice]=useState('');
-  const [manual,setManual]=useState(false);
-  const [cloud,setCloud]=useState(kind==='credentials'&&!!title?.includes('Emby'));
+  const [manual,setManual]=useState(!!username&&!!title?.includes('Jellyfin'));
+  const [cloud,setCloud]=useState(kind==='credentials'&&!!title?.includes('Emby')&&(!items[0]||items[0]==='https://'));
   const form=kind==='credentials',link=kind==='link';
   return <SafeAreaView style={{flex:1,backgroundColor:ink}}>
       <BackArrow go={cancel}/>

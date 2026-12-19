@@ -55,16 +55,19 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const {kind,code,items=[],title,detail}=model;
   const link=kind==='link',servers=kind==='servers',list=servers||kind==='providers'||kind==='choices';
   const form=kind==='credentials';
+  // Only a failed form submission can use Back to reopen the input screen.
+  if(kind==='loginError')cancel=()=>pick(0);
+  const username=form?items[1]||'':'';
   // Only the active editor can take native focus. Restoring focus to the
   // first EditText on keyboard dismissal would override D-pad navigation.
   const {serverAddress,addressFields,splitAddress,warning}=require('./serverAddress');
   const [server,change]=useState(()=>addressFields(form?items[0]||'':''));
   const [issue,notice]=useState('');
-  const values=React.useRef(['','']);
+  const values=React.useRef([username,'']);
   const [editing,edit]=useState(-1);
-  const [cloud,setCloud]=useState(form&&!!title?.includes('Emby'));
+  const [cloud,setCloud]=useState(form&&!!title?.includes('Emby')&&(!items[0]||items[0]==='https://'));
   const alternate=title?.includes('Emby')?'Emby Connect':'Quick Connect';
-  const [manual,setManual]=useState(false);
+  const [manual,setManual]=useState(!!username&&alternate==='Quick Connect');
   const methods=form&&alternate==='Quick Connect'&&!manual;
   const labels=methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'?[]:[link?'Get a New Code':'Try Again'];
   const portHint=splitAddress(server.address,server.scheme)?.defaultPort||'Auto';
@@ -91,7 +94,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
     }
   };
   const u=Math.min(width/960,height/540);
-  const [index,set]=useState(cloud?3:Math.min(model.selection||0,Math.max(0,labels.length-1)));
+  const [index,set]=useState(cloud?3:form&&items[0]&&items[0]!=='https://'?2:Math.min(model.selection||0,Math.max(0,labels.length-1)));
   const returnField=React.useRef(0);
   const start=Math.max(0,Math.min(labels.length-5,index-2));
   useLayoutEffect(()=>{

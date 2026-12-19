@@ -27,6 +27,8 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='busy'?<PlexAccess {...shared} model={{kind:'busy',title:'Checking server…'}} cancel={()=>issue('cancel')}/>:
    view==='quick'?<PlexAccess {...shared} model={{kind:'choices',title:'Jellyfin Quick Connect',code:'482135',items:['Cancel']}}
      pick={()=>issue('cancel')} cancel={()=>issue('cancel')}/>:
+   view==='loginError'?<PlexAccess {...shared} mobile={false} model={{kind:'loginError'}} pick={i=>issue('retry',i)} cancel={()=>issue('cancel')}/>:
+   view==='retryForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service,items:['http://media.local:8097','viewer']}}/>:
    view==='tvForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service}}/>:
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
@@ -223,6 +225,16 @@ window.screenFor('home');`;
      await tap('Cancel');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
      if(viewport.width>viewport.height){
+       for(const name of ['Jellyfin','Emby']){
+         await page.evaluate(name=>window.screenFor('loginError',name),name);
+         await button('Back').waitFor();
+         await page.keyboard.press('Escape');
+         assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['retry',0]);
+         await page.evaluate(name=>window.screenFor('retryForm',name),name);
+         await button('Username').waitFor();
+         for(const [field,value] of [['Server address','media.local'],['Port','8097'],['Username','viewer'],['Password','']])
+           assert.equal(await button(field).textContent(),value);
+       }
        await page.evaluate(()=>window.screenFor('tvForm','Jellyfin'));
        const checkBack=async()=>{
          await page.keyboard.press('ArrowLeft');

@@ -1199,7 +1199,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             2 -> credentials(MediaBrowserDialect.EMBY)
         }
     }
-    private fun runTask(message: String, retry: (() -> Unit)? = null, panel:Boolean=false, inlineWait:Boolean=false, block: suspend () -> Unit) {
+    private fun runTask(message: String, retry: (() -> Unit)? = null, panel:Boolean=false, inlineWait:Boolean=false, loginForm:Boolean=false, block: suspend () -> Unit) {
         operation?.cancel()
         operation = scope.launch {
             var busy:Dialog? = null
@@ -1231,7 +1231,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     is NoServers -> "No available servers found for this user."
                     else -> "Could not connect. Check the server address, port and network."
                 }
-                if(panel) access("error",reason) { retry?.invoke() ?: runTask(message,panel=true,block=block) }
+                if(panel) access(if(loginForm) "loginError" else "error",reason) { retry?.invoke() ?: runTask(message,panel=true,block=block) }
                 else dialog=felzyMenu("Could Not Complete Request",listOf("Retry","Accounts","Cancel"),reason) { index ->
                     when(index) {
                         0 -> retry?.invoke() ?: runTask(message,block=block)
@@ -2072,7 +2072,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         if(panel.optString("kind")!="credentials") return
         val dialect=if(panel.getString("title")=="Emby") MediaBrowserDialect.EMBY else MediaBrowserDialect.JELLYFIN
         hideAccess()
-        runTask("Checking server…",{ credentials(dialect,address) },panel=true) {
+        runTask("Checking server…",{ credentials(dialect,address,username) },panel=true,loginForm=true) {
             if(dialect==MediaBrowserDialect.JELLYFIN && username.isEmpty() && secret.isEmpty()) {
                 val account=backend.quick(address) { code ->
                     access("choices","Jellyfin Quick Connect",listOf("Cancel"),code=code) {
@@ -2097,8 +2097,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
-    private fun credentials(dialect: MediaBrowserDialect, initial: String = "https://") {
-        access("credentials",dialect.productName,labels=listOf(initial)) {}
+    private fun credentials(dialect: MediaBrowserDialect, initial: String = "https://", username: String = "") {
+        access("credentials",dialect.productName,labels=listOf(initial,username)) {}
     }
 
     private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null) {
