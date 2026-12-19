@@ -94,6 +94,8 @@ for(const tab of document.querySelectorAll('nav button')) {
     service=tab.textContent;
     for(const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed',String(b===tab));
     error.textContent='';
+    find('#credentials').hidden=service==='Jellyfin';
+    form.elements.username.required=service!=='Jellyfin';
     cloud=false;form.elements.server.required=true;approval.replaceChildren();endpoint.hidden=false;
     alternate.textContent=service==='Emby'?'Emby Connect':'Quick Connect';
     form.reset();updateForm(form);
@@ -126,6 +128,13 @@ form.onsubmit=e=>{
   e.preventDefault();
   const result=updateForm(form,true);
   if(!cloud&&result.error){error.textContent=result.error;return;}
+  if(find('#credentials').hidden){
+    find('#credentials').hidden=false;
+    form.elements.username.required=true;
+    form.elements.username.focus();
+    error.textContent='';
+    return;
+  }
   run(cloud?'embyLogin':'login',{service,server:cloud?'':result.url,username:form.elements.username.value,password:form.elements.password.value});
   form.elements.password.value='';
 };

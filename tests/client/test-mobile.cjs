@@ -223,6 +223,14 @@ window.screenFor('home');`;
      await tap('Cancel');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
      if(viewport.width>viewport.height){
+       await page.evaluate(()=>window.screenFor('tvForm','Jellyfin'));
+       await button('Quick Connect').waitFor();
+       assert.equal(await button('Password').count(),0);
+       await tap('Server address');
+       await page.getByRole('textbox').fill('media.local');
+       await page.getByRole('textbox').blur();
+       await tap('Sign In');
+       await button('Username').waitFor();
        await page.evaluate(()=>window.screenFor('tvForm','Emby'));
        await button('Use Server').waitFor();
        assert.equal(await button('Server address').count(),0);
@@ -239,7 +247,12 @@ window.screenFor('home');`;
      await page.getByPlaceholder('IP address or hostname').waitFor();
      assert.equal(await page.getByPlaceholder('Username').inputValue(),'');
      await page.evaluate(()=>window.screenFor('form','Jellyfin'));
-     for(const [field,value] of [['IP address or hostname','https://example.invalid'],['Username','reader'],['Password','sample']])
+     assert.equal(await page.getByPlaceholder('Password').count(),0);
+     await page.getByPlaceholder('IP address or hostname').fill('https://example.invalid');
+     await tap('Quick Connect');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','',0]);
+     await tap('Sign In');
+     for(const [field,value] of [['Username','reader'],['Password','sample']])
        await page.getByPlaceholder(field).fill(value);
      await tap('Sign In');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','reader',6]);

@@ -501,7 +501,10 @@ async function test(browser) {
   await click('Manage Servers');
   await click('Add Server');
   await click('Jellyfin');
-  await page.getByPlaceholder('IP address or hostname').waitFor();
+  await page.getByPlaceholder('IP address or hostname').fill('media.local');
+  assert.equal(await page.getByPlaceholder('Password').count(),0);
+  await page.getByText('Sign In',{exact:true}).click();
+  await page.getByPlaceholder('Password').waitFor();
   assert.equal(page.url(),before);
   await page.getByText('Cancel',{exact:true}).click();
   await page.goto('http://localhost/jellyfin');

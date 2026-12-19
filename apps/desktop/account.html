@@ -22,15 +22,15 @@ strong{font-size:38px;letter-spacing:7px}small{color:#aaaab4}#error{color:#ffb4a
 <nav><button>Plex</button><button>Jellyfin</button><button>Emby</button></nav>
 <section id="plex" hidden></section>
 <form method="post" action="/accounts" hidden>
-<button type="button" id="alternate">Quick Connect</button>
 <div id="endpoint"><label>Protocol <select name="protocol"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label>
 <small data-insecure hidden></small>
 <label>Server address<input name="server" placeholder="IP address or hostname" required autocomplete="off"></label>
 <label>Port<input name="port" inputmode="numeric" placeholder="Auto"></label>
-</div><div id="approval" role="status"></div>
-<label>Username<input name="username" required autocomplete="off"></label>
-<label>Password<input name="password" type="password" autocomplete="off"></label>
-<button type="submit">Sign in</button>
+</div><button type="button" id="alternate">Quick Connect</button>
+<div id="approval" role="status"></div>
+<div id="credentials"><label>Username<input name="username" required autocomplete="off"></label>
+<label>Password<input name="password" type="password" autocomplete="off"></label></div>
+<button type="submit">Sign In</button>
 </form>
 <p id="error" role="alert"></p>
 <small>Felzy Beta saves sign-in tokens on this PC using Windows encryption.</small>

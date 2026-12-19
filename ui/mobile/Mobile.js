@@ -122,6 +122,7 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
   const [server,change]=useState(()=>addressFields(kind==='credentials'?items[0]||'':''));
   const [fields,update]=useState(['','']);
   const [issue,notice]=useState('');
+  const [manual,setManual]=useState(false);
   const [cloud,setCloud]=useState(kind==='credentials'&&!!title?.includes('Emby'));
   const form=kind==='credentials',link=kind==='link';
   return <SafeAreaView style={{flex:1,backgroundColor:ink}}>
@@ -150,13 +151,17 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
               signIn(result.url,'','');
             }}/>}</>}
             {!!issue&&<Text style={{color:soft}}>{issue}</Text>}
-            {[cloud?'Email or Username':'Username','Password'].map((name,i)=><TextInput key={name}
+            {(manual||title?.includes('Emby'))&&[cloud?'Email or Username':'Username','Password'].map((name,i)=><TextInput key={name}
               accessibilityLabel={name} placeholder={name} placeholderTextColor={soft} autoCapitalize="none"
               autoCorrect={false} value={fields[i]} keyboardType='default' secureTextEntry={i===1}
               onChangeText={value=>update(old=>old.map((v,j)=>i===j?value:v))} style={field}/>)}
             <View style={{height:14}}/>
             <Button title="Sign In" active go={()=>{
               const result=serverAddress(server.address,server.scheme,server.port);
+              if(!manual&&!title?.includes('Emby')){
+                if(result.error)return notice(result.error);
+                notice('');setManual(true);return;
+              }
               if((!cloud&&result.error)||!fields[0].trim())return notice(cloud?'Enter your email or username.':result.error||'Enter your username.');
               signIn(cloud?"":result.url,fields[0].trim(),fields[1]);update([fields[0],'']);
             }}/>

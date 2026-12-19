@@ -429,16 +429,13 @@ function Live() {
         onSubmit={e=>{e.preventDefault();
           const form=e.currentTarget,result=adding.cloud?{}:require('./serverAddress').updateForm(form,true);
           if(!adding.cloud&&result.error)return setAdding({...adding,message:result.error});
+          if(adding.service==='Jellyfin'&&!adding.manual)return setAdding({...adding,manual:true,message:''});
           connect({action:adding.cloud?'embyLogin':'login',service:adding.service,server:adding.cloud?'':result.url,username:form.elements.username.value,password:form.elements.password.value});
         }}>
         <strong>{adding.cloud?'Emby Connect':'Add '+adding.service}</strong>
           {adding.service==='Emby'?<button type="button" disabled={adding.busy} onClick={e=>{
             e.target.form.reset();setAdding({service:'Emby',cloud:!adding.cloud});
-          }}>{adding.cloud?'Use Server':'Emby Connect'}</button>:<button type="button" disabled={adding.busy} onClick={e=>{
-            const result=require('./serverAddress').updateForm(e.target.form,true);
-            if(result.error)return setAdding({...adding,message:result.error});
-            connect({action:'quick',server:result.url});
-          }}>Quick Connect</button>}
+          }}>{adding.cloud?'Use Server':'Emby Connect'}</button>:null}
           {adding.emby?.map((label,index)=><button type="button" key={index} onClick={()=>connect({action:'embySelect',index})}>{label}</button>)}
           {adding.cloud?<small>Use your Emby Connect email and password at connect.emby.media.</small>:<>
           <select aria-label="Protocol"  name="protocol" style={{padding:12,font:'inherit',borderRadius:10}}><option value="https">HTTPS</option><option value="http">HTTP</option></select>
@@ -446,10 +443,15 @@ function Live() {
           <input autoFocus required name="server" placeholder="IP address or hostname" onBlur={e=>require('./serverAddress').updateForm(e.target.form,true)} style={{padding:12,font:'inherit',borderRadius:10}}/>
           <label>Port <input name="port" inputMode="numeric" placeholder="Auto" style={{padding:12,font:'inherit',borderRadius:10}}/></label>
           </>}
+          {adding.service==='Jellyfin'&&<button type="button" disabled={adding.busy} onClick={e=>{
+            const result=require('./serverAddress').updateForm(e.target.form,true);
+            if(result.error)return setAdding({...adding,message:result.error});
+            connect({action:'quick',server:result.url});
+          }}>Quick Connect</button>}
           {adding.message&&<small>{adding.message}</small>}
-          {['username','password'].map((name,i)=><input key={name} autoFocus={!!adding.cloud&&!i} name={name} type={['text','password'][i]}
+          {(adding.service!=='Jellyfin'||adding.manual)&&['username','password'].map((name,i)=><input key={name} autoFocus={(!!adding.cloud||!!adding.manual)&&!i} name={name} type={['text','password'][i]}
             required autoComplete="off" placeholder={[adding.cloud?'Email or Username':'Username','Password'][i]} style={{padding:12,font:'inherit',borderRadius:10}}/>)}
-          <button style={{marginTop:12}} disabled={adding.busy}>Connect</button>
+          <button style={{marginTop:12}} disabled={adding.busy}>Sign In</button>
 
         {adding.error&&<span>Unable to connect. Check the server and sign-in details.</span>}
         <button type="button" onClick={cancel}>Cancel</button>

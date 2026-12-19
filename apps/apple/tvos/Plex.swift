@@ -563,7 +563,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 guard let url=parts.string else { self.promptAddress(scheme);return }
                 self.retryAddress = url
                 if self.service == .jellyfin {
-                    self.menu([("Quick Connect",{ self.quickLogin(url) }),("Use Password",{ self.promptPassword() })])
+                    self.menu([("Quick Connect",{ self.quickLogin(url) }),("Sign In",{ self.promptPassword() })])
                     return
                 }
                 self.promptPassword()

@@ -64,10 +64,18 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const [editing,edit]=useState(-1);
   const [cloud,setCloud]=useState(form&&!!title?.includes('Emby'));
   const alternate=title?.includes('Emby')?'Emby Connect':'Quick Connect';
-  const labels=form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'?[]:[link?'Get a New Code':'Try Again'];
+  const [manual,setManual]=useState(false);
+  const methods=form&&alternate==='Quick Connect'&&!manual;
+  const labels=methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'?[]:[link?'Get a New Code':'Try Again'];
   const portHint=splitAddress(server.address,server.scheme)?.defaultPort||'Auto';
   const choose=i=>{
     notice('');
+    if(methods&&i>=3){
+      const result=serverAddress(server.address,server.scheme,server.port);
+      if(result.error){notice(result.error);set(1);return;}
+      if(i===3)return signIn(result.url,'','');
+      setManual(true);set(3);return;
+    }
     if(i===6&&alternate==='Emby Connect'){
       values.current=['',''];setCloud(!cloud);set(cloud?0:3);return;
     }
@@ -99,8 +107,9 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
       else if(k==='up'||k==='down') {edit(-1);set(Math.max(cloud?3:0,editing+(k==='up'?-1:1)));}
       return;
     }
+    if(k==='back'&&manual){values.current=['',''];setManual(false);set(4);notice('');return;}
     if(k==='back')return cancel();
-    if(form&&k==='select'&&index<7)return choose(index);
+    if(form&&k==='select'&&index<labels.length)return choose(index);
     if(k==='select')return index===labels.length?cancel():pick(index);
     if(k==='up'||k==='left')set(i=>Math.max(cloud?3:0,i-1));
     if(k==='down'||k==='right')set(i=>Math.min(labels.length,i+1));
@@ -171,7 +180,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
         </View>
         {link&&<View style={{width:338*u,alignItems:'center'}}><LinkQR size={268*u} code={code}/></View>}
         {form&&<View style={{width:405*u}}>
-          {labels.slice(0,5).map((label,i)=>cloud&&i<3?null:<View key={label} style={{marginBottom:5*u}}>
+          {labels.slice(0,methods?3:5).map((label,i)=>cloud&&i<3?null:<View key={label} style={{marginBottom:5*u}}>
             {text(cloud&&i===3?'Email or Username':label,14,index===i?amber:soft,'600',{marginBottom:4*u})}
             {editing===i?<TextInput autoFocus accessibilityLabel={label}
               defaultValue={i===1?server.address:i===2?server.port:values.current[i-3]} secureTextEntry={i===4} autoCapitalize="none" autoCorrect={false}
@@ -194,15 +203,15 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
               </Pressable>}
           </View>)}
           <View style={{flexDirection:'row',gap:12*u,marginTop:16*u}}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Sign In" focusable={false}
-            onPress={()=>choose(5)}
-            style={{flex:1,height:48*u,borderRadius:25*u,backgroundColor:index===5?'white':'#242427',alignItems:'center',justifyContent:'center'}}>
-            {text('Sign In',17,index===5?'black':'white','600')}
-          </Pressable>
-          <Pressable onPress={()=>choose(6)} focusable={false} accessibilityRole="button"
-            style={{flex:1,height:48*u,borderRadius:25*u,backgroundColor:index===6?'white':'#242427',alignItems:'center',justifyContent:'center'}}>
-            {text(cloud?'Use Server':alternate,17,index===6?'black':'white','600')}
-          </Pressable></View>
+            {labels.slice(-2).map((label,n)=>{
+              const i=labels.length-2+n,active=index===i;
+              const name=cloud&&n===1?'Use Server':label;
+              return <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} focusable={false}
+                onPress={()=>choose(i)} style={{flex:1,height:48*u,borderRadius:25*u,backgroundColor:active?'white':'#242427',alignItems:'center',justifyContent:'center'}}>
+                {text(name,17,active?'black':'white','600')}
+              </Pressable>;
+            })}
+          </View>
         </View>}
         {list&&<View style={{width:405*u}}>
           {labels.slice(start,start+5).map((label,i)=>row(label,start+i))}

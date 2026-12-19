@@ -44,11 +44,13 @@ async function run() {
       const server=page.getByLabel('Server address');
       const submit=page.getByRole('button',{name:'Sign in'});
       await server.fill('http://example.invalid');
-      await page.getByLabel('Username').fill('tester');
+      assert.equal(await page.getByLabel('Username').isVisible(),false);
       await submit.click();
       await page.getByText(/For HTTP, use a private IP/).waitFor();
       assert.equal(attempts,0);
       await server.fill('http://127.0.0.1:'+fixture.address().port);
+      await submit.click();
+      await page.getByLabel('Username').fill('tester');
       await submit.click();
       await page.getByText(/Check your username/).waitFor();
       await page.getByLabel('Password').fill('test & +');
