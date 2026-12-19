@@ -598,7 +598,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             track("Subtitle",subs)?.let { param("SubtitleStreamIndex",it);param("SubtitleMethod","Encode") }
             param(if(browser.dialect==MediaBrowserDialect.JELLYFIN)"ApiKey" else "api_key",browser.accessToken)
             val address=uri.build()
-            require(address.scheme=="https" && address.userInfo==null)
+            require(mediaEndpoint(browser.baseUrl) && address.toString().startsWith(browser.baseUrl.trimEnd('/')+"/") && address.userInfo==null)
             address.toString() to sid
         }
         return PlaySource(item.displayTitle,url,emptyList(),0).also {
@@ -1159,15 +1159,18 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     @Volatile var accessPage:String? = null
         private set
     private var accessId=0
+    private var choosingServer=false
     private var accessPick:((Int)->Unit)?=null
     private var secured=false
-    private fun access(kind:String,title:String="",labels:List<String> = emptyList(),code:String="",pick:((Int)->Unit)?=null) {
+    private fun access(kind:String,title:String="",labels:List<String> = emptyList(),code:String="",selectServer:Boolean=false,pick:((Int)->Unit)?=null) {
         if(!secured && host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) {
             host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             secured=true
         }
+        choosingServer=selectServer
         accessPick=pick
         accessPage=JSONObject().put("kind",kind).put("title",title).put("items",JSONArray(labels))
+            .put("detail",if(title.startsWith("Jellyfin Quick Connect")) "Approve this code on a signed-in Jellyfin device." else "")
             .put("code",code).put("id",++accessId).toString()
         repaint()
     }
@@ -1182,6 +1185,10 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         if(id!=accessId || accessPage==null)return
         val pick=accessPick
         if(index<0)operation?.cancel()
+        if(index>=0 && choosingServer && pick!=null) {
+            pick(index)
+            return
+        }
         hideAccess()
         if(index>=0)pick?.invoke(index)
     }
@@ -1215,12 +1222,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             } catch (e: Exception) {
                 val reason = when (e) {
                     is MediaServerAuthException -> "Access denied. Check your credentials or sign in again."
-                    is IllegalArgumentException -> "Check the HTTPS address and server type."
+                    is ConnectFailure -> e.reason
+                    is WrongServer -> "This server uses a different service. Check Jellyfin or Emby and the port."
+                    is IllegalArgumentException -> "Check the server address, port and username."
                     is UnsupportedStream -> "This stream is unavailable. Choose a different version or check playback settings."
                     is com.timstephens24.felzy.backend.PlaybackException -> "No playable version found."
                     is Expired -> "The Plex code expired. Start linking again."
-                    is NoServers -> "No Plex servers found for this user."
-                    else -> "Could not connect. Check the server, HTTPS certificate and network."
+                    is NoServers -> "No available servers found for this user."
+                    else -> "Could not connect. Check the server address, port and network."
                 }
                 if(panel) access("error",reason) { retry?.invoke() ?: runTask(message,panel=true,block=block) }
                 else dialog=felzyMenu("Could Not Complete Request",listOf("Retry","Accounts","Cancel"),reason) { index ->
@@ -1374,7 +1383,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             val dialect=if(kind=="emby")MediaBrowserDialect.EMBY else MediaBrowserDialect.JELLYFIN
                             val json=kotlinx.serialization.json.Json.parseToJsonElement(config.put("accessToken",token).toString())
                             val browser=com.timstephens24.felzy.jellyfin.JellyfinConnection.fromConfigJson(id,json as kotlinx.serialization.json.JsonObject,0L,dialect=dialect)
-                            if(browser.userId.isBlank() || !browser.baseUrl.startsWith("https://",true))continue
+                            if(browser.userId.isBlank() || !mediaEndpoint(browser.baseUrl))continue
                             val candidate=Account(token,browser.id,browser.serverName,browser)
                             val identity=directoryRequest(candidate,"/Users/"+android.net.Uri.encode(browser.userId)) as JSONObject
                             if(identity.optString("Id")==browser.userId) {
@@ -1421,6 +1430,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 return
             }
             runTask("Opening Felzy…",panel=true) { vault.read()?.let { connect(it) } }
+        } else if(vault.stored().isNotEmpty()) {
+            chooseSavedServer()
         }
     }
 
@@ -1982,10 +1993,36 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
-    fun signOut() {
+    fun forgetServer(index:Int) {
+        val provider=serverLabels.getOrNull(index)?.substringBefore(" · ") ?: return
+        val active=feed ?: return
+        if((active.account.browser?.dialect?.productName ?: "Plex")==provider) {
+            signOut(provider)
+        } else {
+            vault.remove(provider,false)
+            prepareServers(active)
+            refreshProfile()
+        }
+    }
+
+    private fun chooseSavedServer() {
+        val saved=vault.stored().mapNotNull { vault.read(it) }
+        if(saved.isEmpty())return
+        val names=saved.map { (it.browser?.dialect?.productName ?: "Plex")+" · "+it.label }
+        access("choices","Select Server",names+"Add Server",selectServer=true) { index ->
+            val account=saved.getOrNull(index)
+            if(account==null)hideAccess()
+            else runTask("Opening Server…",retry={ chooseSavedServer() },panel=true) { connect(account) }
+        }
+    }
+
+    fun signOut(provider:String?=null) {
         resetCast()
         runTask("Signing out…") {
-            vault.clear()
+            if(provider==null)vault.clear() else vault.remove(provider,true)
+            serverChoices=emptyList()
+            members=emptyList()
+            titles=emptyList()
             feed?.close?.invoke()
             artwork.reset(null)
             parents.clear()
@@ -1993,6 +2030,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             feed = null
             selections = emptyList()
             current = null
+            // The panel must take precedence before clearing Home or the welcome form flashes.
+            if(provider!=null)chooseSavedServer()
             publish(null)
         }
     }
@@ -2034,9 +2073,26 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val dialect=if(panel.getString("title")=="Emby") MediaBrowserDialect.EMBY else MediaBrowserDialect.JELLYFIN
         hideAccess()
         runTask("Checking server…",{ credentials(dialect,address) },panel=true) {
-            val uri=URI.create(address)
-            require(uri.scheme.equals("https",true) && !uri.host.isNullOrBlank() &&
-                uri.userInfo==null && uri.query==null && uri.fragment==null && username.isNotBlank())
+            if(dialect==MediaBrowserDialect.JELLYFIN && username.isEmpty() && secret.isEmpty()) {
+                val account=backend.quick(address) { code ->
+                    access("choices","Jellyfin Quick Connect",listOf("Cancel"),code=code) {
+                        operation?.cancel()
+                        credentials(dialect,address)
+                    }
+                }
+                hideAccess()
+                connect(account)
+                return@runTask
+            }
+            if(dialect==MediaBrowserDialect.EMBY && address.isEmpty() && username.isNotBlank()) {
+                val choices=backend.embyServers(username,secret)
+                if(choices.isEmpty())throw ConnectFailure("No available servers are linked to this Emby Connect account.")
+                access("choices","Emby Connect",choices.map { it.label }) { i ->
+                    runTask("Opening Emby…",panel=true) { connect(backend.exchange(choices[i])) }
+                }
+                return@runTask
+            }
+            require(mediaEndpoint(address) && username.isNotBlank())
             connect(backend.login(dialect,address,username,secret))
         }
     }

@@ -36,13 +36,17 @@ async function run() {
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       assert.equal((await page.request.post(origin+'/accounts',{headers:{Origin:'https://example.invalid'}})).status(),403);
       assert.equal((await page.request.get(origin+'/signin.js')).status(),403);
+      await page.getByRole('button',{name:'Emby',exact:true}).click();
+      assert.equal(await page.getByLabel('Server address').isVisible(),false);
+      await page.getByRole('button',{name:'Use Server'}).click();
+      await page.getByLabel('Server address').waitFor();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
       const server=page.getByLabel('Server address');
       const submit=page.getByRole('button',{name:'Sign in'});
       await server.fill('http://example.invalid');
       await page.getByLabel('Username').fill('tester');
       await submit.click();
-      await page.getByText(/Check the HTTPS server/).waitFor();
+      await page.getByText(/For HTTP, use a private IP/).waitFor();
       assert.equal(attempts,0);
       await server.fill('http://127.0.0.1:'+fixture.address().port);
       await submit.click();
@@ -59,15 +63,30 @@ async function run() {
       assert.equal(await page.getByLabel('Switch Server',{exact:true}).count(),0);
       await page.getByLabel('Settings',{exact:true}).click();
       await page.getByLabel('Manage Servers',{exact:true}).click();
-      await page.getByRole('button',{name:/^Sign out of/}).click();
-      await page.getByRole('button',{name:'Sign out',exact:true}).click();
+      await page.getByRole('button',{name:/^Sign Out of Server/}).click();
+      await page.getByRole('button',{name:'Sign Out of All Servers',exact:true}).waitFor();
+      await page.getByRole('button',{name:/^Jellyfin ·/}).first().click();
+      await page.getByRole('button',{name:'Sign Out',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).waitFor();
       assert.equal((await page.request.get(origin+'/library')).status(),403);
+      const account=async(action,params={})=>{
+        const response=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action,...params}});
+        assert.equal(response.status(),200);
+        return response.json();
+      };
+      for(const service of ['Jellyfin','Emby'])await account('login',{service,server:'http://127.0.0.1:'+fixture.address().port,username:'tester',password:'test & +'});
+      const {labels}=await account('servers');
+      await account('forgetserver',{index:labels.findIndex(x=>x.startsWith('Emby'))});
+      await page.goto(origin+'/jellyfin');
+      await page.getByText('Select Server',{exact:true}).waitFor();
+      assert.equal((await page.request.get(origin+'/library')).status(),403);
+      await page.getByRole('button',{name:/^Jellyfin ·/}).click();
+      await page.getByTestId('home-home').waitFor();
     } finally {
       await page.close();
       await closed;
     }
-    assert.equal(logouts,1);
+    assert.equal(logouts,2);
     console.log('PASS desktop sign-in, access checks, retry, Home and logout');
   } finally {
     fixture.close();

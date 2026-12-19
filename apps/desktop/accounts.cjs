@@ -4,7 +4,7 @@ const {randomUUID}=require('node:crypto');
 function endpoint(address) {
   const url=new URL(address);
   if(url.username||url.password||url.search||url.hash||
-     !(url.protocol==='https:'||(url.protocol==='http:'&&url.hostname==='127.0.0.1')))
+     !(url.protocol==='https:'||(url.protocol==='http:'&&require('./serverAddress').localHost(url.hostname))))
     throw Error('Use a secure server');
   return url.href.replace(/\/$/,'');
 }
@@ -107,6 +107,7 @@ function accounts(state,save) {
     if(previous) sidebars['user:'+previous]=active.hidden||[];
     return {profileId:target,layouts,sidebars,layout:layouts['user:'+target],hidden:sidebars['user:'+target]||[]};
   }
+  let quick,embyChoices=[];
   let pin,servers=[],busy=false,members=[],titles=[],owner;
   const cloud=(base,token=state.plex)=>({service:'Plex',device:state.device,base:'https://'+base,token});
   const clients=()=>cloud('clients.plex.tv');
@@ -235,12 +236,80 @@ function accounts(state,save) {
       case 'find':
         if(!isPlex||owner!==active||!titles[index]) throw Error();
         return {term:titles[index]};
-      case 'list':return {list:state.list.map(a=>a.label),linked:!!state.plex};
+      case 'list':return {list:state.list.map(a=>a.label),linked:!!state.plex,...(!active&&state.list.length?{choose:true}:{})};
+      case 'quick': {
+        const account={service:'Jellyfin',base:endpoint(value('server')),device:randomUUID()};
+        const result=await (await request(account,'/QuickConnect/Initiate',undefined,undefined,'POST')).json();
+        if(!result.Secret||!result.Code)throw Error();
+        quick={account,secret:result.Secret,until:Date.now()+300000};
+        return {quick:result.Code};
+      }
+      case 'quickPoll': {
+        const pending=quick;
+        if(!pending||Date.now()>pending.until){quick=null;throw Error();}
+        const {account,secret}=pending;
+        const status=await (await request(account,'/QuickConnect/Connect?secret='+encodeURIComponent(secret))).json();
+        if(!status.Authenticated)return {quickWaiting:true};
+        const data=await (await request(account,'/Users/AuthenticateWithQuickConnect',{Secret:secret})).json();
+        if(quick!==pending||!data.AccessToken||!data.User?.Id)throw Error();
+        quick=null;
+        return select({...account,token:data.AccessToken,userId:encodeURIComponent(data.User.Id),
+          label:'Jellyfin · '+data.User.Name+' · '+new URL(account.base).hostname});
+      }
+      case 'embyLogin': {
+        embyChoices=[];
+        const base='https://connect.emby.media/service',headers={'X-Application':'Felzy Beta/'+appVersion};
+        const auth=await (await send(base,'/user/authenticate',{...headers,'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},'POST',
+          new URLSearchParams({nameOrEmail:value('username'),rawpw:value('password')}).toString())).json();
+        const token=auth.AccessToken||auth.ConnectAccessToken,id=auth.User?.Id||auth.ConnectUserId;
+        if(!token||!id)throw Error();
+        const user=encodeURIComponent(id);
+        const list=await (await send(base,'/servers?userId='+user,{...headers,'X-Connect-UserToken':token})).json();
+        for(const row of list)for(const url of new Set([row.Url,row.LocalAddress])){
+          if(!url||!row.SystemId||!row.AccessKey)continue;
+          try {embyChoices.push({base:endpoint(url),name:row.Name,id:row.SystemId,user,key:row.AccessKey,until:Date.now()+300000});}
+          catch {}
+        }
+        if(!embyChoices.length)throw Error();
+        return {emby:embyChoices.map(s=>s.name+' · '+s.base)};
+      }
+      case 'embySelect': {
+        const choice=embyChoices[index];
+        if(!choice||Date.now()>choice.until)throw Error();
+        const account={base:choice.base,service:'Emby',device:randomUUID()};
+        const info=await (await request(account,'/System/Info/Public')).json();
+        if(info.Id!==choice.id)throw Error();
+        const data=await (await request({...account,token:choice.key},'/Connect/Exchange?format=json&ConnectUserId='+choice.user)).json();
+        if(!data.AccessToken||!data.LocalUserId)throw Error();
+        account.token=data.AccessToken;
+        account.userId=encodeURIComponent(data.LocalUserId);
+        const profile=await (await request(account,'/Users/'+account.userId)).json();
+        embyChoices=[];
+        return select({...account,label:'Emby · '+profile.Name+' · '+choice.name});
+      }
       case 'login':return select(await login(value('service'),value('server'),value('username'),value('password')));
       case 'switch':
         if(!selected) throw Error();
         update({active:selected.device});
         return {ready:true};
+      case 'signoutall':
+        servers=[];pin=null;quick=null;embyChoices=[];serverChoices=[];members=[];titles=[];
+        update({plex:null,list:[],active:null});
+        return {ready:true};
+      case 'forgetserver': {
+        const row=serverChoices[index];
+        if(!row)throw Error();
+        const saved=state.list.find(a=>a.device===row.device);
+        if(row.device&&!saved)throw Error();
+        const linked=!saved||saved.service==='Plex';
+        const list=state.list.filter(a=>linked?a.service!=='Plex':a!==saved);
+        if(linked){servers=[];pin=null;}
+        serverChoices=[];members=[];titles=[];quick=null;embyChoices=[];
+        update({list,active:list.some(a=>a.device===state.active)?state.active:null,
+          ...(linked?{plex:null}:{})});
+        if(!linked)await request(saved,'/Sessions/Logout',{}).catch(()=>{});
+        return {ready:true};
+      }
       case 'signout':
         if(!active) throw Error();
         await command(new URLSearchParams({action:isPlex?'unlink':'remove',index:state.list.indexOf(active)}));

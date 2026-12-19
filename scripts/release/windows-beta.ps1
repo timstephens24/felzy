@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Path $out | Out-Null
 Set-Location build/client/portable
 node web.cjs
 node test-production.cjs --built
-./package-windows.ps1 -Destination "$out/Felzy" -BetaVersion 1.0.0-beta.6 -Build $Build
+./package-windows.ps1 -Destination "$out/Felzy" -BetaVersion 1.0.0-beta.6.1 -Build $Build
 python ../check-package.py windows "$out/Felzy"
 if (!$env:CI -and !$env:GITHUB_ACTIONS) {
     $setup = & "$PSScriptRoot/windows-installer.ps1" -Source "$out/Felzy" -Destination $out

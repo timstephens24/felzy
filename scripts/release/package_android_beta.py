@@ -25,14 +25,14 @@ def git(root: Path, *args: str) -> str:
 
 def validate(version: str, build: int, root: Path) -> None:
     marketing = re.search(r"(?m)^MARKETING_VERSION\s*=\s*(\S+)", (root / "version.xcconfig").read_text())[1]
-    if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*", version) or not 1 <= build <= 999:
+    if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*(?:\.[1-9][0-9]*)?", version) or not 1 <= build <= 999:
         raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
-    if int(version.rsplit(".", 1)[1]) > 99999:
+    if int(version.split("-beta.")[1].split(".")[0]) > 99999:
         raise ValueError("Beta round must be at most 99999")
 
 
 def beta_version_code(version: str, build: int, abi: str) -> int:
-    round_number = int(version.rsplit(".", 1)[1])
+    round_number = int(version.split("-beta.")[1].split(".")[0])
     offset = round_number * 10000
     return offset + ABIS[abi] * 1000 + build
 

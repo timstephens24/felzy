@@ -3,6 +3,17 @@ const {accounts}=require('./accounts.cjs');
 const {library}=require('./library.cjs');
 
 async function test() {
+  const {serverAddress}=require('./serverAddress');
+  for(const [host,scheme,port,url] of [
+    ['192.168.1.5','http','','http://192.168.1.5:8096'],
+    ['192.168.1.5','https','','https://192.168.1.5:8920'],
+    ['192.168.1.5','http','8181','http://192.168.1.5:8181'],
+    ['media.local','http','','http://media.local'],
+    ['media.example.org','https','','https://media.example.org'],
+    ['http://media.local:8080/emby/','https','','http://media.local:8080/emby']
+  ])assert.equal(serverAddress(host,scheme,port).url,url);
+  for(const host of ['10.example.org','10.0.0.256','media.example.org','user@media.local','media.local:65536','media.local?key=x'])
+    assert.ok(serverAddress(host,'http','').error);
   let state={device:'test',list:[]};
   const save=v=>{state=JSON.parse(JSON.stringify(v));};
   let vault=accounts(state,save);
@@ -406,4 +417,59 @@ async function castControls(){
     console.log('PASS persistent cast controls and single command delivery');
   }finally{cp.spawn=original;}
 }
-test().then(castControls).catch(e=>{console.error(e);process.exitCode=1;});
+async function connections(){
+  const original=global.fetch;
+  let state={list:[],device:'test'};
+  const vault=accounts(state,next=>state=next);
+  const run=(action,params={})=>vault.run(new URLSearchParams({action,...params}));
+  let mismatch=true;
+  try{
+    global.fetch=async(url,{headers,redirect,body})=>{
+      assert.equal(redirect,'error');
+      const {hostname,pathname}=new URL(url);
+      if(hostname==='connect.emby.media'){
+        if(pathname==='/service/user/authenticate'){
+          assert.match(headers['Content-Type'],/^application\/x-www-form-urlencoded/);
+          assert.equal(new URLSearchParams(body).get('rawpw'),'sample+&=');
+          return Response.json({AccessToken:'cloud',User:{Id:'u'}});
+        }
+        assert.equal(headers['X-Connect-UserToken'],'cloud');
+        return Response.json([{Name:'Living Room',SystemId:'server',AccessKey:'grant',LocalAddress:'http://media.local:8096'}]);
+      }
+      assert.equal(headers['X-Connect-UserToken'],undefined);
+      if(pathname==='/System/Info/Public')return Response.json({Id:mismatch?'wrong':'server'});
+      if(pathname==='/Connect/Exchange'){
+        assert.equal(headers['X-Emby-Token'],'grant');
+        return Response.json({LocalUserId:'member',AccessToken:'session'});
+      }
+      if(pathname==='/Users/member')return Response.json({Name:'reader'});
+      if(pathname==='/QuickConnect/Initiate')return Response.json({Code:'123456',Secret:'private'});
+      if(pathname==='/QuickConnect/Connect')return Response.json({Authenticated:true});
+      if(pathname==='/Users/AuthenticateWithQuickConnect')return Response.json({AccessToken:'local',User:{Id:'a',Name:'reader'}});
+      if(pathname==='/Sessions/Logout')return Response.json({});
+      throw Error('Unexpected request');
+    };
+    assert.deepEqual(await run('quick',{server:'http://media.local:8096'}),{quick:'123456'});
+    await run('quickPoll');
+    const list=await run('embyLogin',{username:'reader',password:'sample+&='});
+    assert.deepEqual(list.emby,['Living Room · http://media.local:8096']);
+    await assert.rejects(run('embySelect',{index:0}));
+    mismatch=false;
+    await run('embySelect',{index:0});
+    assert.equal(state.list.length,2);
+    assert(!/private|grant|cloud|sample/.test(JSON.stringify(state)));
+    await run('servers');
+    await run('forgetserver',{index:0});
+    assert.equal(vault.active,undefined);
+    const remaining=await run('list');
+    assert.equal(remaining.choose,true);
+    assert.equal(remaining.list.length,1);
+    await run('switch',{index:0});
+    assert.equal(vault.active.service,'Jellyfin');
+    await run('signoutall');
+    assert.equal(state.list.length,0);
+    assert(!((await run('list')).choose));
+    console.log('PASS Quick Connect, Emby Connect, server identity and scoped sign-out');
+  }finally{global.fetch=original;}
+}
+test().then(connections).then(castControls).catch(e=>{console.error(e);process.exitCode=1;});

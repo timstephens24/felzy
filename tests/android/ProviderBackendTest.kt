@@ -16,6 +16,13 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun localMediaEndpoints() {
+        for (url in listOf("http://192.168.1.2:8096","http://10.1.2.3:9010/sub","http://media.local","https://media.example.org"))
+            assertTrue(mediaEndpoint(url))
+        for (url in listOf("http://10.example.org","http://172.32.0.1","http://media.local:65536","http://user@media.local"))
+            assertFalse(mediaEndpoint(url))
+    }
+
     @Test fun discoverCardsKeepCloudKeysSeparateFromPlaybackIds() {
         val raw=kotlinx.serialization.json.Json.parseToJsonElement("""{"type":"movie","ratingKey":"456","guid":"plex://movie/abc","title":"Example","year":2025}""") as kotlinx.serialization.json.JsonObject
         val card=requireNotNull(exploreItem(raw))

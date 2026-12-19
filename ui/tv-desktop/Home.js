@@ -800,10 +800,19 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   }
   const directoryBack=useRef(null);
   function manageServers(labels,back) {
-      const logout=Platform.OS==='android'?'Sign out of all servers':'Sign out of '+source.name;
+      const logout='Sign Out of Server…';
+      const targets=labels.map((name,index)=>({name,index})).filter(({name,index})=>
+        !/^Plex( ·|$)/.test(name)||index===labels.findIndex(label=>/^Plex( ·|$)/.test(label)));
+      const names=targets.map(({name})=>/^Plex( ·|$)/.test(name)?'Plex (All Linked Servers)':name);
+      const signOut=()=>choose('Sign Out of Server',[...names,'Sign Out of All Servers'],0,n=>{
+        const all=n===names.length;
+        choose(all?'Sign Out of All Servers?':'Sign Out of '+names[n]+'?',['Cancel','Sign Out'],0,
+          ok=>ok?dispatch(all?'signoutall':'forgetserver:'+targets[n].index):signOut(),
+          {back:signOut,anchor:'profile'});
+      },{back:open,anchor:'profile'});
       const open=()=>choose('Manage Servers',[...labels,'Add Server',logout],0,i=>{
         if(i<labels.length) return dispatch('server:'+i);
-        if(i>labels.length) return choose(logout+'?',['Cancel','Sign out'],0,j=>j?dispatch('signout'):open(),{back:open,anchor:'profile'});
+        if(i>labels.length) return signOut();
         choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile',profile:false});
       },{back,anchor:'profile',server:true});
       return open();
