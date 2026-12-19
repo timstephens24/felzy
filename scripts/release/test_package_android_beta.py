@@ -44,6 +44,18 @@ class BetaPackagingTest(unittest.TestCase):
                     beta_version_code("1.0.0-beta.3", 999, abi),
                 )
 
+    def test_hotfix_builds_restart_at_one(self):
+        for abi, band in ABIS.items():
+            code = lambda version, build: beta_version_code("1.0.0-beta." + version, build, abi)
+            self.assertEqual(code("6.1", 1), 64001 + band * 1000)
+            self.assertGreater(code("6.1", 1), code("6", 999))
+            self.assertGreater(code("6.2", 1), code("6.1", 99))
+            self.assertGreater(code("7", 1), code("6.10", 99))
+            with self.assertRaises(ValueError):
+                code("6.1", 100)
+            with self.assertRaises(ValueError):
+                code("6.11", 1)
+
     def test_elf_build_id_survives_stripping_and_detects_replacement(self):
         self.assertEqual(build_id(elf(b"abcd", b"debug symbols")), build_id(elf(b"abcd")))
         self.assertNotEqual(build_id(elf(b"abcd")), build_id(elf(b"efgh")))

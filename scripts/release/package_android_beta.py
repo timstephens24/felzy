@@ -29,11 +29,17 @@ def validate(version: str, build: int, root: Path) -> None:
         raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
     if int(version.split("-beta.")[1].split(".")[0]) > 99999:
         raise ValueError("Beta round must be at most 99999")
+    beta_version_code(version, build, "armeabi-v7a")
 
 
 def beta_version_code(version: str, build: int, abi: str) -> int:
-    round_number = int(version.split("-beta.")[1].split(".")[0])
-    offset = round_number * 10000
+    parts = version.split("-beta.")[1].split(".")
+    offset = int(parts[0]) * 10000
+    if len(parts) == 2:
+        patch = int(parts[1])
+        if not 1 <= patch <= 10 or not 1 <= build <= 99:
+            raise ValueError("Expected hotfix 1..10 and build 1..99")
+        offset += 4000 + (patch - 1) * 100
     return offset + ABIS[abi] * 1000 + build
 
 
