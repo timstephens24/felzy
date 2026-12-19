@@ -22,7 +22,7 @@ function sender(ask,active,deviceID=randomUUID(),pairings,forgetSenders) {
     if(child&&owner===account)return;
     close();
     owner=account;
-    const proc=child=spawn(path.join(__dirname,'jre/bin/java.exe'),
+    const proc=child=spawn(process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java(),
       ['-Dstdout.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),'com.timstephens24.felzy.cast.DesktopCastKt'],
       {windowsHide:true,stdio:['pipe','pipe','ignore']});
     const ended=()=>{if(child===proc)close()};

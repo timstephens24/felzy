@@ -13,7 +13,7 @@ fun main() = runBlocking {
     val id = readlnOrNull() ?: return@runBlocking
     val peers = session.desktopPeers(CastPeers.RECEIVERS)
     var access: ServerAccess? = null
-    val sender = CastSender(session, { CastPeerInfo(id, "Felzy Desktop", "Windows", CastDeviceKind.DESKTOP) },
+    val sender = CastSender(session, { CastPeerInfo(id, "Felzy Desktop", System.getProperty("os.name").substringBefore(" ").let { if (it == "Mac") "macOS" else it }, CastDeviceKind.DESKTOP) },
         peers, JmdnsCastDiscovery(),
         { host, port -> connectCast(selector, session, host, port) },
         object : CastSource {

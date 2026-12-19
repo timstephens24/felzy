@@ -1,0 +1,59 @@
+#!/bin/bash
+# Local beta only. No keychain identity, provisioning profile or notarization.
+set -euo pipefail
+payload=${1:?provide the staged desktop app directory}
+icon=${2:?provide assets/branding/felzy-beta-app-icon.png}
+arch=${3:?specify arm64 or x64}
+out=${4:?provide a fresh output directory}
+case "$arch" in
+  arm64) digest=6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3 ;;
+  x64) digest=1c1610dd4f2176690ad8b89a4db62f1beef155c05db372bd5c5c4493f5bc3091 ;;
+  *) exit 2 ;;
+esac
+for file in desktop.cjs unix-mpv.cjs package.json web/app.js cast/shared-jvm.jar; do test -s "$payload/$file"; done
+test -f "$icon"
+version=$(plutil -extract version raw "$payload/package.json")
+[[ "$version" =~ ^1\.0\.0-beta\.([1-9][0-9]*)$ ]]
+build=${BASH_REMATCH[1]}
+mkdir "$out"
+zip="electron-v45.7.0-darwin-$arch.zip"
+if [[ ! -f "$zip" ]]; then
+  curl -fSL --retry 3 "https://github.com/electron/electron/releases/download/v45.7.0/$zip" -o "$zip"
+fi
+echo "$digest  $zip" | shasum -a 256 -c -
+ditto -xk "$zip" "$out/runtime"
+mkdir "$out/image"
+app="$out/image/Felzy Beta.app"
+mv "$out/runtime/Electron.app" "$app"
+r="$app/Contents/Resources"
+rm "$r/default_app.asar"
+ditto "$payload" "$r/app"
+cpu=$arch
+if [[ $arch == x64 ]]; then cpu=x86_64; fi
+helper="$r/app/player/FelzyDisplay"
+xcrun swiftc -target "$cpu-apple-macos13.0" -O "$(dirname "$0")/FelzyDisplay.swift" -o "$helper"
+codesign --force --sign - --timestamp=none "$helper"
+codesign --verify --strict "$helper"
+if [[ $(uname -m) == "$cpu" ]]; then "$helper" --test; fi
+cp "$out/runtime/LICENSE" "$out/runtime/LICENSES.chromium.html" "$r/"
+plist="$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string com.timstephens24.felzy.desktoplab "$plist"
+plutil -replace CFBundleName -string 'Felzy Beta' "$plist"
+plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$plist"
+plutil -replace CFBundleShortVersionString -string 1.0.0 "$plist"
+plutil -replace CFBundleVersion -string "1.0.$build" "$plist"
+icons="$out/Felzy.iconset"
+mkdir "$icons"
+for n in 16 32 128 256 512; do
+  sips -z "$n" "$n" "$icon" --out "$icons/icon_${n}x${n}.png" >/dev/null
+  sips -z "$((2*n))" "$((2*n))" "$icon" --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$r/Felzy.icns"
+plutil -replace CFBundleIconFile -string Felzy.icns "$plist"
+codesign --deep --force --sign - --timestamp=none "$app"
+codesign --verify --strict --deep "$app"
+ln -s /Applications "$out/image/Applications"
+dmg="$out/Felzy-$version-$arch.dmg"
+hdiutil create -volname 'Felzy Beta' -srcfolder "$out/image" -format UDZO -fs HFS+ "$dmg"
+hdiutil verify "$dmg"
+shasum -a 256 "$dmg"

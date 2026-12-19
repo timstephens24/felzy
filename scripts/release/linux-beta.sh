@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Assemble on a Linux filesystem, including for the other CPU architecture.
+set -euo pipefail
+umask 022
+payload=$(realpath "${1:?desktop payload required}")
+test -s "$payload/unix-mpv.cjs"
+out=${2:?new output directory required}
+mkdir "$out"
+out=$(realpath "$out")
+cache=${FELZY_CACHE:-$HOME/.cache/felzy}
+mkdir -p "$cache"
+cache=$(realpath "$cache")
+here=$(dirname "$(realpath "$0")")
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1796083200}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+fetch() {
+    if [[ ! -f $cache/$1 ]]; then
+        curl --retry 3 -fsSL "$2/$1" -o "$work/download"
+        echo "$3  $work/download" | sha256sum -c -
+        mv "$work/download" "$cache/$1"
+    fi
+    echo "$3  $cache/$1" | sha256sum -c -
+}
+package() (
+    arch=$1
+    zip=electron-v45.7.0-linux-$2.zip
+    runtime=runtime-$3
+    fetch "$zip" https://github.com/electron/electron/releases/download/v45.7.0 "$4"
+    fetch "$runtime" https://github.com/AppImage/type2-runtime/releases/download/continuous "$5"
+    mkdir "$work/$arch"
+    cd "$work/$arch"
+    root=tree/opt/felzy-beta
+    mkdir -p "$root" tree/{DEBIAN,usr/{bin,share/{applications,pixmaps}}}
+    unzip -q "$cache/$zip" -d "$root"
+    rm "$root/resources/default_app.asar"
+    chmod 755 "$root/electron" "$root/chrome-sandbox"
+    mv "$root/electron" "$root/felzy-beta"
+    cp -R "$payload" "$root/resources/app"
+    cp "$root/resources/app/icon.png" tree/usr/share/pixmaps/felzy-beta.png
+    cat > tree/usr/share/applications/felzy-beta.desktop <<'DESKTOP'
+[Desktop Entry]
+Name=Felzy Beta
+Type=Application
+Exec=felzy-beta
+Icon=felzy-beta
+Categories=AudioVideo;Player;
+Terminal=false
+DESKTOP
+    cat > tree/DEBIAN/control <<CONTROL
+Package: felzy-beta
+Version: 1.0.0~beta.7
+Architecture: $arch
+Maintainer: Felzy <build@felzy.invalid>
+Section: video
+Priority: optional
+Depends: mpv (>= 0.37), libgtk-3-0, libnss3, libasound2, libsecret-1-0, libgbm1, libxss1, libxtst6, libnotify4, libdrm2, libxkbcommon0, libx11-xcb1
+Recommends: gnome-keyring, openjdk-21-jre-headless
+Description: Felzy Beta desktop media client
+CONTROL
+    ln -s /opt/felzy-beta/felzy-beta tree/usr/bin/felzy-beta
+    find tree -type f ! -perm /111 -exec chmod 644 {} +
+    find tree -type d -exec chmod 755 {} +
+    find tree -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+    dpkg-deb --root-owner-group -Zxz -z2 --build tree "$out/felzy-beta_1.0.0~beta.7_$arch.deb"
+    mv tree/DEBIAN .
+    rm tree/usr/bin/felzy-beta
+    cp tree/usr/share/{applications/felzy-beta.desktop,pixmaps/felzy-beta.png} tree/
+    cp tree/felzy-beta.png tree/.DirIcon
+    cp "$here/appimage-runtime-license.txt" tree/
+    printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/opt/felzy-beta/felzy-beta" "$@"' > tree/AppRun
+    chmod 755 tree/AppRun
+    image="$out/Felzy-1.0.0-beta.7-$3.AppImage"
+    cat "$cache/$runtime" > "$image"
+    find tree -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+    mksquashfs tree squash -all-root -no-xattrs -noappend -no-progress -comp zstd
+    cat squash >> "$image"
+    chmod 755 "$image"
+)
+package amd64 x64 x86_64 12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+package arm64 arm64 aarch64 34f0aa414768e9703a00dc64fcd9e318ed4a65fa182e4ccac5e6b2e86c1121a8 9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900
+(cd "$out"; sha256sum *.deb *.AppImage > SHA256SUMS)

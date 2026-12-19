@@ -29,7 +29,7 @@ function listen(native,origin,active,preferences,allow,deviceID=randomUUID(),pai
   }
   function start() {
     if(closed)return;
-    const child=proc=spawn(path.join(__dirname,'jre/bin/java.exe'),
+    const child=proc=spawn(process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java(),
       ['-Dstdout.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),'com.timstephens24.felzy.cast.DesktopReceiver'],
       {windowsHide:true,stdio:['pipe','pipe','ignore']});
     const reply=data=>child===proc&&child.stdin.writable&&child.stdin.write(JSON.stringify(data)+'\n');
@@ -78,7 +78,8 @@ function listen(native,origin,active,preferences,allow,deviceID=randomUUID(),pai
   // A second desktop session must not advertise a fallback port for the same receiver.
   const lease=require('node:net').createServer(socket=>socket.destroy());
   lease.on('error',()=>{closed=true;});
-  lease.listen('\\\\.\\pipe\\felzy-cast-'+deviceID,()=>{if(closed)lease.close();else start();});
+  if(process.platform!=='win32')start(); // Electron already owns the profile lock.
+  else lease.listen('\\\\.\\pipe\\felzy-cast-'+deviceID,()=>{if(closed)lease.close();else start();});
   function retire() {
     finish(session);
     const previous=proc;
@@ -92,7 +93,7 @@ function listen(native,origin,active,preferences,allow,deviceID=randomUUID(),pai
   }
   function close(){closed=true;retire();if(lease.listening)lease.close();}
   function reset(){
-    if(closed||!lease.listening)return;
+    if(closed||(process.platform==='win32'&&!lease.listening))return;
     const previous=retire();
     if(previous)previous.once('exit',()=>{if(!proc)start();});
     else start();

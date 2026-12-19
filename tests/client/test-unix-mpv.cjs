@@ -1,0 +1,145 @@
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const path=require('node:path');
+const {options,tracks}=require('./unix-mpv.cjs');
+const {controller,config,settings}=require('./native.cjs');
+const {setTimeout:wait}=require('node:timers/promises');
+test('native output follows platform, user settings and transport constraints',()=>{
+  const init=config(settings({hardware:true,directSurface:true}),{},false,false);
+  init.options['http-header-fields']='private';
+  init.options['sub-files-append']='private';
+  init.formats=['ac3','dts'];
+  for(const apple of [true,false]){
+    const o=options(init,apple,false);
+    assert(!JSON.stringify(o).match(/private|d3d11/i));
+    assert.equal(o.hwdec,apple?'videotoolbox,videotoolbox-copy':'auto-safe');
+    assert.equal(o['audio-spdif'],'ac3,dts');
+    assert.equal(o.vo,'gpu-next');
+  }
+  assert.equal(options(init,false,true).vo,'x11');
+  init.options.hwdec='no';
+  assert.equal(options(init,true,false).hwdec,'no');
+  assert.deepEqual(tracks([{type:'sub',title:'https://private/',id:1,codec:'ass'}],'sub'),[{id:1,name:'ass',selected:false}]);
+});
+test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:30000},async()=>{
+  const host=controller(()=>({isFullScreen:()=>false}),null);
+  const art=host.authorizeFile(path.resolve(process.env.FELZY_TEST_MEDIA));
+  const command=(op,value)=>host.command({op,value,id:'test'});
+  async function until(predicate){
+    for(let n=0;n<80;n++){
+      const m=await command('status');
+      assert.notEqual(m.status,'failed');
+      if(predicate(m))return m;
+      await wait(125);
+    }
+    assert.fail('Playback state timed out');
+  }
+  try{
+    await host.command({op:'start',id:'test',item:{art}},null,null,null,
+      {displayDefaults:true,matchRate:false,matchResolution:false,directSurface:true});
+    const m=await until(s=>s.position>0&&s.duration>3);
+    console.log(m.vo,m.hw,m.ao,m.video,m.sound,m.duration);
+    assert(m.audio.length>0);
+    await command('pause',1);
+    await until(s=>s.paused);
+    await command('jump',Math.floor(m.duration)-2);
+    await until(s=>s.position>=Math.floor(m.duration)-2);
+    await command('pause',0);
+    await until(s=>s.status==='ended');
+  }finally{await host.close();}
+});
+
+test('display matching preserves incompatible modes and fractional rates',()=>{
+  const {selectMode}=require('./unix-mpv.cjs');
+  const modes=[60,59.94,50,24].map((refreshRate,id)=>({id,refreshRate,size:{width:1920,height:1080}}));
+  const output={modes,currentModeId:0};
+  assert.equal(selectMode(output,29.97).id,1);
+  assert.equal(selectMode(output,24).id,3);
+  assert.equal(selectMode(output,25).id,2);
+  assert.equal(selectMode(output,25,3840,2160).id,0);
+  assert.equal(selectMode(output,23.976).id,0);
+});
+
+// Generate the fixtures with the commands in scripts/release/linux.md.
+test('native playback grants, progress and HLS segments',{skip:!process.env.FELZY_TEST_HLS,timeout:30000},async()=>{
+  const fs=require('node:fs'),http=require('node:http');
+  const host=controller(()=>({isFullScreen:()=>false}),null);
+  let progress=0,segments=0,rejected=0;
+  const media={hasVideo:id=>id==='aa',context:async()=>({}),
+    track:()=>({sample:m=>{if(m.position>0)progress=m.position;},finish:()=>({progress})})};
+  const server=http.createServer((req,res)=>{
+    if(!host.access(req,media)){rejected++;res.writeHead(403);return res.end();}
+    if(req.url==='/live/aa/0'){
+      res.writeHead(200,{'Content-Type':'application/vnd.apple.mpegurl'});
+      return res.end('#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:8,\n1\n#EXT-X-ENDLIST\n');
+    }
+    const live=req.url==='/live/aa/1';
+    if(live)segments++;
+    const file=live?process.env.FELZY_TEST_HLS:process.env.FELZY_TEST_MEDIA;
+    const size=fs.statSync(file).size;
+    const start=Number(/^bytes=(\d+)-/.exec(req.headers.range)?.[1]||0);
+    res.writeHead(req.headers.range?206:200,{'Accept-Ranges':'bytes','Content-Length':size-start,
+      'Content-Type':live?'video/mp2t':'video/mp4',...(req.headers.range?{'Content-Range':'bytes '+start+'-'+(size-1)+'/'+size}:{})});
+    fs.createReadStream(file,{start}).pipe(res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  try{
+    for(const item of [{art:'aa'},{stream:'/live/aa/0'}]){
+      await host.command({op:'start',id:1,item},media,{},origin,{});
+      let m;
+      for(let i=0;i<80;i++){
+        await wait(125);m=await host.command({id:1,op:'status'});
+        if(m.position>0.25||m.status==='failed')break;
+      }
+      assert.equal(m.status,'playing');
+      assert(m.position>0.25);
+      const {checkpoint}=await host.command({id:1,op:'stop'});
+      if(item.art)assert(checkpoint.progress>0);
+    }
+    assert(segments>0);
+    assert.equal(rejected,0);
+  }finally{await host.close();server.close();}
+});
+
+for(const service of ['Plex','Jellyfin','Emby']){
+  test(service+' progress preserves resume on stop and marks only EOF watched',async t=>{
+    const plex=service==='Plex',events=[];
+    const {library}=require('./library.cjs');
+    const original=global.fetch;
+    t.after(()=>{global.fetch=original;});
+    global.fetch=async(url,{headers,body})=>{
+      const {pathname,searchParams}=new URL(url);
+      assert.equal(headers[plex?'X-Plex-Token':'X-Emby-Token'],'fixture');
+      if(pathname==='/library/metadata/7')return Response.json({MediaContainer:{Metadata:[{type:'movie',ratingKey:'7',title:'Test'}]}});
+      if(pathname==='/Users/a/Items/7')return Response.json({Type:'Movie',Id:'7',Name:'Test'});
+      if(plex){
+        assert.equal(pathname,'/:/timeline');
+        events.push([searchParams.get('state'),Number(searchParams.get('time'))]);
+      }else{
+        const data=JSON.parse(body);
+        assert.equal(data.ItemId,'7');
+        events.push([pathname,data.PositionTicks/10000,data.IsPaused]);
+      }
+      return new Response(null,{status:204});
+    };
+    const media=library({base:'https://fixture.invalid',service,device:'test',userId:'a',token:'fixture'});
+    await media.castVideo('7');
+    const tracker=media.track('7',false);
+    tracker.sample({status:'playing',position:1,duration:60,paused:false});
+    tracker.sample({status:'playing',position:12,duration:60,paused:true});
+    tracker.sample({status:'closed'});
+    const checkpoint=tracker.finish();
+    assert.equal(checkpoint.resume,12);
+    assert(!checkpoint.watched);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(events,plex?[['playing',1000],['paused',12000],['stopped',12000]]:
+      [['/Sessions/Playing',1000,false],['/Sessions/Playing/Progress',12000,true],['/Sessions/Playing/Stopped',12000,true]]);
+    const completed=media.track('7',false);
+    completed.sample({status:'playing',position:58,duration:60});
+    completed.sample({status:'ended'});
+    assert.equal(completed.finish().watched,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(events.at(-1)[1],60000);
+  });
+}

@@ -7,6 +7,8 @@ npm ci --legacy-peer-deps --no-audit --no-fund
 node web.cjs
 node build-watch.cjs
 node test-production.cjs --built
+node test-desktop-host.cjs
+node test-unix-mpv.cjs
 node test-accounts.cjs
 node test-home.cjs
 node test-remote.cjs

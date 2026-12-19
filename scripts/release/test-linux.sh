@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Validate both architectures without installing or running a foreign binary.
+set -euo pipefail
+cd "${1:?output directory required}"
+sha256sum -c SHA256SUMS
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+for arch in amd64 arm64; do
+    cpu=x86_64
+    machine=X86-64
+    if [[ $arch == arm64 ]]; then cpu=aarch64; machine=AArch64; fi
+    deb=felzy-beta_1.0.0~beta.7_$arch.deb
+    image=Felzy-1.0.0-beta.7-$cpu.AppImage
+    [[ $(dpkg-deb -f "$deb" Architecture) == "$arch" ]]
+    dpkg-deb -x "$deb" "$work/$arch"
+    player="$work/$arch/opt/felzy-beta"
+    readelf -h "$player/felzy-beta" | grep -F "$machine"
+    readelf -h "$image" | grep -F "$machine"
+    for f in package.json web/app.js desktop.cjs unix-mpv.cjs player/shaders/ambient.glsl cast/shared-jvm.jar openwatchparty-license.txt; do
+        test -s "$player/resources/app/$f"
+    done
+    test ! -e "$player/resources/default_app.asar"
+    # Native runtime understands the same squashfs layout for either target.
+    offset=$(python3 - "$image" <<'PY'
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    header = f.read(64)
+    sections = struct.unpack_from("<Q", header, 40)[0]
+    size, count = struct.unpack_from("<HH", header, 58)
+    print(sections + size * count)
+PY
+)
+    unsquashfs -no-progress -offset "$offset" -d "$work/$cpu" "$image"
+    test -x "$work/$cpu/AppRun"
+    diff -qr "$player" "$work/$cpu/opt/felzy-beta"
+done
