@@ -2,6 +2,25 @@ const {request}=require('./accounts.cjs');
 const safe=id=>typeof id==='string'&&/^[a-f0-9-]+$/i.test(id);
 const mediaPath=path=>typeof path==='string'&&/^\/library\/(metadata|parts)\/[\w./-]+$/.test(path)&&!path.includes('..');
 
+// Convert provider stream IDs/indexes to one-based positions within each mpv track type.
+function selectedSidecar(streams) {
+  const sub=streams?.find(t=>t.streamType===3&&t.key&&(t.selected===true||t.selected===1||t.selected==='1'));
+  if(!sub||!/^\/library\/streams\/\d+$/.test(sub.key))return null;
+  const ext=['ass','ssa','vtt','srt'].includes(sub.codec)?sub.codec:'srt';
+  return {path:sub.key+'.'+ext+'?encoding=utf-8',label:sub.displayTitle||sub.language||'External subtitles',id:sub.id};
+}
+function serverTracks(plex,item,version) {
+  const copies=(plex?item?.Media:item?.MediaSources)||[];
+  const copy=version==null?copies[0]:copies.find((v,i)=>String(plex?v.id??i:v.Id)===String(version));
+  return ['Audio','Subtitle'].map((kind,n)=>{
+    if(plex)return (copy?.Part?.[0]?.Stream||[]).filter(t=>t.streamType===2+n&&!t.key)
+      .findIndex(t=>t.selected===true||t.selected===1||t.selected==='1')+1;
+    const preferred=copy?.['Default'+kind+'StreamIndex'];
+    return (copy?.MediaStreams?.length?copy.MediaStreams:item?.MediaStreams||[])
+      .filter(t=>t.Type===kind&&!t.IsExternal&&t.DeliveryMethod!=='External')
+      .findIndex(t=>preferred==null?t.IsDefault===true:preferred>=0&&t.Index===preferred)+1;
+  });
+}
 function library(account,vault) {
   const catalogArt=new Map();
   const {service:name,userId}=account;
@@ -84,6 +103,8 @@ function library(account,vault) {
       if(!plex&&source?.Id&&!sourceIds.has(id)) sourceIds.set(id,source.Id);
       const audio=tracksFromServer.find(t=>t.Type==='Audio');
       const video=tracksFromServer.find(t=>t.Type==='Video');
+      const [serverAudio,serverSubtitle]=serverTracks(plex,v);
+      const serverSidecar=plex?selectedSidecar(media.Part?.[0]?.Stream)?.label:undefined;
       const tracks=type=>!plex?embedded.filter(t=>t.Type===(type===2?'Audio':'Subtitle'))
         .map((t,i)=>t.DisplayTitle||t.Language||'Track '+(i+1)):
         (media.Part?.[0]?.Stream||[]).filter(s=>s.streamType===type&&!s.key)
@@ -109,7 +130,7 @@ function library(account,vault) {
         caption:series?'S'+(v.parentIndex??v.ParentIndexNumber??'')+' E'+(v.index??v.IndexNumber??'')+' · '+title:'',
         genres:v.Genres||v.Genre?.map(g=>g.tag),resolution:media.videoResolution||String(video?.Height||''),
         channels:media.audioChannels||audio?.Channels,bytes:source?.Size||media.Part?.reduce((sum,p)=>sum+Number(p.size),0)||undefined,
-        codec:media.videoCodec||video?.Codec,audio:media.audioCodec||audio?.Codec,audioTracks:tracks(2),subtitleTracks:tracks(3),
+        codec:media.videoCodec||video?.Codec,audio:media.audioCodec||audio?.Codec,audioTracks:tracks(2),subtitleTracks:tracks(3),serverAudio,serverSubtitle,serverSidecar,
         profile:media.Part?.[0]?.Stream?.find(s=>s.streamType===1)?.DOVIProfile,
         summary:(v.Overview||v.summary||'').slice(0,500),
         detail:[type,v.ProductionYear||v.year,duration?Math.ceil(duration/60)+' min':'',
@@ -622,6 +643,17 @@ function library(account,vault) {
     return item;
   }
   return {castVideo,browse,asset,downloadStream,broadcast,stop,change,track,
+    async selectedTracks(id,version) {
+      if(!safe(id)||!videos.has(id))return [0,0];
+      const detail=await get(plex?'/library/metadata/'+id:user+'/Items/'+id);
+      const item=plex?detail.Metadata?.[0]:detail;
+      const tracks=serverTracks(plex,item,version);
+      const copy=version==null?item?.Media?.[0]:item?.Media?.find((v,i)=>String(v.id??i)===version);
+      const streams=copy?.Part?.[0]?.Stream;
+      const sub=plex&&selectedSidecar(streams);
+      if(sub&&!tracks[1])return {tracks,sidecar:sub,index:1+streams.filter(t=>t.streamType===3&&!t.key).length};
+      return {tracks};
+    },
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
     },
@@ -684,4 +716,4 @@ function library(account,vault) {
     sidebar:list=>list.map(i=>keys()[i]).filter(Boolean),
     hidden:list=>keys().flatMap((id,i)=>list?.includes(id)?[i]:[])};
 }
-module.exports={library};
+module.exports={library,serverTracks,selectedSidecar};

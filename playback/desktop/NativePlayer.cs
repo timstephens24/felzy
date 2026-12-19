@@ -55,9 +55,18 @@ static class NativePlayer {
     static int effect;
     static string effectError="";
     static readonly string[] shaders={"","nvscaler/NVScaler.glsl","artcnn/ArtCNN_C4F16.glsl",
-        "artcnn/ArtCNN_C4F16_DN.glsl","anime4k/Anime4K_Upscale_CNN_x2_M.glsl","ambient.glsl"};
+        "artcnn/ArtCNN_C4F16_DN.glsl","anime4k/Anime4K_Upscale_CNN_x2_M.glsl","ambient.glsl",
+        "Sharpen.glsl","Denoise.glsl","anime4k/Anime4K_Restore_CNN_M.glsl"};
+    static string[] ShaderFiles(int index) {
+        string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"shaders");
+        if(index==29||index==30)return new[]{Path.Combine(root,"anime4k",index==29?"Anime4K_Restore_CNN_S.glsl":"Anime4K_Upscale_CNN_x2_S.glsl")};
+        if(index<shaders.Length)return new[]{Path.Combine(root,shaders[index])};
+        string dir=Path.Combine(root,"anime4k");
+        string row=File.ReadLines(Path.Combine(dir,"presets.txt")).ElementAt(index-11);
+        return row.Split(' ').Select(name=>Path.Combine(dir,"Anime4K_"+name+".glsl")).ToArray();
+    }
     static void SetEffect(int index) {
-        if(index<0||index>=shaders.Length)return;
+        if(index<0||index>30||(index>=shaders.Length&&index<11))return;
         effectError="";
         if(effect==5){
             mpv_set_property_string(player,"keepaspect","yes");
@@ -67,14 +76,16 @@ static class NativePlayer {
         mpv_set_property_string(player,"glsl-shaders","");
         if(index==0)return;
         string gamma=Read("video-params/gamma");
-        if(index==1&&(gamma=="pq"||gamma=="hlg")){
-            effectError="NVScaler requires SDR video";return;
+        if(index!=0&&(gamma=="pq"||gamma=="hlg"||Number("current-tracks/video/dolby-vision-profile")>0)){
+            effectError="Shaders require SDR video";return;
         }
-        string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"shaders",shaders[index]);
+        string[] files;
+        try { files=ShaderFiles(index); }
+        catch(Exception){effectError="Shader preset unavailable";return;}
         double aspect=Number("video-params/aspect");
-        if(!File.Exists(file)||
+        if(!files.All(File.Exists)||
            (index==5&&(aspect<=0||mpv_set_property_string(player,"sub-video-rect-aspect",aspect.ToString(CultureInfo.InvariantCulture))<0))||
-           mpv_set_property_string(player,"glsl-shaders",file)<0||
+           mpv_set_property_string(player,"glsl-shaders",String.Join(";",files))<0||
            (index==5&&mpv_set_property_string(player,"keepaspect","no")<0)){
             mpv_set_property_string(player,"glsl-shaders","");
             if(index==5)mpv_set_property_string(player,"sub-video-rect-aspect","no");
@@ -106,7 +117,11 @@ static class NativePlayer {
         switch(parts[0]) {
             case "diagnostics":
                 sampling=n==1;sample=null;nextSample=0;lastSample=0;break;
-            case "shader":SetEffect(n);break;
+            case "shader":
+                bool wasActive=effect!=0;
+                SetEffect(n);
+                if(matchSize&&matched&&wasActive!=(effect!=0))matched=false;
+                break;
             case "pause":resumeDisplay=DateTime.MinValue;mpv_set_property_string(player,"pause",n==1?"yes":"no");break;
             case "seek":case "jump":
                 mpv_command_string(player,"seek "+n+(parts[0]=="jump"?" absolute+exact":" relative+exact"));break;
@@ -204,7 +219,7 @@ static class NativePlayer {
         int width=(int)Number("width"),height=(int)Number("height");
         double fps=Number("container-fps");
         if(!matched&&width>0&&height>0&&(!matchRate||fps>0)) {
-            matched=true;modes.Match(owner,width,height,fps,matchSize,matchRate);
+            matched=true;modes.Match(owner,width,height,fps,matchSize&&effect==0,matchRate);
             if(modes.Changed&&switchDelay>0&&Read("pause")=="no") {
                 mpv_set_property_string(player,"pause","yes");
                 resumeDisplay=DateTime.UtcNow.AddSeconds(switchDelay);
@@ -223,11 +238,13 @@ static class NativePlayer {
         if(chapters==null)chapters=Enumerable.Range(0,(int)Math.Min(500,Number("chapter-list/count")))
             .Select(i=>(object)new{title=Read("chapter-list/"+i+"/title"),time=Number("chapter-list/"+i+"/time")}).ToArray();
         Send(new{status="playing",diagnostics=Diagnostics(),audio=Tracks("audio"),subs=Tracks("sub"),chapters=chapters,activity=activity,position=Number("time-pos"),duration=Number("duration"),
+            animeSingle=true,animeTier=3,animeWidth=width,animeHeight=height,
+            shaderScale=width>0&&height>0?Math.Min((double)surface.ClientSize.Width/width,(double)surface.ClientSize.Height/height):0,
             effect=effect,effectError=effectError,container=Read("file-format"),bitrate=Number("video-bitrate"),
             dropped=Number("frame-drop-count"),channels=Read("audio-params/hr-channels"),hz=Number("audio-params/samplerate"),
             paused=Read("pause")=="yes",buffering=Read("paused-for-cache")=="yes",
             width=width,height=height,fps=fps,hw=Read("hwdec-current"),video=Read("video-format"),
-            sound=Read("audio-codec-name"),output=audio,detected=codecs,checkedRoute=AudioRoute.Checked,gamma=Read("video-params/gamma"),
+            sound=Read("audio-codec-name"),output=audio,detected=codecs,checkedRoute=AudioRoute.Checked,gamma=Read("video-params/gamma"),profile=Number("current-tracks/video/dolby-vision-profile"),
             dv=Read("current-tracks/video/dolby-vision-profile"),vo=Read("current-vo"),
             target=Read("video-target-params/gamma"),ao=Read("current-ao")});
     }

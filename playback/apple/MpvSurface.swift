@@ -30,6 +30,13 @@ private final class MediaReader: NSObject, URLSessionDataDelegate, @unchecked Se
     func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive response:URLResponse,completionHandler:@escaping (URLSession.ResponseDisposition)->Void) {
         gate.lock();defer { gate.unlock() }
         guard dataTask === active,!cancelled else { completionHandler(.cancel);return }
+        if let r=response as? HTTPURLResponse,r.statusCode==200,base==0,
+           request.url?.path.contains("/library/streams/")==true,
+           r.expectedContentLength>0,r.expectedContentLength<=4194304 {
+            length=r.expectedContentLength
+            completionHandler(.allow)
+            return
+        }
         guard let r=response as? HTTPURLResponse,r.statusCode==206,
               let range=r.value(forHTTPHeaderField:"Content-Range"),range.hasPrefix("bytes \(base)-"),
               let size=Int64(range.split(separator:"/").last ?? ""),size>base else {
@@ -87,8 +94,8 @@ private final class MediaReader: NSObject, URLSessionDataDelegate, @unchecked Se
         }
         return !cancelled && cursor>=base && cursor-base<Int64(data.count)
     }
-    func register(_ h:OpaquePointer)->Bool {
-        mpv_stream_cb_add_ro(h,"felzymedia",Unmanaged.passUnretained(self).toOpaque()) { opaque,_,info in
+    func register(_ h:OpaquePointer,scheme:String="felzymedia")->Bool {
+        mpv_stream_cb_add_ro(h,scheme,Unmanaged.passUnretained(self).toOpaque()) { opaque,_,info in
             guard let opaque,let info else { return -1 }
             let reader=Unmanaged<MediaReader>.fromOpaque(opaque).takeUnretainedValue()
             info.pointee.cookie=opaque
@@ -131,6 +138,7 @@ private final class MediaReader: NSObject, URLSessionDataDelegate, @unchecked Se
 private final class MpvSession: @unchecked Sendable {
     static let queue = DispatchQueue(label:"Felzy.tvOS.mpv",qos:.userInitiated)
     private var reader:MediaReader?
+    private var subtitleReader:MediaReader?
     private var handle: OpaquePointer?
     private var timer: DispatchSourceTimer?
     private var observer:NSObjectProtocol?
@@ -205,7 +213,7 @@ private final class MpvSession: @unchecked Sendable {
         var values:[UnsafePointer<CChar>?]=strings.map { UnsafePointer($0) } + [nil]
         return mpv_command(handle,&values)
     }
-    func open(_ url:String,headers:[String:String],prefs:[String:Any],initial:[String:String]) {
+    func open(_ url:String,subtitle:String?=nil,headers:[String:String],prefs:[String:Any],initial:[String:String]) {
         Self.queue.async { [self] in
             guard let h=mpv_create() else { emit(["failed":true]); return }
             handle=h
@@ -253,6 +261,11 @@ private final class MpvSession: @unchecked Sendable {
                 guard address.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/"),
                       address.pathExtension=="media",command(["loadfile",address.path,"replace"])>=0 else { emit(["failed":true]);return }
             } else {
+                if let subtitle,let url=URL(string:subtitle),url.scheme==address.scheme,
+                   url.host==address.host,url.port==address.port,url.path.contains("/library/streams/") {
+                    let sub=MediaReader(url:url,headers:headers)
+                    if sub.register(h,scheme:"felzycaption") { subtitleReader=sub }
+                }
                 let stream=MediaReader(url:address,headers:headers)
                 reader=stream
                 guard stream.register(h),command(["loadfile","felzymedia://original","replace"])>=0 else { emit(["failed":true]);return }
@@ -340,7 +353,10 @@ private final class MpvSession: @unchecked Sendable {
         guard let handle else { return }
         while let event=mpv_wait_event(handle,0),event.pointee.event_id != MPV_EVENT_NONE {
             switch event.pointee.event_id {
-            case MPV_EVENT_FILE_LOADED: loaded=true; tracks()
+            case MPV_EVENT_FILE_LOADED:
+                loaded=true
+                if subtitleReader != nil { _=command(["sub-add","felzycaption://selected","select","External subtitles"]) }
+                tracks()
             case MPV_EVENT_END_FILE:
                 let reason=event.pointee.data.assumingMemoryBound(to:mpv_event_end_file.self).pointee.reason
                 if reason == MPV_END_FILE_REASON_ERROR { NSLog("FelzyMPV file error %d",event.pointee.data.assumingMemoryBound(to:mpv_event_end_file.self).pointee.error);emit(["failed":true]) }
@@ -403,6 +419,7 @@ private final class MpvSession: @unchecked Sendable {
         Self.queue.async { [self] in
             timer?.cancel();timer=nil
             reader?.cancel()
+            subtitleReader?.cancel()
             if let observer { NotificationCenter.default.removeObserver(observer);self.observer=nil }
             if let handle { mpv_terminate_destroy(handle);self.handle=nil }
             DispatchQueue.main.async { [output] in output.removeFromSuperlayer() }
@@ -508,7 +525,7 @@ private final class MpvSession: @unchecked Sendable {
             }
             session=engine
             setNeedsLayout()
-            engine.open(url,headers:headers,prefs:s["preferences"] as? [String:Any] ?? [:],initial:c)
+            engine.open(url,subtitle:s["subtitleFile"] as? String,headers:headers,prefs:s["preferences"] as? [String:Any] ?? [:],initial:c)
         } else { session?.update(c) }
         #if os(iOS)
         let listening=c["listening"]=="yes"

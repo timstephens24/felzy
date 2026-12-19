@@ -45,7 +45,8 @@ window.display('Prompt');`;
    await button('Version').click();
    await page.getByText(/2160p.*DV P7.*61.5 Mbps/).click();
    await button('Resume from 02:05').click();
-   assert.equal(await page.evaluate(()=>actions.at(-1)),'resume:0:0:22:1');
+   // Keep both track choices on the server defaults when switching versions.
+   assert.equal(await page.evaluate(()=>actions.at(-1)),'resume:-1:-1:22:1');
    await button('Info').click();
    await page.getByText('Media Information',{exact:true}).waitFor();
    assert.equal(await button('2025').count(),0);

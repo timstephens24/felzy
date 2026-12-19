@@ -98,11 +98,11 @@ async function test(browser) {
   page.setDefaultTimeout(5000);
   const titles=['One','Two','3','Zenith','Orange','Amber','Fine','End'];
   const items=titles.map((title,i)=>({title,kind:'movie',action:'item:'+i,art:String(i),ratings:{upright:9.5,imdb:7,fresh:8.3,spilled:5.7,tmdb:7.4},genres:[i?'Drama':'Comedy'],resolution:i?'1080':'4K',
-    audioTracks:['English','French'],subtitleTracks:['Spanish'],watched:i===1}));
+    audioTracks:['English','French'],subtitleTracks:['Spanish'],serverSubtitle:1,serverAudio:2,watched:i===1}));
   await page.route('**/*',route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/recordings') return route.fulfill({json:['rules','42|Film']});
-    if(path==='/guide/0') return route.fulfill({json:{guide:[{title:'Channel One',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
+    if(path==='/guide/0') return route.fulfill({json:{guide:[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
       {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}]}});
     if(path==='/accounts') return route.fulfill({json:{kind:'servers',labels:['Plex · One','Jellyfin']}});
     if(route.request().method()==='POST') {
@@ -147,6 +147,9 @@ async function test(browser) {
   await page.getByTestId('guide').waitFor({state:'hidden'});
   await click('Menu');
   await click('Live TV');
+  const logoBox=page.getByTestId('guide-station-background').first();
+  await logoBox.waitFor();
+  assert.equal(await logoBox.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 22, 24)');
   await click('Scheduled');
   await Promise.all([page.waitForRequest(r=>r.url().endsWith('/recordings')),click('Refresh Schedule')]);
   await click('Film');
@@ -243,6 +246,11 @@ async function test(browser) {
   await page.keyboard.press('Enter');
   await button('Watched').waitFor();
   assert.equal(writes.pop(),'/media/unseen/0');
+  await page.getByText('French',{exact:true}).first().waitFor();
+  await page.getByText('Spanish',{exact:true}).first().waitFor();
+  await click('Subtitles');
+  await click('Off');
+  await page.getByText('Off',{exact:true}).first().waitFor();
   await click('Audio');
   await click('French');
   await click('Subtitles');

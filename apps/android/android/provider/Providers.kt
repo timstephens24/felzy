@@ -578,7 +578,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val source=media?.optString("Id")?.takeIf { it.isNotBlank() } ?: id
         val streams=media?.optJSONArray("MediaStreams") ?: details.optJSONArray("MediaStreams")
         fun track(type:String,choice:Int):Int? {
-            if(choice<=0 || streams==null)return null
+            if(choice<0)return media?.optInt("Default"+type+"StreamIndex",-1)?.takeIf { it>=0 }
+            if(choice==0 || streams==null)return null
             return (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }
                 .filter { it.optString("Type")==type }.getOrNull(choice-1)?.optInt("Index",-1)?.takeIf { it>=0 }
         }
@@ -638,7 +639,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } catch (_:RuntimeException) { true }
     }
 
-    private fun openVideo(active: Feed, item: MediaItem, resume: Boolean, audio: Int = 0, subs: Int = 0,
+    private fun openVideo(active: Feed, item: MediaItem, resume: Boolean, audio: Int = -1, subs: Int = -1,
                           quality:String="",offset:Int?=null,version:String?=null,retryCompatible:Boolean=false) {
         android.util.Log.i("FelzyBeta", "resolve " + android.os.SystemClock.elapsedRealtime())
         runTask("", { openVideo(active,item,resume,audio,subs,quality=quality,offset=offset,version=version,retryCompatible=retryCompatible) },panel=true) {
@@ -746,8 +747,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 catch (_: Exception) { /* Marker availability must not block playback. */ }
             }
             if(encoding==null) {
-                source.audioTrack = audio
-                source.subtitleTrack = subs
+                if(audio>=0)source.audioTrack = audio
+                if(subs>=0)source.subtitleTrack = subs
             }
             currentCoroutineContext().ensureActive()
             if (feed === active && foreground && !host.isFinishing) {

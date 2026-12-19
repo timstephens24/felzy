@@ -69,7 +69,7 @@ class ClientHost(private val host: Activity) {
     // Credentials, media paths and selection callbacks stay in Providers.
     private fun track(action: String, position: Int): Int {
         val parts = action.split(':')
-        return if (parts.size == 4) parts[position].toIntOrNull()?.coerceAtLeast(0) ?: 0 else 0
+        return if (parts.size in 4..5) parts[position].toIntOrNull()?.coerceAtLeast(-1) ?: -1 else -1
     }
 
     @Volatile var openingLibrary = false
@@ -205,6 +205,7 @@ class ClientHost(private val host: Activity) {
                         .put("edition",card.edition).put("certificate",info.certificate ?: card.certificate).put("codec",info.codec)
                         .put("audioTracks",org.json.JSONArray(info.audioTracks))
                         .put("subtitleTracks",org.json.JSONArray(info.subtitleTracks))
+                        .put("serverAudio",info.serverAudio).put("serverSubtitle",info.serverSubtitle).put("serverSidecar",info.serverSidecar)
                         .put("audio",info.audio).put("profile",info.profile)
                         .put("genres",org.json.JSONArray(info.genres)).put("resolution",info.resolution).put("bytes",info.bytes).put("channels",info.channels)
                         .put("ratings",org.json.JSONObject(info.ratings)).put("caption",card.subtitle)

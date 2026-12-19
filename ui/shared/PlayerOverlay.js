@@ -8,9 +8,10 @@ import {defaults} from './preferences';
 const web=Platform.OS==='web',apple=Platform.OS==='ios';
 const accent='#ffa124',white='#fff',muted='#d6d6da';
 const speeds=[0.5,0.75,1,1.25,1.5,1.75,2],delays=[-2,-1,-0.5,-0.25,-0.1,0,0.1,0.25,0.5,1,2];
-const effects=['Off','NVScaler','ArtCNN','ArtCNN Denoise','Anime4K','Ambient Lighting'];
-const settings={shader:effects,sleep:[0,15,30,45,60,90,120],speed:speeds,fit:['Contain','Cover'],zoom:[0,10,20,30,50],audioDelay:delays,subtitleDelay:delays};
-const names={file:'File Info',leaveRoom:'Leave Room',shader:'Video Shaders',queue:'Episode Queue',sleep:'Sleep Timer',speed:'Playback Speed',fit:'Aspect Ratio',zoom:'Zoom',audioDelay:'Audio Delay',subtitleDelay:'Subtitle Delay',audio:'Audio',subs:'Subtitles',chapters:'Chapters',quality:'Quality',options:'Playback Settings',info:'Advanced Playback Information'};
+const effects=['Off','NVScaler','ArtCNN','ArtCNN Denoise','Anime4K','Ambient Lighting','Sharpen','Denoise','Anime4K Restore','Fast Upscale','Anime Lite'];
+// Keep native preset IDs stable while putting resolution-independent filters first.
+const baseSettings={shader:[0,6,7,5,1,2,3,8,4].map(id=>effects[id]),sleep:[0,15,30,45,60,90,120],speed:speeds,fit:['Contain','Cover'],zoom:[0,10,20,30,50],audioDelay:delays,subtitleDelay:delays};
+const names={file:'File Info',leaveRoom:'Leave Room',shader:'Shaders',queue:'Episode Queue',sleep:'Sleep Timer',speed:'Playback Speed',fit:'Aspect Ratio',zoom:'Zoom',audioDelay:'Audio Delay',subtitleDelay:'Subtitle Delay',audio:'Audio',subs:'Subtitles',chapters:'Chapters',quality:'Quality',options:'Playback Settings',info:'Advanced Playback Information'};
 const format=(k,v)=>k==='sleep'?(v?v+' min':'Off'):k==='speed'?(v===1?'Normal':v+'×'):k==='zoom'?(100+v)+'%':k.endsWith('Delay')?v+' s':String(v);
 // Keep the stats independent of control focus and the OSD idle timer.
 const sectionIcon={Video:'VideoLibrary',Processing:'Tune',System:'Memory',Audio:'VolumeUp','Source Metadata':'Movie',HDR:'Tv','Dolby Vision · Decoder Input':'Tv'};
@@ -127,7 +128,30 @@ function dashboardSections(columns,u,stacked,sampling,mobile){
         </View>)}
       </View>);
 }
+const tiers=['Small','Fast','High Quality'];
+const modes=['A','B','C','A+A','B+B','C+A'];
+const animeName=(tier,mode)=>'Anime4K '+tiers[tier]+' · '+mode;
+const animeLabels=tiers.map((_,tier)=>['Auto',...modes].map(mode=>animeName(tier,mode)));
+const fastSettings={...baseSettings,shader:[0,9,10,6,7,5,1,2,3,8,4].map(id=>effects[id])};
 export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,command:send,Picture,memory,loadRoom}) {
+  const base=s.fastShaders?fastSettings:baseSettings;
+  const [animeMenu,setAnimeMenu]=useState(null);
+  const available=animeLabels.slice(0,s.animeTier||0);
+  const singles=s.animeSingle?['Anime4K Restore S','Anime4K Upscale S']:[];
+  const adaptive=singles.length&&!available.length;
+  const hasPresets=!!(singles.length||available.length);
+  const adaptiveLabel='Anime Auto';
+  const settings={...base,shader:[...base.shader,...available.flat(),...singles,...(adaptive?[adaptiveLabel]:[])]};
+  // Classify cropped widescreen material by its resolution class too.
+  const autoMode=s.animeHeight>=900||s.animeWidth>=1600?0:s.animeHeight>=600||s.animeWidth>=1100?1:2;
+  const shaderId=value=>{
+    if(adaptive&&value===adaptiveLabel)return autoMode===0?10:30;
+    if(singles.includes(value))return 29+singles.indexOf(value);
+    const tier=available.findIndex(labels=>labels.includes(value));
+    if(tier<0)return effects.indexOf(value);
+    const mode=available[tier].indexOf(value);
+    return 11+tier*6+(mode===0?autoMode:mode-1);
+  };
   // The room selection expires and can only be consumed by one non-live title.
   const party=useRef(null),native=useRef(send);
   native.current=send;
@@ -227,11 +251,45 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     previous:'SkipPrevious',prevChapter:'FirstPage',nextChapter:'LastPage',stop:'Stop',fit:'AspectRatio',
     pip:'PictureInPicture',listen:'VolumeUp',full:s.full?'FullscreenExit':'Fullscreen',back:'ArrowBack'};
   const icon=(key,on,size=(key==='toggle'?24:19)*u)=><Image source={{uri:icons[on?glyph[key]+'Dark':glyph[key]]}} resizeMode="contain" style={{width:size,height:size}}/>;
-  const current=k=>k==='shader'?effects[s.effect??0]:(values[k]??s[k]??p[k]??0);
-  const apply=(k,value)=>command(k,k==='shader'?effects.indexOf(value):value);
-  const options=[...(roomLabel?['leaveRoom']:[]),...(!live?['speed']:[]),'zoom',...(s.qualities?.length&&!p.onlyDirect&&!live?['quality']:[]),
-    'sleep',...(s.gpu?['shader']:[]),...(!apple||s.mpv?['audioDelay','subtitleDelay']:[]),...(!live?['chapters']:[]),...(queue.length?['queue']:[]),...(!live?['file']:[])];
-  const rows=page==='options'?options.map(k=>({name:names[k],detail:settings[k]||k==='quality'?format(k,current(k))+'  ›':'›',value:k})):
+  const activeTier=s.effect>=11&&s.effect<=28?Math.floor((s.effect-11)/6):-1;
+  const singleIndex=singles.length&&s.effect>=29?s.effect-29:-1;
+  const activeShader=values.shader&&shaderId(values.shader)===s.effect?values.shader:
+    singleIndex>=0?singles[singleIndex]:activeTier>=0?animeName(activeTier,modes[(s.effect-11)%6]):effects[s.effect??0];
+  const activePreset=activeTier>=0||singleIndex>=0||activeShader===adaptiveLabel;
+  const current=k=>k==='shader'?activeShader:(values[k]??s[k]??p[k]??0);
+  const apply=(k,value)=>command(k,k==='shader'?shaderId(value):value);
+  const hdr=s.shaderLocked||s.hdr||Number(s.profile)>0||/^(pq|hlg|smpte2084|arib-std-b67)$/i.test(s.gamma||'');
+  const shaders=!hdr&&(s.gpu||s.shaderSwitch);
+  const options=[
+    ...(!live?['speed']:[]),'sleep',...(s.qualities?.length&&!p.onlyDirect&&!live?['quality']:[]),
+    ...(!live?['chapters']:[]),...(queue.length?['queue']:[]),'zoom',
+    ...(!apple||s.mpv?['audioDelay','subtitleDelay']:[]),...(shaders?['shader']:[]),
+    ...(!live?['file']:[]),...(roomLabel?['leaveRoom']:[])
+  ];
+  function shaderDetail(value){
+    const threshold=[0,1,1.3,1.3,1.2,0,0,0,0,1,1][effects.indexOf(value)];
+    if(!threshold)return undefined;
+    return value===current('shader')&&s.shaderScale>0&&s.shaderScale<=threshold?'Inactive at this size':'Upscaling only';
+  }
+  // Put presets ahead of the specialist upscalers without changing native IDs.
+  const presetIndex=base.shader.indexOf('NVScaler');
+  const inPresets=page==='shader'&&animeMenu!==null;
+  const menuTitle=inPresets?'Anime4K'+(animeMenu<0?' Presets':' · '+tiers[animeMenu]):names[page];
+  const shaderRows=()=>{
+    if(animeMenu===-1)return [
+      ...(adaptive?[{name:'Auto',value:adaptiveLabel,detail:autoMode===0?'Anime Lite':'Upscale S',checked:activeShader===adaptiveLabel}]:[]),
+      ...available.map((labels,tier)=>({name:tiers[tier],tier,detail:['S networks  ›','M + S  ›','VL + M  ›'][tier],checked:tier===activeTier})),
+      ...singles.map((value,i)=>({name:i?'Upscale S':'Restore S',value,checked:activeShader===value,
+        detail:i&&adaptive&&autoMode===0?'Slow at 1080p':i?'Single upscale':'Single restore'}))
+    ];
+    if(animeMenu!==null)return (available[animeMenu]||[]).map((value,i)=>({
+      name:i?'Mode '+modes[i-1]:'Auto',value,checked:value===activeShader,
+      detail:i?['1080p','720p','480p','Double restore','Double soft restore','Denoise + restore'][i-1]:'Mode '+modes[autoMode]}));
+    const list=base.shader.map(value=>({name:value==='Anime4K'?'Anime4K Upscale':value,value,checked:value===activeShader,detail:shaderDetail(value)}));
+    if(hasPresets)list.splice(presetIndex,0,{name:'Anime4K Presets',tier:-1,detail:'›',checked:activePreset});
+    return list;
+  };
+  const rows=page==='shader'?shaderRows():page==='options'?options.map(k=>({name:names[k],detail:settings[k]||k==='quality'?format(k,current(k))+'  ›':'›',value:k})):
     page==='file'?fileDetails(s).map(name=>({name,readOnly:true})):
     page==='queue'?queue.map((name,i)=>({name,value:i,checked:i===at})):
     page==='chapters'?chapters.map((c,i)=>({name:c.title||'Chapter '+(i+1),detail:clock(c.time),value:c.time,checked:i===cur})):
@@ -293,7 +351,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     applied.current=true;
     prefs.current=p;
     const v=remembered(p,s);
-    for(const k of [...options.filter(k=>k!=='shader'),'fit',...(s.gpu?['shader']:[])]) if(settings[k]?.includes(v[k])){if(k!=='shader'||v.shader!=='Ambient Lighting'||(!(v.zoom??p.zoom)&&(v.fit??p.fit)!=='Cover'))apply(k,v[k]);}
+    for(const k of [...options.filter(k=>k!=='shader'),'fit',...(shaders?['shader']:[])]) if(settings[k]?.includes(v[k])){if(k!=='shader'||v.shader!=='Ambient Lighting'||(!(v.zoom??p.zoom)&&(v.fit??p.fit)!=='Cover'))apply(k,v[k]);}
     change(v);
     if(p.playInfo)setStats('auto');
   },[s.ready,s.awaitContext]);
@@ -315,6 +373,11 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(chapters[to])command('jump',chapters[to].time);
       return;
     }
+    if(key==='shader'){
+      setAnimeMenu(null);menu(key);
+      const n=base.shader.indexOf(activeShader);
+      select(n<0?presetIndex:n+(hasPresets&&n>=presetIndex?1:0));return;
+    }
     if(names[key]){
       if(key==='info'){setStats(v=>v?null:'pinned');hide();return;}
       menu(key);select(Math.max(0,key==='chapters'?cur:key==='queue'?at:key==='quality'?s.qualities.indexOf(s.quality):key==='audio'||key==='subs'?(s[key]||[]).findIndex(v=>v.selected):settings[key]?.indexOf(current(key))??0));
@@ -326,6 +389,12 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   function pick(i){
     const row=rows[i];if(row?.readOnly)return;wake();
     if(!row){menu(null);return;}
+    if(page==='shader'&&!shaders){menu(null);return;}
+    if(page==='shader'&&row.tier!=null){
+      setAnimeMenu(row.tier);
+      const parent=singleIndex>=0&&activeShader!==adaptiveLabel?available.length+Number(adaptive)+singleIndex:Math.max(0,activeTier);
+      select(row.tier<0?parent:Math.max(0,available[row.tier].indexOf(activeShader)));return;
+    }
     if(page==='options')return enter(row.value);
     if(page==='queue'){if(i!==at)command('queue',i);menu(null);return;}
     if(page==='chapters'){command('jump',row.value);hide();return;}
@@ -386,6 +455,9 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
         return;
       }
       if(page==='queue'&&queue.length&&(k==='left'||k==='right'))return enter(page==='queue'?'chapters':'queue');
+      if(inPresets&&(k==='back'||k==='left')){
+        setAnimeMenu(animeMenu<0?null:-1);select(animeMenu<0?presetIndex:animeMenu);return;
+      }
       if(k==='back'||k==='left'){menu((settings[page]&&page!=='fit')||page==='quality'?'options':null);select(Math.max(0,options.indexOf(page)));}
       else if(k==='up'||k==='down')select(Math.max(0,Math.min(rows.length-1,index+(k==='up'?-1:1))));
       else if(k==='select')pick(index);
@@ -431,7 +503,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const center={justifyContent:'center',alignItems:'center'};
   const chapterCount=Math.max(1,Math.ceil((w-12)/204));
   const chapterStart=Math.max(0,Math.min(chapters.length-chapterCount+1,index-Math.floor(chapterCount/2)));
-  const count=Math.max(3,Math.min(8,Math.floor((h-108)/49)));
+  // Keep short settings menus stationary under the mouse as focus changes.
+  const fitMenu=page==='shader'||page==='options';
+  const rowHeight=fitMenu?Math.min(49,Math.floor((h-108)/Math.max(1,rows.length))):49;
+  const count=Math.max(3,Math.min(fitMenu?rows.length:8,Math.floor((h-108)/rowHeight)));
   const start=Math.max(0,Math.min(rows.length-count,index-Math.floor(count/2)));
   const end=p.showEndTime&&duration>pos?new Date(Date.now()+Math.max(0,duration-pos)*1000/Math.max(.1,Number(current('speed'))||1))
     .toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
@@ -450,7 +525,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     </Pressable>
   </View>;
   if(loading)return <View style={{...frame(0,0,w,h),backgroundColor:'#000'}}/>;
-  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={names[page]} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,hint,pip,listen,roomLabel}}
+  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={menuTitle} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,hint,pip,listen,roomLabel}}
     skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
     {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
@@ -525,12 +600,12 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       <InfoPanel title={names.file} unit={u} items={rows.map(r=>r.name)} scrollBy={fileScroll} back={()=>key('back')}/>
     </View>}
     {!!page&&page!=='file'&&page!=='chapters'&&<View {...(web?{onWheel:e=>{e.stopPropagation();key(e.deltaY<0?'up':'down');}}:null)} style={{...frame(w-399,0,399,h),backgroundColor:'#101013f7',padding:24*u}}>
-      {hit('Close Menu',()=>key('back'),{height:53*u},text('‹   '+names[page],22))}
+      {hit('Close Menu',()=>key('back'),{height:53*u},text('‹   '+menuTitle,22))}
       {(page==='chapters'||page==='queue')&&queue.length>0&&hit(page==='chapters'?'Queue':'Chapters',()=>enter(page==='chapters'?'queue':'chapters'),{...frame(260,24,116,43),...center},text(page==='chapters'?'Queue':'Chapters',16,accent))}
       {!rows.length&&text('None Available',16,muted)}
       {rows.slice(start,start+count).map((r,i)=>{
         const n=start+i,on=n===index;
-        return hit(r.name+' '+n,()=>pick(n),{height:49*u,borderRadius:24*u,paddingHorizontal:15*u,flexDirection:'row',alignItems:'center',backgroundColor:on?white:'transparent'},
+        return hit(r.name+(page==='shader'&&r.detail?' '+r.detail:'')+' '+n,()=>pick(n),{height:rowHeight*u,borderRadius:24*u,paddingHorizontal:15*u,flexDirection:'row',alignItems:'center',backgroundColor:on?white:'transparent'},
           <>{text((r.checked?'✓  ':'')+r.name,15,on?'black':white,{flex:1,marginRight:8*u})}{!!r.detail&&text(r.detail,14,on?'black':muted)}</>,()=>select(n));
       })}
       {rows.length>count&&<View style={{flexDirection:'row',...center}}>

@@ -1,7 +1,7 @@
 // On-demand and live HLS. Only the opaque, session-local indices leave this relay.
 const {randomUUID}=require('node:crypto');
 const {request}=require('./accounts.cjs');
-async function transcode(account,item,p,live=false) {
+async function transcode(account,item,p,live=false,sidecarId=null) {
   const sid=randomUUID(),plex=account.service==='Plex',id=item.art;
   const codec=p.encode==='HEVC'?'hevc':'h264',hd=p.quality>4;
   const prefix=plex?'/video/:/transcode/universal/':'/Videos/'+id+'/';
@@ -48,13 +48,21 @@ async function transcode(account,item,p,live=false) {
     params.set('mediaIndex',index);
     const tracks=copies[index]?.Part?.[0]?.Stream||[];
     const pick=(type,i)=>tracks.filter(t=>t.streamType===type&&!t.key)[i-1]?.id;
-    const audio=pick(2,item.picks?.[0]),sub=pick(3,item.picks?.[1]);
+    const audio=pick(2,item.picks?.[0]),sub=sidecarId??pick(3,item.picks?.[1]);
     if(audio) params.set('audioStreamID',audio);
     if(sub) {params.set('subtitleStreamID',sub);params.set('subtitles','burn');}
     await (await request(account,prefix+'decision?'+params)).body?.cancel();
   } else if(!live) {
     if(item.version!=null&&!meta.MediaSources?.some(v=>v.Id===item.version))throw Error('Version unavailable');
-    params.set('MediaSourceId',item.version||meta.MediaSources?.[0]?.Id||id);
+    const copy=item.version==null?meta.MediaSources?.[0]:meta.MediaSources.find(v=>v.Id===item.version);
+    params.set('MediaSourceId',copy?.Id||id);
+    for(const [i,kind] of ['Audio','Subtitle'].entries()){
+      const track=(copy?.MediaStreams||meta.MediaStreams||[]).filter(t=>t.Type===kind&&!t.IsExternal&&t.DeliveryMethod!=='External')[(item.picks?.[i]||0)-1];
+      if(track?.Index>=0){
+        params.set(kind+'StreamIndex',track.Index);
+        if(i===1)params.set('SubtitleMethod','Encode');
+      }
+    }
   }
   let closed=false;
   const route=live?'/live/'+sid+'/':'/vod/';

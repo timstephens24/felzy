@@ -260,7 +260,9 @@ struct Library {
                   let index = entry["Index"] as? Int,index >= 0,
                   let type = entry["Type"] as? String,type == "Audio" || type == "Subtitle" else { return nil }
             let title = entry["DisplayTitle"] as? String ?? entry["Language"] as? String ?? "Track \(index+1)"
-            return ["streamType":type == "Audio" ? 2 : 3,"id":index,"displayTitle":title,"language":entry["Language"] as? String ?? ""]
+            let preferred = selected?["Default"+type+"StreamIndex"] as? Int
+            let active = preferred.map { $0 == index } ?? (entry["IsDefault"] as? Bool == true)
+            return ["streamType":type == "Audio" ? 2 : 3,"id":index,"selected":active,"displayTitle":title,"language":entry["Language"] as? String ?? ""]
         }
         let media:Row = ["bitrate":(video?["BitRate"] as? Int ?? 0)/1000,"size":selected?["Size"] ?? 0,"audioChannels":audio?["Channels"] as? Int ?? 0,
             "container":selected?["Container"] as? String ?? item["Container"] as? String ?? "",
@@ -808,11 +810,12 @@ struct Library {
         }
         return data
     }
-    func stream(_ row:Row,session:String,original:Bool,audio:Int?,copyAudio:Bool = true,limit:Int = 8,minSegments:Int = 1) throws -> String {
+    func stream(_ row:Row,session:String,original:Bool,audio:Int?,subtitle:Int?=nil,copyAudio:Bool = true,limit:Int = 8,minSegments:Int = 1) throws -> String {
         guard let key = row["ratingKey"] as? String,let source = row["source"] as? String,
               Self.safe(key),!source.isEmpty else { throw Problem.empty }
         var master = base+"/Videos/\(key)/master.m3u8?MediaSourceId=\(Self.escape(source))&DeviceId=\(client)&PlaySessionId=\(session)"
         if let audio { master += "&AudioStreamIndex=\(audio)" }
+        if let subtitle { master += "&SubtitleStreamIndex=\(subtitle)&SubtitleMethod=Encode" }
         if original {
             if service == .emby {
                 // Request a single AC-3 rendition for surround output.

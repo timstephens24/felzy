@@ -109,7 +109,7 @@ public final class Clip {
         catalog="{}";
         diagnosticsEnabled=false;
         diagnostics="{}";
-        worker.execute(() -> {skipped.clear();effect=0;effectError="";});
+        worker.execute(() -> {skipped.clear();savedScaling.clear();upscaleSurface=false;shaderActive=false;shaderDecoder=null;shaderVo=null;queueBytes=queueSamples=null;rendererRetries=0;effect=0;effectError="";});
         refresh = repaint;
         stop = finish;
         mutedTrial = host.getIntent().getBooleanExtra("quietTrial", false);
@@ -249,7 +249,7 @@ public final class Clip {
                 lastPressure=now;
                 next=budget.narrowedTo(wanted);
             } else {
-                if(now-lastPressure<DemuxerBudget.RESTORE_QUIET_MS)return;
+                if((shaderDecoder!=null&&cubeShaders())||now-lastPressure<DemuxerBudget.RESTORE_QUIET_MS)return;
                 next=budget.widenedToward(ceiling);
                 if(next==null || !budget.canWiden(next,info.availMem,info.threshold,info.lowMemory))return;
             }
@@ -318,6 +318,50 @@ public final class Clip {
     private final java.util.Set<Long> skipped = new java.util.HashSet<>();
     private boolean matchRate, matchResolution, showInfo;
     private int originalMode = -1;
+    // UI-thread state. Keep the cadence of the matched mode during the override.
+    private volatile int shaderMode, matchedMode;
+    private volatile boolean shaderActive;
+    private volatile boolean upscaleSurface,lightBuffer;
+
+    // Fire OS can keep a 1080p app window on a 2160p HDMI mode. Allocate only
+    // the fitted video layer at output density, leaving UI and subtitles alone.
+    private void sizeShaderSurface(SurfaceView video) {
+        if(!FIRE_CUBE||view!=video)return;
+        SurfaceHolder holder=video.getHolder();
+        android.view.Display display=video.getDisplay();
+        android.view.View root=video.getRootView();
+        if(!upscaleSurface||display==null){
+            holder.setSizeFromLayout();
+            return;
+        }
+        if(root.getWidth()<1||root.getHeight()<1||video.getWidth()<1||video.getHeight()<1)return;
+        android.view.Display.Mode target=display.getMode();
+        if(shaderMode!=0&&matchedMode!=0){
+            for(android.view.Display.Mode mode:display.getSupportedModes())
+                if(mode.getModeId()==shaderMode)target=mode;
+        }
+        int w=Math.round(video.getWidth()*(float)target.getPhysicalWidth()/root.getWidth());
+        int h=Math.round(video.getHeight()*(float)target.getPhysicalHeight()/root.getHeight());
+        // For HD sources the Cube can finish the last 4/3 in the display
+        // compositor. Keep HDMI at UHD and leave the full-quality presets alone.
+        if(lightBuffer&&w>=3840){
+            h=Math.round(h*2880f/w);
+            w=2880;
+        }
+        if(w>video.getWidth()&&h>video.getHeight()){
+            holder.setFixedSize(w,h);
+            Log.i("FelzyVideo","Shader buffer requested="+w+"x"+h);
+        }else holder.setSizeFromLayout();
+    }
+    private void syncShaderMode(Activity host,int token) {
+        if(token!=generation||host.isDestroyed()||matchedMode==0||shaderMode==0)return;
+        android.view.WindowManager.LayoutParams attrs=host.getWindow().getAttributes();
+        int target=shaderActive?shaderMode:matchedMode;
+        if(attrs.preferredDisplayModeId==target)return;
+        attrs.preferredDisplayModeId=target;
+        host.getWindow().setAttributes(attrs);
+        Log.i("FelzyVideo","Shader resolution override="+shaderActive+" mode="+target);
+    }
     // The player stays paused while the Cube negotiates the first HDMI mode.
     // Only the playback worker releases this hold. User transport commands cancel it.
     private volatile boolean modeHold;
@@ -440,6 +484,18 @@ public final class Clip {
         }
         android.view.WindowManager.LayoutParams attrs = host.getWindow().getAttributes();
         if (originalMode == -1) originalMode = attrs.preferredDisplayModeId;
+        if(current.getPhysicalWidth()!=best.getPhysicalWidth()||current.getPhysicalHeight()!=best.getPhysicalHeight()){
+            matchedMode=best.getModeId();
+            shaderMode=current.getModeId();
+            double nearest=Double.MAX_VALUE;
+            for(android.view.Display.Mode mode:display.getSupportedModes()){
+                if(mode.getPhysicalWidth()!=current.getPhysicalWidth()||mode.getPhysicalHeight()!=current.getPhysicalHeight())continue;
+                double hz=mode.getRefreshRate();
+                double error=rate&&fps!=null&&fps>=10?Math.abs(hz-fps*Math.max(1,Math.round(hz/fps))):Math.abs(hz-current.getRefreshRate());
+                if(error<nearest){nearest=error;shaderMode=mode.getModeId();}
+            }
+            if(shaderActive){syncShaderMode(host,token);releaseMode(token,"shader",0);return;}
+        }
         attrs.preferredDisplayModeId = best.getModeId();
         host.getWindow().setAttributes(attrs);
         int delay = Math.min(10,preferences(host).optInt("switchDelay",-1));
@@ -546,6 +602,10 @@ public final class Clip {
                     if (token==generation && player!=null) player.setProperty("framedrop",policy);
                 },500,TimeUnit.MILLISECONDS);
             }
+            if(ready&&FIRE_CUBE&&lightweight(effect)){
+                try{followShaderDisplay();}
+                catch(Exception ignored){Log.w("FelzyVideo","Shader display timing unavailable");}
+            }
             if (ready && budget!=null) {
                 Double seconds=player.getDouble("demuxer-cache-duration");
                 Integer dropped=player.getInt("frame-drop-count");
@@ -555,12 +615,12 @@ public final class Clip {
                 dropStats=dropped==null?"":"Dropped Frames · "+dropped;
                 if (logFrames) {
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if (dropped!=null && (now-lastFrameSample>=15000 || (dropped!=lastLoggedDrops && now-lastFrameSample>=1000))) {
+                    if (dropped!=null && (now-lastFrameSample>=(upscaleSurface?5000:15000) || (dropped!=lastLoggedDrops && now-lastFrameSample>=1000))) {
                         lastFrameSample=now;
                         lastLoggedDrops=dropped;
                         // Use existing counters only. Diagnostics must not affect the playback loop.
                         android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+
-                            " buffering="+buffering+" paused="+paused);
+                            " buffering="+buffering+" paused="+paused+" preset="+effect);
                     }
                 }
             }
@@ -664,45 +724,252 @@ public final class Clip {
     private int effect;
     private String effectError="";
     private static final String[] effects={"","nvscaler/NVScaler.glsl","artcnn/ArtCNN_C4F16.glsl",
-        "artcnn/ArtCNN_C4F16_DN.glsl","anime4k/Anime4K_Upscale_CNN_x2_M.glsl","ambient.glsl"};
+        "artcnn/ArtCNN_C4F16_DN.glsl","anime4k/Anime4K_Upscale_CNN_x2_M.glsl","ambient.glsl",
+        "Sharpen.glsl","Denoise.glsl","anime4k/Anime4K_Restore_CNN_M.glsl",
+        "FastUpscale.glsl","AnimeLite.glsl"};
+    // Each tier has A, B, C, A+A, B+B and C+A. Auto resolves in the shared UI.
+    private static boolean anime(int id){return id>=11&&id<=28;}
+    private static boolean lightweight(int id){return id==9||id==10||id==29||id==30;}
+    // The full multi-pass chains exhausted graphics memory on the 2 GB Cube.
+    private boolean animeSizeAllowed() throws Exception {
+        Integer w=player.getInt("width"),h=player.getInt("height");
+        return w!=null&&h!=null&&w>0&&h>0&&w<=1920&&h<=1088;
+    }
+    private int animeTiers(android.content.Context host){
+        if(FIRE_CUBE)return 0;
+        android.app.ActivityManager manager=(android.app.ActivityManager)host.getSystemService(Activity.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(info);
+        if(manager.isLowRamDevice()||info.totalMem<(3L<<30))return 0;
+        return info.totalMem>=(7L<<30)?2:1;
+    }
+    private String[] shaderFiles(Activity host,int index) throws Exception {
+        if(index==29)return new String[]{"anime4k/Anime4K_Restore_CNN_S.glsl"};
+        if(index==30)return new String[]{"anime4k/Anime4K_Upscale_CNN_x2_S.glsl"};
+        if(!anime(index))return new String[]{effects[index]};
+        int row=index-11;
+        try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(
+                host.getAssets().open("shaders/anime4k/presets.txt"),"UTF-8"))){
+            for(int i=0;i<row;i++)reader.readLine();
+            String[] names=reader.readLine().split(" ");
+            for(int i=0;i<names.length;i++)names[i]="anime4k/Anime4K_"+names[i]+".glsl";
+            return names;
+        }
+    }
+    private static boolean upscale(int id){return (id>=1&&id<=4)||id==9||id==10||id==30||anime(id);}
+    private final java.util.Map<String,String> savedScaling=new java.util.LinkedHashMap<>();
+    private void overrideScaling(String key,String value) throws Exception {
+        if(!savedScaling.containsKey(key)){
+            String original=player.getString(key);
+            if(original==null||original.isEmpty())return;
+            savedScaling.put(key,original);
+        }
+        if(!value.equals(player.getString(key)))player.setProperty(key,value);
+    }
+    private void restoreScaling(String key) throws Exception {
+        String original=savedScaling.get(key);
+        if(original!=null){
+            player.setProperty(key,original);
+            savedScaling.remove(key);
+        }
+    }
+    private void fastScaling(boolean enabled) throws Exception {
+        if(enabled){
+            overrideScaling("scale","bilinear");
+            overrideScaling("cscale","bilinear");
+            overrideScaling("dither-depth","no");
+        }else{
+            for(String key:new java.util.ArrayList<>(savedScaling.keySet()))restoreScaling(key);
+        }
+    }
+    // Hardware bitstreams cannot be resampled. Re-evaluate after track and speed changes.
+    private void followShaderDisplay() throws Exception {
+        SurfaceView video=view;
+        if(!FIRE_CUBE||!lightweight(effect)||video==null)return;
+        android.view.Display display=video.getDisplay();
+        if(display==null)return;
+        float rate=display.getMode().getRefreshRate();
+        Double speed=player.getDouble("speed");
+        String audio=player.getString("audio-out-params/format");
+        if(rate>=23&&rate<=120&&speed!=null&&speed==1.0&&audio!=null&&!audio.isEmpty()&&!audio.startsWith("spdif")){
+            Double previous=player.getDouble("display-fps-override");
+            if(previous==null||Math.abs(previous-rate)>.001)overrideScaling("display-fps-override",Float.toString(rate));
+            overrideScaling("video-sync","display-resample");
+        }else{
+            restoreScaling("video-sync");
+            restoreScaling("display-fps-override");
+        }
+    }
+    // Only the playback worker owns this temporary renderer override.
+    private String shaderDecoder,shaderVo,queueBytes,queueSamples;
+    private boolean cubeShaders(){
+        return "AFTGAZL".equals(android.os.Build.MODEL);
+    }
+    private void shaderBudget(boolean enable) throws Exception {
+        if(!cubeShaders())return;
+        if(enable){
+            queueBytes=player.getString("vd-queue-max-bytes");
+            queueSamples=player.getString("vd-queue-max-samples");
+            if(queueBytes!=null&&bytes("vd-queue-max-bytes")>(12L<<20))player.setProperty("vd-queue-max-bytes","12MiB");
+            if(queueSamples!=null&&bytes("vd-queue-max-samples")>4)player.setProperty("vd-queue-max-samples","4");
+            if(budget!=null){
+                DemuxerBudget next=budget.narrowedTo(new DemuxerBudget(16L<<20,0));
+                player.setProperty("demuxer-max-back-bytes","0");
+                player.setProperty("demuxer-max-bytes",Long.toString(next.getAheadBytes()));
+                budget=next;
+            }
+        }else{
+            if(queueBytes!=null)player.setProperty("vd-queue-max-bytes",queueBytes);
+            if(queueSamples!=null)player.setProperty("vd-queue-max-samples",queueSamples);
+            queueBytes=queueSamples=null;
+            nextCheck=0; // Normal memory checks restore the cache gradually.
+        }
+    }
+    private double shaderScale() throws Exception {
+        SurfaceView video=view;
+        Integer width=player.getInt("width"),height=player.getInt("height");
+        if(video==null||width==null||height==null||width<=0||height<=0)return 0;
+        android.graphics.Rect out=video.getHolder().getSurfaceFrame();
+        return Math.min((double)out.width()/width,(double)out.height()/height);
+    }
+    private int rendererRetries;
+    private void shaderOutput(boolean enable) throws Exception {
+        if(enable==(shaderDecoder!=null))return;
+        SurfaceView video=view, osd=subtitles;
+        String vid=player.getString("vid");
+        if(nativeLayer||audioDetached||video==null||osd==null||surfaceToken!=generation||
+           !video.getHolder().getSurface().isValid()||!osd.getHolder().getSurface().isValid()||
+           vid==null||!vid.matches("[0-9]+"))throw new IllegalStateException();
+        String old=player.getString("hwdec");
+        if(old==null||old.isEmpty())throw new IllegalStateException();
+        String previous=directPlane?"mediacodec":player.getString("current-vo");
+        String target=enable?(cubeShaders()?"gpu-next":"gpu"):shaderVo;
+        boolean plane="mediacodec".equals(target);
+        int token=surfaceToken;
+        Log.i("FelzyVideo","Shader output "+previous+" -> "+target);
+        // Release the codec before changing its surface. Keep the audio session and playhead.
+        player.setProperty("vid","no");
+        try {
+            shaderBudget(enable);
+            player.setProperty("hwdec",enable ? ("no".equals(old)?"no":"mediacodec-copy") : shaderDecoder);
+            player.attachSurfaces(video.getHolder().getSurface(),plane?osd.getHolder().getSurface():null,
+                token,plane?token:0L,target);
+            shaderVo=enable?previous:null;
+            shaderDecoder=enable?old:null;
+            directPlane=plane;
+            rendererRetries=12;
+        }catch(Exception failure){
+            player.setProperty("hwdec",old);
+            player.attachSurfaces(video.getHolder().getSurface(),directPlane?osd.getHolder().getSurface():null,
+                token,directPlane?token:0L,previous);
+            if(enable)shaderBudget(false);
+            throw failure;
+        }finally{player.setProperty("vid",vid);}
+    }
+    private boolean hdrVideo() {
+        String gamma=player.getString("video-params/gamma");
+        Integer profile=player.getInt("current-tracks/video/dolby-vision-profile");
+        return nativeLayer||(source!=null&&source.getHdrSource())||(source!=null&&source.getDoviProfile()!=null&&source.getDoviProfile()>0)||
+            (profile!=null&&profile>0)||"pq".equals(gamma)||"hlg".equals(gamma)||
+            "smpte2084".equals(gamma)||"arib-std-b67".equals(gamma);
+    }
+    private int shaderRevision;
+    private void checkShaderOutput(Activity host,int session,int revision,int retries){
+        if(session!=generation||revision!=shaderRevision||player==null||effect==0||audioDetached||state==0)return;
+        try {
+            String actual=player.getString("current-vo");
+            Boolean configured=player.getFlag("vo-configured");
+            Log.i("FelzyVideo","Shader output="+actual+" configured="+configured+" decoder="+player.getString("hwdec-current")+
+                " fps="+player.getString("display-fps")+" sync="+player.getString("display-sync-active"));
+            if(("gpu".equals(actual)||"gpu-next".equals(actual))&&!Boolean.FALSE.equals(configured))return;
+            // HDMI renegotiation and compilation can outlast the initial check.
+            if(retries>0){
+                worker.schedule(()->checkShaderOutput(host,session,revision,retries-1),1,TimeUnit.SECONDS);
+                return;
+            }
+            Log.w("FelzyVideo","Shader output timeout; restoring original renderer");
+            effect(host,0);
+            effectError="Shader output failed. Restored video";
+            catalog="{}";
+        }catch(Exception failure){Log.w("FelzyVideo","Shader output check failed");}
+    }
     private void effect(Activity host,int index) throws Exception {
-        if(index<0||index>=effects.length||!"gpu".equals(player.getString("current-vo")))return;
+        if(index<0||index>30)return;
+        if(index>=11&&!animeSizeAllowed())return;
+        if(anime(index)&&(index-11)/6>=animeTiers(host))return;
+        String vo=player.getString("current-vo");
+        boolean handoff=(directPlane&&"mediacodec".equals(vo))||(cubeShaders()&&"gpu".equals(vo));
+        if(index!=0&&!handoff&&!"gpu".equals(vo)&&!"gpu-next".equals(vo))return;
         effectError="";
         try {
+            if(index!=0&&hdrVideo())return;
+            double scale=shaderScale();
+            Log.i("FelzyVideo","Shader preset="+index+" output="+vo+" scale="+scale);
+            // Keep the playback clock from running ahead while HDMI renegotiates
+            // and the decoder is rebound. Explicit play/pause cancels this hold.
+            if(FIRE_CUBE&&upscaleSurface&&index==0&&matchedMode!=0&&shaderMode!=matchedMode&&
+               state==1&&Boolean.FALSE.equals(player.getFlag("pause"))){
+                int delay=preferences(host).optInt("switchDelay",-1);
+                if(delay!=0){
+                    player.setProperty("pause",true);
+                    displayResume=android.os.SystemClock.elapsedRealtime()+(delay<0?1800L:Math.min(10,delay)*1000L);
+                }
+            }
             if(effect==5){
                 player.setProperty("keepaspect","yes");
                 player.setProperty("sub-video-rect-aspect","no");
             }
             player.setProperty("glsl-shaders","");
             effect=0;
-            if(index==0)return;
-            String gamma=player.getString("video-params/gamma");
-            if(index==1&&("pq".equals(gamma)||"hlg".equals(gamma))){
-                effectError="NVScaler requires SDR video";return;
-            }
-            java.io.File file=new java.io.File(host.getCacheDir(),"felzy-"+index+".glsl");
-            try(java.io.OutputStream out=new java.io.FileOutputStream(file)){
-                if(index==5)out.write(com.timstephens24.felzy.playback.AmbientLightingShader.INSTANCE.getSource().getBytes("UTF-8"));
-                else try(java.io.InputStream in=host.getAssets().open("shaders/"+effects[index])){
-                    byte[] bytes=new byte[8192];int n;
-                    while((n=in.read(bytes))>0)out.write(bytes,0,n);
+            Integer sourceWidth=player.getInt("width"),sourceHeight=player.getInt("height");
+            lightBuffer=FIRE_CUBE&&lightweight(index)&&sourceWidth!=null&&sourceWidth>0&&sourceWidth<=1920&&
+                sourceHeight!=null&&sourceHeight>0&&sourceHeight<=1080;
+            fastScaling(lightweight(index));
+            if(index==0){shaderOutput(false);return;}
+            String[] chain=shaderFiles(host,index);
+            for(String path:chain){
+                java.io.File file=new java.io.File(host.getCacheDir(),"felzy-"+new java.io.File(path).getName());
+                try(java.io.OutputStream out=new java.io.FileOutputStream(file)){
+                    if(index==5)out.write(com.timstephens24.felzy.playback.AmbientLightingShader.INSTANCE.getSource().getBytes("UTF-8"));
+                    else try(java.io.InputStream in=host.getAssets().open("shaders/"+path)){
+                        byte[] bytes=new byte[8192];int n;
+                        while((n=in.read(bytes))>0)out.write(bytes,0,n);
+                    }
                 }
+                player.command("change-list","glsl-shaders","append",file.getAbsolutePath());
             }
+            Log.i("FelzyVideo","Shader chain preset="+index+" passes="+chain.length);
             if(index==5){
                 Double aspect=player.getDouble("video-params/aspect");
                 if(aspect==null||!(aspect>0))throw new IllegalStateException();
                 player.setProperty("sub-video-rect-aspect",aspect.toString());
             }
-            player.command("change-list","glsl-shaders","append",file.getAbsolutePath());
             if(index==5)player.setProperty("keepaspect","no");
+            if(handoff)shaderOutput(true);
             effect=index;
+            if(FIRE_CUBE&&lightweight(effect))followShaderDisplay();
+            int session=generation,revision=++shaderRevision;
+            worker.schedule(()->checkShaderOutput(host,session,revision,FIRE_CUBE&&upscale(index)?7:0),3,TimeUnit.SECONDS);
         }catch(Exception unavailable){
             effectError="Effect unavailable on this output";
             effect=0;
             player.setProperty("keepaspect","yes");
             player.setProperty("glsl-shaders","");
             if(index==5)player.setProperty("sub-video-rect-aspect","no");
-        }finally{catalog="{}";}
+            fastScaling(false);
+            shaderOutput(false);
+        }finally{
+            catalog="{}";
+            shaderActive=effect!=0;
+            upscaleSurface=upscale(effect);
+            int token=surfaceToken;
+            host.runOnUiThread(()->{
+                if(token!=generation||view==null||host.isDestroyed())return;
+                syncShaderMode(host,token);
+                sizeShaderSurface(view);
+            });
+            lastFrameSample=0;
+        }
     }
 
     private boolean logFrames;
@@ -747,7 +1014,19 @@ public final class Clip {
         data.put("chapters",chapters);
         data.put("format",player.getString("video-format"));
         String vo=player.getString("current-vo");
-        data.put("gpu","gpu".equals(vo)).put("effect",effect).put("effectError",effectError);
+        // A track rebuild briefly clears current-vo. Retry on the next poll instead
+        // of caching a session with no renderer (and no way to turn shaders off).
+        if(rendererRetries>0&&!audioDetached&&(vo==null||vo.isEmpty())){
+            rendererRetries--;
+            return;
+        }
+        rendererRetries=0;
+        boolean direct=directPlane&&"mediacodec".equals(vo);
+        boolean animeReady=animeSizeAllowed();
+        data.put("animeTier",!animeReady||callbacksHost==null?0:animeTiers(callbacksHost))
+            .put("animeSingle",animeReady).put("animeHeight",player.getInt("height")).put("animeWidth",player.getInt("width"));
+        data.put("fastShaders",true).put("shaderScale",shaderScale()).put("shaderSwitch",direct).put("shaderLocked",hdrVideo());
+        data.put("gpu",shaderDecoder!=null||"gpu".equals(vo)||"gpu-next".equals(vo)).put("effect",effect).put("effectError",effectError);
         org.json.JSONArray details=new org.json.JSONArray();
         String[] props={"file-format","current-vo","width","height","container-fps","video-format","video-params/gamma","hwdec-current","audio-codec-name","audio-params/hr-channels","audio-params/samplerate","audio-out-params/format","video-params/pixelformat","video-params/primaries","video-params/colormatrix","track-list/0/dolby-vision-profile"};
         String[] labels={"Container","Renderer","Width","Height","Frame Rate","Video","Transfer","Decoder","Audio","Channels","Sample Rate","Output","Video Pixel Format","Primaries","Color Matrix","DV Profile"};
@@ -891,6 +1170,9 @@ public final class Clip {
     }
 
     private void restoreMode(Activity host) {
+        matchedMode=shaderMode=0;
+        upscaleSurface=false;
+        shaderActive=false;
         if (originalMode<0 || host.isDestroyed()) return;
         android.view.WindowManager.LayoutParams attrs=host.getWindow().getAttributes();
         attrs.preferredDisplayModeId=originalMode;
@@ -963,6 +1245,9 @@ public final class Clip {
                 SurfaceView surface = new SurfaceView(host);
                 view = surface;
                 host.getWindow().getDecorView().addOnLayoutChangeListener(layout);
+                if(FIRE_CUBE)surface.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                    if(upscaleSurface&&(r-l!=or-ol||b-t!=ob-ot))sizeShaderSurface(surface);
+                });
                 surface.setKeepScreenOn(true);
                 surface.setOnClickListener(v -> {
                     if (source != null && fullscreen) {
@@ -997,7 +1282,13 @@ public final class Clip {
                                     player.setProperty("vid",previousVideo==null || previousVideo.isEmpty() ? "auto":previousVideo);
                                     audioDetached=false;
                                 }
-                                player.setProperty("android-surface-size", w + "x" + h);
+                                // Both holders use this callback. Subtitle dimensions must
+                                // never overwrite the video buffer size after a mode switch.
+                                android.graphics.Rect frame=surface.getHolder().getSurfaceFrame();
+                                if(frame.width()<1||frame.height()<1)return;
+                                player.setProperty("android-surface-size",frame.width()+"x"+frame.height());
+                                if(FIRE_CUBE)Log.i("FelzyVideo","Video buffer="+frame.width()+"x"+frame.height()+" preset="+effect);
+                                catalog="{}"; // Recalculate shader eligibility after rotation or resizing.
                             });
                             return;
                         }
@@ -1021,7 +1312,11 @@ public final class Clip {
                                 boolean live = url != null && !input.getCanTranscode() && url.contains("/transcode/universal/start.m3u8");
                                 org.json.JSONObject prefs = preferences(host);
                                 boolean hardware = input != null && prefs.optBoolean("hardware",true);
-                                boolean plane = hardware && prefs.optBoolean("directSurface",true) && prefs.optBoolean("hdr",true);
+                                // A custom scaler needs GPU rendering for this title only.
+                                boolean scaleSdr = input!=null && !input.getHdrSource() &&
+                                    (input.getDoviProfile()==null||input.getDoviProfile()==0) &&
+                                    !"Default".equals(prefs.optString("scaler","Default"));
+                                boolean plane = hardware && !scaleSdr && prefs.optBoolean("directSurface",true) && prefs.optBoolean("hdr",true);
                                 displayResume = 0;
                                 showInfo = prefs.optBoolean("playInfo");
                                 boolean legacy = !prefs.optBoolean("displayDefaults");
@@ -1036,6 +1331,15 @@ public final class Clip {
                                             report("file-loaded");
                                         if (generation == token && event instanceof MpvEvent.PlaybackRestart
                                                 && started.compareAndSet(false, true)) {
+                                            if(input!=null&&input.getSubtitleTrack()<0) worker.execute(()->{
+                                                if(token!=generation||player==null)return;
+                                                try {
+                                                    SubtitleSidecar side=input.getSubtitles().get(-input.getSubtitleTrack()-1);
+                                                    player.command("sub-add",side.getUrl(),"select");
+                                                    player.setProperty("sub-visibility","yes");
+                                                    catalog="{}";
+                                                }catch(Exception ignored){Log.w("FelzyBeta","Selected subtitle unavailable");}
+                                            });
                                             ready = true;
                                             report("playback-start");
                                         }
