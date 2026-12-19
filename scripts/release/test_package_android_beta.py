@@ -56,6 +56,25 @@ class BetaPackagingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 code("6.11", 1)
 
+    def test_beta_seven_numbering(self):
+        seen = set()
+        for abi, start in zip(("armeabi-v7a", "arm64-v8a", "x86_64"), (70000, 72000, 74000)):
+            def code(version, build):
+                return beta_version_code("1.0.0-beta." + version, build, abi)
+
+            self.assertEqual(code("7", 1), start)
+            self.assertEqual(code("7", 2), start + 1)
+            self.assertEqual(code("7.1", 1), start + 100)
+            self.assertEqual(code("8", 1), start + 10000)
+            for patch in range(11):
+                version = f"7.{patch}" if patch else "7"
+                for build in range(1, 101):
+                    value = code(version, build)
+                    self.assertNotIn(value, seen)
+                    seen.add(value)
+                with self.assertRaises(ValueError):
+                    code(version, 101)
+
     def test_elf_build_id_survives_stripping_and_detects_replacement(self):
         self.assertEqual(build_id(elf(b"abcd", b"debug symbols")), build_id(elf(b"abcd")))
         self.assertNotEqual(build_id(elf(b"abcd")), build_id(elf(b"efgh")))

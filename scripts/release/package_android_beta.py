@@ -34,7 +34,14 @@ def validate(version: str, build: int, root: Path) -> None:
 
 def beta_version_code(version: str, build: int, abi: str) -> int:
     parts = version.split("-beta.")[1].split(".")
-    offset = int(parts[0]) * 10000
+    round_number = int(parts[0])
+    offset = round_number * 10000
+    if round_number >= 7:
+        patch = int(parts[1]) if len(parts) == 2 else 0
+        if not 0 <= patch <= 10 or not 1 <= build <= 100:
+            raise ValueError("Expected hotfix 0..10 and build 1..100")
+        abi_offset = {"armeabi-v7a": 0, "arm64-v8a": 2000, "x86_64": 4000}[abi]
+        return offset + abi_offset + patch * 100 + build - 1
     if len(parts) == 2:
         patch = int(parts[1])
         if not 1 <= patch <= 10 or not 1 <= build <= 99:
