@@ -10,7 +10,7 @@
 </p>
 <p align="center">
   <a href="#download">Download</a> ·
-  <a href="#why-we-moved-to-react">Why React</a> ·
+  <a href="#why-react">Why React</a> ·
   <a href="#features">Features</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#help-and-feedback">Help</a> ·
@@ -26,9 +26,9 @@
 </p>
 <p align="center"><sub>Felzy 1.0 on Fire TV Cube, Android tablet and iPad. Select a screenshot to view it at full size.</sub></p>
 
-## Why we moved to React
+## Why React
 
-We wanted a change to Continue Watching, the TV guide or playback controls to reach every device without rebuilding the same feature for each platform. Felzy now shares those features across two layouts. TVs and Windows use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
+Felzy uses React so most changes can be made once and reach every device. Two layouts share the same underlying code. TVs and Windows use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
 
 React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web brings it to Windows. Each platform still handles video decoding, audio output and display switching through its native player.
 
@@ -143,7 +143,10 @@ If the app closed or the log is empty, include the time of the problem and the l
 
 ## Credits and license
 
-Thanks to **edde746** and the Plezy contributors, **signde** and the libdvfelplay
-contributors, **kushmint**, **Team CoreELEC** and **djnice** for the work Felzy builds on.
+Felzy uses and adapts code from the following projects:
+
+- **Plezy** by **edde746** and the Plezy contributors.
+- **libdvfelplay**, originally developed by **Team CoreELEC** and **djnice**. Felzy uses code from **signde**’s vlc-fel-android repository, including work by the libdvfelplay contributors.
+- **ONN4k-FEL-Players** by **kushmint**. Felzy adapts its player patch for Onn S7D devices.
 
 [GNU GPL v3](LICENSE) · [Third-party notices](CONTRIBUTING.md#licenses-and-notices) · [Privacy](PRIVACY.md) · [Trademarks](TRADEMARKS.md)
