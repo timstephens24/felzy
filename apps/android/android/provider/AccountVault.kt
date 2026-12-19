@@ -1,0 +1,73 @@
+package com.timstephens24.felzy.lab
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Android Keystore owns the non-exportable key. This app's preferences hold IV + ciphertext only. */
+internal class AccountVault(context: Context) {
+    private val prefs = context.getSharedPreferences("providers", Context.MODE_PRIVATE)
+    private val alias = "felzy.lab.session"
+    val deviceId = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString("device", it).apply()
+    }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        return generator.generateKey()
+    }
+
+    private val providers = listOf("Plex","Jellyfin","Emby")
+    fun stored() = providers.filter { prefs.contains("saved-$it") }
+
+    fun read(provider: String? = null): Account? {
+        val bytes = Base64.decode(prefs.getString(if (provider == null) "session" else "saved-$provider", null) ?: return null, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+        return Account.decode(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+    }
+
+    private fun encoded(account: Account): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val bytes = cipher.iv + cipher.doFinal(account.encode().encodeToByteArray())
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    fun save(account: Account) {
+        val encoded = encoded(account)
+        val provider = account.browser?.dialect?.productName ?: "Plex"
+        check(prefs.edit().putString("session", encoded).putString("saved-$provider", encoded).commit())
+    }
+
+    val needsImport get() = !prefs.getBoolean("imported-v1", false) && !prefs.contains("session")
+
+    fun importAccounts(accounts: List<Account>) {
+        if (!needsImport || accounts.isEmpty()) return
+        val edit = prefs.edit()
+        accounts.distinctBy { it.browser?.dialect }.forEach { account ->
+            val provider = account.browser?.dialect?.productName ?: "Plex"
+            if (!prefs.contains("saved-$provider")) edit.putString("saved-$provider",encoded(account))
+        }
+        check(edit.putString("session",encoded(accounts.first())).putBoolean("imported-v1",true).commit())
+    }
+
+    fun clear() {
+        val edit = prefs.edit().remove("session").putBoolean("imported-v1",true)
+        providers.forEach { edit.remove("saved-$it") }
+        check(edit.commit())
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
+    }
+}

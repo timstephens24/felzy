@@ -45,7 +45,7 @@ ROOT_FILES = {"apps.json", "README.md", "sources.json"}
 
 
 def download(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "plezy-licenses"})
+    request = urllib.request.Request(url, headers={"User-Agent": "felzy-licenses"})
     with urllib.request.urlopen(request, timeout=120) as response:
         data = response.read()
     parts = urllib.parse.urlsplit(url)

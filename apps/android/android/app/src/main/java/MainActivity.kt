@@ -1,0 +1,249 @@
+package com.timstephens24.felzy.rnlab
+
+import android.app.Application
+import android.view.KeyEvent
+import com.facebook.react.*
+import com.facebook.react.bridge.*
+import com.facebook.react.defaults.DefaultReactActivityDelegate
+import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
+import com.facebook.react.uimanager.ViewManager
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+import android.widget.ImageView
+import com.timstephens24.felzy.lab.Clip
+
+internal fun android.content.Context.touchClient() =
+    packageManager.hasSystemFeature("android.hardware.touchscreen") &&
+    !packageManager.hasSystemFeature("android.software.leanback") &&
+    !packageManager.hasSystemFeature("android.hardware.type.television")
+
+class MainActivity : ReactActivity() {
+    // The React host outlives activities. Each root must receive only its own remote events.
+    private val keyChannel = "labKey-" + java.util.UUID.randomUUID()
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        intent.replaceExtras(null as android.os.Bundle?)
+        super.onCreate(savedInstanceState)
+        if (touchClient()) {
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            val content = findViewById<android.view.View>(android.R.id.content)
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
+    }
+    val lab by lazy { com.timstephens24.felzy.lab.ClientHost(this).apply {
+        if (touchClient()) playbackChanged = { playing ->
+            runOnUiThread {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                if (playing) {
+                    controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(bars)
+                } else {
+                    controller.show(bars)
+                    controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                }
+            }
+        }
+        redraw = {
+            (application as MainApplication).reactHost.currentReactContext?.emitDeviceEvent(keyChannel, "")
+        }
+    } }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+        if(requestCode!=7801) return super.onActivityResult(requestCode,resultCode,data)
+        lab.voice(if(resultCode==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
+    }
+    override fun onStart() {
+        super.onStart()
+        lab.foreground(true)
+    }
+    fun listen() {
+        if(!touchClient() || !lab.hasPlayback() || isFinishing) return
+        val intent=android.content.Intent(this,ListeningService::class.java)
+        runCatching {
+            if(android.os.Build.VERSION.SDK_INT>=26) startForegroundService(intent) else startService(intent)
+            lab.backgroundAudio(true)
+            if(!moveTaskToBack(true)) lab.backgroundAudio(false)
+        }.onFailure { lab.backgroundAudio(false) }
+    }
+    fun pip() {
+        if (touchClient() && android.os.Build.VERSION.SDK_INT >= 26 &&
+            packageManager.hasSystemFeature("android.software.picture_in_picture") &&
+            lab.hasPlayback() && !isInPictureInPictureMode && !isFinishing) {
+            runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational(16, 9)).build()) }
+        }
+    }
+    override fun onStop() {
+        cancelSelect()
+        lab.foreground(false)
+        super.onStop()
+    }
+    override fun onDestroy() {
+        lab.close()
+        super.onDestroy()
+    }
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        lab.resize()
+    }
+    // Non-TV Android hosts do not emit the TV fork's focus events.
+    private var selectPending = false
+    private fun emitKey(action:String) {
+        (application as MainApplication).reactHost.currentReactContext?.emitDeviceEvent(keyChannel, action)
+    }
+    private val longSelect = Runnable {
+        if (selectPending && hasWindowFocus()) {
+            selectPending = false
+            emitKey("context")
+        }
+    }
+    private fun cancelSelect() {
+        window.decorView.removeCallbacks(longSelect)
+        selectPending = false
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) cancelSelect()
+        else if (!touchClient()) emitKey("") // Re-read the current panel after returning from Fire TV Home.
+    }
+    private var lastMove = 0L
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) Clip.report("key")
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && lab.hasPlayback() && !touchClient()) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) emitKey("playbackInfo")
+            return true
+        }
+        if (lab.media(event)) return true
+        if (touchClient() && event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK -> "back"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+            KeyEvent.KEYCODE_DPAD_UP -> "up"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "select"
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (lab.openingLibrary && key != "back") {
+            cancelSelect()
+            return true
+        }
+        if (key == "select") {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                cancelSelect()
+                selectPending = true
+                window.decorView.postDelayed(longSelect, 350L)
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                val fire = selectPending && !event.isCanceled
+                cancelSelect()
+                if (fire) emitKey(if (event.eventTime - event.downTime >= 350) "context" else "select")
+            }
+        } else if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.repeatCount == 0 || (key != "back" && event.eventTime - lastMove >= 60))) {
+            cancelSelect()
+            lastMove = event.eventTime
+            emitKey(key)
+        }
+        return true
+    }
+    override fun getMainComponentName() = "FelzyBeta"
+    override fun createReactActivityDelegate() =
+        object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {
+            override fun getLaunchOptions() = android.os.Bundle().apply {
+                putString("keyChannel", keyChannel)
+            }
+        }
+}
+
+class Transport(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+    override fun getName() = "Transport"
+    override fun getConstants(): MutableMap<String,Any> = mutableMapOf(
+        "mobile" to reactApplicationContext.touchClient(),
+        "canPip" to (android.os.Build.VERSION.SDK_INT >= 26 &&
+            reactApplicationContext.packageManager.hasSystemFeature("android.software.picture_in_picture")))
+    @ReactMethod fun listen() {
+        val activity = reactApplicationContext.currentActivity as? MainActivity ?: return
+        activity.runOnUiThread { activity.listen() }
+    }
+    @ReactMethod fun pip() {
+        val activity = reactApplicationContext.currentActivity as? MainActivity ?: return
+        activity.runOnUiThread { activity.pip() }
+    }
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun homeLogo(version: Double, index: Double): Int =
+        (reactApplicationContext.currentActivity as? MainActivity)?.lab?.homeLogo(version.toInt(),index.toInt()) ?: 0
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun homeArt(version: Double, index: Double, wide: Boolean, preview: Boolean): Int =
+        (reactApplicationContext.currentActivity as? MainActivity)?.lab?.homeArt(version.toInt(),index.toInt(),wide,preview) ?: 0
+    @ReactMethod fun signIn(id:Double,address:String,user:String,password:String) {
+        (reactApplicationContext.currentActivity as? MainActivity)?.lab?.signIn(id.toInt(),address,user,password)
+    }
+    @ReactMethod fun report(marker: String) = Clip.report(marker)
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun scene(action: String, w: Double, h: Double, x: Double, y: Double): String =
+        (reactApplicationContext.currentActivity as? MainActivity)?.lab?.scene(
+            action, w.toInt(), h.toInt(), x.toFloat(), y.toFloat()
+        ) ?: ""
+}
+
+class PosterManager : SimpleViewManager<ImageView>() {
+    override fun getName() = "FelzyArt"
+    override fun createViewInstance(context: ThemedReactContext) = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+    }
+
+    @ReactProp(name = "contain", defaultBoolean = false)
+    fun setContain(view: ImageView, contain: Boolean) {
+        view.scaleType = if(contain) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+    }
+
+    @ReactProp(name = "handle")
+    fun setHandle(view: ImageView, handle: Int) {
+        val activity = (view.context as ThemedReactContext).currentActivity as? MainActivity
+        view.setImageBitmap(activity?.lab?.bitmap(handle))
+    }
+}
+
+class MainApplication : Application(), ReactApplication {
+    override val reactHost: ReactHost by lazy {
+        getDefaultReactHost(applicationContext, PackageList(this).packages.apply {
+            add(object : ReactPackage {
+                override fun createNativeModules(c: ReactApplicationContext) = listOf<NativeModule>(Transport(c))
+                override fun createViewManagers(c: ReactApplicationContext) = listOf<ViewManager<*, *>>(PosterManager())
+            })
+        })
+    }
+    override fun onCreate() {
+        super.onCreate()
+        ReactNativeApplicationEntryPoint.loadReactNative(this)
+    }
+}
+
+/** Keep the active native session alive only after explicit Audio Only selection. */
+class ListeningService : android.app.Service() {
+    override fun onBind(intent:android.content.Intent?) : android.os.IBinder? = null
+
+    override fun onStartCommand(intent:android.content.Intent?,flags:Int,startId:Int):Int {
+        val channel="playback"
+        val builder=if(android.os.Build.VERSION.SDK_INT>=26) {
+            val manager=getSystemService(android.app.NotificationManager::class.java)
+            manager.createNotificationChannel(android.app.NotificationChannel(channel,"Playback",
+                android.app.NotificationManager.IMPORTANCE_LOW))
+            android.app.Notification.Builder(this,channel)
+        } else @Suppress("DEPRECATION") android.app.Notification.Builder(this)
+        val launch=android.content.Intent(this,MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        startForeground(158,builder.setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Felzy Beta").setContentText("Audio Only · Return to Video")
+            .setContentIntent(android.app.PendingIntent.getActivity(this,0,launch,android.app.PendingIntent.FLAG_IMMUTABLE))
+            .setOngoing(true).build())
+        return START_NOT_STICKY
+    }
+}

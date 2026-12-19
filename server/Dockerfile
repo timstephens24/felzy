@@ -1,4 +1,4 @@
-# Update the readable tag, index digest, and platforms together using the controlled process in CONTRIBUTING.md.
+# Update the readable tag, index digest, and platforms together.
 # Platforms: linux/amd64, linux/arm64
 FROM golang:1.27.3-alpine3.23@sha256:8a5046497cda39860b832ffdbe8dd66018a0f05bb01352f533a36e7e2ced66a0 AS build
 WORKDIR /src

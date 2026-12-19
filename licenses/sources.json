@@ -144,27 +144,7 @@
       }
     }
   },
-  "compose/compose-multiplatform": {
-    "notices": [
-      "Compose Multiplatform"
-    ],
-    "version": "1.12.1",
-    "files": {
-      "LICENSE.txt": "https://raw.githubusercontent.com/JetBrains/compose-multiplatform/v1.12.1/LICENSE.txt"
-    }
-  },
-  "compose/compose-multiplatform-core": {
-    "notices": [
-      "Material 3 for Compose",
-      "Navigation 3",
-      "Lifecycle"
-    ],
-    "version": "1.12.1 (Material 3 1.12.0-alpha03, Navigation 3 1.1.2, Lifecycle 2.9.6)",
-    "files": {
-      "LICENSE.txt": "https://raw.githubusercontent.com/JetBrains/compose-multiplatform-core/v1.12.1/LICENSE.txt"
-    }
-  },
-  "compose/androidx": {
+  "jvm/androidx": {
     "notices": [
       "AndroidX",
       "AndroidX Core",
@@ -176,7 +156,7 @@
       "LICENSE.txt": "https://android.googlesource.com/platform/frameworks/support/+/d0311626e34d3399038ccd85c9ea91f7297de350/LICENSE.txt?format=TEXT"
     }
   },
-  "compose/coil": {
+  "jvm/coil": {
     "notices": [
       "Coil"
     ],
@@ -185,7 +165,7 @@
       "LICENSE.txt": "https://raw.githubusercontent.com/coil-kt/coil/3.6.3/LICENSE.txt"
     }
   },
-  "compose/zxing": {
+  "jvm/zxing": {
     "notices": [
       "ZXing"
     ],
@@ -195,7 +175,7 @@
       "NOTICE": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/NOTICE"
     }
   },
-  "compose/okhttp": {
+  "jvm/okhttp": {
     "notices": [
       "OkHttp"
     ],
@@ -204,7 +184,7 @@
       "LICENSE.txt": "https://raw.githubusercontent.com/lysine-dev/okhttp/parent-5.5.0/LICENSE.txt"
     }
   },
-  "compose/okio": {
+  "jvm/okio": {
     "notices": [
       "Okio"
     ],
@@ -213,7 +193,7 @@
       "LICENSE.txt": "https://raw.githubusercontent.com/lysine-dev/okio/parent-3.18.2/LICENSE.txt"
     }
   },
-  "compose/public-suffix-list": {
+  "jvm/public-suffix-list": {
     "notices": [
       "Public Suffix List"
     ],
@@ -222,7 +202,7 @@
       "LICENSE": "https://raw.githubusercontent.com/publicsuffix/list/a77cfe0674a4b05c6e2448c01f3cb2c965a1b6d8/LICENSE"
     }
   },
-  "compose/slf4j": {
+  "jvm/slf4j": {
     "notices": [
       "SLF4J"
     ],
@@ -231,7 +211,7 @@
       "LICENSE.txt": "https://raw.githubusercontent.com/qos-ch/slf4j/v_2.0.19/LICENSE.txt"
     }
   },
-  "compose/jspecify": {
+  "jvm/jspecify": {
     "notices": [
       "JSpecify"
     ],
@@ -240,24 +220,13 @@
       "LICENSE": "https://raw.githubusercontent.com/jspecify/jspecify/v1.0.0/LICENSE"
     }
   },
-  "compose/jetbrains-java-annotations": {
+  "jvm/jetbrains-java-annotations": {
     "notices": [
       "JetBrains Java Annotations"
     ],
     "version": "23.0.0",
     "files": {
       "LICENSE.txt": "https://raw.githubusercontent.com/JetBrains/java-annotations/23.0.0/LICENSE.txt"
-    }
-  },
-  "compose/sentry-java-sdk": {
-    "notices": [
-      "Sentry Java SDK",
-      "Sentry Android SDK"
-    ],
-    "version": "8.61.1",
-    "files": {
-      "LICENSE": "https://raw.githubusercontent.com/getsentry/sentry-java/8.61.1/LICENSE",
-      "THIRD_PARTY_NOTICES.md": "https://raw.githubusercontent.com/getsentry/sentry-java/8.61.1/THIRD_PARTY_NOTICES.md"
     }
   },
   "android/guava": {
@@ -351,24 +320,6 @@
     "version": "0.1.1",
     "files": {
       "LICENSE": "https://raw.githubusercontent.com/abovevacant/epitaph/v0.1.1/LICENSE"
-    }
-  },
-  "android/sentry-native-sdk": {
-    "notices": [
-      "Sentry Native SDK"
-    ],
-    "version": "0.17.4",
-    "files": {
-      "LICENSE": "https://raw.githubusercontent.com/getsentry/sentry-native/0.17.4/LICENSE"
-    }
-  },
-  "android/libunwindstack": {
-    "notices": [
-      "libunwindstack"
-    ],
-    "version": "sentry-native 0.17.4's external/libunwindstack-ndk",
-    "files": {
-      "LICENSE": "https://raw.githubusercontent.com/getsentry/libunwindstack-ndk/284202fb1e42dbeba6598e26ced2e1ec404eecd1/LICENSE"
     }
   },
   "desktop/skiko": {
@@ -671,15 +622,6 @@
       }
     }
   },
-  "apple/nuke": {
-    "notices": [
-      "Nuke"
-    ],
-    "version": "13.2.0",
-    "files": {
-      "LICENSE": "https://raw.githubusercontent.com/kean/Nuke/13.2.0/LICENSE"
-    }
-  },
   "apple/skie": {
     "notices": [
       "SKIE"
@@ -705,39 +647,6 @@
     "version": "2.1.0",
     "files": {
       "LICENSE.txt": "https://raw.githubusercontent.com/touchlab/Stately/2.1.0/LICENSE.txt"
-    }
-  },
-  "apple/sentry-cocoa-sdk": {
-    "notices": [
-      "Sentry Cocoa SDK"
-    ],
-    "version": "9.31.0",
-    "files": {
-      "LICENSE.md": "https://raw.githubusercontent.com/getsentry/sentry-cocoa/9.31.0/LICENSE.md",
-      "THIRD_PARTY_NOTICES.md": "https://raw.githubusercontent.com/getsentry/sentry-cocoa/9.31.0/THIRD_PARTY_NOTICES.md",
-      "SentryCPU.txt": {
-        "url": "https://raw.githubusercontent.com/getsentry/sentry-cocoa/9.31.0/Sources/Sentry/include/SentryCPU.h",
-        "lines": [
-          2,
-          29
-        ]
-      },
-      "SentryCompiler.txt": {
-        "url": "https://raw.githubusercontent.com/getsentry/sentry-cocoa/9.31.0/Sources/Sentry/include/SentryCompiler.h",
-        "lines": [
-          2,
-          27
-        ]
-      }
-    }
-  },
-  "macos/sparkle": {
-    "notices": [
-      "Sparkle"
-    ],
-    "version": "2.10.0",
-    "files": {
-      "LICENSE": "https://raw.githubusercontent.com/sparkle-project/Sparkle/2.10.0/LICENSE"
     }
   },
   "subtitle-font/go-noto-current": {

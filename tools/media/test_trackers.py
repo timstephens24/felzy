@@ -8,7 +8,7 @@ Every route also answers under /run/<id> (<id>: letters, digits and hyphens), ag
 starts as the root's does: test runs that share one server each take their own <id>, so one run's /_reset, /_config
 and writes never reach another's. The 64 runs used last are kept.
 
-Usage: tools/media/test_trackers.py [--host 0.0.0.0] [--port 28100] [--approve-after 2] [--user plezy-tester]
+Usage: tools/media/test_trackers.py [--host 0.0.0.0] [--port 28100] [--approve-after 2] [--user felzy-tester]
 
 Seeded titles (the test servers' NFOs carry these ids; each has community scores on every service):
   Maestro Movie   movie  imdb tt9900001  tmdb 990001  trakt 990001  simkl 990001
@@ -246,7 +246,7 @@ def main():
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=28100)
     ap.add_argument("--approve-after", type=int, default=2, help="polls before a device code or relay session approves")
-    ap.add_argument("--user", default="plezy-tester")
+    ap.add_argument("--user", default="felzy-tester")
     a = ap.parse_args()
     root = State(a.approve_after, a.user)
     runs = collections.OrderedDict()  # run id -> State, the one used longest ago first
@@ -860,7 +860,7 @@ def main():
                 if not entry:
                     return self.reply(404, b"<html><body>This sign-in link is no longer valid.</body></html>",
                                       "text/html")
-                return self.reply(200, b"<html><body>Signed in. Return to Plezy.</body></html>", "text/html")
+                return self.reply(200, b"<html><body>Signed in. Return to Felzy.</body></html>", "text/html")
             return False
 
         # ---- harness ----

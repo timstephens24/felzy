@@ -1,0 +1,43 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'com.facebook.react'
+react { autolinkLibrariesWithApp() }
+def beta = project.hasProperty('felzy.betaVersion')
+android {
+    namespace 'com.timstephens24.felzy.rnlab'
+    def candidate = project.findProperty('felzyPrivateCandidate') == 'true'
+    def mobile = project.findProperty('felzyMobile') == 'true'
+    def alpha = project.findProperty('felzyPrivateAlpha') == 'true'
+    if ([alpha,candidate,mobile,beta].count { it } > 1) throw new GradleException('Select one Felzy target')
+    defaultConfig {
+        applicationId beta ? 'com.timstephens24.felzy.dev' : mobile ? 'com.timstephens24.felzy.mobile' : alpha ? 'com.timstephens24.felzy.alpha' : (candidate ? 'com.timstephens24.felzy' : 'com.timstephens24.felzy.rnlab')
+        manifestPlaceholders = [felzyLaunchMode: mobile ? 'standard' : 'singleTask', felzyLabel: beta ? 'Felzy Beta' : mobile ? 'Felzy Beta' : alpha ? 'Felzy Alpha' : (candidate ? 'Felzy' : 'Felzy Beta')]
+    }
+    apply from: '../client.gradle'
+}
+def branding = tasks.register('prepareFelzyBranding', Sync) {
+    def source = beta ? 'betaBrand' : 'main'
+    def assets = rootProject.file(project.findProperty('felzyBranding') ?: "../../../assets/branding/android/${source}/res")
+    from(assets) {
+        include 'mipmap-*/ic_launcher.png', 'mipmap-*/ic_launcher_round.png', 'drawable-*/banner.png'
+    }
+    into layout.buildDirectory.dir('generated/felzyBranding')
+}
+android.sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/felzyBranding'))
+tasks.named('preBuild').configure { dependsOn branding }
+def roomNotice = tasks.register('prepareRoomNotice', Copy) {
+    from '../../portable/generated/openwatchparty-license.txt'
+    from '../../portable/react-license.txt'
+    if (beta) {
+        from(rootProject.file('../../../licenses/android/native-fel-playback')) {
+            into 'licenses/native-fel-playback'
+        }
+    }
+    into layout.buildDirectory.dir('generated/roomNotice')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/roomNotice'))
+tasks.named('preBuild').configure { dependsOn roomNotice }
+dependencies {
+    implementation 'com.facebook.react:react-android'
+    implementation 'com.facebook.react:hermes-android'
+}

@@ -1,0 +1,20 @@
+diff --git a/player/video.c b/player/video.c
+--- a/player/video.c
++++ b/player/video.c
+@@ -1363,6 +1363,16 @@
+     mpctx->osd_force_update = true;
+     update_osd_msg(mpctx);
+ 
++    // Before the playback clock starts, a deadline of "now" expires in
++    // the handoff to MediaCodec. Give the first picture a real release
++    // slot. Keep subsequent deadlines and VO drop accounting untouched.
++    if (mpctx->video_status < STATUS_PLAYING && !frame->display_synced &&
++        !opts->untimed && strcmp(vo->driver->name, "mediacodec") == 0) {
++        int64_t lead = MP_TIME_MS_TO_NS(12);
++        if (frame->duration > 0)
++            lead = MPMIN(lead, frame->duration / 2);
++        frame->pts = MPMAX(frame->pts, mp_time_ns() + lead);
++    }
+     vo_queue_frame(vo, frame);
+ 
+     check_framedrop(mpctx, vo_c);

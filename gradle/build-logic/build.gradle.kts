@@ -5,12 +5,12 @@ plugins {
 gradlePlugin {
     plugins {
         register("mpvArtifacts") {
-            id = "plezy.mpv-artifacts"
-            implementationClass = "plezy.buildlogic.MpvArtifactsPlugin"
+            id = "felzy.mpv-artifacts"
+            implementationClass = "felzy.buildlogic.MpvArtifactsPlugin"
         }
         register("strings") {
-            id = "plezy.strings"
-            implementationClass = "plezy.buildlogic.strings.StringsPlugin"
+            id = "felzy.strings"
+            implementationClass = "felzy.buildlogic.strings.StringsPlugin"
         }
     }
 }
@@ -40,11 +40,11 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // Generated code calls the handwritten runtime in shared; the codegen tests compile against the real one.
-    val runtimeDir = layout.projectDirectory.dir("../../shared/src/commonMain/kotlin/com/edde746/plezy/strings")
+    val runtimeDir = layout.projectDirectory.dir("../../shared/src/commonMain/kotlin/com/timstephens24/felzy/strings")
     val runtime = listOf("LocaleTable.kt", "PluralRule.kt").map { runtimeDir.file(it).asFile }
     inputs.files(runtime).withPropertyName("stringsRuntime").withPathSensitivity(PathSensitivity.NAME_ONLY)
-    systemProperty("plezy.stringsRuntime", runtime.joinToString(File.pathSeparator))
+    systemProperty("felzy.stringsRuntime", runtime.joinToString(File.pathSeparator))
     val classpath = files(stringsClasspath)
     inputs.files(classpath).withPropertyName("stringsClasspath").withNormalizer(ClasspathNormalizer::class.java)
-    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dplezy.stringsClasspath=${classpath.asPath}") }
+    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dfelzy.stringsClasspath=${classpath.asPath}") }
 }

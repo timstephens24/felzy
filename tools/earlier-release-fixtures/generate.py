@@ -34,8 +34,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 RESOURCES = os.path.join(ROOT, 'shared', 'src', 'jvmTest', 'resources', 'earlier-release')
-COMMON_TEST = os.path.join(ROOT, 'shared', 'src', 'commonTest', 'kotlin', 'com', 'edde746', 'plezy', 'importer')
-APPLE_TEST = os.path.join(ROOT, 'shared', 'src', 'appleTest', 'kotlin', 'com', 'edde746', 'plezy', 'importer')
+COMMON_TEST = os.path.join(ROOT, 'shared', 'src', 'commonTest', 'kotlin', 'com', 'timstephens24', 'felzy', 'importer')
+APPLE_TEST = os.path.join(ROOT, 'shared', 'src', 'appleTest', 'kotlin', 'com', 'timstephens24', 'felzy', 'importer')
 
 T = 1_700_000_000_000  # epoch ms every fixture timestamp is relative to
 
@@ -761,7 +761,7 @@ def write_vectors():
          'Its identity group: one Jellyfin connection, one profile and their binding, whose token is "profile-token-tv".'),
         ('TVOS_PENDING', image['tvos_db_recovery_pending_v1'], 'Its pending group: one unsent watch action.'),
     ]
-    lines = [HEADER, 'package com.edde746.plezy.importer\n', '\n',
+    lines = [HEADER, 'package com.timstephens24.felzy.importer\n', '\n',
              '/** Credential-vault vectors encrypted by an independent AES-256-GCM implementation; the tvOS recovery image. */\n',
              'internal object EarlierReleaseFixtureVectors {\n']
     for name, value, doc in vectors:
@@ -778,7 +778,7 @@ def write_plist_fixture(plist_path):
         encoded = base64.b64encode(f.read()).decode()
     chunks = [encoded[i:i + 100] for i in range(0, len(encoded), 100)]
     body = ''.join(f'        "{c}" +\n' for c in chunks[:-1]) + f'        "{chunks[-1]}"\n'
-    text = (HEADER + 'package com.edde746.plezy.importer\n\n'
+    text = (HEADER + 'package com.timstephens24.felzy.importer\n\n'
             '/** earlier-release/apple/com.edde746.plezy.plist: a binary plist of the standard user defaults domain. */\n'
             'internal object EarlierReleasePlistFixture {\n'
             '    const val BASE64 =\n' + body + '}\n')

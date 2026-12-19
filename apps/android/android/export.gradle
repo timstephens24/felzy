@@ -1,0 +1,23 @@
+// Used only by the React client export. Keep the Android hosts on their own Gradle build.
+gradle.afterProject { p ->
+    if (p.path != ':shared') return
+    def client = p.rootProject.file('apps/android/android')
+    p.extensions.getByName('kotlin').sourceSets.androidMain.kotlin.srcDir(new File(client, 'provider'))
+    p.extensions.getByName('kotlin').sourceSets.androidMain.kotlin.srcDir(new File(client, 'backend'))
+    p.extensions.getByName('kotlin').sourceSets.jvmTest.kotlin.srcDir(new File(client, 'backend'))
+    p.extensions.getByName('kotlin').sourceSets.jvmTest.kotlin.srcDir(p.rootProject.file('tests/android'))
+    p.tasks.named('checkTestNames').configure { mustRunAfter 'exportLabCore' }
+    p.tasks.register('exportLabCore', Sync) {
+        dependsOn 'syncAndroidMainLibJars'
+        from(p.layout.buildDirectory.dir('intermediates/aar_main_jar/androidMain/syncAndroidMainLibJars')) {
+            include 'classes.jar'
+            rename 'classes.jar', 'felzy-core.jar'
+        }
+        into p.rootProject.file('build/client/android/generated/runtime')
+
+        from(p.configurations.androidRuntimeClasspath) {
+            include 'ktor-*.jar', 'kotlinx-*.jar', 'atomicfu-*.jar', 'slf4j-api-*.jar',
+                    'cryptography-*.jar', 'okhttp.aar', 'okio-*.jar', 'kotlin-stdlib-*.jar'
+        }
+    }
+}

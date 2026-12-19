@@ -1,0 +1,82 @@
+// Compile the same route probe used by the main Android client in the React host.
+def outputProbe = tasks.register('prepareOutputProbe', Copy) {
+    def root = rootProject.file(project.findProperty('felzyMpvSource') ?: '../../../android/mpv/src/main/kotlin')
+    from(root) { include '**/MpvSpdifCodecs.kt', '**/NativeFelControl.kt', '**/DisplayHdr.kt', '**/DemuxerBudget.kt' }
+    into layout.buildDirectory.dir('generated/felzyOutput')
+}
+tasks.named('preBuild').configure { dependsOn outputProbe }
+// Beta uses the published per-ABI numbering scheme and is signed externally.
+def betaVersion = project.findProperty('felzy.betaVersion')
+def betaCode = 0
+def betaBuild = (project.findProperty('felzy.betaBuild') ?: '1').toString().toInteger()
+if (betaVersion != null) {
+    if (!(betaVersion ==~ /1[.]0[.]0-beta[.][1-9][0-9]{0,4}/) || !(betaBuild in 1..999))
+        throw new GradleException('Expected 1.0.0-beta.N and build 1..999')
+    def offset = ['armeabi-v7a':1000, 'arm64-v8a':2000, 'x86_64':4000][project.property('reactNativeArchitectures')]
+    if (!offset) throw new GradleException('Select one published beta ABI per build')
+    betaCode = betaVersion.tokenize('.').last().toInteger() * 10000 + offset + betaBuild
+}
+def privateAlpha = project.findProperty('felzyPrivateAlpha') == 'true'
+def alphaBuild = (project.findProperty('felzy.alphaBuild') ?: '5').toString().toInteger()
+if (privateAlpha && !(alphaBuild in 1..999)) throw new GradleException('Invalid private alpha build')
+android {
+    sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/felzyOutput'))
+    sourceSets.main.assets.srcDir(new File(rootProject.file(project.findProperty('felzyMpvSource') ?: '../../../android/mpv/src/main/kotlin'), '../assets'))
+    compileSdk 37
+    ndkVersion rootProject.ext.ndkVersion
+    defaultConfig {
+        minSdk 25
+        targetSdk 36
+        versionCode betaVersion ? betaCode : privateAlpha ? 2000 + alphaBuild : (project.findProperty('felzyPrivateCandidate') == 'true' ? 1250 : 91)
+        versionName betaVersion ? betaVersion : privateAlpha ? "1.0.0-alpha.1+build.${alphaBuild}" : '0.9.46'
+        ndk { abiFilters(*project.property('reactNativeArchitectures').split(',')) }
+    }
+    def clipBinding = tasks.register('preparePlaybackBinding', Sync) {
+        // Always compile the current template, even when reusing a staged mpv AAR.
+        def api = rootProject.file('generated/api.jar')
+        inputs.file(api)
+        from('../Clip.java.in') {
+            rename 'Clip.java.in', 'Clip.java'
+            filteringCharset = 'UTF-8'
+            def pkg = providers.provider {
+                new java.util.zip.ZipFile(api).withCloseable { jar ->
+                    def bindings = jar.entries().findAll { it.name.endsWith('/MpvPlayer.class') }
+                    if (bindings.size() != 1) throw new GradleException('Expected one mpv player binding')
+                    bindings.first().name.replace('/MpvPlayer.class', '').replace('/', '.')
+                }
+            }
+            filter { line -> line.contains('@API@') ? line.replace('@API@', pkg.get()) : line }
+        }
+        into layout.buildDirectory.dir('generated/felzyPlayback')
+    }
+    tasks.named('preBuild').configure { dependsOn clipBinding }
+    sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/felzyPlayback'))
+    packaging.jniLibs.pickFirsts.add('**/libc++_shared.so')
+    if (betaVersion || privateAlpha || (project.findProperty('felzyPrivateCandidate') == 'true')) {
+        buildTypes.release.signingConfig = null
+    } else {
+        buildTypes.release.signingConfig signingConfigs.debug
+    }
+}
+// Resolve the network runtime once, in the same build as the shared client.
+configurations.matching { it.name ==~ /(?:release|debug).*Classpath/ }.configureEach {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+    exclude group: 'com.squareup.okhttp3', module: 'okhttp'
+    exclude group: 'com.squareup.okhttp3', module: 'okhttp-android'
+    exclude group: 'com.squareup.okio'
+    exclude group: 'org.jetbrains.kotlinx', module: 'kotlinx-coroutines-core'
+    exclude group: 'org.jetbrains.kotlinx', module: 'kotlinx-coroutines-core-jvm'
+}
+dependencies {
+    implementation files('../generated/playback.aar')
+    implementation 'androidx.startup:startup-runtime:1.2.0'
+    implementation fileTree(dir: '../generated/runtime', include: ['*.aar','*.jar'])
+}
+android.packaging.resources.excludes.addAll(['META-INF/INDEX.LIST','META-INF/versions/*/OSGI-INF/MANIFEST.MF'])
+
+// The shared core and mpv library are built with a newer Kotlin compiler.
+tasks.matching { it.name.matches(/compile.*Kotlin/) }.configureEach {
+    compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
+}

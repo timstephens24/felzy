@@ -1,0 +1,314 @@
+// Exercise the same React components used by the touch hosts, without a device account.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const {preferencesFor}=require('./preferences');
+for(const platform of ['android','ios']){
+ assert.equal(preferencesFor({},platform,true).episodePoster,'Season');
+ assert.equal(preferencesFor({episodePoster:'Series'},platform,true).episodePoster,'Series');
+ assert.equal(preferencesFor({},platform,false).episodePoster,'Series');
+}
+const source=`
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import Home from './Home';
+import Overlay from './PlayerOverlay';
+import PlexAccess from './PlexAccess';
+const root=createRoot(document.getElementById('root'));
+const input={current:null},memory={current:new Map()};
+const issue=(...v)=>window.commands.push(v);
+window.commands=[];
+window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryIndex)=>{
+ const row={title:'Arrival',kind:'movie',summary:'A visitor arrives.',art:0,action:'item:0',runtime:2400,resumable:true,progress:0,
+   audioTracks:['English'],subtitleTracks:['French']};
+ const model={name:service,hasLiveTV:service==='Emby',canCast:true,view:libraryIndex==null?'home':'collection',libraryIndex,profileName:'Reader',libraries:['Movies','Series'],
+   scope:service,guide,localCopies,rows:[{title:'Featured',items:[row]}]};
+ const shared={mobile:true,key:view+service+libraryIndex,input,memory};
+ root.render(view==='home'?<Home {...shared} model={model} dispatch={issue} Art={({station,item})=>station?<span data-testid="channel-logo">{item.art}</span>:null}/>:
+   view==='busy'?<PlexAccess {...shared} model={{kind:'busy',title:'Checking server…'}} cancel={()=>issue('cancel')}/>:
+   view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:'Test Server'}}
+     cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
+   <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
+    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',diagnostics:{width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
+    audio:[],subs:[],chapters:[{title:'Opening',time:0},{title:'Finale',time:900}]}}/>);
+};
+window.explorePage=()=>{
+ const local={title:'Local Film',kind:'movie',art:0,mediaId:'17',action:'item:0',summary:'Featured locally'};
+ const cloud={title:'Discover Film',kind:'movie',art:1,action:'discover:1'};
+ const model={name:'Plex',scope:'discover',view:'explore',libraries:[],
+   rows:[{title:'Watchlist',items:[local]},{title:'Trending',items:[cloud]}]};
+ root.render(<Home key="explore" mobile model={model} input={input} memory={memory} dispatch={issue}
+   Art={({hero})=>hero?<span data-testid="explore-art"/>:null}/>);
+};
+window.mixedShelf=()=>{
+ const items=['show','season','episode'].map((kind,i)=>({kind,title:'Sample '+kind,art:i,action:'item:'+i}));
+ const model={name:'Plex',scope:'mixed',view:'home',libraries:[],rows:[{title:'Recently Added TV Shows',items}]};
+ root.render(<Home key="mixed" mobile model={model} dispatch={issue} input={input}
+   memory={{current:new Map()}} Art={()=>null}/>);
+};
+window.episodes=showStart=>{
+ const items=Array.from({length:30},(_,i)=>({title:'Series',caption:'Episode '+(i+1),kind:'episode',
+   art:i,action:'item:'+i,mediaId:String(i),watched:i<15}));
+ const model={name:'Plex',scope:'episodes',view:'collection',libraries:[],children:true,seasons:['Season 1'],
+   preferences:{showStart,spoilers:false},seriesTitle:'Series',rows:[{title:'Season 1',items}]};
+ root.render(<Home key={showStart} mobile model={model} dispatch={issue} input={input}
+   memory={{current:new Map()}} Art={()=>null}/>);
+};
+window.screenFor('home');`;
+(async()=>{
+ const js=require('esbuild').buildSync({stdin:{contents:source,resolveDir:__dirname,loader:'jsx'},bundle:true,write:false,
+   loader:{'.js':'jsx','.png':'dataurl'},nodePaths:require.resolve.paths('react'),alias:{'react-native':'react-native-web'},
+   define:{global:'globalThis','process.env.NODE_ENV':'"production"'}}).outputFiles[0].text;
+ const browser=await chromium.launch({executablePath:process.argv[2]});
+ try{
+   for(const viewport of [{width:390,height:844},{width:1024,height:600},{width:1024,height:768},{width:844,height:390}]){
+     const page=await browser.newPage({viewport,hasTouch:true});
+     const errors=[];
+     page.on('pageerror',e=>errors.push(e.message));
+     page.setDefaultTimeout(4000);
+     await page.setContent('<style>body{margin:0}#root{height:100vh;display:flex;flex-direction:column}</style><div id="root"></div>');
+     await page.addScriptTag({content:js});
+     const button=name=>page.getByRole('button',{name,exact:true}).first();
+     const tap=name=>button(name).tap();
+     await button('Explore').waitFor();
+     await button('Libraries').waitFor();
+     const progress=page.getByTestId('poster-progress').first();
+     assert.equal((await progress.boundingBox()).height,4);
+     assert.equal((await progress.locator('div').first().boundingBox()).width,4);
+     assert.equal(await button('Movies').count(),0);
+     await tap('Libraries');
+     assert.equal(await button('Movies').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+     await button('Dismiss').tap({position:{x:100,y:20}});
+     await page.evaluate(()=>window.screenFor('home','Plex',undefined,undefined,1));
+     await tap('Libraries');
+     assert.equal(await button('Series').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+     assert.ok((await button('Series').boundingBox()).y<(await button('Movies').boundingBox()).y);
+     await tap('Movies');
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'library:0');
+     await page.evaluate(()=>window.screenFor('home'));
+     await tap('Libraries');
+     assert.ok((await button('Movies').boundingBox()).y<(await button('Series').boundingBox()).y);
+     await button('Dismiss').tap({position:{x:100,y:20}});
+     await tap('Live TV');
+     await page.evaluate(()=>window.screenFor('home','Plex',Array.from({length:80},(_,i)=>({
+       title:'Station '+i+' · News',station:-1-i,start:Date.now()/1000-600,end:Date.now()/1000+3600
+     }))));
+     const list=page.getByTestId('guide-channels');
+     await list.waitFor();
+     await button('Channel Station 0').getByTestId('channel-logo').waitFor();
+     await list.evaluate(el=>el.scrollTop=720);
+     await page.waitForFunction(()=>document.querySelector('[data-testid=guide-channels]').scrollTop>600);
+     await tap('Home');
+     await list.waitFor({state:'hidden'});
+     await tap('Cast to Device');
+     assert.equal((await page.evaluate(()=>window.commands)).at(-1)[0],'castPicker');
+     await tap('View All');
+     const cdp=await page.context().newCDPSession(page);
+     const swipe=async(endX,endY)=>{
+       for(let n=0;n<=8;n++){
+         const x=5+(endX-5)*n/8,y=140+(endY-140)*n/8;
+         await cdp.send('Input.dispatchTouchEvent',{type:n?'touchMove':'touchStart',touchPoints:[{x,y}]});
+         await page.waitForTimeout(24);
+       }
+       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+     };
+     await swipe(8,245);
+     await button('Back').waitFor();
+     await swipe(125,146);
+     await button('Back').waitFor({state:'hidden'});
+     await tap('View All');
+     await tap('Back');
+     await tap('Reader');
+     await tap('Settings');
+     await tap('Advanced');
+     await tap('Diagnostics');
+     for(const name of ['Device Information','View Session Log']){
+       await tap(name);
+       const panel=page.getByTestId('info-panel');
+       await panel.waitFor();
+       assert.equal(await panel.getByRole('button').count(),1);
+       assert((await panel.boundingBox()).height<220);
+       if(name==='Device Information')await panel.getByRole('button',{name:'Back'}).tap();
+       else await swipe(130,145);
+       await button('Device Information').waitFor();
+     }
+     await page.touchscreen.tap(28,48);
+     const bar=await button('Home').boundingBox();
+     assert(bar.y>viewport.height-90);
+     await tap('Arrival');
+     await button('Download').waitFor();
+     await button('Subtitles').waitFor();
+     assert.equal(await button('Play').count(),0);
+     for(const name of ['Info','Download','Watched','Watchlist','Options']){
+       const control=button(name);
+       assert.equal(await control.innerText(),'');
+       const box=await control.boundingBox();
+       assert(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=viewport.width);
+     }
+     assert.match(await button('Audio').innerText(),/English/);
+     assert.match(await button('Subtitles').innerText(),/Off/);
+     for(const [action,viaMenu] of [['Watched',false],['Watched',true],['Unwatched',true]]){
+       if(viaMenu)await tap('Options');
+       await tap(viaMenu?'Mark as '+action:action);
+       const confirm=await button('Confirm').boundingBox(),cancel=await button('Cancel').boundingBox();
+       assert(confirm.y<cancel.y);
+       await tap('Cancel');
+       assert(!(await page.evaluate(()=>window.commands)).some(([v])=>v.startsWith('media:')));
+     }
+     assert.equal(await button('Resume').locator('img').first().getAttribute('src'),require('./PlayerIcons').PlayArrowDark);
+     await tap('Resume');
+     assert((await page.evaluate(()=>window.commands)).some(([v])=>v.startsWith('resume:')));
+     await page.evaluate(()=>window.screenFor('home','Plex',null,{busy:true,status:'Downloading',entries:[]}));
+     await tap('Download');
+     await button('Cancel Download').waitFor();
+     await page.evaluate(()=>window.screenFor('home','Plex',null,{busy:false,entries:[{title:'Saved episode',key:'one'}]}));
+     await button('Saved episode').waitFor();
+     assert.equal(await button('Cancel Download').count(),0);
+     await tap('Saved episode');
+     await tap('Play');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['local:play:one']);
+     for(const [action,op,provider] of [['Watched','seen','Jellyfin'],['Unwatched','unseen','Emby']]){
+       await page.evaluate(p=>window.screenFor('home',p),provider);
+       await tap('Arrival');
+       await tap('Options');
+       await tap('Mark as '+action);
+       await tap('Confirm');
+       assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['media:'+op+':0']);
+     }
+     await page.evaluate(()=>window.screenFor('home','Jellyfin'));
+     await button('Live TV').waitFor({state:'hidden'});
+     await page.evaluate(()=>window.screenFor('home','Emby'));
+     await tap('Live TV');
+     await page.evaluate(()=>window.screenFor('home','Emby',[{
+       title:'Station',station:'scope:0',start:Date.now()/1000-60,end:Date.now()/1000+1200,watch:true,
+       episodic:true,record:false,recordSeries:true
+     },{
+       title:'Film',start:Date.now()/1000-60,end:Date.now()/1000+1200,watch:true,
+       episodic:false,record:true,recordSeries:false
+     }]));
+     await list.waitFor();
+     assert.equal(await button('Scheduled').count(),0);
+     await button('Channel Station').getByTestId('channel-logo').waitFor();
+     assert.equal(await button('Channel Film').getByTestId('channel-logo').count(),0);
+     await tap('Station');
+     await button('Record Series').waitFor();
+     assert.equal(await button('Record once').count(),0);
+     await tap('Record Series');
+     await tap('Confirm recording');
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'recordseries:0');
+     await tap('Film');
+     await button('Record once').waitFor();
+     assert.equal(await button('Record Series').count(),0);
+     await tap('Record once');
+     await tap('Confirm recording');
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'record:1');
+     await tap('Home');
+     await list.waitFor({state:'hidden'});
+     await button('Explore').waitFor({state:'hidden'});
+     await tap('Search');
+     await page.getByPlaceholder('Search your library').fill('Arrival');
+     await page.keyboard.press('Enter');
+     assert((await page.evaluate(()=>window.commands)).some(([v])=>v==='term:Arrival'));
+     await page.evaluate(()=>window.screenFor('busy'));
+     const back=await button('Back').boundingBox();
+     assert(back.y+back.height<viewport.height-36);
+     await tap('Back');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
+     await page.evaluate(()=>window.screenFor('form'));
+     for(const [field,value] of [['HTTPS Server URL','https://example.invalid'],['Username','reader'],['Password','sample']])
+       await page.getByPlaceholder(field).fill(value);
+     await tap('Sign In');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','reader',6]);
+     await page.evaluate(()=>window.screenFor('startingLive'));
+     await tap('Stop');
+     assert.equal((await page.evaluate(()=>window.commands.at(-1)))[0],'back');
+     await page.evaluate(()=>{
+       document.getElementById('root').style.cssText='position:relative;height:calc(100vh - 60px)';
+       window.screenFor('player');
+     });
+     await tap('Playback Controls');
+     await button('Forward').waitFor();
+     assert.equal(await button('Resume').locator('img').first().getAttribute('src'),require('./PlayerIcons').PlayArrowDark);
+     const forward=await button('Forward').boundingBox();
+     assert(forward.y+forward.height<=viewport.height-60);
+     const info=await button('Advanced Playback Information').boundingBox();
+     assert(Math.abs(viewport.height-60-(info.y+info.height)-4)<1);
+     for(const name of ['Stop','Resume','Forward','Audio Only','PiP','Settings']){
+       assert.equal(await button(name).innerText(),'');
+       assert(await button(name).locator('img').count()>0);
+     }
+     const headerLogo=page.locator('img').filter({visible:true}).first();
+     assert((await headerLogo.boundingBox()).width>=70);
+     await tap('Settings');
+     await tap(/^File Info/);
+     const compact=page.getByTestId('info-panel');
+     await compact.getByText('HEVC',{exact:true}).waitFor();
+     assert((await compact.boundingBox()).width<=449);
+     const top=await compact.getByText('Duration',{exact:true}).boundingBox();
+     const bottom=await compact.getByText('Format',{exact:true}).boundingBox();
+     assert(bottom.y-top.y<=26);
+     assert.equal(await page.getByRole('button',{name:/Format|Duration/}).count(),0);
+     await tap('Back');
+     await tap('Back');
+     await tap('Advanced Playback Information');
+     const dashboard=page.getByTestId('playback-dashboard');
+     await dashboard.waitFor();
+     assert.equal(await dashboard.evaluate(el=>getComputedStyle(el.firstElementChild).flexDirection),viewport.width<720?'column':'row');
+     await dashboard.getByText('Video',{exact:true}).waitFor();
+     assert(await dashboard.locator('img').count()>0);
+     assert.equal(await dashboard.getByRole('button').count(),0);
+     await button('Playback Controls').tap({position:{x:32,y:12}});
+     await tap('Advanced Playback Information');
+     await dashboard.waitFor({state:'hidden'});
+     await tap('Playback Controls');
+     await page.getByTestId('chapter-marker').waitFor();
+     await tap('Forward');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',210]);
+     await tap('Chapters');
+     await tap(/^Finale/);
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',900]);
+     await tap('Playback Controls');
+     await tap('PiP');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['pip']);
+     await tap('Playback Controls');
+     await tap('Audio Only');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['listen']);
+     await page.evaluate(()=>window.screenFor('home'));
+     const homeTop=(await button('View All').boundingBox()).y;
+     await tap('Explore');
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'explore');
+     await page.evaluate(()=>window.explorePage());
+
+     await page.getByText('Watchlist',{exact:true}).waitFor();
+     assert.equal(await page.getByTestId('explore-art').count(),0);
+     assert.equal((await button('View All').boundingBox()).y,homeTop);
+     assert.equal(await page.getByText('Explore',{exact:true}).count(),1);
+     await tap('View All');
+     await tap('Back');
+     await tap('Discover Film');
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'discover:1');
+     await tap('Local Film');
+     await button('Play').waitFor();
+     await tap('Back');
+     await swipe(125,146);
+     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'back');
+     await page.evaluate(()=>window.mixedShelf());
+     for(const type of ['show','season','episode']){
+       const card=button('Sample '+type);
+       await card.waitFor();
+       assert.equal((await card.boundingBox()).width,108);
+       assert.equal((await card.locator('div').first().boundingBox()).height,162);
+     }
+     for(const [setting,title] of [['First Unwatched Episode','Episode 16'],['Show Overview','Episode 1']]){
+       await page.evaluate(value=>window.episodes(value),setting);
+       await button(title).waitFor();
+       await page.waitForFunction(name=>Array.from(document.querySelectorAll('[role=button]')).some(v=>{
+         const box=v.getBoundingClientRect();
+         return v.getAttribute('aria-label')===name&&box.x>=0&&box.right<=innerWidth;
+       }),title);
+     }
+     assert.deepEqual(errors,[]);
+     console.log('PASS',viewport.width,viewport.height);
+     await page.close();
+   }
+ }finally{await browser.close();}
+})();

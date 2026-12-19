@@ -1,0 +1,112 @@
+const assert=require('node:assert/strict');
+const {restore,navigate,windowStart}=require('./home-state');
+const library={view:'collection',libraryIndex:0,nav:['home','library:2','library:0'].map(action=>({action})),rows:[{items:[{}]}]};
+assert.equal(navigate(library,restore(library),'left').cursor.tab,2);
+assert.equal(restore({...library,nav:[{action:'home'},{action:'libraryGroup'}]}).tab,1);
+assert.equal(restore({...library,libraryIndex:1}).tab,0);
+const model={
+  view:'home',nav:[{action:'home'},{action:'libraries'},{action:'account'}],
+  rows:[2,40,1].map((length,i)=>({items:Array.from({length},(_,j)=>({action:'item:'+i+'-'+j}))}))
+};
+let cursor=restore(model);
+function press(key) {
+  const result=navigate(model,cursor,key);
+  if(result.cursor) cursor=result.cursor;
+  return result.action;
+}
+assert.equal(press('select'),'item:0-0');
+press('right');
+press('right');
+assert.equal(press('select'),'item:0-1');
+press('down');
+for(let n=0;n<48;n++) press('right');
+assert.equal(press('select'),'item:1-39');
+press('down');
+press('down');
+assert.equal(press('select'),'item:2-0');
+press('up');
+assert.equal(press('select'),'item:1-39');
+assert.deepEqual(restore(model,cursor),cursor);
+const short={...model,rows:[model.rows[0],model.rows[2]]};
+assert.equal(restore(short,cursor).indices[1],0);
+press('up');
+assert.equal(press('select'),'item:0-1');
+press('back');
+press('down');
+assert.equal(press('select'),'libraries');
+press('right');
+assert.equal(press('select'),'item:0-1');
+press('left');
+press('left');
+press('down');
+press('down');
+assert.equal(press('select'),'account');
+press('back');
+assert.equal(press('select'),'item:0-0');
+const collection={...model,view:'collection'};
+assert.equal(navigate(collection,restore(collection),'back').action,'back');
+const empty={...model,rows:[]};
+assert.equal(navigate(empty,restore(empty),'select').action,'home');
+for(const count of [2,6]) {
+  for(let length=1;length<=40;length++) {
+    for(let index=0;index<length;index++) {
+      const start=windowStart(index,length,count);
+      assert.ok(start>=0 && start<=index && start+count>index);
+      assert.ok(length<count || start+count<=length);
+    }
+  }
+}
+const {gridRows}=require('./home-state');
+const items=['C','A','B'].map((title,art)=>({title,art,watched:art===1,year:2020-art,action:title}));
+const grid={...model,grid:true,view:'collection',rows:gridRows([{items}],2,0,1)};
+assert.deepEqual(grid.rows.map(r=>r.items.map(i=>i.title)),[['A','B'],['C']]);
+assert.equal(items[0].title,'C');
+assert.deepEqual(gridRows([{items}],2,1,3)[0].items,[items[0],items[2]]);
+assert.deepEqual(gridRows([{items}],2,2,2)[0].items,[items[1]]);
+const right=navigate(grid,restore(grid),'right').cursor;
+const down=navigate(grid,right,'down').cursor;
+assert.equal(navigate(grid,down,'select').action,'C');
+assert.equal(navigate(grid,down,'back').action,'back');
+const {letterIndex}=require('./home-state');
+assert.deepEqual(letterIndex([{items:[{title:'2',art:0},{title:'Alpha',art:1}]},
+  {items:[{title:'Again',art:2},{title:'Bravo',art:3},{title:'Next page'}]}]),
+  [{letter:'#',row:0,column:0},{letter:'A',row:0,column:1},{letter:'B',row:1,column:1}]);
+console.log('PASS Home navigation, row memory, empty and shorter results, narrow and wide windows');
+
+const {initial}=require('./home-state');
+assert.equal(initial({title:'The Abyss'}),'A');
+assert.equal(initial({title:'The Abyss',sortName:'Water'}),'W');
+assert.equal(initial({title:'1917'}),'#');
+
+const {defaults,settingsPages,trackIndex,accountFields}=require('./preferences');
+for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
+  const pages=settingsPages(platform,plex,['Movies']);
+  for(const [page,rows] of Object.entries(pages)) for(const row of rows.filter(Boolean)) {
+    assert.ok(row.title&&Boolean(row.go)!==Boolean(row.key),page);
+    if(row.choices) assert.ok(row.choices.includes(defaults[row.key]),row.title);
+    else if(row.key) assert.equal(typeof defaults[row.key],'boolean');
+  }
+  assert.equal(pages.Navigation.some(r=>r&&r.key==='explore'),plex);
+  assert.equal(Object.values(pages).flat().filter(r=>r&&/density/i.test(r.title)).length,1);
+  assert.ok(!pages.Appearance.some(r=>r.go==='editHome'));
+  assert.equal(pages['Video & Audio'].some(r=>r&&r.go==='Video processing'),true);
+  assert.equal(pages['Video processing'].some(r=>r&&r.key==='toneMap'),platform!=='ios');
+  assert.equal(pages.Audio.some(r=>r&&r.go==='Audio passthrough'),platform!=='ios');
+  assert.deepEqual(pages['Manage Libraries'].map(v=>v.go),['refresh','edit','editHome']);
+  assert.ok(pages['Quality & codecs'][0].key==='onlyDirect');
+  assert.ok(pages['Playback controls'].some(v=>v.key==='speed'));
+  assert.equal(defaults.matchResolution,true);
+  assert.equal(defaults.matchRate,true);
+  assert.equal(pages['Video output'].some(v=>v.key==='hdr'),platform!=='ios');
+  assert.ok(!Object.values(pages).flat().some(v=>v&&['audioHelp','videoHelp'].includes(v.go)));
+  assert.equal(defaults.passthrough,true);
+  assert.equal(defaults.autoFormats,true);
+  assert.equal(defaults.dvProcessing,'Auto');
+  assert.ok(pages.Artwork.some(r=>r.key==='episodePoster'));
+}
+assert.equal(trackIndex(['fr','ENG 5.1'],'English'),2);
+assert.equal(trackIndex(['Japanese stereo'],'Spanish'),0);
+assert.equal(trackIndex(['English SDH'],'First available'),1);
+assert.equal(accountFields(true,['autoSelectSubtitle=1'])[0].display,'Smart');
+assert.equal(accountFields(false,['AudioLanguagePreference=fra'])[0].display,'French');
+console.log('PASS settings defaults, service coverage and language preferences');

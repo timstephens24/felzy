@@ -1,0 +1,91 @@
+"""Inspect shared client packages without launching, installing or signing them."""
+import argparse
+import hashlib
+from pathlib import Path, PurePosixPath
+import zipfile
+
+# Keep checks specific to the retired experiments. Test data belongs in tests.
+RETIRED = {
+    "atlas.png", "sample.mp4", "sample.webm", "sample.i420", "controls.mp4",
+    "frames.png", "fixture.kt", "journey.json", "default_app.asar",
+    "signin.html", "signin.js", "transfer.java", "servers.bin", "downloads.bin", "pending-downloads.bin",
+}
+MARKERS = (
+    b"Test player controls", b"Offline demo", b"legacyLayout",
+    b"FelzyTrial", b"FelzySoak", b"expandShelf:", b"homeLimits:",
+)
+
+
+def inspect_files(names, read, required, bundle):
+    errors = []
+    # Verify the complete texts, including the attribution and permission clauses.
+    notice = str(PurePosixPath(bundle).parent / "react-license.txt")
+    if bundle == "resources/app/web/app.js":
+        notice = "resources/app/react-license.txt"
+    if notice not in names or hashlib.sha256(read(notice).replace(b"\r\n", b"\n")).hexdigest() != (
+        "061e42a0a8ec688403e09ec64f0876b272dc38b29a8c9a77f1cff45c61cc2d40"
+    ):
+        errors.append("Missing or altered React license: " + notice)
+    for name in names:
+        path = PurePosixPath(name.lower())
+        if (path.name in RETIRED or path.suffix in {".jks", ".keystore", ".pfx", ".p12"}
+                or path.name.startswith(("libsdl", "felzysdl"))):
+            errors.append("Unexpected package file: " + name)
+    for name in [bundle, *required]:
+        if name not in names:
+            errors.append("Missing package file: " + name)
+    if bundle in names:
+        data = read(bundle)
+        if not data:
+            errors.append("Empty renderer: " + bundle)
+        for marker in MARKERS:
+            if marker in data:
+                errors.append("Retired renderer marker: " + marker.decode())
+    if errors:
+        raise SystemExit(chr(10).join(errors))
+    print(f"PASS {bundle} and {len(names)} package entries")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=("android", "windows", "apple"))
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args()
+    if args.target == "android":
+        with zipfile.ZipFile(args.path) as apk:
+            names = set(apk.namelist())
+            for entry in names:
+                if entry.startswith("classes") and entry.endswith(".dex"):
+                    if b"com/timstephens24/felzy/rnlab/Transfer$" in apk.read(entry):
+                        raise SystemExit("Unexpected account helper in Android package")
+            abis = {path.split("/")[1] for path in names if path.startswith("lib/") and path.endswith(".so")}
+            if not abis:
+                raise SystemExit("Missing native Android libraries")
+            required = ["AndroidManifest.xml", "assets/openwatchparty-license.txt"]
+            required.extend(f"lib/{abi}/libmpv.so" for abi in abis)
+            inspect_files(names, apk.read, required, "assets/index.android.bundle")
+        return
+    if args.target == "windows":
+        root = "resources/app/"
+        required = ["Felzy Beta.exe"] + [root + name for name in (
+            "desktop.cjs", "web/account.js", "web/index.html", "player/FelzyPlayer.exe",
+            "player/libmpv-2.dll", "jre/bin/java.exe", "openwatchparty-license.txt", "hls-license.txt",
+        )]
+        bundle = root + "web/app.js"
+        import json
+        meta = json.loads((args.path / root / "package.json").read_text(encoding="utf-8-sig"))
+        if meta.get("productName") != "Felzy Beta":
+            raise SystemExit("Unexpected Windows product name")
+    else:
+        import plistlib
+        info = plistlib.loads((args.path / "Info.plist").read_bytes())
+        if info.get("CFBundleDisplayName") != "Felzy Beta":
+            raise SystemExit("Unexpected Apple display name")
+        required = ["Info.plist", "FelzyPortable"]
+        bundle = "main.jsbundle"
+    names = {p.relative_to(args.path).as_posix() for p in args.path.rglob("*") if p.is_file()}
+    inspect_files(names, lambda name: (args.path / name).read_bytes(), required, bundle)
+
+
+if __name__ == "__main__":
+    main()

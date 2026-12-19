@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the FEL APK and package matching sources for a GitHub Android beta."""
+"""Verify the FEL APK and package matching sources for a private Android beta."""
 from __future__ import annotations
 
 import argparse
@@ -27,13 +27,13 @@ def validate(version: str, build: int, root: Path) -> None:
     marketing = re.search(r"(?m)^MARKETING_VERSION\s*=\s*(\S+)", (root / "version.xcconfig").read_text())[1]
     if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*", version) or not 1 <= build <= 999:
         raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
-    if int(version.rsplit(".", 1)[1]) > 209999:
-        raise ValueError("Beta round must be at most 209999")
+    if int(version.rsplit(".", 1)[1]) > 99999:
+        raise ValueError("Beta round must be at most 99999")
 
 
 def beta_version_code(version: str, build: int, abi: str) -> int:
     round_number = int(version.rsplit(".", 1)[1])
-    offset = round_number * 10000 if round_number >= 3 else 0
+    offset = round_number * 10000
     return offset + ABIS[abi] * 1000 + build
 
 
@@ -67,7 +67,7 @@ def verify_apk(apk: Path, aar: Path, metadata: Path, version: str, build: int, a
     element = next(e for e in meta["elements"] if e["outputFile"] == apk.name)
     if meta["applicationId"] != "com.timstephens24.felzy.dev":
         raise ValueError("Beta package ID mismatch")
-    if element["versionName"] != f"{version}+build.{build}" or element["versionCode"] != beta_version_code(version, build, abi):
+    if element["versionName"] != version or element["versionCode"] != beta_version_code(version, build, abi):
         raise ValueError("Beta version/build does not match the requested release")
     ids = {}
     with zipfile.ZipFile(apk) as app, zipfile.ZipFile(aar) as native:
@@ -82,7 +82,7 @@ def verify_apk(apk: Path, aar: Path, metadata: Path, version: str, build: int, a
             ids[Path(name).name] = expected
         fel_markers = {
             "libfelzy_dvfel.so": b"dvfp_seek_handoff",
-            "libfelzy_mpv_control.so": b"seekHandoffNative",
+            "libfelzy_mpv_control.so": b"Java_com_timstephens24_felzy_mpv_NativeFelControl_seekHandoffNative",
             "libavcodec.so": b"av_mediacodec_set_native_fel_enabled",
         } if abi == "armeabi-v7a" else {}
         for name, marker in fel_markers.items():
@@ -97,6 +97,32 @@ def tracked(root: Path) -> list[Path]:
     names = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z"]).decode().split("\0")
     # git ls-files deliberately excludes keys, SDKs and local/private untracked notes.
     return [root / n for n in names if n and (root / n).is_file()]
+
+
+def combined_notices(root: Path) -> bytes:
+    """Combine the checked-in notice inputs without rewriting their contents."""
+    sources = {}
+    client = {"ui/shared/react-license.txt", "ui/shared/openwatchparty-license.txt",
+              "apps/desktop/hls-license.txt"}
+    for path in tracked(root):
+        name = path.relative_to(root).as_posix()
+        if name in client or name.startswith(("licenses/", "native/fel/licenses/")):
+            if name in {"licenses/README.md", "licenses/apps.json", "licenses/sources.json"}:
+                continue
+            sources.setdefault(path.read_bytes(), []).append(name)
+    required = client | {"licenses/android/native-fel-playback/NOTICE.txt"}
+    upstream = sources.get((root / "LICENSE").read_bytes(), [])
+    if not any(name.startswith("licenses/common/") and name.endswith("/LICENSE") for name in upstream):
+        raise ValueError("Missing upstream GPL text in common notices")
+    missing = required.difference(name for names in sources.values() for name in names)
+    if missing:
+        raise ValueError(f"Missing notice inputs: {sorted(missing)}")
+    sections = [b"Felzy | Third-party licenses and notices",
+                b"Includes components from different platforms. Each build uses a subset.\n"
+                b"Additional notices may accompany the native libraries in your package."]
+    for text, names in sources.items():
+        sections.append(b"=" * 72 + b"\n" + "\n".join(names).encode() + b"\n\n" + text)
+    return b"\n\n".join(sections) + b"\n"
 
 
 def native_sources(root: Path) -> list[Path]:
@@ -164,11 +190,11 @@ def package(args: argparse.Namespace) -> None:
     aar = native_root / "dist/release/mpv-android-fel.aar"
     ids = {}
     for abi in ABIS:
-        apk = root / f"android/app/build/outputs/apk/beta/app-android-{abi}-beta.apk"
+        apk = root / f"build/client/android/build/verified/{abi}/app-release-unsigned.apk"
         ids[abi] = verify_apk(apk, aar, apk.parent / "output-metadata.json", args.version, args.build, abi)
-        shutil.copy2(apk, output / f"Felzy-android-{abi}-{args.version}.apk")
+        shutil.copy2(apk, output / f"Felzy-android-{abi}-{args.version}-unsigned.apk")
     # These sources were captured before applying the ARMv7-only FEL changes.
-    # They correspond to the checksum-pinned upstream ARM64/x86-64 libraries.
+    # They correspond to the locally compiled upstream ARM64/x86-64 libraries.
     base_archive = native_root / f"dist/release/Felzy-native-base-source-{args.version}.tar.gz"
     base_files = json.loads((native_root / "dist/release/native-base-source-files.json").read_text())
     shutil.copy2(base_archive, output / base_archive.name)
@@ -184,7 +210,7 @@ def package(args: argparse.Namespace) -> None:
     }
     (output / "SOURCE-MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
     shutil.copy2(root / "LICENSE", output / "LICENSE.txt")
-    shutil.copy2(root / "licenses/android/native-fel-playback/NOTICE.txt", output / "NATIVE-NOTICES.txt")
+    (output / "THIRD-PARTY-NOTICES.txt").write_bytes(combined_notices(root))
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(output.iterdir()) if p.is_file()]
     (output / "SHA256SUMS").write_text("".join(sums))
     print(f"Verified FEL beta and packaged matching sources: {output}")

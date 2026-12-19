@@ -1,0 +1,76 @@
+const assert=require('node:assert/strict');
+const {settings,config}=require('./native.cjs');
+const displays=[{id:'external',label:'External'}];
+const {settingsPages,defaults,preferencesFor}=require('./preferences');
+for(const platform of ['android','ios']){
+  assert.equal(preferencesFor({},platform).switchDelay,-1);
+  assert.equal(preferencesFor({switchDelay:3},platform).switchDelay,3);
+  assert.equal(settingsPages(platform,true,[])['Video output'].find(v=>v.key==='switchDelay').labels[-1],'Auto');
+  assert.equal(preferencesFor({},platform).versionChoice,'Highest Bitrate');
+  assert.equal(preferencesFor({},platform,true).versionChoice,'Server Default');
+  assert.equal(preferencesFor({versionChoice:'Server Default'},platform).versionChoice,'Server Default');
+  assert.equal(preferencesFor({},platform).showStart,'First Unwatched Episode');
+}
+assert.equal(preferencesFor({},'web').versionChoice,'Server Default');
+assert.equal(preferencesFor({},'ios').buffer,2);
+assert.equal(preferencesFor({buffer:8},'ios').buffer,8);
+assert.equal(preferencesFor({},'android').buffer,6);
+for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true]){
+  let count=0;
+  const pages=settingsPages(platform,plex,[],displays,mobile),seen=new Set(),keys=new Set();
+  function visit(name){
+    if(seen.has(name))return;
+    seen.add(name);
+    for(const row of pages[name].filter(Boolean)){
+      if(row.go&&pages[row.go])visit(row.go);
+      if(!row.key)continue;
+      assert(Object.hasOwn(defaults,row.key),row.key);
+      keys.add(row.key);
+      for(const value of row.choices||[false,true]){
+        const saved=JSON.parse(JSON.stringify({displayDefaults:true,[row.key]:value}));
+        const label=[platform,name,row.key,value].join(' ');
+        assert.equal(preferencesFor(saved,platform,mobile)[row.key],value,label);
+        if(platform==='web'){
+          const p=settings(saved,displays);
+          assert.equal(p[row.key],value,label);
+          const args=config(p,{art:'7',picks:[1,2]},false,false);
+          assert.doesNotMatch(JSON.stringify(args),/NaN|undefined|Infinity/,label);
+        }
+        count++;
+      }
+    }
+  }
+  visit('Settings');
+  // Only follow settings reachable from this platform's menu. Unlinked pages are shared.
+  for(const key of ['downloadLocation','askDownload'])assert.equal(keys.has(key),platform==='web',key);
+  for(const key of ['subtitleSpacing','subtitleShadow','subtitlePos','vp9','av1'])
+    assert.equal(keys.has(key),platform!=='ios',key);
+  for(const key of ['matchRate','matchResolution']) {
+    if(keys.has(key))assert.equal(preferencesFor({},platform,mobile)[key],true,key);
+  }
+  for(const key of ['showEndTime','showChapterTitle','showPlaybackPercent','groupServers','unwatchedCounts','chapterFallback','skipIntro','skipCredits','audioDelay','subtitleDelay','syncScope','hardware'])
+    assert(keys.has(key),platform+' '+key);
+  assert.equal(keys.has('switchDelay'),!mobile);
+  if(mobile){
+    assert.equal(keys.has('matchResolution'),false);
+    assert.equal(keys.has('matchRate'),platform==='android');
+    assert.equal(keys.has('match'),false);
+  }
+  for(const key of ['centerBoost','passthrough','autoFormats'])
+    assert.equal(keys.has(key),platform!=='ios',platform+' '+key);
+  assert.equal(seen.has('Downloads'),platform==='web');
+  console.log(platform,mobile?'touch':'',plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
+}
+assert(defaults.autoFormats&&defaults.passthrough&&defaults.matchResolution&&defaults.matchRate);
+assert(!preferencesFor({displayDefaults:true,matchRate:false}).matchRate);
+assert.equal(preferencesFor({unwatchedCounts:false}).unwatchedCounts,false);
+
+const {titleCase}=require('./preferences');
+assert.equal(titleCase("don't save"),"Don't Save");
+assert.equal(titleCase('Don’t Save'),'Don’t Save');
+assert.equal(preferencesFor({cache:32},'android').androidCacheMode,'Automatic');
+assert.equal(preferencesFor({cache:48},'android').androidCacheMode,'Manual');
+assert.equal(preferencesFor({cache:32,androidCacheMode:'Manual'},'android').androidCacheMode,'Manual');
+const {chapterRule}=require('./player-state');
+for(const name of ['Opening Credits','OP 2','Introduction'])assert(chapterRule(defaults.introTitles)(name));
+for(const name of ['End Credits','ED1','Outro'])assert(chapterRule(defaults.creditTitles)(name));

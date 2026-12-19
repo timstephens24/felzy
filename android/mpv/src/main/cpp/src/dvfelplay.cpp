@@ -2,7 +2,7 @@
  *  Copyright (C) 2026 Team CoreELEC
  *
  *  SPDX-License-Identifier: GPL-2.0-or-later
- *  Modified for Felzy's Cube 3 native integration, 2026-11-27; see ../PROVENANCE.md.
+ *  Modified for Felzy's Cube 3 native integration, 2026-11-27; see licenses/android/native-fel-playback/NOTICE.txt in the source tree.
  */
 
 /*

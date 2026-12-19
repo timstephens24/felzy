@@ -21,7 +21,7 @@ services:
         max-file: "3"
 
   bugs:
-    # Update the source-revision tag, index digest, and platforms together using CONTRIBUTING.md.
+    # Update the source-revision tag, index digest, and platforms together.
     # Platforms: linux/amd64, linux/arm64
     image: ghcr.io/edde746/bugs:sha-1ed1ad6@sha256:47156e6c0d48eb669788f07098a161857e5cad74d1ff98f96b107bc2ffc823cb
     restart: unless-stopped

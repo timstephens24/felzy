@@ -7,8 +7,8 @@
     <application android:usesCleartextTraffic="true">
         <!-- The storage access framework device test's documents provider: a folder of the test app's own. -->
         <provider
-            android:name="com.edde746.plezy.downloads.FolderDocumentsProvider"
-            android:authorities="com.edde746.plezy.test.folderdocuments"
+            android:name="com.timstephens24.felzy.downloads.FolderDocumentsProvider"
+            android:authorities="com.timstephens24.felzy.test.folderdocuments"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

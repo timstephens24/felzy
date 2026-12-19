@@ -1,52 +1,149 @@
-# Felzy
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/client/felzy-wordmark.png" width="220" />
+    <img src="assets/branding/felzy-tv-banner.png" width="480" alt="Felzy" />
+  </picture>
+</p>
+<p align="center">
+  A media player for <strong>Plex</strong>, <strong>Jellyfin</strong> and <strong>Emby</strong>.<br />
+  Watch on the big screen, pick up where you left off on your phone, or take episodes offline.
+</p>
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#why-we-moved-to-react">Why React</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#help-and-feedback">Help</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Felzy" width="96" />
+<p align="center">
+  <a href=".github/readme/felzy-fire-tv.png"><img src=".github/readme/felzy-fire-tv.png" width="100%" alt="Felzy Home on Fire TV Cube with the selected episode above Continue Watching" /></a>
+</p>
+<p align="center">
+  <a href=".github/readme/felzy-android-tablet.png"><img src=".github/readme/felzy-android-tablet.png" width="28%" alt="Felzy on an Android tablet in portrait" /></a>
+  <a href=".github/readme/felzy-ipad.png"><img src=".github/readme/felzy-ipad.png" width="69%" alt="Felzy Home on iPad in landscape with Continue Watching and recently added titles" /></a>
+</p>
+<p align="center"><sub>Felzy 1.0 on Fire TV Cube, Android tablet and iPad. Select a screenshot to view it at full size.</sub></p>
 
-Felzy is a media client for Plex, Jellyfin and Emby, based on Plezy.
+## Why we moved to React
 
-The Android app uses Kotlin and Compose for its interface and mpv for playback.
-It runs on compatible Android and Fire TV devices, with remote navigation,
-library browsing, subtitles, and audio passthrough. Video and audio format support
-depends on the device, firmware, display, and HDMI connection.
+We wanted a change to Continue Watching, the TV guide or playback controls to reach every device without rebuilding the same feature for each platform. Felzy now shares those features across two layouts. TVs and Windows use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
 
-## Install
+React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web brings it to Windows. Each platform still handles video decoding, audio output and display switching through its native player.
 
-Download the Android APK from [GitHub Releases](https://github.com/timstephens24/felzy/releases) and choose the architecture for your device:
+[See how the shared UI works](CONTRIBUTING.md#shared-ui)
 
-| APK architecture | Intended devices |
-|---|---|
-| `armeabi-v7a` | 32-bit Android/Fire OS, including the tested Cube, Onn, and Homatics devices |
-| `arm64-v8a` | 64-bit ARM Android devices; experimental |
-| `x86_64` | Intel/AMD Android devices and emulators; experimental |
+## Download
 
-Files are named `Felzy-android-<architecture>-<version>.apk`. A device with a
-64-bit processor can still run a 32-bit OS; select an architecture its OS supports.
+[Get Felzy on GitHub Releases](https://github.com/timstephens24/felzy/releases). Open the release you want and expand **Assets**. Only the platforms listed in that release have public downloads.
 
-On Android and Android TV, Settings → Appearance → Library & Cards controls
-poster and thumbnail sizing on Home and in libraries. Library Density changes
-card size, and Grid Spacing adjusts the gaps between cards.
+<details>
+<summary><strong>Which Android APK should I download?</strong></summary>
 
-Settings → About shows the app version and build number. GitHub APK updates
-are installed manually. Felzy Beta is a separate app with its own settings.
-Maintainers can run the Android beta workflow manually from main or a trusted
-branch in this repository. Draft prereleases are created from main.
+Match the APK to your operating system. Some TVs have a 64-bit processor running a 32-bit OS.
 
-Please include the device, app version, selected video
-and audio formats, and relevant logs when [reporting a problem](https://github.com/timstephens24/felzy/issues).
-Remove tokens and personal server information before sharing logs.
+| Filename contains | Choose this for |
+| --- | --- |
+| `armeabi-v7a` | 32-bit Android or Fire OS, including the Fire TV Cubes tested with Felzy |
+| `arm64-v8a` | 64-bit ARM phones, tablets and TVs |
+| `x86_64` | 64-bit Intel or AMD Android devices and emulators |
 
-## Recover from a saved shader
+When updating, use the same release channel and architecture. Install over your existing app to keep its settings.
 
-If playback flashes after you select an mpv shader, exit playback. In Settings,
-open **Video & Audio** and find **Remember Player Changes**. Set **Shader Preset**
-to **Don't save**, then reopen the video. Felzy starts playback with no saved preset
-applied. You can still select a shader for that playback.
+</details>
+
+<details>
+<summary><strong>Install on Android TV or Fire TV</strong></summary>
+
+1. Download the matching APK from Releases on your TV, or transfer it from another device.
+2. Open the APK with your TV's file manager. If prompted, allow that app to install from unknown sources.
+3. Choose **Install** or **Update**, then open Felzy. You can revoke the file manager's installation permission afterward.
+
+</details>
+
+<details>
+<summary><strong>Install on an Android phone or tablet</strong></summary>
+
+1. Download the matching APK from Releases and open it from **Downloads**.
+2. If Android asks for permission, allow the browser or file manager you used to install the APK.
+3. Choose **Install** or **Update**. You can turn that permission off afterward.
+
+</details>
+
+<details>
+<summary><strong>Install on Windows</strong></summary>
+
+Windows is in testing. When a release includes a Windows installer, close Felzy, download the x64 file ending in `Setup.exe` and run it. Setup adds Felzy Beta to your Start menu. Select the desktop shortcut option if you want one.
+
+</details>
+
+<details>
+<summary><strong>Apple TV, iPhone and iPad</strong></summary>
+
+Apple builds are in private testing. There is no public installer for these devices yet. If you're a tester, follow the instructions supplied with your build.
+
+</details>
+
+## Features
+
+### <img src=".github/readme/readme_icons/browse.svg" width="22" alt="" /> Your library
+
+- Switch between Plex, Jellyfin and Emby servers without signing out.
+- Find your next episode in **Continue Watching** or browse recent movies and TV shows separately.
+- Open a series at the first unwatched episode or start at the show overview. From an episode, jump straight to its season or show.
+
+### <img src=".github/readme/readme_icons/playback.svg" width="22" alt="" /> Playback
+
+- Resume at your saved position, start over or have Felzy ask each time.
+- When you have multiple copies, choose **Version** beside Play or Resume to use a different file for one viewing. Your default stays the same.
+- Switch audio tracks and subtitles, jump between chapters and inspect the file and playback details while watching.
+- Watch in 4K, HDR10 or Dolby Vision and pass audio through to a compatible receiver on supported setups.
+
+### <img src=".github/readme/readme_icons/downloads.svg" width="22" alt="" /> Downloads and mobile playback
+
+- Save movies and episodes to your phone or tablet. Open **Downloads** to watch and resume without a connection.
+- Sync offline progress back to your server when you reconnect.
+- Keep watching in Picture in Picture or listen in the background on supported devices.
+
+### <img src=".github/readme/readme_icons/live-tv.svg" width="22" alt="" /> Live TV and DVR
+
+Browse the program guide, tune in to a channel and schedule recordings. Live TV and recording options depend on your server's tuner, guide and DVR permissions.
+
+### <img src=".github/readme/readme_icons/watch-together.svg" width="22" alt="" /> Casting and Watch Together
+
+**Cast** to another device running Felzy and use your phone or tablet as the remote. Confirm the pairing code on both screens before granting access.
+
+**Watch Together** keeps separate players in sync. Start a room, share the room code and pause, seek or resume together. Each viewer needs access to the title. The room uses the OpenWatchParty relay to share the title and playback timing.
+
+## Getting started
+
+1. Open Felzy and select **Plex**, **Jellyfin** or **Emby**. You'll need access to a media server. Felzy doesn't supply movies, shows or channels.
+2. Follow the Plex sign-in prompt or enter your Jellyfin or Emby server address and sign in.
+3. Choose a library or select a title on **Home**. To connect another server, open your profile and choose **Settings → Manage Servers → Add Server**.
+
+## Help and feedback
+
+[Report a problem](https://github.com/timstephens24/felzy/issues/new/choose) with your device model, OS, Felzy version, server type and steps to reproduce it. For playback issues, include the video and audio formats and whether the server was direct playing or transcoding.
+
+<details>
+<summary><strong>How do I share logs?</strong></summary>
+
+1. Open **Settings → Advanced → Diagnostics** and turn on **Debug Logging**.
+2. Reproduce the problem. Keep Felzy open so the session log stays available.
+3. Return to **Diagnostics → View Session Log**. Note the time and take a screenshot or photo of the relevant entries.
+4. Turn **Debug Logging** off. Remove server addresses, tokens, sign-in codes and personal information from the image or text.
+5. Attach the redacted image or paste the relevant lines in **Logs and Stack Traces** on your GitHub bug report. Issues are public.
+
+If the app closed or the log is empty, include the time of the problem and the last action you took.
+
+</details>
+
+[Build from source](CONTRIBUTING.md#build-and-test) · [Contributing](CONTRIBUTING.md)
 
 ## Credits and license
 
 Thanks to **edde746** and the Plezy contributors, **signde** and the libdvfelplay
-contributors, and **kushmint** for the Onn FEL and lossless-audio work.
+contributors, **kushmint**, **Team CoreELEC** and **djnice** for the work Felzy builds on.
 
-[License](LICENSE) · [Native credits and source](android/mpv/src/main/cpp/PROVENANCE.md) ·
-[Trademarks](TRADEMARKS.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) ·
-[GitHub Sponsors](https://github.com/sponsors/timstephens24)
+[GNU GPL v3](LICENSE) · [Third-party notices](CONTRIBUTING.md#licenses-and-notices) · [Privacy](PRIVACY.md) · [Trademarks](TRADEMARKS.md)

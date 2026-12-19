@@ -1,0 +1,1247 @@
+package com.timstephens24.felzy.lab;
+
+import @API@.MpvPlayer;
+import @API@.GpuVoPolicy;
+import com.timstephens24.felzy.mpv.DisplayHdr;
+import com.timstephens24.felzy.mpv.DemuxerBudget;
+import com.timstephens24.felzy.mpv.NativeFelBackend;
+import com.timstephens24.felzy.mpv.NativeFelControl;
+import @API@.MpvEvent;
+import @API@.EndFileReason;
+import android.app.AlertDialog;
+import android.util.Base64;
+import android.widget.Toast;
+import com.timstephens24.felzy.backend.SubtitleSidecar;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import android.app.Activity;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import com.timstephens24.felzy.playback.MpvOptionsKt;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import kotlin.Unit;
+
+/** All mpv calls, including surface retirement, run on one worker in submission order. */
+public final class Clip {
+    private static boolean touchClient(android.content.Context host) {
+        android.content.pm.PackageManager pm = host.getPackageManager();
+        return pm.hasSystemFeature("android.hardware.touchscreen")
+            && !pm.hasSystemFeature("android.software.leanback")
+            && !pm.hasSystemFeature("android.hardware.type.television");
+    }
+    private static boolean sharedHost(String id) {
+        return id.equals("com.timstephens24.felzy.dev") || id.equals("com.timstephens24.felzy.mobile") || id.endsWith(".rnlab") || id.equals("com.timstephens24.felzy") ||
+            id.equals("com.timstephens24.felzy.alpha");
+    }
+
+    private static final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private volatile PlaySource source;
+    private volatile boolean fullscreen;
+    public boolean isFull() { return fullscreen; }
+    private long startMs;
+    private Runnable refresh;
+    private Runnable stop;
+    private AlertDialog picker;
+    private volatile boolean ready;
+    private volatile int position;
+    private volatile double roomPosition;
+    public double roomPosition() { return roomPosition; }
+    private volatile int duration;
+    private volatile boolean paused;
+    private volatile boolean ended;
+    private volatile boolean buffering;
+    private volatile boolean mutedTrial;
+    private boolean reportedFormat;
+    private int surfaceToken = -1;
+    private volatile boolean listening;
+    private volatile boolean audioDetached;
+    private boolean directPlane;
+    private String previousVideo;
+    public void backgroundAudio(boolean value) {
+        listening=value;
+        if (!value) return;
+        int token=generation;
+        worker.execute(() -> {
+            if (!listening || generation!=token || player==null) return;
+            previousVideo=player.getString("vid");
+            player.setProperty("vid","no");
+            audioDetached=true;
+        });
+    }
+
+    public boolean picking() { return picker != null && picker.isShowing(); }
+    public boolean ready() { return ready; }
+    public boolean paused() { return paused; }
+    public boolean ended() { return ended; }
+    public boolean buffering() { return buffering; }
+    public int position() { return position; }
+    public int duration() { return duration; }
+
+    private static org.json.JSONObject preferences(Activity host) {
+        try {
+            return new org.json.JSONObject(host.getSharedPreferences("lab-player",0).getString("preferences","{}"));
+        } catch (org.json.JSONException ignored) { return new org.json.JSONObject(); }
+    }
+    private static String color(String name) {
+        switch(name) {
+            case "Yellow": return "ffe467";
+            case "Cyan": return "80eeff";
+            case "Grey": return "777777";
+            case "Black": return "000000";
+            default: return "ffffff";
+        }
+    }
+
+    public void start(Activity host, int resource, PlaySource input, boolean resume, Runnable repaint, Runnable finish) {
+        source = input;
+        catalog="{}";
+        diagnosticsEnabled=false;
+        diagnostics="{}";
+        worker.execute(() -> {skipped.clear();effect=0;effectError="";});
+        refresh = repaint;
+        stop = finish;
+        mutedTrial = host.getIntent().getBooleanExtra("quietTrial", false);
+        startMs = resume ? Math.max(0L,input.getResumeMs()-preferences(host).optInt("rewind",0)*1000L) : 0;
+        position = duration = 0;
+        roomPosition = 0;
+        ready = paused = ended = buffering = fullscreen = false;
+        set(host, resource, 1);
+    }
+
+    public void full(Activity host, boolean value) {
+        host.runOnUiThread(() -> {
+            if (mutedTrial && value != fullscreen) report(value ? "full" : "controls");
+            fullscreen = value;
+            resize(host);
+        });
+    }
+
+    // libmpv uses OpenSSL rather than Android's default HTTPS client.
+    private static String trustRoots(Activity host) throws Exception {
+        KeyStore roots = KeyStore.getInstance("AndroidCAStore");
+        roots.load(null);
+        File bundle = new File(host.getCacheDir(), "player-roots.pem");
+        try (FileOutputStream out = new FileOutputStream(bundle)) {
+            for (String alias : Collections.list(roots.aliases())) {
+                if (!alias.startsWith("system:")) continue;
+                String pem = "-----BEGIN CERTIFICATE-----\n" +
+                    Base64.encodeToString(roots.getCertificate(alias).getEncoded(), Base64.DEFAULT) +
+                    "-----END CERTIFICATE-----\n";
+                out.write(pem.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+        }
+        if (bundle.length() == 0) throw new IllegalStateException();
+        return bundle.getAbsolutePath();
+    }
+
+    private void fail(Activity host, int token) {
+        host.runOnUiThread(() -> {
+            if (generation != token || source == null) return;
+            report("player-error");
+            Runnable finish = stop;
+            kotlin.jvm.functions.Function0<kotlin.Unit> retry = ready ? null : source.getRetryStartup();
+            finish.run();
+            if (retry != null) {
+                report("retry-compatible");
+                retry.invoke();
+            } else {
+                Toast.makeText(host, "Unable to play this video", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private volatile String outputStatus = "";
+    public String outputStatus() { return outputStatus; }
+    private volatile boolean nativeLayer;
+    private boolean felActive;
+    private volatile boolean diagnosticsEnabled;
+    private volatile String diagnostics="{}";
+    private long nextSample,lastRate;
+    private String dvPolicy="";
+    public void diagnosticsEnabled(boolean enabled) { diagnosticsEnabled=enabled; }
+    public String diagnostics() { return diagnosticsEnabled?diagnostics:null; }
+
+    // Only read the extra properties on the mpv worker while the dashboard is visible.
+    // Diagnostics must never interrupt playback when a codec omits a property.
+    private void sampleDiagnostics(Activity host,String snapshot) {
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!diagnosticsEnabled || now<nextSample)return;
+        nextSample=now+1000;
+        try {
+            org.json.JSONObject d=new org.json.JSONObject();
+            for(String key:new String[]{
+                "width","height","container-fps","video-format","hwdec-current","current-vo","video-bitrate",
+                "video-params/aspect","video-params/gamma","video-params/primaries","video-params/colormatrix",
+                "video-params/pixelformat","video-params/max-cll","video-params/max-fall","video-params/min-luma","video-params/max-luma",
+                "current-tracks/video/dolby-vision-profile","current-tracks/video/dolby-vision-level",
+                "current-tracks/audio/codec","current-tracks/audio/lang","current-tracks/audio/demux-channel-count",
+                "current-tracks/audio/demux-samplerate","audio-codec-name","audio-params/hr-channels",
+                "audio-params/samplerate","audio-out-params/format","current-ao","frame-drop-count",
+                "decoder-frame-drop-count","demuxer-cache-duration","demuxer-cache-state/fw-bytes"
+            }) {
+                try {
+                    String value=player.getString(key);
+                    if(value!=null && !value.isEmpty() && !value.contains("://"))d.put(key,value);
+                } catch(Exception ignored) {}
+            }
+            long rate=bytes("cache-speed");
+            if(rate>0)lastRate=rate;
+            if(lastRate>0)d.put("rate",lastRate);
+            android.view.Display.Mode mode=host.getWindowManager().getDefaultDisplay().getMode();
+            d.put("display",mode.getPhysicalWidth()+" × "+mode.getPhysicalHeight());
+            d.put("refresh",mode.getRefreshRate());
+            if(source!=null)d.put("profile",source.getDoviProfile());
+            d.put("policy",dvPolicy);
+            if(felActive && snapshot!=null) {
+                d.put("backend",NativeFelControl.INSTANCE.getBackend()==NativeFelBackend.FIRE_TV_AV?"Fire TV AV":"Onn dvfel");
+                org.json.JSONObject fel=new org.json.JSONObject();
+                for(String pair:snapshot.split(";")) {
+                    String[] parts=pair.split("=",2);
+                    if(parts.length==2 && parts[1].matches("[0-9]{1,9}"))fel.put(parts[0],Integer.parseInt(parts[1]));
+                }
+                d.put("fel",fel);
+            }
+            diagnostics=d.toString();
+        } catch(Exception ignored) { diagnostics="{}"; }
+    }
+    // All mpv access, including trim and restore, stays on the playback worker.
+    private DemuxerBudget ceiling, budget;
+    private long lastPressure, nextCheck;
+    private android.content.Context callbacksHost;
+    private final android.content.ComponentCallbacks2 pressure = new android.content.ComponentCallbacks2() {
+        public void onConfigurationChanged(android.content.res.Configuration c) {}
+        public void onLowMemory() { onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL); }
+        public void onTrimMemory(int level) {
+            int token=generation;
+            worker.execute(() -> {
+                if (token==generation && player!=null && callbacksHost!=null) adjustCache(level);
+            });
+        }
+    };
+    private void adjustCache(int level) {
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(level==0 && now<nextCheck)return;
+        nextCheck=now+DemuxerBudget.RESTORE_POLL_MS;
+        try {
+            android.app.ActivityManager manager=callbacksHost.getSystemService(android.app.ActivityManager.class);
+            android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(info);
+            if(info.lowMemory)level=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
+            DemuxerBudget next;
+            if(level!=0){
+                Double duration=player.getDouble("duration"), seconds=player.getDouble("demuxer-cache-duration");
+                long rate=DemuxerBudget.Companion.streamByteRate(bytes("demuxer-cache-state/fw-bytes"),
+                    seconds==null?0:seconds,bytes("file-size"),duration==null?0:duration);
+                DemuxerBudget wanted=DemuxerBudget.Companion.forTrimLevel(manager.getLargeMemoryClass(),level,rate);
+                if(wanted==null)return;
+                lastPressure=now;
+                next=budget.narrowedTo(wanted);
+            } else {
+                if(now-lastPressure<DemuxerBudget.RESTORE_QUIET_MS)return;
+                next=budget.widenedToward(ceiling);
+                if(next==null || !budget.canWiden(next,info.availMem,info.threshold,info.lowMemory))return;
+            }
+            if(next.equals(budget))return;
+            player.setProperty("demuxer-max-back-bytes",Long.toString(next.getBackBytes()));
+            player.setProperty("demuxer-max-bytes",Long.toString(next.getAheadBytes()));
+            budget=next;
+            logCache();
+        } catch(Exception e) { android.util.Log.w("FelzyPlayback","Cache adjustment unavailable"); }
+    }
+    private long bytes(String key) {
+        try { return Long.parseLong(player.getString(key)); } catch(Exception e) { return 0; }
+    }
+    private void logCache(){
+        android.util.Log.i("FelzyPlayback","Cache MiB "+(bytes("demuxer-max-bytes")>>20)+"/"+(bytes("demuxer-max-back-bytes")>>20));
+    }
+    private static final boolean FIRE_CUBE = "AFTGAZL".equals(android.os.Build.MODEL);
+    private boolean closePlayer() {
+        pendingLoad=null;
+        awaitingAudio=false;
+        deferredAudio=null;
+        boolean stopped=true;
+        modeHold=false;
+        startupDropPolicy=null;
+        if(callbacksHost!=null)callbacksHost.unregisterComponentCallbacks(pressure);
+        callbacksHost=null;
+        outputStatus = "";cacheStats=dropStats="";
+        diagnostics="{}";felActive=false;nextSample=lastRate=0;dvPolicy="";
+        if (nativeLayer) {
+            stopped=NativeFelControl.INSTANCE.setEnabled(false);
+            nativeLayer = false;
+        }
+        if (player != null) player.close();
+        player = null;
+        return stopped;
+    }
+
+    private String decoderOptions(Activity host, PlaySource input, boolean plane, org.json.JSONObject prefs) {
+        String base = "ndk_codec=0,priority=0";
+        if (input == null || input.getDoviProfile() == null) return base;
+        String mode;
+        switch (prefs.optString("dvProcessing","Auto")) {
+            case "Original": mode="disabled"; break;
+            case "Profile 8.1": mode="dv81"; break;
+            case "HDR fallback": mode="hevc_strip"; break;
+            default: mode="auto";
+        }
+        Integer profile = input.getDoviProfile();
+        boolean candidate = plane && profile == 7 && mode.equals("auto") && !android.os.Process.is64Bit();
+        NativeFelControl control = NativeFelControl.INSTANCE;
+        boolean displayDv = DisplayHdr.INSTANCE.supportsDolbyVision(host) ||
+            (candidate && control.getBackend() == NativeFelBackend.ONN_DVFEL && control.available());
+        GpuVoPolicy.DvDecoderOptions dv = GpuVoPolicy.INSTANCE.dvDecoderOptions(mode,displayDv,profile,false);
+        nativeLayer = candidate && displayDv && dv.getDolbyVision() && "auto".equals(dv.getP7Mode()) &&
+            control.getBackend()!=NativeFelBackend.NONE && control.setEnabled(true);
+        // Without the native layer, request conversion explicitly instead of trusting
+        // a decoder that advertises P7 support but may only output the HDR base.
+        if (profile == 7 && mode.equals("auto") && displayDv && !nativeLayer && plane)
+            dv = GpuVoPolicy.INSTANCE.dvDecoderOptions("dv81",true,profile,false);
+        dvPolicy=dv.getP7Mode();
+        Log.i("FelzyVideo","profile="+profile+" displayDv="+displayDv+" p7="+dv.getP7Mode()+" nativeCandidate="+nativeLayer);
+        return base+",dolby_vision="+(dv.getDolbyVision()?"1":"0")+",dv_p7_mode="+dv.getP7Mode()+
+            (nativeLayer?",dv_native_fel=1":"");
+    }
+
+    private final java.util.Set<Long> skipped = new java.util.HashSet<>();
+    private boolean matchRate, matchResolution, showInfo;
+    private int originalMode = -1;
+    // The player stays paused while the Cube negotiates the first HDMI mode.
+    // Only the playback worker releases this hold. User transport commands cancel it.
+    private volatile boolean modeHold;
+    private long displayResume;
+    private String startupDropPolicy;
+    private boolean rateOnly;
+    private String deferredAudio;
+    // Owned by the playback worker. A canceled session must never load a file.
+    private Runnable pendingLoad;
+    // Worker only. Opening AudioTrack before the HDMI reconnect leaves a dead
+    // passthrough track even if mpv itself was paused during the switch.
+    private void openAudio() {
+        if (deferredAudio==null) return;
+        String track=deferredAudio;
+        deferredAudio=null;
+        player.setProperty("aid",track);
+        android.util.Log.i("FelzyFrames","audio enabled after display check");
+    }
+    private static int outputRoute(Activity host) {
+        try {
+            android.media.AudioManager audio=(android.media.AudioManager)host.getSystemService(android.content.Context.AUDIO_SERVICE);
+            int route=0;
+            for (android.media.AudioDeviceInfo device:audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                switch(device.getType()) {
+                    case android.media.AudioDeviceInfo.TYPE_HDMI:
+                    case android.media.AudioDeviceInfo.TYPE_HDMI_ARC:
+                    case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                    case android.media.AudioDeviceInfo.TYPE_USB_HEADSET:
+                    case android.media.AudioDeviceInfo.TYPE_USB_DEVICE:
+                        route=31*route+device.getId()+1;
+                }
+            }
+            return route;
+        } catch (RuntimeException unavailable) { return 0; }
+    }
+    private boolean awaitingAudio;
+    private void awaitAudio(int token,long deadline) {
+        if (token!=generation || !modeHold || player==null || !awaitingAudio) return;
+        String output=player.getString("audio-out-params/format");
+        boolean opened=output!=null && !output.isEmpty();
+        if (!opened && android.os.SystemClock.elapsedRealtime()<deadline) {
+            worker.schedule(()->awaitAudio(token,deadline),50,TimeUnit.MILLISECONDS);
+            return;
+        }
+        awaitingAudio=false;
+        modeHold=false;
+        android.util.Log.i("FelzyFrames",opened?"audio ready before play":"audio startup timeout");
+        if (state==1) player.setProperty("pause",false);
+    }
+    private void releaseMode(int token, String reason, int delay) {
+        worker.execute(() -> {
+            if (token!=generation || !modeHold || player==null || awaitingAudio) return;
+            android.util.Log.i("FelzyFrames","display="+reason+" delay="+delay);
+            if (pendingLoad!=null) {
+                Runnable load=pendingLoad;
+                pendingLoad=null;
+                modeHold=false;
+                if (delay>0) worker.schedule(load,delay,TimeUnit.SECONDS);
+                else load.run();
+                return;
+            }
+            if (deferredAudio!=null && state==1) {
+                openAudio();
+                awaitingAudio=true;
+                awaitAudio(token,android.os.SystemClock.elapsedRealtime()+1800);
+                return;
+            }
+            modeHold=false;
+            openAudio();
+            if (state!=1) return;
+            if (delay>0) displayResume=android.os.SystemClock.elapsedRealtime()+delay*1000L;
+            else player.setProperty("pause",false);
+        });
+    }
+    private void awaitMode(Activity host,int token,int target,int delay,long deadline,long stableSince,int previousRoute) {
+        if (token!=generation || !modeHold) return;
+        android.view.Display display=view==null?null:view.getDisplay();
+        long now=android.os.SystemClock.elapsedRealtime();
+        boolean matched=display!=null && display.getMode().getModeId()==target;
+        // Fire OS can advertise the new mode before it tears down the old
+        // audio outputs. Wait through that interval and restart the quiet
+        // period on any route or mode change. Bound the wait for missing EDID.
+        boolean checkRoute=FIRE_CUBE && delay<0;
+        int route=checkRoute?outputRoute(host):1;
+        long stable=matched && route!=0 ? (stableSince<0 || route!=previousRoute ? now : stableSince) : -1;
+        boolean settled=checkRoute ? now>=deadline-2000 && now-stable>=450 : delay>=0 || now-stable>=200;
+        if (stable>=0 && settled) {
+            releaseMode(token,checkRoute?"mode-and-audio":delay<0?"auto-stable":"confirmed",Math.max(0,delay));
+        } else if (now>=deadline) {
+            releaseMode(token,"timeout",Math.max(0,delay));
+        } else {
+            host.getWindow().getDecorView().postDelayed(()->awaitMode(host,token,target,delay,deadline,stable,route),checkRoute?100:50);
+        }
+    }
+
+    private void matchSize(Activity host, int token, int w, int h, Double fps, boolean rate) {
+        if (token != generation || view == null || view.getDisplay() == null) return;
+        android.view.Display display = view.getDisplay();
+        android.view.Display.Mode current = display.getMode(), best = null;
+        // Cinemascope files often have no matching HDMI dimensions. Keep the
+        // current output resolution in that case and still match cadence.
+        boolean exact=false;
+        for (android.view.Display.Mode mode : display.getSupportedModes())
+            if (mode.getPhysicalWidth()==w && mode.getPhysicalHeight()==h) exact=true;
+        if (rateOnly || (!exact && rate && modeHold)) {
+            w=current.getPhysicalWidth();
+            h=current.getPhysicalHeight();
+        }
+        double score = Double.MAX_VALUE;
+        for (android.view.Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() != w || mode.getPhysicalHeight() != h) continue;
+            double hz = mode.getRefreshRate();
+            double error = rate && fps != null && fps >= 10 ?
+                Math.abs(hz - fps * Math.max(1, Math.round(hz/fps))) : Math.abs(hz-current.getRefreshRate());
+            if (error < .12 && error < score) { best = mode; score = error; }
+        }
+        if (best == null || current.getModeId() == best.getModeId()) {
+            releaseMode(token,best==null?"unsupported":"unchanged",0);
+            return;
+        }
+        android.view.WindowManager.LayoutParams attrs = host.getWindow().getAttributes();
+        if (originalMode == -1) originalMode = attrs.preferredDisplayModeId;
+        attrs.preferredDisplayModeId = best.getModeId();
+        host.getWindow().setAttributes(attrs);
+        int delay = Math.min(10,preferences(host).optInt("switchDelay",-1));
+        if (modeHold) {
+            awaitMode(host,token,best.getModeId(),delay,android.os.SystemClock.elapsedRealtime()+(FIRE_CUBE && delay<0?4000:3000),-1,0);
+            return;
+        }
+        if (delay > 0) worker.execute(() -> {
+            if (token != generation || player == null || state == 2) return;
+            try {
+                if (Boolean.TRUE.equals(player.getFlag("pause"))) return;
+                player.setProperty("pause",true);
+                displayResume = android.os.SystemClock.elapsedRealtime()+delay*1000L;
+            } catch (Exception ignored) {}
+        });
+    }
+    private static String passthrough(Activity host, org.json.JSONObject prefs) {
+        if ("Stereo".equals(prefs.optString("channels")) || !prefs.optBoolean("passthrough",true) || prefs.optBoolean("normalize") ||
+            prefs.optDouble("speed",1)!=1 || prefs.optInt("volume",100)!=100) return "";
+        java.util.Set<String> allowed = null;
+        if (!prefs.optBoolean("autoFormats",true)) {
+            allowed = new java.util.HashSet<>();
+            for (String codec : new String[]{"ac3","eac3","truehd","dts","dts-hd"})
+                if (prefs.optBoolean(codec,true)) allowed.add(codec);
+        }
+        try {
+            return com.timstephens24.felzy.mpv.MpvSpdifCodecsKt.supportedMpvSpdifCodecs(host,allowed);
+        } catch (RuntimeException unavailable) { return ""; }
+    }
+
+    private void loadMedia(Activity host,int token,PlaySource input,String url,String roots) {
+        if (mutedTrial && roots != null) player.setProperty("mute", true);
+        if (input != null && style(host) != 0) applyStyle(style(host));
+        player.command("loadfile", url);
+        reportedFormat = false;
+        if (mutedTrial) report("load");
+        if (input != null) {
+            callbacksHost=host.getApplicationContext();
+            callbacksHost.registerComponentCallbacks(pressure);
+            logFrames=!touchClient(host);
+            lastFrameSample=0;lastLoggedDrops=-1;
+            nextCheck=lastPressure=0;
+            logCache();
+            tick(host, token);
+        }
+    }
+
+    private void tick(Activity host, int token) {
+        if (token != generation || source == null || player == null) return;
+        try {
+            if(callbacksHost!=null)adjustCache(0);
+            if (matchResolution && android.os.Build.VERSION.SDK_INT >= 23) {
+                Integer width = player.getInt("width"), height = player.getInt("height");
+                Double fps = player.getDouble("container-fps");
+                boolean rate = matchRate;
+                if (width != null && height != null && width > 0 && height > 0 && (!modeHold || !rate || (fps!=null && fps>=10))) {
+                    matchResolution = false;
+                    if (modeHold) matchRate=false;
+                    host.runOnUiThread(() -> matchSize(host,token,width,height,fps,rate));
+                }
+            }
+            if (!modeHold && matchRate && android.os.Build.VERSION.SDK_INT >= 30) {
+                Double fps = player.getDouble("container-fps");
+                if (fps != null && fps >= 10 && fps <= 120) {
+                    matchRate = false;
+                    host.runOnUiThread(() -> {
+                        if (token != generation || view == null) return;
+                        android.view.Surface target = view.getHolder().getSurface();
+                        if (target.isValid()) try {
+                            target.setFrameRate(fps.floatValue(), android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                        } catch (RuntimeException unavailable) { /* Keep the system refresh rate. */ }
+                    });
+                }
+            }
+            if (displayResume != 0 && android.os.SystemClock.elapsedRealtime() >= displayResume) {
+                displayResume = 0;
+                if (state != 2) player.setProperty("pause",false);
+            }
+            Double time = player.getDouble("time-pos");
+            Double length = player.getDouble("duration");
+            Integer dw = player.getInt("dwidth"), dh = player.getInt("dheight");
+            if (dw != null && dh != null && dw > 0 && dh > 0 && Math.abs(aspect - (float)dw/dh) > .001) {
+                host.runOnUiThread(() -> {
+                    if (token == generation) {
+                        aspect = (float)dw/dh;
+                        resize(host);
+                    }
+                });
+            }
+            if (time != null && Double.isFinite(time)) {
+                roomPosition = Math.max(0, time);
+                position = (int)roomPosition;
+            }
+            if (length != null) duration = Math.max(0, length.intValue());
+            paused = Boolean.TRUE.equals(player.getFlag("pause"));
+            ended = Boolean.TRUE.equals(player.getFlag("eof-reached"));
+            boolean waiting = Boolean.TRUE.equals(player.getFlag("paused-for-cache"));
+            if (waiting != buffering) android.util.Log.d("FelzyPlayback", waiting ? "cache-wait" : "cache-ready");
+            buffering = waiting;
+            if (startupDropPolicy!=null && ready && !paused && !buffering && !modeHold) {
+                String policy=startupDropPolicy;
+                startupDropPolicy=null;
+                worker.schedule(()->{
+                    if (token==generation && player!=null) player.setProperty("framedrop",policy);
+                },500,TimeUnit.MILLISECONDS);
+            }
+            if (ready && budget!=null) {
+                Double seconds=player.getDouble("demuxer-cache-duration");
+                Integer dropped=player.getInt("frame-drop-count");
+                cacheStats="Buffer · "+(seconds==null?"—":String.format(java.util.Locale.ROOT,"%.1f s",seconds))+
+                    " · "+(budget.getAheadBytes()>>20)+"/"+(budget.getBackBytes()>>20)+" MiB"+
+                    (budget.equals(ceiling)?"":" (target "+(ceiling.getAheadBytes()>>20)+"/"+(ceiling.getBackBytes()>>20)+")");
+                dropStats=dropped==null?"":"Dropped Frames · "+dropped;
+                if (logFrames) {
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if (dropped!=null && (now-lastFrameSample>=15000 || (dropped!=lastLoggedDrops && now-lastFrameSample>=1000))) {
+                        lastFrameSample=now;
+                        lastLoggedDrops=dropped;
+                        // Use existing counters only. Diagnostics must not affect the playback loop.
+                        android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+
+                            " buffering="+buffering+" paused="+paused);
+                    }
+                }
+            }
+            if (ready && catalog.equals("{}")) try { describe(); } catch (Exception ignore) {}
+            PlaySource playing = source;
+            if (playing != null && ready && !paused && !buffering && time != null && length != null) {
+                for (long[] segment : playing.getSkips()) {
+                    if (time*1000 >= segment[0] && time*1000 < segment[1] &&
+                        segment[1] <= length*1000 && skipped.add(segment[1])) {
+                        player.command("seek",Double.toString(segment[1]/1000.0),"absolute+exact");
+                        break;
+                    }
+                }
+            }
+            if (ready && (mutedTrial || showInfo || source!=null)) {
+                String format = player.getString("audio-out-params/format");
+                String output = format == null ? "" : format.startsWith("spdif-") ? "Passthrough "+format.substring(6) : "PCM";
+                String snapshot=nativeLayer?NativeFelControl.INSTANCE.playbackInfo():null;
+                boolean active=snapshot!=null && java.util.Arrays.asList(snapshot.split(";")).contains("active=1");
+                if(active && !felActive) Log.i("FelzyVideo","FEL active");
+                if(active!=felActive) nextSample=0;
+                felActive=active;
+                sampleDiagnostics(host,snapshot);
+                if (!output.equals(outputStatus)) {
+                    outputStatus = output;
+                    if (mutedTrial) report("output-"+(nativeLayer?"candidate-":"")+output);
+                }
+            }
+            if (mutedTrial) {
+                if (ready && !reportedFormat) {
+                    String output = player.getString("audio-out-params/format");
+                    String gamma = player.getString("video-params/gamma");
+                    Integer dv = player.getInt("current-tracks/video/dolby-vision-profile");
+                    if (output != null || position >= 2) {
+                        String transfer = "pq".equals(gamma) || "hlg".equals(gamma) ? gamma :
+                            gamma == null ? "unknown" : "sdr";
+                        report("format-" + transfer + "-dv" + (dv == null ? 0 : dv) + "-" +
+                            (output == null ? "unknown" : output.startsWith("spdif-") ? "spdif" : "pcm") +
+                            ("mediacodec".equals(player.getString("current-vo")) ? "-plane" : "-gpu"));
+                        Integer channels = player.getInt("audio-out-params/channel-count");
+                        report("channels-" + (channels == null ? 0 : channels));
+                        reportedFormat = true;
+                    }
+                }
+                Integer aid = player.getInt("aid"), sid = player.getInt("sid");
+                Integer drops = player.getInt("frame-drop-count");
+                Integer video = player.getInt("width");
+                report("sample-" + position + "-" + (paused ? 1 : 0) + "-" +
+                    (aid == null ? 0 : aid) + "-" + (sid == null ? 0 : sid) + "-" +
+                    (drops == null ? -1 : drops) + "-" + (video == null ? 0 : video) +
+                    "-" + (buffering ? 1 : 0));
+            }
+            if (token == generation) refresh.run();
+            worker.schedule(() -> tick(host, token), modeHold && matchResolution ? 75 : 500, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            fail(host, token);
+        }
+    }
+
+    public void seek(int seconds) {
+        int token = generation;
+        worker.execute(() -> {
+            if (token != generation || player == null || !ready) return;
+            try {
+                int target = Math.max(0, Math.min(seconds, duration));
+                android.util.Log.d("FelzyPlayback", "seek delta-ms=" + Math.round((target-roomPosition)*1000));
+                player.command("seek", Integer.toString(target), "absolute+exact");
+                if (mutedTrial) report("scrub");
+            } catch (Exception e) { report("control-error"); }
+        });
+    }
+
+    private static final String[] STYLES = {"Standard", "Large", "High contrast", "Yellow"};
+    private static int style(Activity host) {
+        return host.getSharedPreferences("lab-player", 0).getInt("captions", 0);
+    }
+
+    private void applyStyle(int index) {
+        player.setProperty("sub-scale", index == 1 ? 1.40 : 1.0);
+        player.setProperty("sub-color", index == 3 ? "#ffe467" : "#ffffff");
+        player.setProperty("sub-back-color", index == 2 ? "#cc000000" : "#00000000");
+        player.setProperty("sub-border-style", index == 2 ? "opaque-box" : "outline-and-shadow");
+    }
+
+    private void styles(Activity host, int token) {
+        if (token != generation || host.isFinishing()) return;
+        picker = new AlertDialog.Builder(host).setTitle("Subtitle style")
+            .setSingleChoiceItems(STYLES, style(host), (dialog, index) -> {
+                dialog.dismiss();
+                host.getSharedPreferences("lab-player", 0).edit().putInt("captions", index).apply();
+                worker.execute(() -> {
+                    if (token != generation || player == null) return;
+                    try {
+                        applyStyle(index);
+                        if (mutedTrial) report("style-" + index);
+                    } catch (Exception e) { report("style-error"); }
+                });
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private int effect;
+    private String effectError="";
+    private static final String[] effects={"","nvscaler/NVScaler.glsl","artcnn/ArtCNN_C4F16.glsl",
+        "artcnn/ArtCNN_C4F16_DN.glsl","anime4k/Anime4K_Upscale_CNN_x2_M.glsl","ambient.glsl"};
+    private void effect(Activity host,int index) throws Exception {
+        if(index<0||index>=effects.length||!"gpu".equals(player.getString("current-vo")))return;
+        effectError="";
+        try {
+            if(effect==5){
+                player.setProperty("keepaspect","yes");
+                player.setProperty("sub-video-rect-aspect","no");
+            }
+            player.setProperty("glsl-shaders","");
+            effect=0;
+            if(index==0)return;
+            String gamma=player.getString("video-params/gamma");
+            if(index==1&&("pq".equals(gamma)||"hlg".equals(gamma))){
+                effectError="NVScaler requires SDR video";return;
+            }
+            java.io.File file=new java.io.File(host.getCacheDir(),"felzy-"+index+".glsl");
+            try(java.io.OutputStream out=new java.io.FileOutputStream(file)){
+                if(index==5)out.write(com.timstephens24.felzy.playback.AmbientLightingShader.INSTANCE.getSource().getBytes("UTF-8"));
+                else try(java.io.InputStream in=host.getAssets().open("shaders/"+effects[index])){
+                    byte[] bytes=new byte[8192];int n;
+                    while((n=in.read(bytes))>0)out.write(bytes,0,n);
+                }
+            }
+            if(index==5){
+                Double aspect=player.getDouble("video-params/aspect");
+                if(aspect==null||!(aspect>0))throw new IllegalStateException();
+                player.setProperty("sub-video-rect-aspect",aspect.toString());
+            }
+            player.command("change-list","glsl-shaders","append",file.getAbsolutePath());
+            if(index==5)player.setProperty("keepaspect","no");
+            effect=index;
+        }catch(Exception unavailable){
+            effectError="Effect unavailable on this output";
+            effect=0;
+            player.setProperty("keepaspect","yes");
+            player.setProperty("glsl-shaders","");
+            if(index==5)player.setProperty("sub-video-rect-aspect","no");
+        }finally{catalog="{}";}
+    }
+
+    private boolean logFrames;
+    private int lastLoggedDrops=-1;
+    private long lastFrameSample;
+    private volatile String cacheStats="",dropStats="";
+    public String cacheStats(){return cacheStats;}
+    public String dropStats(){return dropStats;}
+    private volatile String catalog = "{}";
+    public String catalog() { return catalog; }
+    private void describe() throws Exception {
+        org.json.JSONObject data = new org.json.JSONObject();
+        Integer count = player.getInt("track-list/count");
+        for (String type : new String[]{"audio","sub"}) {
+            org.json.JSONArray items = new org.json.JSONArray();
+            boolean audio = type.equals("audio");
+            Integer selected = player.getInt(audio?"aid":"sid");
+            if (!audio) items.put(new org.json.JSONObject().put("name","Off").put("id",0).put("selected",selected==null||selected==0));
+            for (int i=0;count!=null && i<count;i++) {
+                String key="track-list/"+i+"/";
+                if (!type.equals(player.getString(key+"type"))) continue;
+                Integer id=player.getInt(key+"id");
+                if(id==null) continue;
+                String name=player.getString(key+"title"),lang=player.getString(key+"lang"),codec=player.getString(key+"codec");
+                if(name==null || name.contains("://") || name.isEmpty()) name=type+" "+id;
+                items.put(new org.json.JSONObject().put("name",(lang==null?"":lang+" · ")+name+(codec==null?"":" · "+codec))
+                    .put("id",id).put("selected",id.equals(selected)));
+            }
+            if(!audio && source!=null) {
+                int n=0;
+                for(SubtitleSidecar side:source.getSubtitles()) items.put(new org.json.JSONObject()
+                    .put("name","External "+(++n)+" · "+side.getLanguage()).put("id",-n));
+            }
+            data.put(audio?"audio":"subs",items);
+        }
+        org.json.JSONArray chapters=new org.json.JSONArray();
+        Integer size=player.getInt("chapter-list/count");
+        for(int i=0;size!=null&&i<size&&i<500;i++) {
+            String key="chapter-list/"+i+"/";
+            chapters.put(new org.json.JSONObject().put("title",player.getString(key+"title")).put("time",player.getDouble(key+"time")));
+        }
+        data.put("chapters",chapters);
+        data.put("format",player.getString("video-format"));
+        String vo=player.getString("current-vo");
+        data.put("gpu","gpu".equals(vo)).put("effect",effect).put("effectError",effectError);
+        org.json.JSONArray details=new org.json.JSONArray();
+        String[] props={"file-format","current-vo","width","height","container-fps","video-format","video-params/gamma","hwdec-current","audio-codec-name","audio-params/hr-channels","audio-params/samplerate","audio-out-params/format","video-params/pixelformat","video-params/primaries","video-params/colormatrix","track-list/0/dolby-vision-profile"};
+        String[] labels={"Container","Renderer","Width","Height","Frame Rate","Video","Transfer","Decoder","Audio","Channels","Sample Rate","Output","Video Pixel Format","Primaries","Color Matrix","DV Profile"};
+        for(int i=0;i<props.length;i++){
+            String value=player.getString(props[i]);
+            if(value!=null&&!value.isEmpty())details.put(labels[i]+" · "+value);
+        }
+        long fileBytes=bytes("file-size");
+        if(fileBytes>0)details.put(String.format(java.util.Locale.ROOT,"File Size · %.2f GiB",fileBytes/1073741824.0));
+        data.put("details",details);
+        catalog=data.toString();
+    }
+
+    public void control(Activity host, String action) {
+        int token = generation;
+        worker.execute(() -> {
+            if (token != generation || player == null || source == null || !ready) return;
+            try {
+                if(action.startsWith("osd:")) {
+                    String[] pair=action.split(":",3);
+                    String k=pair[1], v=pair[2];
+                    switch(k) {
+                        case "shader": effect(host,Integer.parseInt(v));break;
+                        case "speed": player.setProperty("speed",Double.parseDouble(v));break;
+                        case "fit":player.setProperty("panscan",v.equals("Cover")?1.0:0.0);break;
+                        case "zoom":player.setProperty("video-zoom",Math.log1p(Double.parseDouble(v)/100)/Math.log(2));break;
+                        case "audioDelay":player.setProperty("audio-delay",Double.parseDouble(v));break;
+                        case "subtitleDelay":player.setProperty("sub-delay",Double.parseDouble(v));break;
+                        case "audio":if (deferredAudio!=null) deferredAudio=v; else player.setProperty("aid",Integer.parseInt(v));break;
+                        case "subs":
+                            int id=Integer.parseInt(v);
+                            if(id<0) player.command("sub-add",source.getSubtitles().get(-id-1).getUrl(),"select");
+                            else player.setProperty("sid",id==0?"no":v);
+                            player.setProperty("sub-visibility",id!=0);break;
+                    }
+                    catalog="{}";
+                    return;
+                }
+                if ("pause".equals(action)||"play".equals(action)||"toggle".equals(action)) { openAudio(); modeHold=false; displayResume=0; }
+                switch (action) {
+                    case "pause": player.setProperty("pause", true); break;
+                    case "play": case "toggle":
+                        if (ended) player.command("seek", "0", "absolute+exact");
+                        player.setProperty("pause", action.equals("toggle") && !ended && !Boolean.TRUE.equals(player.getFlag("pause")));
+                        break;
+                    case "forward": case "rewind":
+                        player.command("seek", String.valueOf((action.equals("forward") ? 1 : -1) * preferences(host).optInt("seek",10)), "relative+exact");
+                        break;
+                    case "audio": case "subs":
+                        tracks(host, token, action.equals("audio"));
+                        break;
+                }
+            } catch (Exception e) {
+                report("control-error");
+            }
+        });
+    }
+
+    private void tracks(Activity host, int token, boolean audio) {
+        String property = audio ? "aid" : "sid";
+        List<Integer> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        if (!audio) { ids.add(0); labels.add("Off"); }
+        Integer current = player.getInt(property);
+        Integer count = player.getInt("track-list/count");
+        for (int i=0; count != null && i<count; i++) {
+            String root = "track-list/" + i + "/";
+            if (!(audio ? "audio" : "sub").equals(player.getString(root + "type"))) continue;
+            Integer id = player.getInt(root + "id");
+            if (id == null) continue;
+            String language = player.getString(root + "lang");
+            String codec = player.getString(root + "codec");
+            String title = player.getString(root + "title");
+            ids.add(id);
+            labels.add(id + "   " + (language == null ? "" : language) +
+                (codec == null ? "" : "   " + codec) +
+                (title == null || title.contains("://") ? "" : "   " + title));
+        }
+        PlaySource active = source;
+        if (active == null) return;
+        if (!audio) {
+            int i = 0;
+            for (SubtitleSidecar sub : active.getSubtitles()) {
+                ids.add(-(++i));
+                labels.add("External " + i + "   " + (sub.getLanguage() == null ? "" : sub.getLanguage()));
+            }
+        }
+        report((audio ? "audio-" : "subs-") + ids.size());
+        host.runOnUiThread(() -> {
+            if (token != generation || host.isFinishing()) return;
+            if (ids.isEmpty()) {
+                Toast.makeText(host, "No audio tracks", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            AlertDialog.Builder options = new AlertDialog.Builder(host).setTitle(audio ? "Audio" : "Subtitles");
+            if (!audio) options.setNeutralButton("Style", (dialog, which) -> styles(host, token));
+            picker = options
+                .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(current == null ? 0 : current),
+                    (dialog, index) -> {
+                        dialog.dismiss();
+                        int id = ids.get(index);
+                        worker.execute(() -> {
+                            if (token != generation || player == null || active != source) return;
+                            try {
+                                if (id < 0) {
+                                    SubtitleSidecar sub = active.getSubtitles().get(-id-1);
+                                    player.command("sub-add", sub.getUrl(), "select", "External " + (-id),
+                                        sub.getLanguage() == null ? "" : sub.getLanguage());
+                                } else if (id == 0) player.setProperty(property, "no");
+                                else player.setProperty(property, id);
+                                if (!audio) player.setProperty("sub-visibility", id != 0);
+                            } catch (Exception e) { report("track-error"); }
+                        });
+                    }).setNegativeButton("Cancel", null).show();
+        });
+    }
+    // A configuration callback can arrive before Android has applied the new
+    // window bounds. Fit the video to the completed layout on both hosts.
+    private final android.view.View.OnLayoutChangeListener layout =
+        (v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r-l != oldR-oldL || b-t != oldB-oldT) fit(r-l,b-t);
+        };
+    private SurfaceView view;
+    private SurfaceView subtitles;
+    private android.view.View letterbox;
+    private volatile float aspect = 16f / 9;
+    private volatile int state;
+    private volatile int generation;
+    private MpvPlayer player;
+
+    public static void report(String marker) {
+        Log.i("FelzyBeta", "trace " + android.os.SystemClock.elapsedRealtime() + " "
+                + android.os.Process.getElapsedCpuTime() + " " + marker);
+    }
+
+    private void retire() {
+        generation++;
+        worker.execute(() -> {
+            closePlayer();
+        });
+    }
+
+    private void restoreMode(Activity host) {
+        if (originalMode<0 || host.isDestroyed()) return;
+        android.view.WindowManager.LayoutParams attrs=host.getWindow().getAttributes();
+        attrs.preferredDisplayModeId=originalMode;
+        originalMode=-1;
+        host.getWindow().setAttributes(attrs);
+    }
+
+    public void set(Activity host, int resource, int next) {
+        host.runOnUiThread(() -> {
+            state = next;
+            if (state == 0) {
+                boolean cube=FIRE_CUBE && view!=null;
+                source = null;
+                if (!cube) restoreMode(host);
+                if (picker != null) { picker.dismiss(); picker = null; }
+                fullscreen = false;
+                if (view != null) {
+                    host.getWindow().getDecorView().removeOnLayoutChangeListener(layout);
+                    SurfaceView oldVideo=view, oldSubs=subtitles;
+                    android.view.View oldBackground=letterbox;
+                    view = subtitles = null;
+                    letterbox = null;
+                    Runnable detach=()->{
+                        for (android.view.View old:new android.view.View[]{oldVideo,oldSubs,oldBackground})
+                            if (old!=null && old.getParent() instanceof ViewGroup) ((ViewGroup)old.getParent()).removeView(old);
+                    };
+                    if (cube) {
+                        int retired=++generation;
+                        // Keep both decoder surfaces alive while the display compositor
+                        // retires the last FEL frame. Removing or hiding the SurfaceView
+                        // outright destroys the producer before native quiesce.
+                        boolean drainFel=nativeLayer;
+                        if (drainFel) {
+                            float offscreen=2f*Math.max(oldVideo.getWidth(),host.getWindow().getDecorView().getWidth());
+                            oldVideo.setTranslationX(offscreen);
+                            if (oldSubs!=null) oldSubs.setTranslationX(offscreen);
+                            Log.i("FelzyVideo","FEL video leaving display before decoder stop");
+                        }
+                        worker.execute(()->{
+                            if (drainFel && player!=null) {
+                                try { player.setProperty("pause",true); }
+                                catch (RuntimeException ignored) { /* Already stopping. */ }
+                                // Serialize the drain with any queued next player, never the UI.
+                                android.os.SystemClock.sleep(600);
+                                Log.i("FelzyVideo","FEL decoder stop after display drain");
+                            }
+                            boolean stopped=closePlayer();
+                            host.runOnUiThread(()->{
+                                detach.run();
+                                if (!stopped) {
+                                    Log.w("FelzyVideo","FEL stop not acknowledged; deferring display restore");
+                                    return;
+                                }
+                                // Match the native Android HDR exit sequence: let SurfaceFlinger
+                                // commit the layer removal before requesting the menu mode.
+                                host.getWindow().getDecorView().postDelayed(()->{
+                                    if (retired!=generation || state!=0) return;
+                                    restoreMode(host);
+                                    Log.i("FelzyVideo","display restored after video teardown");
+                                },400);
+                            });
+                        });
+                    } else {
+                        retire();
+                        detach.run();
+                    }
+                    aspect = 16f / 9;
+                }
+            } else if (view == null) {
+                SurfaceView surface = new SurfaceView(host);
+                view = surface;
+                host.getWindow().getDecorView().addOnLayoutChangeListener(layout);
+                surface.setKeepScreenOn(true);
+                surface.setOnClickListener(v -> {
+                    if (source != null && fullscreen) {
+                        full(host, false);
+                        refresh.run();
+                    }
+                });
+                surface.setFocusable(false);
+                surface.setZOrderMediaOverlay(true);
+                SurfaceView overlay = source == null ? null : new SurfaceView(host);
+                subtitles = overlay;
+                if (overlay != null) {
+                    overlay.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+                    overlay.setZOrderMediaOverlay(true);
+                }
+                SurfaceHolder.Callback callback = new SurfaceHolder.Callback() {
+                    @Override public void surfaceCreated(SurfaceHolder holder) {}
+                    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                        if (view == surface && !listening) retire();
+                    }
+                    @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+                        if (view != surface || w < 1 || h < 1 || !surface.getHolder().getSurface().isValid()) return;
+                        if (overlay != null && !overlay.getHolder().getSurface().isValid()) return;
+                        if (surfaceToken == generation) {
+                            int same = generation;
+                            worker.execute(() -> {
+                                if (same != generation || player == null) return;
+                                if (audioDetached && surface.getHolder().getSurface().isValid()) {
+                                    player.attachSurfaces(surface.getHolder().getSurface(),
+                                        directPlane && overlay!=null ? overlay.getHolder().getSurface() : null,
+                                        same,directPlane ? same : 0L,null);
+                                    player.setProperty("vid",previousVideo==null || previousVideo.isEmpty() ? "auto":previousVideo);
+                                    audioDetached=false;
+                                }
+                                player.setProperty("android-surface-size", w + "x" + h);
+                            });
+                            return;
+                        }
+                        int token = ++generation;
+                        surfaceToken = token;
+                        if (source != null) surface.postDelayed(() -> {
+                            if (generation == token && !ready) fail(host, token);
+                        }, 30000);
+                        PlaySource input = source;
+                        worker.execute(() -> {
+                            if (token != generation || !surface.getHolder().getSurface().isValid()) return;
+                            closePlayer();
+                            try {
+                                String url = input == null ? null : input.getUrl();
+                                String roots = url == null ? null : trustRoots(host);
+                                boolean probe = mutedTrial && input != null && roots == null &&
+                                    host.getIntent().getBooleanExtra("formatTrial", false);
+                                // The control fixture tests selection of two silent tracks. Clock it
+                                // independently of the Fire TV audio route after a passthrough test.
+                                boolean controls = input != null && roots == null && !probe;
+                                boolean live = url != null && !input.getCanTranscode() && url.contains("/transcode/universal/start.m3u8");
+                                org.json.JSONObject prefs = preferences(host);
+                                boolean hardware = input != null && prefs.optBoolean("hardware",true);
+                                boolean plane = hardware && prefs.optBoolean("directSurface",true) && prefs.optBoolean("hdr",true);
+                                displayResume = 0;
+                                showInfo = prefs.optBoolean("playInfo");
+                                boolean legacy = !prefs.optBoolean("displayDefaults");
+                                matchResolution = input != null && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
+                                matchRate = input != null && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
+                                String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
+                                if (url == null) throw new IllegalArgumentException("Missing media URL");
+                                AtomicBoolean started = new AtomicBoolean();
+                                player = MpvPlayer.Companion.create(host, new MpvPlayer.Listener() {
+                                    @Override public void onEvent(MpvEvent event) {
+                                        if (generation == token && mutedTrial && event instanceof MpvEvent.FileLoaded)
+                                            report("file-loaded");
+                                        if (generation == token && event instanceof MpvEvent.PlaybackRestart
+                                                && started.compareAndSet(false, true)) {
+                                            ready = true;
+                                            report("playback-start");
+                                        }
+                                        if (event instanceof MpvEvent.EndFile &&
+                                            ((MpvEvent.EndFile)event).getReason() == EndFileReason.Error) fail(host, token);
+                                    }
+                                }, 0L, config -> {
+                                    MpvOptionsKt.getCOMMON_MPV_OPTIONS().forEach(config::setOption);
+                                    config.setOption("vo", plane ? "mediacodec,gpu" : "gpu");
+                                    config.setOption("gpu-context", "android");
+                                    // Keep the codec from dropping an entire burst while the live clock settles.
+                                    if (live) config.setOption("framedrop", "no");
+                                    config.setOption("gpu-api", "opengl");
+                                    config.setOption("opengl-es", "yes");
+                                    config.setOption("hwdec", plane ? "mediacodec" : hardware ? "mediacodec-copy" : "no");
+                                    java.util.List<String> codecs = new java.util.ArrayList<>();
+                                    for (String codec : new String[]{"h264","hevc","mpeg2video","vp8","vp9","av1"})
+                                        if (prefs.optBoolean(codec,true)) codecs.add(codec);
+                                    if (codecs.isEmpty()) config.setOption("hwdec","no");
+                                    else config.setOption("hwdec-codecs",android.text.TextUtils.join(",",codecs));
+                                    if (!prefs.optBoolean("hdr",true)) {
+                                        config.setOption("target-prim","bt.709");
+                                        config.setOption("target-trc","bt.1886");
+                                    }
+                                    config.setOption("vd-lavc-o", decoderOptions(host,input,plane,prefs));
+                                    config.setOption("ao", controls ? "null" : "audiotrack,opensles");
+                                    config.setOption("sub-fonts-dir", "/system/fonts");
+                                    config.setOption("sub-font", "Roboto");
+                                    // The muted test uses only its AC-3 fixture. Real media uses route-checked formats.
+                                    if (probe)
+                                        config.setOption("audio-spdif", "ac3");
+                                    else if (!bitstream.isEmpty())
+                                        config.setOption("audio-spdif",bitstream);
+                                    if (input != null && input.getAudioTrack() > 0)
+                                        config.setOption("aid", Integer.toString(input.getAudioTrack()));
+                                    config.setOption("sid", input != null && input.getSubtitleTrack() > 0
+                                        ? Integer.toString(input.getSubtitleTrack()) : "no");
+                                    config.setOption("sub-auto", "no");
+                                    int manualCache = prefs.optInt("cache",32);
+                                    boolean automatic = "Automatic".equals(prefs.optString("androidCacheMode",manualCache==32?"Automatic":"Manual"));
+                                    config.setOption("cache","yes");
+                                    ceiling=budget=automatic?DemuxerBudget.Companion.getAUTOMATIC():
+                                        new DemuxerBudget((long)Math.max(16,Math.min(200,manualCache))<<20,
+                                            (long)Math.max(0,Math.min(64,prefs.optInt("cacheBack",50)))<<20);
+                                    config.setOption("demuxer-max-bytes", Long.toString(ceiling.getAheadBytes()));
+                                    if (input != null && prefs.length()>0) {
+                                        config.setOption("speed",live ? "1" : prefs.optString("speed","1"));
+                                        config.setOption("volume",prefs.optString("volume","100"));
+                                        config.setOption("panscan","Cover".equals(prefs.optString("fit")) ? "1" : "0");
+                                        config.setOption("audio-delay",prefs.optString("audioDelay","0"));
+                                        config.setOption("sub-delay",prefs.optString("subtitleDelay","0"));
+                                        int boost = Math.min(12,prefs.optInt("centerBoost",0));
+                                        if (boost>0 && "Stereo".equals(prefs.optString("channels")))
+                                            config.setOption("audio-swresample-o",String.format(java.util.Locale.ROOT,"center_mix_level=%.4f",Math.pow(10,(boost-3)/20.0)));
+                                        if (!"Auto".equals(prefs.optString("channels","Auto")))
+                                            config.setOption("audio-channels",prefs.optString("channels").toLowerCase(java.util.Locale.ROOT));
+                                        if (prefs.optBoolean("normalize")) config.setOption("audio-normalize-downmix","yes");
+                                        if (prefs.optBoolean("deinterlace")) config.setOption("deinterlace","yes");
+                                        config.setOption("sub-font",prefs.optString("subtitleFont","Roboto"));
+                                        config.setOption("sub-spacing",prefs.optString("subtitleSpacing","0"));
+                                        config.setOption("sub-shadow-offset",prefs.optString("subtitleShadow","0"));
+                                        config.setOption("sub-scale",Double.toString(prefs.optInt("subtitleScale",100)/100.0));
+                                        config.setOption("sub-pos",prefs.optString("subtitlePos","100"));
+                                        int reference = prefs.optInt("renderSize",720);
+                                        config.setOption("sub-font-size",Double.toString(prefs.optInt("font",38)*720.0/reference));
+                                        if (!plane) {
+                                            String scaler=prefs.optString("scaler","Default");
+                                            if (!"Default".equals(scaler)) config.setOption("scale",scaler.toLowerCase(java.util.Locale.ROOT));
+                                            if (prefs.optBoolean("debBand")) config.setOption("deband","yes");
+                                            if (!"Auto".equals(prefs.optString("toneMap","Auto")))
+                                                config.setOption("tone-mapping",prefs.optString("toneMap").toLowerCase(java.util.Locale.ROOT));
+                                            if (prefs.optInt("targetPeak")>0) config.setOption("target-peak",prefs.optString("targetPeak"));
+                                            if (prefs.optBoolean("dither")) config.setOption("temporal-dither","yes");
+                                            if (prefs.optBoolean("interpolation")) {
+                                                config.setOption("video-sync","display-resample");
+                                                config.setOption("interpolation","yes");
+                                            }
+                                        }
+                                        config.setOption("sub-bold",prefs.optBoolean("bold") ? "yes":"no");
+                                        config.setOption("sub-italic",prefs.optBoolean("italic") ? "yes":"no");
+                                        config.setOption("sub-color","#"+color(prefs.optString("text","White")));
+                                        config.setOption("sub-border-color","#"+color(prefs.optString("outline","Black")));
+                                        config.setOption("sub-border-size",prefs.optString("border","2"));
+                                        config.setOption("sub-align-y",prefs.optString("position","Bottom").toLowerCase(java.util.Locale.ROOT));
+                                        config.setOption("sub-use-margins",prefs.optBoolean("margins",true) ? "yes":"no");
+                                        config.setOption("sub-ass-override",prefs.optString("ass","No").toLowerCase(java.util.Locale.ROOT));
+                                        int opacity = prefs.optInt("opacity",0);
+                                        if (opacity>0) {
+                                            config.setOption("sub-border-style","opaque-box");
+                                            config.setOption("sub-back-color",String.format(java.util.Locale.ROOT,"#%02x%s",opacity*255/100,color(prefs.optString("background","Black"))));
+                                        }
+                                    }
+                                    for (String line : prefs.optString("mpvConfig","").split("\n")) {
+                                        if (!line.matches("(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))")) continue;
+                                        String[] pair = line.split("=",2);
+                                        config.setOption(pair[0],pair[1]);
+                                    }
+                                    config.setOption("demuxer-max-back-bytes",Long.toString(ceiling.getBackBytes()));
+                                    if (input == null) config.setOption("loop-file", "inf");
+                                    if (roots != null) {
+                                        config.setOption("tls-verify", "yes");
+                                        config.setOption("tls-ca-file", roots);
+                                        config.setOption("network-timeout", prefs.optString("timeout","15"));
+                                    }
+                                    if (input != null && startMs > 0)
+                                        config.setOption("start", Double.toString(startMs / 1000.0));
+                                    config.setLogLevel("no");
+                                    return Unit.INSTANCE;
+                                });
+                                if (generation != token) { closePlayer(); return; }
+                                directPlane=plane;
+                                audioDetached=false;
+                                player.attachSurfaces(surface.getHolder().getSurface(),
+                                    plane ? overlay.getHolder().getSurface() : null, token,
+                                    plane ? token : 0L, null);
+                                player.setProperty("android-surface-size", w + "x" + h);
+                                boolean tv = input!=null && !mutedTrial && !touchClient(host);
+                                modeHold = tv && !live && state==1 && (matchResolution || matchRate) &&
+                                    ("AFTGAZL".equals(android.os.Build.MODEL) || prefs.optInt("switchDelay",-1)<0);
+                                rateOnly=modeHold && !matchResolution;
+                                if (rateOnly) matchResolution=true;
+                                // Switching after loadfile presents a paused frame on the old
+                                // HDMI mode, then invalidates its surface and audio track.
+                                Double plannedFps=input==null?null:input.getOutputFps();
+                                if (modeHold && FIRE_CUBE && input.getOutputWidth()>0 && input.getOutputHeight()>0 &&
+                                        (!matchRate || (plannedFps!=null && plannedFps>=10 && plannedFps<=120))) {
+                                    boolean useRate=matchRate;
+                                    matchResolution=matchRate=false;
+                                    pendingLoad=()->{
+                                        if (generation!=token || player==null || state==0) return;
+                                        try {
+                                            player.setProperty("pause",state==2);
+                                            Log.i("FelzyFrames","opening after display switch");
+                                            loadMedia(host,token,input,url,roots);
+                                        } catch (Exception e) {
+                                            closePlayer();
+                                            fail(host,token);
+                                        }
+                                    };
+                                    Log.i("FelzyFrames","preload display "+input.getOutputWidth()+"x"+input.getOutputHeight()+" fps="+plannedFps);
+                                    host.runOnUiThread(()->matchSize(host,token,input.getOutputWidth(),input.getOutputHeight(),plannedFps,useRate));
+                                    worker.schedule(()->releaseMode(token,"safety-timeout",0),5,TimeUnit.SECONDS);
+                                    return;
+                                }
+                                if (modeHold && plane && "AFTGAZL".equals(android.os.Build.MODEL)) {
+                                    // Don't discard the preroll while HDMI is switching. Restore
+                                    // the actual configured policy once playback starts advancing.
+                                    String policy=player.getString("framedrop");
+                                    if (policy!=null && !policy.isEmpty() && !"no".equals(policy)) {
+                                        player.setProperty("framedrop","no");
+                                        startupDropPolicy=policy;
+                                    }
+                                }
+                                if (modeHold && FIRE_CUBE && prefs.optInt("switchDelay",-1)<0) {
+                                    deferredAudio=input.getAudioTrack()>0?Integer.toString(input.getAudioTrack()):"auto";
+                                    player.setProperty("aid","no");
+                                }
+                                player.setProperty("pause", modeHold || state == 2);
+                                if (modeHold) worker.schedule(()->releaseMode(token,"safety-timeout",0),5,TimeUnit.SECONDS);
+                                loadMedia(host,token,input,url,roots);
+                            } catch (Exception e) {
+                                closePlayer();
+                                Log.e("FelzyBeta", "Player setup failed " + e.getClass().getSimpleName());
+                                fail(host, token);
+                            }
+                        });
+                    }
+                };
+                surface.getHolder().addCallback(callback);
+                ViewGroup container=host.findViewById(android.R.id.content);
+                // The direct video plane only covers the fitted picture. Paint its margins
+                // independently of the theme and keep the subtitle plane transparent.
+                if (sharedHost(host.getPackageName())) {
+                    letterbox = new android.view.View(host);
+                    letterbox.setBackgroundColor(android.graphics.Color.BLACK);
+                    container.addView(letterbox,0,new FrameLayout.LayoutParams(-1,-1));
+                }
+                if(sharedHost(host.getPackageName())) container.addView(surface,1,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+                else host.addContentView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP));
+                if (overlay != null) {
+                    overlay.getHolder().addCallback(callback);
+                    if(sharedHost(host.getPackageName())) container.addView(overlay,2,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+                    else host.addContentView(overlay, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP));
+                }
+                resize(host);
+            } else {
+                worker.execute(() -> {
+                    if (player != null && pendingLoad==null) { openAudio(); modeHold=false; displayResume=0; player.setProperty("pause", next == 2); }
+                });
+            }
+        });
+    }
+
+    public void resize(Activity host) {
+        android.view.View decor = host.getWindow().getDecorView();
+        fit(decor.getWidth(),decor.getHeight());
+    }
+
+    private void fit(int w, int h) {
+        if (view == null || w < 1 || h < 1) return;
+        int available = fullscreen || (sharedHost(view.getContext().getPackageName())) ? h : h * 7 / 10;
+        int height = Math.min(available, Math.round(w / aspect));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round(height * aspect), height,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = (available - height) / 2;
+        view.setLayoutParams(lp);
+        if (subtitles != null) subtitles.setLayoutParams(new FrameLayout.LayoutParams(lp));
+    }
+}

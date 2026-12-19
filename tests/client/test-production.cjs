@@ -1,0 +1,69 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
+for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp.js','tvos/Plex.swift',
+  '../android/app/src/main/java/ClientHost.kt','../android/provider/Providers.kt','../android/Clip.java.in']){
+  assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
+}
+assert.doesNotMatch(read('../android/provider/Providers.kt'),/AlertDialog\.Builder/);
+assert.doesNotMatch(read('Home.js'),/expandShelf:|homeLimits:/);
+assert.match(read('index.js'),/from '\.\/PlexApp'/);
+assert.doesNotMatch(read('host.cjs'),/['"]App.js|generated\/(atlas|sample)/);
+assert.match(read('../android/app/src/main/java/MainActivity.kt'),/intent\.replaceExtras\(null/);
+for(const file of ['../build.sh','../android/settings.gradle','tvos/stage.sh','tvos/mac.sh','tvos/Remote.m']){
+  assert.doesNotMatch(read(file),/FELZY_LAB|\bsdl\d*|portablesdl/i,file);
+}
+assert.doesNotMatch(read('live.cjs'),/signin\.html|signin\.js|FelzyTrial|pendingLogin/);
+assert.match(read('tvos/Library.swift'),/Client=\\"Felzy%20Beta/);
+assert.match(read('tvos/Plex.swift'),/X-Plex-Product=Felzy%20Beta&/);
+assert.doesNotMatch(read('tvos/Plex.swift'),/X-Plex-Product=Felzy&|"X-Plex-Product":"Felzy"/);
+assert.match(read('account.html'),/<title>Felzy Beta/);
+if(process.argv.includes('--built')){
+  for(const file of ['desktop.js','account.js','app.js'])
+    assert.doesNotMatch(read('build/web/'+file),/Test player controls|Offline demo|sample\.mp4|atlas\.png/,file);
+}
+console.log('PASS retired screen exclusions');
+if(process.platform==='win32'){
+  const cp=require('node:child_process');
+  const {PassThrough}=require('node:stream');
+  const {EventEmitter}=require('node:events');
+  const wait=require('node:timers/promises').setTimeout;
+  let starts=0,latest;
+  const spawn=cp.spawn;
+  cp.spawn=()=>{
+    starts++;
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){}});
+    latest=child;
+    child.stdin.on('finish',()=>child.emit('exit'));
+    return child;
+  };
+  const {listen}=require('./receiver.cjs');
+  cp.spawn=spawn;
+  let saved='W10=';
+  const store={read:()=>saved,write:value=>{saved=value;}};
+  const open=()=>listen(null,null,null,null,null,'test-'+process.pid,store);
+  (async()=>{
+    const first=open(),second=open();
+    try{
+      await wait(200);
+      assert.equal(starts,1);
+      const original=latest;
+      assert.equal(original.stdin.read().toString(),'test-'+process.pid+'\nW10=\n');
+      original.stdout.write('{"event":"pairings","value":"invalid input"}\n');
+      assert.equal(saved,'W10=');
+      original.stdout.write('{"event":"pairings","value":"W3tdXQ=="}\n');
+      assert.equal(saved,'W3tdXQ==');
+      first.reset();
+      second.reset();
+      await wait(200);
+      assert.equal(starts,2);
+      assert.equal(latest.stdin.read().toString(),'test-'+process.pid+'\nW3tdXQ==\n');
+      original.stdout.write('{"event":"pairings","value":"W10="}\n');
+      assert.equal(saved,'W3tdXQ==','closed child must not overwrite current pairings');
+    }finally{first.close();second.close();}
+    const next=open();
+    try{await wait(200);assert.equal(starts,3);}finally{next.close();}
+    console.log('PASS one receiver per desktop identity, reset and reacquisition');
+  })().catch(error=>{console.error(error);process.exitCode=1;});
+}

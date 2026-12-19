@@ -1,5 +1,6 @@
 # Unified patches require a leading space on blank context lines.
-native/fel/*.patch -whitespace
+native/fel/*.patch -whitespace text eol=lf
+native/fel/*.sh text eol=lf
 # Preserve upstream license bytes, including their original line endings.
 # Automatic text normalization can dirty a fresh Linux checkout of CRLF notices.
 licenses/** -text

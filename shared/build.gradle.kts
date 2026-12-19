@@ -4,19 +4,18 @@ import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
-import plezy.buildlogic.GenerateChapterMarkerModel
-import plezy.buildlogic.GenerateRegistrations
+import felzy.buildlogic.GenerateChapterMarkerModel
+import felzy.buildlogic.GenerateRegistrations
 
 plugins {
-    id("plezy.strings")
+    id("felzy.strings")
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.sqldelight)
 }
 
-// SKIE only does work for Apple frameworks, which only build on macOS. :dev applies it the same way for Debug's
-// FelzyKit.
+// SKIE only does work for Apple frameworks, which only build on macOS.
 if (System.getProperty("os.name").startsWith("Mac")) {
     apply(plugin = libs.plugins.skie.get().pluginId)
     extensions.configure<SkieExtension> {
@@ -34,11 +33,11 @@ if (System.getProperty("os.name").startsWith("Mac")) {
     }
 }
 
-// Hosts without an Android SDK build with -Pplezy.android=false (settings.gradle.kts). The Android plugin then
+// Hosts without an Android SDK build with -Pfelzy.android=false (settings.gradle.kts). The Android plugin then
 // isn't applied at all: applied without its target, it fails configuration ("compileSdk version is not set").
 // Android Lint analyses a KMP library's Android target (androidMain, jvmAndAndroidMain, commonMain) only with its own
-// plugin; :app-android's lint then checks it against the app's minSdk (checkDependencies).
-val androidEnabled = extra["plezy.android"] as Boolean
+// plugin.
+val androidEnabled = extra["felzy.android"] as Boolean
 if (androidEnabled) {
     apply(plugin = libs.plugins.android.kmp.library.get().pluginId)
     apply(plugin = libs.plugins.android.lint.get().pluginId)
@@ -62,12 +61,12 @@ kotlin {
 
     if (androidEnabled) {
         extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
-            namespace = "com.edde746.plezy.shared"
+            namespace = "com.timstephens24.felzy.shared"
             compileSdk = 37
-            // -Pplezy.deviceTests=true builds this module for its device tests alone, at minSdk 30: DEX takes the
+            // -Pfelzy.deviceTests=true builds this module for its device tests alone, at minSdk 30: DEX takes the
             // spaces in commonTest's backticked test names from version 040 (Android 11) on, and d8 refuses them
             // below it. The app can't consume that build (its minSdk is 25), so nothing else builds with the flag.
-            minSdk = if (providers.gradleProperty("plezy.deviceTests").map(String::toBoolean).getOrElse(false)) 30 else 25
+            minSdk = if (providers.gradleProperty("felzy.deviceTests").map(String::toBoolean).getOrElse(false)) 30 else 25
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
             // Device tests run commonTest and src/androidDeviceTest on a real Android runtime (its JCA stack and regex
             // engine differ from the desktop JVM's), from the APK `:shared:assembleAndroidDeviceTest` builds with the
@@ -85,19 +84,19 @@ kotlin {
 
     // One umbrella framework for every Apple target: several would each embed a Kotlin runtime. This is
     // the Release configuration's FelzyKit, without the development session (the Xcode script phase's
-    // `:shared:embedAndSignAppleFrameworkForXcode`); Debug's is :dev's, with it. The Mac app is universal, so macOS has
+    // `:shared:embedAndSignAppleFrameworkForXcode`);  The Mac app is universal, so macOS has
     // an Intel target too (macosX64, deprecated by Kotlin but still built); iOS and tvOS are arm64 only.
     listOf(iosArm64(), iosSimulatorArm64(), macosArm64(), macosX64(), tvosArm64(), tvosSimulatorArm64()).forEach { target ->
         target.binaries.framework(listOf(NativeBuildType.RELEASE)) {
             baseName = "FelzyKit"
             isStatic = true
             // Explicit, or Kotlin/Native warns on every link that it cannot infer one.
-            binaryOption("bundleId", "com.edde746.plezy.PlezyKit")
+            binaryOption("bundleId", "com.timstephens24.felzy.FelzyKit")
         }
     }
 
     sourceSets {
-        // `T` and the other string accessors, generated from shared/i18n/*.i18n.json (build-logic's plezy.strings).
+        // `T` and the other string accessors, generated from shared/i18n/*.i18n.json (build-logic's felzy.strings).
         // As a task-backed source directory it makes every compilation of commonMain depend on the generator.
         commonMain { kotlin.srcDir(tasks.named("generateStrings")) }
         commonMain.dependencies {
@@ -179,7 +178,7 @@ fun registrations(
             providers.gradleProperty("$prefix.$field").orElse(providers.environmentVariable(env)).orElse(defaults[field] ?: ""),
         )
     }
-    output.set(layout.buildDirectory.dir("generated/plezy/$task/commonMain/kotlin"))
+    output.set(layout.buildDirectory.dir("generated/felzy/$task/commonMain/kotlin"))
 }
 
 // The tracker services. The client IDs (and Trakt's secret, which its device flow sends) are public (every app sends
@@ -187,7 +186,7 @@ fun registrations(
 // with the properties or environment variables above. Trakt ships no secret: its device flow works as a public client.
 val generateTrackerConfig = registrations(
     task = "generateTrackerConfig",
-    objectName = "com.edde746.plezy.trackers.BuildTrackerConfig",
+    objectName = "com.timstephens24.felzy.trackers.BuildTrackerConfig",
     visibility = "public",
     configType = "TrackerConfig",
     doc = "This build's tracker registrations; blank values leave their services out.",
@@ -217,7 +216,7 @@ val generateTrackerConfig = registrations(
 // blank one leaves Rich Presence out: no Discord switch, nothing connects (DiscordConfig).
 val generateDiscordConfig = registrations(
     task = "generateDiscordConfig",
-    objectName = "com.edde746.plezy.presentation.player.BuildDiscordConfig",
+    objectName = "com.timstephens24.felzy.presentation.player.BuildDiscordConfig",
     visibility = "public",
     configType = "DiscordConfig",
     doc = "This build's Discord application; a blank one leaves Rich Presence out.",
@@ -232,7 +231,7 @@ val generateDiscordConfig = registrations(
 // blank (`felzy@unknown`) where the sources aren't a git checkout.
 val generateCrashReportConfig = registrations(
     task = "generateCrashReportConfig",
-    objectName = "com.edde746.plezy.crash.BuildCrashReportConfig",
+    objectName = "com.timstephens24.felzy.crash.BuildCrashReportConfig",
     visibility = "public",
     configType = "CrashReportConfig",
     doc = "This build's crash-report endpoint; blank sends none.",
@@ -258,15 +257,15 @@ kotlin.sourceSets.commonMain {
 }
 
 // Persistence (SQLDelight). databases/<N>.db is the schema version N as a release shipped it; `check` runs
-// verifyCommonMainPlezyDatabaseMigration, which fails unless each, migrated by migrations/<N>.sqm onwards, equals the
+// verifyCommonMainFelzyDatabaseMigration, which fails unless each, migrated by migrations/<N>.sqm onwards, equals the
 // schema the .sq files declare. Until the first release there's none: version 1 is edited in place (preview installs
 // are wiped). The release step, snapshotReleasedDatabaseSchema, writes the version it ships; from then on every
 // schema change is the next migrations/<N>.sqm (the schema version is the last one's N + 1), and the next release
 // snapshots that version.
 sqldelight {
     databases {
-        create("PlezyDatabase") {
-            packageName.set("com.edde746.plezy.data.db")
+        create("FelzyDatabase") {
+            packageName.set("com.timstephens24.felzy.data.db")
             // SQLDelight's oldest dialect, SQLite 3.18 (Android API 26). The app's minSdk 25 ships SQLite 3.9, so the
             // .sq files keep to what 3.9 has; the Apple and JDBC builds are newer.
             dialect(libs.sqldelight.sqlite.dialect)
@@ -291,17 +290,17 @@ val checkDatabaseSnapshotIsNew = tasks.register("checkDatabaseSnapshotIsNew") {
         }
     }
 }
-tasks.matching { it.name == "generateCommonMainPlezyDatabaseSchema" }.configureEach { mustRunAfter(checkDatabaseSnapshotIsNew) }
+tasks.matching { it.name == "generateCommonMainFelzyDatabaseSchema" }.configureEach { mustRunAfter(checkDatabaseSnapshotIsNew) }
 tasks.register("snapshotReleasedDatabaseSchema") {
     group = "release"
     description = "Writes the schema version this release ships as src/commonMain/sqldelight/databases/<version>.db."
-    dependsOn(checkDatabaseSnapshotIsNew, "generateCommonMainPlezyDatabaseSchema")
+    dependsOn(checkDatabaseSnapshotIsNew, "generateCommonMainFelzyDatabaseSchema")
 }
 
 // SQLDelight's verifier fails without a snapshot to migrate ("requires a database file"), so until the first release
 // snapshots one it is skipped and version 1 is edited in place. Its task doesn't count the snapshots among its inputs
 // (a new or changed databases/<N>.db reused an earlier result from the build cache), so they're added here.
-tasks.matching { it.name == "verifyCommonMainPlezyDatabaseMigration" }.configureEach {
+tasks.matching { it.name == "verifyCommonMainFelzyDatabaseMigration" }.configureEach {
     val snapshots = databaseSnapshots.asFile
     inputs.files(fileTree(snapshots) { include("*.db") }).withPropertyName("releaseSnapshots").withPathSensitivity(PathSensitivity.RELATIVE)
     onlyIf("a release snapshot (databases/<N>.db) exists") { snapshots.listFiles { file -> file.extension == "db" }?.isNotEmpty() == true }
@@ -313,7 +312,7 @@ tasks.matching { it.name == "verifyCommonMainPlezyDatabaseMigration" }.configure
 // every app ships the same bytes with no platform resource API.
 val generateChapterMarkerModel = tasks.register<GenerateChapterMarkerModel>("generateChapterMarkerModel") {
     model.set(layout.projectDirectory.file("src/commonMain/models/chapter_marker_model.bin"))
-    output.set(layout.buildDirectory.dir("generated/plezy/chapterMarkerModel/commonMain/kotlin"))
+    output.set(layout.buildDirectory.dir("generated/felzy/chapterMarkerModel/commonMain/kotlin"))
 }
 kotlin.sourceSets.commonMain { kotlin.srcDir(generateChapterMarkerModel) }
 
@@ -359,7 +358,7 @@ kotlin {
 // licenses/ of mpv-build's artefacts (mpv-android's AAR; mpv-jvm's libmpv artifact, this host's desktop's: Windows'
 // on Windows, Linux's elsewhere), and the licence files the Android build's libraries carry (its shippedLicenseFiles)
 // among the APK's; ThirdPartyNoticesCoverageTest finds a notice for every module each app ships (the apps'
-// shippedModules, Apple's framework's libraries) and every package the Apple apps link (apple/project.yml).
+// shippedModules, Apple's framework's libraries) and every package the Apple apps link (apps/apple/tvos/plex-project.rb).
 val licenseTestCompilation = kotlin.jvm().compilations.create("licenseTest") {
     associateWith(kotlin.jvm().compilations.getByName("main"))
     defaultSourceSet.dependencies {
@@ -372,7 +371,7 @@ val mpvAar = configurations.resolvable("mpvAar") { extendsFrom(mpvArtefacts.get(
 val mpvNatives = configurations.dependencyScope("mpvNatives")
 val mpvNativesPath = configurations.resolvable("mpvNativesPath") {
     extendsFrom(mpvNatives.get())
-    attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named("plezy-mpv-natives")) }
+    attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named("felzy-mpv-natives")) }
 }
 dependencies {
     val customAar = project.extra["felzy.mpvAar"]
@@ -392,33 +391,35 @@ val licenseTest = tasks.register<Test>("licenseTest") {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val desktop = if (System.getProperty("os.name").startsWith("Windows")) "windows" else "linux"
     doFirst {
-        systemProperty("plezy.mpvArtefact.android", aar.singleFile.absolutePath)
-        systemProperty("plezy.mpvArtefact.$desktop", natives.singleFile.absolutePath)
+        systemProperty("felzy.mpvArtefact.android", aar.singleFile.absolutePath)
+        systemProperty("felzy.mpvArtefact.$desktop", natives.singleFile.absolutePath)
     }
+    val reactNotice = rootProject.file("ui/shared/react-license.txt")
+    inputs.file(reactNotice).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("felzy.reactNotice", reactNotice.absolutePath)
     val licensesDir = rootProject.file("licenses")
     inputs.dir(licensesDir).withPropertyName("licenses").withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("plezy.licensesDir", licensesDir.absolutePath)
-    for ((app, path) in listOfNotNull("desktop" to ":app-desktop", ("android" to ":app-android").takeIf { androidEnabled })) {
-        val modules = project(path).layout.buildDirectory.file("shipped-modules.txt").get().asFile
-        dependsOn("$path:shippedModules")
-        inputs.file(modules).withPropertyName("${app}Modules").withPathSensitivity(PathSensitivity.NONE)
-        systemProperty("plezy.shippedModules.$app", modules.absolutePath)
-    }
-    if (androidEnabled) {
-        val licenseFiles = project(":app-android").layout.buildDirectory.file("shipped-license-files.txt").get().asFile
-        dependsOn(":app-android:shippedLicenseFiles")
-        inputs.file(licenseFiles).withPropertyName("androidLicenseFiles").withPathSensitivity(PathSensitivity.NONE)
-        systemProperty("plezy.shippedLicenseFiles.android", licenseFiles.absolutePath)
+    systemProperty("felzy.licensesDir", licensesDir.absolutePath)
+    // These are the core classpaths exported to the Android host and Windows cast helper.
+    val runtimes = mutableMapOf("desktop" to "jvmRuntimeClasspath")
+    if (androidEnabled) runtimes["android"] = "androidRuntimeClasspath"
+    for ((app, config) in runtimes) {
+        val modules = configurations.named(config).map { classpath ->
+            classpath.incoming.resolutionResult.allComponents
+                .mapNotNull { (it.id as? ModuleComponentIdentifier)?.moduleIdentifier?.toString() }.sorted()
+        }
+        inputs.property("runtimeModules.$app", modules)
+        doFirst { systemProperty("felzy.shippedModules.$app", modules.get().joinToString(",")) }
     }
     val appleModules = configurations.named("iosArm64CompileKlibraries").map { klibraries ->
         klibraries.incoming.resolutionResult.allComponents
             .mapNotNull { (it.id as? ModuleComponentIdentifier)?.moduleIdentifier?.toString() }.sorted()
     }
     inputs.property("appleModules", appleModules)
-    doFirst { systemProperty("plezy.shippedModules.apple", appleModules.get().joinToString(",")) }
-    val appleProject = rootProject.file("apple/project.yml")
+    doFirst { systemProperty("felzy.shippedModules.apple", appleModules.get().joinToString(",")) }
+    val appleProject = rootProject.file("apps/apple/tvos/plex-project.rb")
     inputs.file(appleProject).withPropertyName("appleProject").withPathSensitivity(PathSensitivity.NONE)
-    systemProperty("plezy.appleProject", appleProject.absolutePath)
+    systemProperty("felzy.appleProject", appleProject.absolutePath)
 }
 tasks.named("check") { dependsOn(licenseTest) }
 
@@ -456,7 +457,7 @@ tasks.named("jvmTest") { dependsOn(checkTestNames) }
 if (System.getProperty("os.name").startsWith("Mac")) {
     val entitlements = layout.projectDirectory.file("src/appleTest/keychain-tests.entitlements")
     // One folder per checkout, so two checkouts' runs never share a copy.
-    val staging = File(System.getProperty("java.io.tmpdir"), "plezy-simulator-tests/${projectDir.absolutePath.hashCode().toUInt()}")
+    val staging = File(System.getProperty("java.io.tmpdir"), "felzy-simulator-tests/${projectDir.absolutePath.hashCode().toUInt()}")
     listOf(kotlin.iosSimulatorArm64(), kotlin.tvosSimulatorArm64()).forEach { target ->
         val binary = target.binaries.getTest("DEBUG")
         binary.linkerOpts("-sectcreate", "__TEXT", "__entitlements", entitlements.asFile.absolutePath)
@@ -481,6 +482,6 @@ if (System.getProperty("os.name").startsWith("Mac")) {
         }
     }
     tasks.named<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>("macosArm64Test") {
-        filter.excludeTestsMatching("com.edde746.plezy.secrets.KeychainSecretStoreTest")
+        filter.excludeTestsMatching("com.timstephens24.felzy.secrets.KeychainSecretStoreTest")
     }
 }
