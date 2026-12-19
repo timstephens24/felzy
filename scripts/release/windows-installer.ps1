@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $sourcePath = (Resolve-Path -LiteralPath $Source).Path
 $manifest = Get-Content -LiteralPath "$sourcePath/resources/app/package.json" -Raw | ConvertFrom-Json
-if ($manifest.productName -ne 'Felzy Beta' -or $manifest.version -notmatch '^1\.0\.0-beta\.[1-9]\d*$' -or
+if ($manifest.productName -ne 'Felzy Beta' -or $manifest.version -notmatch '^1\.0\.0-beta\.[1-9]\d*(?:\.[1-9]\d*)?$' -or
     [string]$manifest.buildNumber -notmatch '^[1-9]\d{0,2}$') {
     throw 'Expected a versioned Felzy Beta payload'
 }

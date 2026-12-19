@@ -128,7 +128,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 switch error {
                 case Problem.address:
                     mark("address-error")
-                    hint = "Check the HTTPS address and server type."
+                    hint = "Check the protocol, address, port and server type."
                 case Problem.rejected:
                     mark("login-rejected")
                     hint = "Check your username and password."
@@ -403,7 +403,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         let focus = options[providerIndex]
         let detail = providerIndex == providers.count ? "Manage your "+service.rawValue+" account" :
             (library != nil && focus == service.rawValue ? "Return to "+focus : "Open "+focus)
-        state = ["page":"provider","title":"Media services","subtitle":detail,
+        state = ["page":"provider","title":library == nil ? "Add Server" : "Media services","subtitle":detail,
                  "selection":providerIndex,"options":options,
                  "foot":"← →   Choose     Select   Open     Menu   Back"]
         mark("provider")
@@ -502,13 +502,75 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         form.preferredAction = ok
         root.present(form,animated:true)
     }
-    private func credentials() {
-        show("login","Sign in to "+service.rawValue,"Use the secure HTTPS address of your server.","Select   Enter details     Menu   Back")
+    private func credentials(direct:Bool=false) {
+        show("login","Sign in to "+service.rawValue,"Choose HTTPS or local HTTP and enter your server address.","Select   Enter details     Menu   Back")
         #if os(tvOS)
         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
             guard self.page == "login" else { return }
-            self.prompt("HTTPS server URL",initial:self.retryAddress) { address in
-                self.retryAddress = address.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard let root = TVPoster.window?.rootViewController,!self.inputOpen else { return }
+            let cloud=self.service == .emby && !direct
+            let picker = UIAlertController(title:cloud ? "Emby Connect" : "Connection",
+                message:cloud ? "Sign in with your Emby Connect account or use a server address." : "HTTP is unencrypted. Only use it on a trusted local network.",preferredStyle:.alert)
+            self.inputOpen = true
+            NotificationCenter.default.post(name:.init("FelzyEditing"),object:true)
+            for scheme in cloud ? [] : ["https","http"] {
+                picker.addAction(UIAlertAction(title:scheme.uppercased(),style:.default) { _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                        self.inputOpen = false
+                        self.promptAddress(scheme)
+                    }
+                })
+            }
+            if cloud {
+                picker.addAction(UIAlertAction(title:"Emby Connect",style:.default) { _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                        self.inputOpen=false
+                        self.prompt("Emby Connect email or username") { user in
+                            self.prompt("Emby Connect password",secret:true) { password in self.connectLogin(user,password) }
+                        }
+                    }
+                })
+                picker.addAction(UIAlertAction(title:"Use Server",style:.default) { _ in
+                    self.inputOpen=false
+                    NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
+                    self.credentials(direct:true)
+                })
+            }
+            picker.addAction(UIAlertAction(title:"Cancel",style:.cancel) { _ in
+                self.inputOpen = false
+                NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
+                if self.library == nil { self.pickProvider() } else { self.browse() }
+            })
+            root.present(picker,animated:true)
+        }
+        #endif
+    }
+    #if os(tvOS)
+    private func promptAddress(_ scheme:String) {
+        let prefix = scheme+"://"
+        let initial = retryAddress.hasPrefix(prefix) ? String(retryAddress.dropFirst(prefix.count)) : ""
+        self.prompt("IP address or hostname",initial:initial) { value in
+            let address = value.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard var parts = URLComponents(string:address.contains("://") ? address : prefix+address),
+                  parts.scheme?.lowercased()==scheme,let host=parts.host,!host.isEmpty,parts.user==nil,parts.password==nil,
+                  parts.query==nil,parts.fragment==nil else { self.promptAddress(scheme);return }
+            let ip = Library.ipAddress(host)
+            let port = parts.port ?? (scheme=="https" ? (ip ? 8920 : 443) : (ip ? 8096 : 80))
+            self.prompt("Port",initial:String(port)) { number in
+                guard let n=Int(number),(1...65535).contains(n) else { self.promptAddress(scheme);return }
+                parts.scheme=scheme
+                parts.port=n
+                guard let url=parts.string else { self.promptAddress(scheme);return }
+                self.retryAddress = url
+                if self.service == .jellyfin {
+                    self.menu([("Quick Connect",{ self.quickLogin(url) }),("Sign In",{ self.promptPassword() })])
+                    return
+                }
+                self.promptPassword()
+            }
+        }
+    }
+    private func promptPassword() {
                 self.prompt("Username",initial:self.retryName) { name in
                     self.retryName = name.trimmingCharacters(in:.whitespacesAndNewlines)
                     self.prompt("Password", secret:true) { password in
@@ -523,13 +585,55 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                         }
                     }
                 }
-            }
+    }
+    #endif
+    private func finishConnection(_ next:Library) async throws {
+        try Task.checkCancellation()
+        choices.removeAll()
+        try next.save()
+        clearDraft()
+        try await openOther(next)
+    }
+    private func quickLogin(_ address:String) {
+        show("loading","Starting Quick Connect")
+        run {
+            let next=try await Library.login(.jellyfin,address,"","",client:self.client,quick:{ code in
+                DispatchQueue.main.async {
+                    guard self.page=="loading" else { return }
+                    self.menu([("Cancel",{ self.handle("back") })])
+                    self.state["title"]="Jellyfin Quick Connect"
+                    self.state["code"]=code
+                    self.state["subtitle"]="Approve this code on a signed-in Jellyfin device."
+                    self.changed()
+                }
+            })
+            try await self.finishConnection(next)
         }
-        #endif
+    }
+    private func connectLogin(_ user:String,_ password:String) {
+        show("loading","Emby Connect")
+        run {
+            let servers=try await Library.connectServers(user,password)
+            try Task.checkCancellation()
+            self.menu(servers.map { choice in
+                (choice.name+" · "+choice.address,{
+                    self.choices.removeAll()
+                    self.show("loading","Opening Emby")
+                    self.run {
+                        let next=try await Library.exchange(choice,client:self.client)
+                        try await self.finishConnection(next)
+                    }
+                })
+            })
+            self.state["title"]="Emby Connect"
+            self.changed()
+        }
     }
     @objc static func signIn(_ address:String, user:String, password:String) {
         let p=lab
         guard p.page=="login", p.service != .plex else { return }
+        if p.service == .jellyfin && user.isEmpty && password.isEmpty { p.quickLogin(address);return }
+        if p.service == .emby && address.isEmpty { p.connectLogin(user,password);return }
         let service=p.service
         p.show("loading","Signing in")
         p.run {
@@ -1244,7 +1348,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         guard code == 200,body.hasPrefix("#EXTM3U"),body.contains("#EXT-X-STREAM-INF"),
               let line = body.split(whereSeparator:{ $0.isNewline }).first(where:{ !$0.hasPrefix("#") }),
               let playlist = URL(string:String(line),relativeTo:url)?.absoluteURL,
-              playlist.scheme == "https",playlist.host == url.host,playlist.port == url.port,
+              playlist.scheme == url.scheme,playlist.host == url.host,playlist.port == url.port,
               playlist.user == nil,playlist.password == nil else { throw Problem.offline }
         return playlist.absoluteString
     }
@@ -1433,7 +1537,17 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             self.session = nil
         }
     }
-    private func close() {
+    private func chooseRemaining() {
+        let saved=Service.allCases.filter { SecItemCopyMatching(Library.entry($0) as CFDictionary,nil)==errSecSuccess }
+        if saved.isEmpty { pickProvider();return }
+        shelf = .init(title:"Select Server",path:"")
+        var entries:[(String,()->Void)]=saved.map { target in
+            (target.rawValue,{ self.startService(target) })
+        }
+        entries.append(("Add Server",{ self.pickProvider() }))
+        menu(entries)
+    }
+    private func close(chooseServer:Bool=false) {
         clearDraft()
         task?.cancel()
         stop()
@@ -1445,7 +1559,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         library = nil
         access = ""
         base = ""
-        pickProvider()
+        if chooseServer {
+            UserDefaults.standard.removeObject(forKey:"lastService")
+            UserDefaults.standard.set(true,forKey:"awaitingServerChoice")
+            chooseRemaining()
+        } else { pickProvider() }
     }
     private func handle(_ key:String) {
         if inputOpen { return }
@@ -1460,6 +1578,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         if key == "start" {
             #if os(iOS)
             observeDownloads()
+            #endif
+            if UserDefaults.standard.bool(forKey:"awaitingServerChoice") { chooseRemaining();return }
+            #if os(iOS)
             if UserDefaults.standard.string(forKey:"lastService")==nil { pickProvider();return }
             #endif
             let last = UserDefaults.standard.string(forKey:"lastService") ?? "Plex"
@@ -1916,7 +2037,7 @@ extension FelzyPlex {
                     guard let media=Self.media(row),let parts=media["Part"] as? [Row],parts.count==1,
                           let part=parts.first,let path=part["key"] as? String,
                           path.hasPrefix("/"),!path.hasPrefix("//"),
-                          let url=URL(string:library.base+path),url.scheme=="https" else { throw Problem.empty }
+                          let url=URL(string:library.base+path),url.scheme==URL(string:library.base)?.scheme,url.host==URL(string:library.base)?.host,url.port==URL(string:library.base)?.port else { throw Problem.empty }
                     let name=cacheKey(id)
                     let file=dir.appendingPathComponent(name+".media")
                     if fm.fileExists(atPath:file.path) {
@@ -1986,6 +2107,7 @@ extension FelzyPlex {
             present(file.absoluteString,direct:true)
     }
     private func displayDashboard() {
+        UserDefaults.standard.removeObject(forKey:"awaitingServerChoice")
         listenForCasts()
         poster.clear()
         // Restoring a player can leave ranges from a longer shelf.
@@ -2636,8 +2758,19 @@ extension FelzyPlex {
             let (target,id)=serverChoices[index]
             if target == .plex && !id.isEmpty { UserDefaults.standard.set(id,forKey:"plexServer") }
             startService(target)
-        case "signout":
-            show("confirm","Sign out of "+service.rawValue+"?","Select to confirm. Menu to cancel.")
+        case _ where key=="signoutall" || key.hasPrefix("forgetserver:"):
+            let all=key=="signoutall"
+            guard all || serverChoices.indices.contains(index) else { return }
+            let targets=all ? Array(Service.allCases) : [serverChoices[index].0]
+            for target in targets {
+                let status=SecItemDelete(Library.entry(target) as CFDictionary)
+                guard status==errSecSuccess || status==errSecItemNotFound else {
+                    show("error","Could not remove login");return
+                }
+                if target == .plex { UserDefaults.standard.removeObject(forKey:"plexServer");servers.removeAll() }
+            }
+            serverChoices.removeAll()
+            if targets.contains(service) { close(chooseServer:true) } else { displayDashboard() }
         case _ where key.hasPrefix("addserver:") && Service.allCases.indices.contains(index):
             let target=Service.allCases[index]
             if target == .plex { startService(target) }

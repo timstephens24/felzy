@@ -38,6 +38,11 @@ async function serve(secret,dir,vault,native,appVersion) {
         return await pipeline(Readable.fromWeb(upstream.body),res);
       }
       if(playback&&req.url.startsWith('/vod/')) return await native.segment(req.url,res);
+      // Cancellation must bypass the sign-in lock while a poll or exchange is pending.
+      if(req.method==='POST'&&req.headers.origin===origin&&req.url==='/accounts/quick-cancel'){
+        vault.cancelQuick(req.headers['x-quick-attempt']);
+        return end(204);
+      }
       if(req.method==='POST' && req.headers.origin===origin &&
          req.url==='/accounts') {
         if(signingIn) return end(409);

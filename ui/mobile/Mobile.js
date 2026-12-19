@@ -118,28 +118,59 @@ export function InfoPanel({title,items,back,about=false,media,program,unit=1,scr
 
 export function Access({brand,model,pick,cancel,signIn,qr}){
   const {kind,items=[],title,detail,code}=model;
-  const [fields,update]=useState([items[0]||'https://','','']);
+  const {serverAddress,addressFields,splitAddress,warning}=require('./serverAddress');
+  const [server,change]=useState(()=>addressFields(kind==='credentials'?items[0]||'':''));
+  const username=kind==='credentials'?items[1]||'':'';
+  const [fields,update]=useState([username,'']);
+  const [issue,notice]=useState('');
+  const [manual,setManual]=useState(!!username&&!!title?.includes('Jellyfin'));
+  const [cloud,setCloud]=useState(kind==='credentials'&&!!title?.includes('Emby')&&(!items[0]||items[0]==='https://'));
   const form=kind==='credentials',link=kind==='link';
   return <SafeAreaView style={{flex:1,backgroundColor:ink}}>
       <BackArrow go={cancel}/>
       <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:form?'flex-start':'center',padding:24}}>
         <View style={{width:'100%',maxWidth:456,alignSelf:'center'}}>
           <Image source={brand} resizeMode="contain" style={{width:110,height:48,marginBottom:28}}/>
-          <Text style={{...heading,fontSize:30,marginBottom:12}}>{title||(link?'Link Plex':form?'Sign In':kind==='servers'?'Select Server':'Connect a Server')}</Text>
+          <Text style={{...heading,fontSize:30,marginBottom:12}}>{cloud?'Emby Connect':title||(link?'Link Plex':form?'Sign In':kind==='servers'?'Select Server':'Connect a Server')}</Text>
           {!!detail&&<Text style={{color:soft,marginBottom:12}}>{detail}</Text>}
           {form?<>
-            {['HTTPS Server URL','Username','Password'].map((name,i)=><TextInput key={name}
+            {title?.includes('Emby')&&<Button title={cloud?'Use Server':'Emby Connect'} go={()=>{update(['','']);notice('');setCloud(!cloud);}}/>}
+            {cloud?<Text style={{color:soft}}>Sign in with your Emby Connect email and password at connect.emby.media.</Text>:<>
+            <View style={{flexDirection:'row',gap:10,marginBottom:10}}>
+              {['https','http'].map(s=><Button key={s} title={s.toUpperCase()} active={server.scheme===s}
+                go={()=>{notice('');change({...server,scheme:s});}}/>)}
+            </View>
+            {server.scheme==='http'&&<Text style={{color:soft,marginBottom:10}}>{warning}</Text>}
+            <TextInput accessibilityLabel="Server address" placeholder="IP address or hostname" placeholderTextColor={soft}
+              autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server.address}
+              onChangeText={address=>change(old=>({...old,address}))} onBlur={()=>change(old=>addressFields(old.address,old.scheme,old.port))} style={field}/>
+            <TextInput accessibilityLabel="Port" placeholder={'Port · '+(splitAddress(server.address,server.scheme)?.defaultPort||'Auto')}
+              placeholderTextColor={soft} keyboardType="number-pad" value={server.port} onChangeText={port=>change(old=>({...old,port}))} style={field}/>
+            {!title?.includes('Emby')&&<Button title="Quick Connect" go={()=>{
+              const result=serverAddress(server.address,server.scheme,server.port);
+              if(result.error)return notice(result.error);
+              signIn(result.url,'','');
+            }}/>}</>}
+            {!!issue&&<Text style={{color:soft}}>{issue}</Text>}
+            {(manual||title?.includes('Emby'))&&[cloud?'Email or Username':'Username','Password'].map((name,i)=><TextInput key={name}
               accessibilityLabel={name} placeholder={name} placeholderTextColor={soft} autoCapitalize="none"
-              autoCorrect={false} value={fields[i]} keyboardType={i?'default':'url'} secureTextEntry={i===2}
+              autoCorrect={false} value={fields[i]} keyboardType='default' secureTextEntry={i===1}
               onChangeText={value=>update(old=>old.map((v,j)=>i===j?value:v))} style={field}/>)}
-            <Button title="Sign In" active go={()=>{if(fields[0].trim()&&fields[1].trim()){
-              signIn(fields[0].trim(),fields[1].trim(),fields[2]);update([fields[0],fields[1],'']);
-            }}}/>
+            <View style={{height:14}}/>
+            <Button title="Sign In" active go={()=>{
+              const result=serverAddress(server.address,server.scheme,server.port);
+              if(!manual&&!title?.includes('Emby')){
+                if(result.error)return notice(result.error);
+                notice('');setManual(true);return;
+              }
+              if((!cloud&&result.error)||!fields[0].trim())return notice(cloud?'Enter your email or username.':result.error||'Enter your username.');
+              signIn(cloud?"":result.url,fields[0].trim(),fields[1]);update([fields[0],'']);
+            }}/>
           </>:link?<View style={{alignItems:'center'}}>
             {qr}<Text selectable style={{...heading,fontSize:36,letterSpacing:6,margin:18}}>{code}</Text>
             <Button title="Open Plex Link" active go={()=>Linking.openURL('https://www.plex.tv/link/?pin='+encodeURIComponent(code))}/>
             <Button title="Get a New Code" go={()=>pick(0)}/>
-          </View>:(items.length?items:['Try Again']).map((v,i)=><Button key={i} title={v} active={i===(model.selection||0)} go={()=>pick(i)}/>)}
+          </View>:kind==='loginError'?null:(items.length?items:['Try Again']).map((v,i)=><Button key={i} title={v} active={i===(model.selection||0)} go={()=>pick(i)}/>)}
 
         </View>
       </ScrollView>

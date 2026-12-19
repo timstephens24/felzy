@@ -4,9 +4,18 @@ const http=require('node:http');
 const {openHome}=require('./open-home.cjs');
 
 async function run() {
-  let attempts=0,logouts=0;
+  let attempts=0,logouts=0,pollStarted,exchanges=0;
   const fixture=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');
+    if(req.url==='/QuickConnect/Initiate')return res.end(JSON.stringify({Secret:'fixture',Code:'123456'}));
+    if(req.url.startsWith('/QuickConnect/Connect?')){
+      pollStarted(()=>res.end(JSON.stringify({Authenticated:true})));
+      return;
+    }
+    if(req.url==='/Users/AuthenticateWithQuickConnect'){
+      exchanges++;
+      return res.end(JSON.stringify({AccessToken:'fixture-token',User:{Id:'other',Name:'other'}}));
+    }
     if(req.url==='/Users/AuthenticateByName') {
       attempts++;
       let body='';
@@ -36,15 +45,39 @@ async function run() {
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       assert.equal((await page.request.post(origin+'/accounts',{headers:{Origin:'https://example.invalid'}})).status(),403);
       assert.equal((await page.request.get(origin+'/signin.js')).status(),403);
+      await page.getByRole('button',{name:'Emby',exact:true}).click();
+      assert.equal(await page.getByLabel('Server address').isVisible(),false);
+      await page.getByRole('button',{name:'Use Server'}).click();
+      await page.getByLabel('Server address').waitFor();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
       const server=page.getByLabel('Server address');
       const submit=page.getByRole('button',{name:'Sign in'});
       await server.fill('http://example.invalid');
-      await page.getByLabel('Username').fill('tester');
+      assert.equal(await page.getByLabel('Username').isVisible(),false);
       await submit.click();
-      await page.getByText(/Check the HTTPS server/).waitFor();
+      await page.getByText(/For HTTP, use a private IP/).waitFor();
       assert.equal(attempts,0);
       await server.fill('http://127.0.0.1:'+fixture.address().port);
+      async function cancelPendingLogin(){
+        let started;
+        const pending=new Promise(resolve=>started=resolve);
+        pollStarted=started;
+        const pollDone=page.waitForResponse(r=>r.request().postData()?.includes('action=quickPoll'));
+        await page.getByRole('button',{name:'Quick Connect',exact:true}).click();
+        let timer;
+        const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('No Quick Connect poll')),7000);});
+        const release=await Promise.race([pending,timeout]).finally(()=>clearTimeout(timer));
+        const canceled=page.waitForResponse(r=>r.url()===origin+'/accounts/quick-cancel');
+        await page.getByRole('button',{name:'Cancel',exact:true}).click();
+        assert.equal((await canceled).status(),204);
+        release();
+        await pollDone;
+        assert.equal(exchanges,0);
+      }
+      await cancelPendingLogin();
+      assert.equal((await page.request.get(origin+'/library')).status(),403);
+      await submit.click();
+      await page.getByLabel('Username').fill('tester');
       await submit.click();
       await page.getByText(/Check your username/).waitFor();
       await page.getByLabel('Password').fill('test & +');
@@ -53,21 +86,61 @@ async function run() {
       await page.getByTestId('shelf-0').getByLabel(/^Open Local video/).waitFor();
       assert.equal(page.url(),origin+'/jellyfin');
       assert.equal(attempts,2);
-      await page.getByRole('button',{name:'Menu',exact:true}).click();
-      await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
-      assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
-      assert.equal(await page.getByLabel('Switch Server',{exact:true}).count(),0);
-      await page.getByLabel('Settings',{exact:true}).click();
-      await page.getByLabel('Manage Servers',{exact:true}).click();
-      await page.getByRole('button',{name:/^Sign out of/}).click();
-      await page.getByRole('button',{name:'Sign out',exact:true}).click();
+      async function manageServers(){
+        await page.getByRole('button',{name:'Menu',exact:true}).click();
+        await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
+        assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
+        assert.equal(await page.getByLabel('Switch Server',{exact:true}).count(),0);
+        await page.getByLabel('Settings',{exact:true}).click();
+        await page.getByLabel('Manage Servers',{exact:true}).click();
+      }
+      await manageServers();
+      await page.getByRole('button',{name:'Add Server',exact:true}).click();
+      await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
+      await page.locator('select[name=protocol]').selectOption('http');
+      await page.locator('input[name=server]').fill('127.0.0.1:'+fixture.address().port);
+      await cancelPendingLogin();
+      const saved=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action:'list'}});
+      assert.equal((await saved.json()).list.length,1);
+      await page.reload();
+      await manageServers();
+      await page.getByRole('button',{name:'Add Server',exact:true}).click();
+      await page.getByRole('button',{name:'Emby',exact:true}).click();
+      await page.route('**/accounts',route=>route.fulfill({status:401,body:'{}'}),{times:1});
+      const username=page.locator('input[name=username]'),password=page.locator('input[name=password]');
+      await username.fill('fixture');
+      await password.fill('fixture-password');
+      await page.getByRole('button',{name:'Sign In',exact:true}).click();
+      await page.getByText(/Unable to connect/).waitFor();
+      assert.equal(await password.inputValue(),'');
+      assert.equal(await username.inputValue(),'fixture');
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      await page.reload();
+      await manageServers();
+      await page.getByRole('button',{name:/^Sign Out of Server/}).click();
+      await page.getByRole('button',{name:'Sign Out of All Servers',exact:true}).waitFor();
+      await page.getByRole('button',{name:/^Jellyfin ·/}).first().click();
+      await page.getByRole('button',{name:'Sign Out',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).waitFor();
       assert.equal((await page.request.get(origin+'/library')).status(),403);
+      const account=async(action,params={})=>{
+        const response=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action,...params}});
+        assert.equal(response.status(),200);
+        return response.json();
+      };
+      for(const service of ['Jellyfin','Emby'])await account('login',{service,server:'http://127.0.0.1:'+fixture.address().port,username:'tester',password:'test & +'});
+      const {labels}=await account('servers');
+      await account('forgetserver',{index:labels.findIndex(x=>x.startsWith('Emby'))});
+      await page.goto(origin+'/jellyfin');
+      await page.getByText('Select Server',{exact:true}).waitFor();
+      assert.equal((await page.request.get(origin+'/library')).status(),403);
+      await page.getByRole('button',{name:/^Jellyfin ·/}).click();
+      await page.getByTestId('home-home').waitFor();
     } finally {
       await page.close();
       await closed;
     }
-    assert.equal(logouts,1);
+    assert.equal(logouts,2);
     console.log('PASS desktop sign-in, access checks, retry, Home and logout');
   } finally {
     fixture.close();

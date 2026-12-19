@@ -64,6 +64,13 @@ internal class AccountVault(context: Context) {
         check(edit.putString("session",encoded(accounts.first())).putBoolean("imported-v1",true).commit())
     }
 
+    fun remove(provider:String,active:Boolean) {
+        require(provider in providers)
+        val change=prefs.edit().remove("saved-$provider").putBoolean("imported-v1",true)
+        if(active) change.remove("session")
+        check(change.commit())
+    }
+
     fun clear() {
         val edit = prefs.edit().remove("session").putBoolean("imported-v1",true)
         providers.forEach { edit.remove("saved-$it") }

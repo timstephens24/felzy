@@ -10,11 +10,25 @@ def betaVersion = project.findProperty('felzy.betaVersion')
 def betaCode = 0
 def betaBuild = (project.findProperty('felzy.betaBuild') ?: '1').toString().toInteger()
 if (betaVersion != null) {
-    if (!(betaVersion ==~ /1[.]0[.]0-beta[.][1-9][0-9]{0,4}/) || !(betaBuild in 1..999))
+    if (!(betaVersion ==~ /1[.]0[.]0-beta[.][1-9][0-9]{0,4}([.][1-9][0-9]*)?/) || !(betaBuild in 1..999))
         throw new GradleException('Expected 1.0.0-beta.N and build 1..999')
-    def offset = ['armeabi-v7a':1000, 'arm64-v8a':2000, 'x86_64':4000][project.property('reactNativeArchitectures')]
-    if (!offset) throw new GradleException('Select one published beta ABI per build')
-    betaCode = betaVersion.tokenize('.').last().toInteger() * 10000 + offset + betaBuild
+    def abi = project.property('reactNativeArchitectures')
+    def parts = betaVersion.split('-beta[.]')[1].tokenize('.')
+    def roundNumber = parts[0].toInteger()
+    def patch = parts.size() == 2 ? parts[1].toInteger() : 0
+    if (roundNumber >= 7) {
+        // Each ABI has independent 100-code ranges, starting at build 1.
+        def offset = ['armeabi-v7a':0, 'arm64-v8a':2000, 'x86_64':4000][abi]
+        if (offset == null) throw new GradleException('Select one published beta ABI per build')
+        if (patch > 10 || betaBuild > 100) throw new GradleException('Expected hotfix 0..10 and build 1..100')
+        betaCode = roundNumber * 10000 + offset + patch * 100 + betaBuild - 1
+    } else {
+        // Preserve published beta codes and the beta 6.1 upgrade path.
+        def offset = ['armeabi-v7a':1000, 'arm64-v8a':2000, 'x86_64':4000][abi]
+        if (!offset) throw new GradleException('Select one published beta ABI per build')
+        if (patch > 10 || (patch && betaBuild > 99)) throw new GradleException('Expected hotfix 1..10 and build 1..99')
+        betaCode = roundNumber * 10000 + offset + (patch ? 4000 + (patch - 1) * 100 : 0) + betaBuild
+    }
 }
 def privateAlpha = project.findProperty('felzyPrivateAlpha') == 'true'
 def alphaBuild = (project.findProperty('felzy.alphaBuild') ?: '5').toString().toInteger()

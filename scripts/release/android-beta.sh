@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]
 out=$PWD/beta-output
 mkdir "$out"
-python3 scripts/release/package_android_beta.py validate --version 1.0.0-beta.6 --build "$1"
+python3 scripts/release/package_android_beta.py validate --version 1.0.0-beta.6.1 --build "$1"
 bash gradlew --no-daemon --no-configuration-cache -I build/client/android/export.gradle \
   :shared:exportLabCore :shared:jvmTest --tests '*ProviderBackendTest'
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then df -h .; free -h; fi
@@ -12,7 +12,7 @@ cd build/client
 bash android/prepare-core.sh
 npm ci --legacy-peer-deps --no-audit --no-fund
 for abi in armeabi-v7a arm64-v8a x86_64; do
-  JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}" gradle -p android :app:assembleRelease -Pfelzy.betaVersion=1.0.0-beta.6 \
+  JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}" gradle -p android :app:assembleRelease -Pfelzy.betaVersion=1.0.0-beta.6.1 \
     -Pfelzy.betaBuild="$1" -PreactNativeArchitectures="$abi"
   apk="$out/felzy-$abi-unsigned.apk"
   staged="android/build/verified/$abi"
@@ -33,7 +33,7 @@ if any("portable/node_modules/" in name.replace(chr(92), "/") for name in source
 abi = sys.argv[2]
 directory = Path('android/build/verified') / abi
 verify_apk(directory / 'app-release-unsigned.apk', Path('android/generated/playback.aar'),
-           directory / 'output-metadata.json', '1.0.0-beta.6', int(sys.argv[3]), abi)
+           directory / 'output-metadata.json', '1.0.0-beta.6.1', int(sys.argv[3]), abi)
 with zipfile.ZipFile(sys.argv[1]) as apk:
     if {p.split('/')[1] for p in apk.namelist() if p.startswith('lib/')} != {sys.argv[2]}:
         raise SystemExit("Unexpected APK architectures")

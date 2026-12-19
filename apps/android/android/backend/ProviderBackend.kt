@@ -24,6 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -298,10 +300,89 @@ internal class ProviderBackend(
     private val identity = JellyfinDeviceIdentity(CLIENT_NAME, "Android", appVersion, deviceId)
     val plex = PlexAuthService(http, deviceId, appVersion, platformVersion, "Android", product = CLIENT_NAME, deviceName = CLIENT_NAME)
 
+    suspend fun quick(url:String, display:(String)->Unit):Account {
+        require(mediaEndpoint(url))
+        val service=JellyfinAuthService(http,identity,MediaBrowserDialect.JELLYFIN)
+        val info=service.probe(url)
+        if(info.dialect==MediaBrowserDialect.EMBY) throw WrongServer()
+        val challenge=service.initiateQuickConnect(url)
+        display(challenge.code)
+        val connection=service.authenticateByQuickConnect(url,challenge.secret,serverInfo=info)
+            ?: throw IllegalStateException("Code expired")
+        return Account("",connection.serverMachineId,connection.displayName,connection)
+    }
+
+    private fun connectEndpoint(address:String):Boolean {
+        if (!mediaEndpoint(address)) return false
+        if (address.startsWith("https://")) return true
+        // A hostname returned by discovery can resolve outside the LAN.
+        val host = java.net.URI(address).host
+        return host.startsWith("[") && host != "[::1]" ||
+            host.all { it.isDigit() || it == '.' } && host != "127.0.0.1"
+    }
+
+    class ConnectServer(val label:String,val address:String,val machine:String,val user:String,val key:String)
+    private suspend fun connectJson(url:String,headers:Map<String,String>,body:String?=null,server:ConnectServer?=null):JsonElement {
+        if (server == null) require(url.startsWith("https://connect.emby.media/service/"))
+        else require(body == null && connectEndpoint(server.address) && url.startsWith(server.address+"/"))
+        val response=http.request(url) {
+            headers.forEach { (k,v)->header(k,v) }
+            if(body!=null) {
+                method=io.ktor.http.HttpMethod.Post
+                header("Content-Type","application/x-www-form-urlencoded; charset=UTF-8")
+                setBody(body)
+            }
+        }
+        if(response.status.value !in 200..299) throw ConnectFailure(when {
+            body!=null && response.status.value in listOf(400,401,403) -> "Emby Connect rejected the sign-in. Check your email or username and password."
+            body!=null -> "Emby Connect is unavailable. Try signing in again later."
+            url.startsWith("https://connect.emby.media/service/servers?") -> "Emby Connect could not load your servers."
+            else -> "The selected server rejected Emby Connect. Check the linked account or use server sign-in."
+        })
+        return Json.parseToJsonElement(response.bodyAsText())
+    }
+    suspend fun embyServers(name:String,password:String):List<ConnectServer> {
+        val base="https://connect.emby.media/service"
+        val headers=mapOf("X-Application" to "Felzy Beta/$appVersion")
+        fun encode(v:String)=java.net.URLEncoder.encode(v,"UTF-8")
+        val auth=connectJson("$base/user/authenticate",headers,"nameOrEmail="+encode(name)+"&rawpw="+encode(password)).jsonObject
+        val user=auth["User"]?.let { it as? JsonObject }?.get("Id")?.jsonPrimitive?.contentOrNull
+            ?: auth["ConnectUserId"]?.jsonPrimitive?.contentOrNull
+        val token=auth["AccessToken"]?.jsonPrimitive?.contentOrNull ?: auth["ConnectAccessToken"]?.jsonPrimitive?.contentOrNull
+        if(user==null || !user.matches(Regex("[a-zA-Z0-9_-]+")) || token.isNullOrBlank())
+            throw ConnectFailure("Emby Connect did not return a valid account. Try signing in again.")
+        val servers=connectJson("$base/servers?userId=$user",headers+("X-Connect-UserToken" to token)).jsonArray
+        return servers.flatMap { entry ->
+            val row=entry.jsonObject
+            fun field(key:String)=row[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            listOf(field("Url"),field("LocalAddress")).distinct().filter(::connectEndpoint).map {
+                ConnectServer(field("Name")+" · "+it,it.trimEnd('/'),field("SystemId"),user,field("AccessKey"))
+            }
+        }
+    }
+    suspend fun exchange(server:ConnectServer):Account {
+        require(connectEndpoint(server.address))
+        val info=JellyfinAuthService(http,identity,MediaBrowserDialect.EMBY).probe(server.address)
+        check(info.machineId==server.machine && server.machine.isNotBlank() && server.key.isNotBlank())
+        val headers=mapOf("X-Emby-Token" to server.key,"X-Emby-Authorization" to
+            "MediaBrowser Client=\"Felzy%20Beta\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"$appVersion\"")
+        val result=connectJson(server.address+"/Connect/Exchange?format=json&ConnectUserId="+server.user,headers,server=server).jsonObject
+        val id=result.getValue("LocalUserId").jsonPrimitive.content
+        val token=result.getValue("AccessToken").jsonPrimitive.content
+        check(id.matches(Regex("[a-zA-Z0-9_-]+")) && token.isNotBlank())
+        val profile=connectJson(server.address+"/Users/$id",headers+("X-Emby-Token" to token),server=server).jsonObject
+        val connection=JellyfinConnection(id=server.machine+"/"+id,baseUrl=server.address,baseUrls=listOf(server.address),
+            serverName=server.label.substringBefore(" · "),serverMachineId=server.machine,userId=id,
+            userName=profile.getValue("Name").jsonPrimitive.content,accessToken=token,deviceId=deviceId,
+            dialect=MediaBrowserDialect.EMBY,createdAt=System.currentTimeMillis())
+        return Account("",connection.serverMachineId,connection.displayName,connection)
+    }
+
     suspend fun login(dialect: MediaBrowserDialect, url: String, name: String, password: String): Account {
+        require(mediaEndpoint(url))
         val service = JellyfinAuthService(http, identity, dialect)
         val info = service.probe(url)
-        require(info.dialect == null || info.dialect == dialect)
+        if (info.dialect != null && info.dialect != dialect) throw WrongServer()
         val connection = service.authenticateByName(url, name, password, serverInfo = info)
         return Account("", connection.serverMachineId, connection.displayName, connection)
     }
@@ -545,18 +626,34 @@ internal fun compatibleStreamUrl(info:JsonObject, source:String, baseUrl:String,
         ?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\\' !in it && it.none(Char::isISOControl) }
         ?: throw UnsupportedStream()
     val url=authorize(path)
-    if(!url.startsWith(baseUrl.trimEnd('/')+"/") || !url.startsWith("https://")) throw UnsupportedStream()
+    if(!url.startsWith(baseUrl.trimEnd('/')+"/") || !mediaEndpoint(baseUrl)) throw UnsupportedStream()
     val session=JellyfinImageAbsolutizer.queryParams(path)["PlaySessionId"]?.takeIf { it.isNotBlank() }
         ?: (info["PlaySessionId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         ?: throw UnsupportedStream()
     return url to session
 }
 
+// Only an explicitly selected LAN endpoint may carry a cleartext account.
+internal fun mediaEndpoint(value: String): Boolean = runCatching {
+    val u = java.net.URI(value)
+    val h = u.host?.lowercase() ?: return false
+    if (u.userInfo != null || u.query != null || u.fragment != null || u.port == 0 || u.port > 65535) return false
+    if (u.scheme == "https") return true
+    if (u.scheme != "http") return false
+    if (h.endsWith(".local") || h == "localhost" || h == "127.0.0.1" || h == "[::1]" ||
+        Regex("""\[f[cd][a-f0-9]{2}:.*]""").matches(h)) return true
+    val ip = h.split('.').map { it.toIntOrNull() ?: return false }
+    ip.size == 4 && ip.all { it in 0..255 } && ip.joinToString(".") == h &&
+        (ip[0] == 10 || ip[0] == 192 && ip[1] == 168 || ip[0] == 172 && ip[1] in 16..31)
+}.getOrDefault(false)
+
+internal class ConnectFailure(val reason:String):Exception()
+internal class WrongServer : Exception()
 internal class UnsupportedStream : Exception()
 
 internal fun directSource(origin: String, item: MediaItem, result: PlaybackInitializationResult): PlaySource {
     val base = origin.trimEnd('/') + "/"
-    fun accepted(url: String) = base.startsWith("https://") && url.startsWith(base) &&
+    fun accepted(url: String) = mediaEndpoint(origin) && url.startsWith(base) &&
         url.none { it.isISOControl() } && !url.contains('\\')
     val video = result.videoUrl
     if (video == null || !accepted(video) || result.isTranscoding ||

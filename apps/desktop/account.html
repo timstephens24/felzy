@@ -6,15 +6,15 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#252528,#09090a 75%);color:white;font:16px/1.5 system-ui;min-height:100vh;display:grid;place-items:center;color-scheme:dark}
 main{width:min(92vw,520px);padding:40px 0}header{display:flex;align-items:center;gap:12px;font-weight:750;font-size:24px}header img{width:36px}
 h1{font-size:32px;margin:28px 0 6px;letter-spacing:-1px}p{color:#b9b9c1;margin:0 0 24px}
-button,input{border-radius:12px;background:#29292d;border:1px solid #424246;font:inherit;color:white;padding:13px 16px}
+button,input,select{border-radius:12px;background:#29292d;border:1px solid #424246;font:inherit;color:white;padding:13px 16px}
 button{cursor:pointer;font-weight:600}button:hover{background:#404045}button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:2px}
 .row{display:flex;gap:10px;margin-bottom:14px}.row button:first-child{flex:1;overflow-wrap:anywhere}
 nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:24px}
 button[aria-pressed=true],button[type=submit]{background:white;color:#131316}
-form,section{margin-top:20px}input,button[type=submit]{display:block;width:100%;margin:5px 0 16px}
+form,section{margin-top:20px}button[type=submit]{margin-top:24px}input,button[type=submit]{display:block;width:100%;margin:5px 0 16px}
 strong{font-size:38px;letter-spacing:7px}small{color:#aaaab4}#error{color:#ffb4af;margin-top:12px}#error:empty{display:none}
 </style><script defer src="/account.js"></script></head>
-<body><main>
+<body><main hidden>
 <header><img src="/felzy-mark.png" alt="">Felzy Beta</header>
 <h1>Manage Servers</h1>
 <p>Select a saved server or connect a new one.</p>
@@ -22,10 +22,15 @@ strong{font-size:38px;letter-spacing:7px}small{color:#aaaab4}#error{color:#ffb4a
 <nav><button>Plex</button><button>Jellyfin</button><button>Emby</button></nav>
 <section id="plex" hidden></section>
 <form method="post" action="/accounts" hidden>
-<label>Server address<input type="url" name="server" placeholder="https://media.example.com" required autocomplete="off"></label>
-<label>Username<input name="username" required autocomplete="off"></label>
-<label>Password<input name="password" type="password" autocomplete="off"></label>
-<button type="submit">Sign in</button>
+<div id="endpoint"><label>Protocol <select name="protocol"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label>
+<small data-insecure hidden></small>
+<label>Server address<input name="server" placeholder="IP address or hostname" required autocomplete="off"></label>
+<label>Port<input name="port" inputmode="numeric" placeholder="Auto"></label>
+</div><button type="button" id="alternate">Quick Connect</button>
+<div id="approval" role="status"></div>
+<div id="credentials"><label>Username<input name="username" required autocomplete="off"></label>
+<label>Password<input name="password" type="password" autocomplete="off"></label></div>
+<button type="submit">Sign In</button>
 </form>
 <p id="error" role="alert"></p>
 <small>Felzy Beta saves sign-in tokens on this device using system encryption.</small>

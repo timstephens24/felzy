@@ -173,7 +173,7 @@ function Connected({state:s}) {
   const access=mobile&&s.page==='login'?{kind:'credentials',title:s.title}:s.page==='link'?{kind:'link',code:s.title}:s.page==='account'&&s.serverNames?
     {kind:'servers',items:s.serverNames,selection:s.selection}:s.page==='loading'&&!s.loadingShelf?
     {kind:'busy',title:s.title}:s.page==='provider'||s.page==='menu'?
-    {kind:'choices',title:s.title,detail:s.subtitle,items:s.options,selection:s.selection}:
+    {kind:'choices',title:s.title,code:s.code,detail:s.subtitle,items:s.options,selection:s.selection}:
     s.page==='account'?{kind:'choices',title:s.title,items:['Media Services','Sign Out']}:
     !playing&&!waiting&&s.page!=='dashboard'?{kind:'choices',title:s.title||'Felzy',detail:s.subtitle,
       items:s.page==='confirm'?['Cancel','Sign Out']:s.page==='login'?['Sign In']:['Try Again']}:null;
