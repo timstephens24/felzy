@@ -162,7 +162,8 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
-                action == "signout" -> source.signOut()
+                action == "signoutall" -> source.signOut()
+                action.startsWith("forgetserver:") && index!=null -> source.forgetServer(index)
                 action == "account" -> source.menu()
                 action.startsWith("lookup:") -> source.lookup(action.drop(7))
                 (action.startsWith("goShow:") || action.startsWith("goSeason:")) && index!=null ->

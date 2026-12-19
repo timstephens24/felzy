@@ -86,9 +86,31 @@ struct Library {
         }
         guard rc == errSecSuccess else { throw Problem.keychain }
     }
-    static func login(_ service:Service,_ address:String,_ name:String,_ password:String,client:String) async throws -> Library {
-        guard let url = URLComponents(string:address),url.scheme == "https",url.host?.isEmpty == false,
-              url.user == nil,url.password == nil,url.query == nil,url.fragment == nil,!name.isEmpty else { throw Problem.address }
+    static func ipAddress(_ host:String) -> Bool {
+        var v4 = in_addr(), v6 = in6_addr()
+        return inet_pton(AF_INET,host,&v4)==1 || inet_pton(AF_INET6,host.trimmingCharacters(in:CharacterSet(charactersIn:"[]")),&v6)==1
+    }
+    static func connectEndpoint(_ address:String) -> Bool {
+        guard let u=URLComponents(string:address),let host=u.host,!host.isEmpty,
+              u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
+              (1...65535).contains(u.port ?? 443) else { return false }
+        if u.scheme=="https" { return true }
+        let ip=host.trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
+        return u.scheme=="http" && ipAddress(ip) && localAddress(ip) && ip != "::1" && ip != "127.0.0.1"
+    }
+    static func localAddress(_ host:String) -> Bool {
+        let h = host.lowercased().trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
+        if h == "localhost" || h.hasSuffix(".local") || h == "::1" || h == "127.0.0.1" { return true }
+        guard ipAddress(h) else { return false }
+        if h.contains(":") { return h.hasPrefix("fc") || h.hasPrefix("fd") }
+        let octets = h.split(separator:".")
+        return h.hasPrefix("10.") || h.hasPrefix("192.168.") || (h.hasPrefix("172.") && (16...31).contains(Int(octets[1]) ?? 0))
+    }
+    static func login(_ service:Service,_ address:String,_ name:String,_ password:String,client:String,quick:((String)->Void)? = nil) async throws -> Library {
+        guard let url = URLComponents(string:address),let host=url.host,!host.isEmpty,
+              url.scheme == "https" || (url.scheme == "http" && localAddress(host)),
+              (1...65535).contains(url.port ?? 1),
+              url.user == nil,url.password == nil,url.query == nil,url.fragment == nil,(!name.isEmpty || quick != nil) else { throw Problem.address }
         var root = address
         while root.hasSuffix("/") { root.removeLast() }
         let server = Library(service:service,base:root,token:"",user:"",id:"",client:client)
@@ -99,11 +121,76 @@ struct Library {
         if let product = info["ProductName"] as? String,!product.isEmpty,
            !product.localizedCaseInsensitiveContains(service.rawValue) { throw Problem.address }
         let result:Row
-        do { result = try await server.get("/Users/AuthenticateByName",post:["Username":name,"Pw":password]) }
+        do {
+            if let quick,service == .jellyfin {
+                let start=try await server.get("/QuickConnect/Initiate",post:[:])
+                guard let code=start["Code"] as? String,let secret=start["Secret"] as? String,
+                      let encoded=secret.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else { throw Problem.rejected }
+                quick(code)
+                var approved=false
+                for _ in 0..<150 {
+                    try await Task.sleep(nanoseconds:2_000_000_000)
+                    let state=try await server.get("/QuickConnect/Connect?secret="+encoded)
+                    if state["Authenticated"] as? Bool == true { approved=true;break }
+                }
+                guard approved else { throw Problem.expired }
+                result=try await server.get("/Users/AuthenticateWithQuickConnect",post:["Secret":secret])
+            } else {
+                result=try await server.get("/Users/AuthenticateByName",post:["Username":name,"Pw":password])
+            }
+        }
         catch Problem.denied { throw Problem.rejected }
         guard let token = result["AccessToken"] as? String,!token.isEmpty,
               let u = result["User"] as? Row,let uid = u["Id"] as? String, Self.safe(uid) else { throw Problem.rejected }
         return Library(service:service,base:root,token:token,user:uid,id:machine,client:client)
+    }
+    struct ConnectChoice {
+        let name:String, address:String, machine:String, user:String, key:String
+    }
+    static func connectServers(_ name:String,_ password:String) async throws -> [ConnectChoice] {
+        let root="https://connect.emby.media/service"
+        func cloud(_ path:String,token:String?=nil) async throws -> Any {
+            guard let url=URL(string:root+path) else { throw Problem.address }
+            var req=URLRequest(url:url,timeoutInterval:15)
+            req.setValue("Felzy Beta/"+appVersion,forHTTPHeaderField:"X-Application")
+            if let token { req.setValue(token,forHTTPHeaderField:"X-Connect-UserToken") }
+            else {
+                req.httpMethod="POST"
+                req.setValue("application/x-www-form-urlencoded; charset=UTF-8",forHTTPHeaderField:"Content-Type")
+                var fields=URLComponents()
+                fields.queryItems=[URLQueryItem(name:"nameOrEmail",value:name),URLQueryItem(name:"rawpw",value:password)]
+                req.httpBody=fields.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B").data(using:.utf8)
+            }
+            let (data,response)=try await http.data(for:req)
+            guard (response as? HTTPURLResponse)?.statusCode==200 else { throw Problem.rejected }
+            return try JSONSerialization.jsonObject(with:data)
+        }
+        guard let auth=try await cloud("/user/authenticate") as? Row,
+              let token=(auth["AccessToken"] ?? auth["ConnectAccessToken"]) as? String,!token.isEmpty,
+              let user=((auth["User"] as? Row)?["Id"] ?? auth["ConnectUserId"]) as? String,safe(user),
+              let list=try await cloud("/servers?userId="+user,token:token) as? [Row] else { throw Problem.rejected }
+        var choices=[ConnectChoice]()
+        for row in list {
+            guard let machine=row["SystemId"] as? String,safe(machine),let key=row["AccessKey"] as? String,!key.isEmpty else { continue }
+            for field in ["Url","LocalAddress"] {
+                guard var address=row[field] as? String,connectEndpoint(address) else { continue }
+                while address.hasSuffix("/") { address.removeLast() }
+                if choices.contains(where:{$0.address==address}) { continue }
+                choices.append(ConnectChoice(name:row["Name"] as? String ?? "Emby",address:address,machine:machine,user:user,key:key))
+            }
+        }
+        guard !choices.isEmpty else { throw Problem.empty }
+        return choices
+    }
+    static func exchange(_ choice:ConnectChoice,client:String) async throws -> Library {
+        guard connectEndpoint(choice.address) else { throw Problem.address }
+        let server=Library(service:.emby,base:choice.address,token:"",user:"",id:choice.machine,client:client)
+        let info=try await server.get("/System/Info/Public")
+        guard info["Id"] as? String == choice.machine else { throw Problem.address }
+        let grant=Library(service:.emby,base:choice.address,token:choice.key,user:"",id:choice.machine,client:client)
+        let result=try await grant.get("/Connect/Exchange?format=json&ConnectUserId="+choice.user)
+        guard let uid=result["LocalUserId"] as? String,safe(uid),let token=result["AccessToken"] as? String,!token.isEmpty else { throw Problem.rejected }
+        return Library(service:.emby,base:choice.address,token:token,user:uid,id:choice.machine,client:client)
     }
     static func safe(_ value:String) -> Bool {
         !value.isEmpty && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }

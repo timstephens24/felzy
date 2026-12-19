@@ -25,7 +25,12 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
  const shared={mobile:true,key:view+service+libraryIndex,input,memory};
  root.render(view==='home'?<Home {...shared} model={model} dispatch={issue} Art={({station,item})=>station?<span data-testid="channel-logo">{item.art}</span>:null}/>:
    view==='busy'?<PlexAccess {...shared} model={{kind:'busy',title:'Checking server…'}} cancel={()=>issue('cancel')}/>:
-   view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:'Test Server'}}
+   view==='quick'?<PlexAccess {...shared} model={{kind:'choices',title:'Jellyfin Quick Connect',code:'482135',items:['Cancel']}}
+     pick={()=>issue('cancel')} cancel={()=>issue('cancel')}/>:
+   view==='loginError'?<PlexAccess {...shared} mobile={false} model={{kind:'loginError'}} pick={i=>issue('retry',i)} cancel={()=>issue('cancel')}/>:
+   view==='retryForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service,items:['http://media.local:8097','viewer']}}/>:
+   view==='tvForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service}}/>:
+   view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
     state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',diagnostics:{width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
@@ -213,8 +218,62 @@ window.screenFor('home');`;
      assert(back.y+back.height<viewport.height-36);
      await tap('Back');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
-     await page.evaluate(()=>window.screenFor('form'));
-     for(const [field,value] of [['HTTPS Server URL','https://example.invalid'],['Username','reader'],['Password','sample']])
+     await page.evaluate(()=>window.screenFor('quick'));
+     await page.getByText('Waiting for approval').waitFor();
+     const cancelBox=await button('Cancel').boundingBox();
+     assert(cancelBox.y+cancelBox.height<=viewport.height);
+     await tap('Cancel');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
+     if(viewport.width>viewport.height){
+       for(const name of ['Jellyfin','Emby']){
+         await page.evaluate(name=>window.screenFor('loginError',name),name);
+         await button('Back').waitFor();
+         assert.equal(await button('Try Again').count(),0);
+         await page.keyboard.press('Escape');
+         assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['retry',0]);
+         await page.evaluate(name=>window.screenFor('retryForm',name),name);
+         await button('Username').waitFor();
+         for(const [field,value] of [['Server address','media.local'],['Port','8097'],['Username','viewer'],['Password','']])
+           assert.equal(await button(field).textContent(),value);
+       }
+       await page.evaluate(()=>window.screenFor('tvForm','Jellyfin'));
+       const checkBack=async()=>{
+         await page.keyboard.press('ArrowLeft');
+         await button('Back').evaluate(el=>getComputedStyle(el).backgroundColor).then(color=>assert.equal(color,'rgb(255, 255, 255)'));
+         await page.keyboard.press('ArrowRight');
+         await button('Back').evaluate(el=>getComputedStyle(el).backgroundColor).then(color=>assert.equal(color,'rgb(36, 36, 39)'));
+       };
+       await button('Quick Connect').waitFor();
+       await checkBack();
+       assert.equal(await button('Password').count(),0);
+       await tap('Server address');
+       await page.getByRole('textbox').fill('media.local');
+       await page.getByRole('textbox').blur();
+       await tap('Sign In');
+       await button('Username').waitFor();
+       await page.evaluate(()=>window.screenFor('tvForm','Emby'));
+       await button('Use Server').waitFor();
+       assert.equal(await button('Server address').count(),0);
+       for(const cloud of [true,false]){
+         if(!cloud)await tap('Use Server');
+         await checkBack();
+         const pass=await button('Password').boundingBox(),submit=await button('Sign In').boundingBox();
+         assert(submit.y-pass.y-pass.height>viewport.height*.025);
+         assert(submit.y+submit.height<viewport.height);
+       }
+     }
+     await page.evaluate(()=>window.screenFor('form','Emby'));
+     await page.getByPlaceholder('Email or Username').fill('sample');
+     await tap('Use Server');
+     await page.getByPlaceholder('IP address or hostname').waitFor();
+     assert.equal(await page.getByPlaceholder('Username').inputValue(),'');
+     await page.evaluate(()=>window.screenFor('form','Jellyfin'));
+     assert.equal(await page.getByPlaceholder('Password').count(),0);
+     await page.getByPlaceholder('IP address or hostname').fill('https://example.invalid');
+     await tap('Quick Connect');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','',0]);
+     await tap('Sign In');
+     for(const [field,value] of [['Username','reader'],['Password','sample']])
        await page.getByPlaceholder(field).fill(value);
      await tap('Sign In');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','reader',6]);

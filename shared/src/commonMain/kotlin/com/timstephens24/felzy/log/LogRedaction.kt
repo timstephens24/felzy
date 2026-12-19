@@ -50,6 +50,8 @@ object LogRedaction {
     private val SENSITIVE_FIELD = Regex(
         """(^|[\s?&{},;\[(])(["']?)(authorization|proxy-authorization|cookie|set-cookie|x-auth-token|x-plex-token|""" +
             """x-emby-token|x-api-key|api[-_]?key|auth[-_]?token|access[-_]?token|refresh[-_]?token|id[-_]?token|""" +
+            """x-connect-usertoken|connect[-_]?access[-_]?token|connect[-_]?user[-_]?id|access[-_]?key|exchange[-_]?token|""" +
+            """x-emby-authorization|nameoremail|user[-_]?name|email|rawpw|pw|quick[-_]?connect[-_]?code|code|""" +
             """client[-_]?secret|password|passwd|secret|pin|token)(["']?)([ \t]*[:=][ \t]*)""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
     )
@@ -216,7 +218,7 @@ object LogRedaction {
 
             val valueQuote = message[valueStart]
             val isQuoted = valueQuote == '"' || valueQuote == '\''
-            if (!isQuoted && key == "authorization" && message.regionMatches(valueStart, "mediabrowser", 0, "mediabrowser".length, ignoreCase = true)) {
+            if (!isQuoted && (key == "authorization" || key == "x-emby-authorization") && message.regionMatches(valueStart, "mediabrowser", 0, "mediabrowser".length, ignoreCase = true)) {
                 continue
             }
             val isStructured = when (match.groupValues[1]) {
@@ -256,7 +258,7 @@ object LogRedaction {
     private fun unquotedValueEnd(message: String, start: Int, key: String, isStructured: Boolean, hashTerminates: Boolean): Int {
         if (isStructured) return structuredValueEnd(message, start)
         var index = start
-        if (key == "authorization" || key == "proxy-authorization") {
+        if (key == "authorization" || key == "x-emby-authorization" || key == "proxy-authorization") {
             AUTHORIZATION_SCHEME.matchAt(message, start)?.let { index = it.range.last + 1 }
         }
         val cookie = key == "cookie" || key == "set-cookie"

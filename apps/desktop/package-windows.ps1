@@ -1,6 +1,6 @@
 # Run after building web.cjs. Produces an unpacked, private Windows package.
 param([Parameter(Mandatory)][string]$Destination, [ValidateRange(1,2147483647)][int]$Build = 6,
-    [ValidatePattern('^1[.]0[.]0-beta[.][1-9][0-9]*$')][string]$BetaVersion)
+    [ValidatePattern('^1[.]0[.]0-beta[.][1-9][0-9]*(?:[.][1-9][0-9]*)?$')][string]$BetaVersion)
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'build/electron'
 $archive = 'electron-v45.7.0-win32-x64.zip'
@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Path $app | Out-Null
 $version = if ($BetaVersion) { $BetaVersion } else { "1.0.0-beta.6" }
 [ordered]@{name='felzy-home';productName='Felzy Beta';version=$version;buildNumber=$Build;main='desktop.cjs'} | ConvertTo-Json -Compress |
     Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
-foreach ($name in 'desktop.cjs','downloads.cjs','accounts.cjs','library.cjs','dvr.cjs','native.cjs','preferences.js','vod.cjs','hls-license.txt','openwatchparty-license.txt','react-license.txt','live.cjs','cast.cjs','receiver.cjs','account.html') {
+foreach ($name in 'desktop.cjs','downloads.cjs','accounts.cjs','library.cjs','dvr.cjs','native.cjs','preferences.js','serverAddress.js','vod.cjs','hls-license.txt','openwatchparty-license.txt','react-license.txt','live.cjs','cast.cjs','receiver.cjs','account.html') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../assets/branding/felzy.ico') -Destination (Join-Path $app 'icon.ico')
