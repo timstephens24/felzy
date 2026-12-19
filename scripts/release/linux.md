@@ -1,5 +1,12 @@
 # Linux desktop beta
 
+The shared payload targets `1.0.0-beta.6.1`, build 1. Stage from the same
+revision as the renderer and cast runtime. Include serverAddress.js for
+local sign-in, Jellyfin Quick Connect and Emby Connect. Run the account
+tests in the staged portable directory with `node test-accounts.cjs` and
+`node test-signin.cjs /path/to/chrome`.
+
+
 Use the same JDK, Node and Android SDK as the Windows client for the shared
 payload. Run from the checkout root with clean generated directories. For a
 Windows worktree, run the first commands on Windows with gradlew.bat and

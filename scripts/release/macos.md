@@ -1,4 +1,11 @@
-# Private macOS desktop builds
+# macOS desktop beta
+
+The shared payload targets `1.0.0-beta.6.1`, build 1. Stage from the same
+revision as the renderer and cast runtime. Include serverAddress.js for
+local sign-in, Jellyfin Quick Connect and Emby Connect. Run the account
+tests in the staged portable directory with `node test-accounts.cjs` and
+`node test-signin.cjs /path/to/chrome`.
+
 
 Build the shared desktop payload using [desktop-payload.sh](desktop-payload.sh)
 after the [shared client build](linux.md) through `test-production.cjs --built`.

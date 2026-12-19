@@ -4,6 +4,10 @@ set -euo pipefail
 umask 022
 payload=$(realpath "${1:?desktop payload required}")
 test -s "$payload/unix-mpv.cjs"
+test -s "$payload/serverAddress.js"
+version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$payload/package.json")
+[[ $version =~ ^1\.0\.0-beta\.[1-9][0-9]*(\.[1-9][0-9]*)?$ ]]
+debversion=${version/-beta/~beta}
 out=${2:?new output directory required}
 mkdir "$out"
 out=$(realpath "$out")
@@ -49,7 +53,7 @@ Terminal=false
 DESKTOP
     cat > tree/DEBIAN/control <<CONTROL
 Package: felzy-beta
-Version: 1.0.0~beta.7
+Version: ${debversion}
 Architecture: $arch
 Maintainer: Felzy <build@felzy.invalid>
 Section: video
@@ -62,7 +66,7 @@ CONTROL
     find tree -type f ! -perm /111 -exec chmod 644 {} +
     find tree -type d -exec chmod 755 {} +
     find tree -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-    dpkg-deb --root-owner-group -Zxz -z2 --build tree "$out/felzy-beta_1.0.0~beta.7_$arch.deb"
+    dpkg-deb --root-owner-group -Zxz -z2 --build tree "$out/felzy-beta_${debversion}_$arch.deb"
     mv tree/DEBIAN .
     rm tree/usr/bin/felzy-beta
     cp tree/usr/share/{applications/felzy-beta.desktop,pixmaps/felzy-beta.png} tree/
@@ -70,7 +74,7 @@ CONTROL
     cp "$here/appimage-runtime-license.txt" tree/
     printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/opt/felzy-beta/felzy-beta" "$@"' > tree/AppRun
     chmod 755 tree/AppRun
-    image="$out/Felzy-1.0.0-beta.7-$3.AppImage"
+    image="$out/Felzy-$version-$3.AppImage"
     cat "$cache/$runtime" > "$image"
     find tree -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
     mksquashfs tree squash -all-root -no-xattrs -noappend -no-progress -comp zstd

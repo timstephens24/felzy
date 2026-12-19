@@ -10,11 +10,14 @@ case "$arch" in
   x64) digest=1c1610dd4f2176690ad8b89a4db62f1beef155c05db372bd5c5c4493f5bc3091 ;;
   *) exit 2 ;;
 esac
-for file in desktop.cjs unix-mpv.cjs package.json web/app.js cast/shared-jvm.jar; do test -s "$payload/$file"; done
+for file in desktop.cjs unix-mpv.cjs accounts.cjs serverAddress.js package.json web/account.js web/app.js cast/shared-jvm.jar; do test -s "$payload/$file"; done
 test -f "$icon"
 version=$(plutil -extract version raw "$payload/package.json")
-[[ "$version" =~ ^1\.0\.0-beta\.([1-9][0-9]*)$ ]]
-build=${BASH_REMATCH[1]}
+[[ "$version" =~ ^1\.0\.0-beta\.([1-9][0-9]*)(\.([1-9][0-9]*))?$ ]]
+beta=${BASH_REMATCH[1]}
+hotfix=${BASH_REMATCH[3]:-0}
+build=$(plutil -extract buildNumber raw "$payload/package.json")
+[[ $build =~ ^[1-9][0-9]?$ ]]
 mkdir "$out"
 zip="electron-v45.7.0-darwin-$arch.zip"
 if [[ ! -f "$zip" ]]; then
@@ -44,7 +47,7 @@ plutil -replace CFBundleIdentifier -string com.timstephens24.felzy.desktoplab "$
 plutil -replace CFBundleName -string 'Felzy Beta' "$plist"
 plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$plist"
 plutil -replace CFBundleShortVersionString -string 1.0.0 "$plist"
-plutil -replace CFBundleVersion -string "1.0.$build" "$plist"
+plutil -replace CFBundleVersion -string "$beta.$hotfix.$build" "$plist"
 icons="$out/Felzy.iconset"
 mkdir "$icons"
 for n in 16 32 128 256 512; do
