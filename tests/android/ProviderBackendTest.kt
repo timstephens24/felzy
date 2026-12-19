@@ -296,6 +296,26 @@ class ProviderBackendTest {
         } finally { backend.close() }
     }
 
+    @Test fun embyConnectNeverSendsGrantsToPlainHttp() = runTest {
+        val http = FakeHttp(this, handler = { request ->
+            assertEquals("https", request.url.protocol.name)
+            assertEquals("connect.emby.media", request.url.host)
+            when (request.url.encodedPath) {
+                "/service/user/authenticate" -> jsonResponse("""{"AccessToken":"fake-token","User":{"Id":"reader"}}""")
+                "/service/servers" -> jsonResponse("""[{"Name":"Home","SystemId":"server","AccessKey":"fake-grant","LocalAddress":"http://media.local:8096","Url":"https://media.example.org"}]""")
+                else -> error("Unexpected endpoint")
+            }
+        })
+        val backend = ProviderBackend("test-device", this, "test", "1.2.3", http.client)
+        try {
+            val choices = backend.embyServers("someone", "fake-password")
+            assertEquals(listOf("https://media.example.org"), choices.map { it.address })
+            val invalid = ProviderBackend.ConnectServer("Home", "http://media.local:8096", "server", "reader", "fake-grant")
+            assertFailsWith<IllegalArgumentException> { backend.exchange(invalid) }
+            assertEquals(2, http.requests.size)
+        } finally { backend.close() }
+    }
+
     @Test fun mediaBrowserLoginAndRestore() = runTest {
         for (dialect in listOf(MediaBrowserDialect.JELLYFIN, MediaBrowserDialect.EMBY)) {
             val http = FakeHttp(this, handler = { request ->

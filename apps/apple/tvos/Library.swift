@@ -167,7 +167,7 @@ struct Library {
             for field in ["Url","LocalAddress"] {
                 guard var address=row[field] as? String,let u=URLComponents(string:address),let host=u.host,!host.isEmpty,
                       u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
-                      u.scheme=="https" || (u.scheme=="http" && localAddress(host)) else { continue }
+                      u.scheme=="https", (1...65535).contains(u.port ?? 443) else { continue }
                 while address.hasSuffix("/") { address.removeLast() }
                 if choices.contains(where:{$0.address==address}) { continue }
                 choices.append(ConnectChoice(name:row["Name"] as? String ?? "Emby",address:address,machine:machine,user:user,key:key))
@@ -177,6 +177,7 @@ struct Library {
         return choices
     }
     static func exchange(_ choice:ConnectChoice,client:String) async throws -> Library {
+        guard URLComponents(string:choice.address)?.scheme=="https" else { throw Problem.address }
         let server=Library(service:.emby,base:choice.address,token:"",user:"",id:choice.machine,client:client)
         let info=try await server.get("/System/Info/Public")
         guard info["Id"] as? String == choice.machine else { throw Problem.address }

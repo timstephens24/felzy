@@ -8,6 +8,18 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LogRedactionTest {
+    @Test
+    fun `account fields are removed in forms headers and JSON without prior registration`() {
+        for (key in listOf("Pw","rawpw","Password","Username","NameOrEmail","email","X-Connect-UserToken",
+            "ConnectUserId","ConnectAccessToken","AccessToken","AccessKey","ExchangeToken","Code","Secret",
+            "X-Plex-Token","X-Emby-Token","X-Emby-Authorization","pin","Authorization")) {
+            for (line in listOf("$key=sample9&next=ok", "$key: sample9", """{"$key":"sample9 spaced-value"}""")) {
+                assertGone(Redactor.redact(line), "sample9", "spaced-value")
+            }
+        }
+        assertGone(Redactor.redact("nameOrEmail=reader%40example.org&rawpw=sample%2B%26%3D"), "reader", "sample")
+    }
+
     @BeforeTest
     @AfterTest
     fun reset() = LogRedaction.clear()

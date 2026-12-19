@@ -427,6 +427,8 @@ async function connections(){
     global.fetch=async(url,{headers,redirect,body})=>{
       assert.equal(redirect,'error');
       const {hostname,pathname}=new URL(url);
+      if(!pathname.startsWith('/QuickConnect/')&&pathname!=='/Users/AuthenticateWithQuickConnect')
+        assert.equal(new URL(url).protocol,'https:');
       if(hostname==='connect.emby.media'){
         if(pathname==='/service/user/authenticate'){
           assert.match(headers['Content-Type'],/^application\/x-www-form-urlencoded/);
@@ -434,7 +436,7 @@ async function connections(){
           return Response.json({AccessToken:'cloud',User:{Id:'u'}});
         }
         assert.equal(headers['X-Connect-UserToken'],'cloud');
-        return Response.json([{Name:'Living Room',SystemId:'server',AccessKey:'grant',LocalAddress:'http://media.local:8096'}]);
+        return Response.json([{Name:'Living Room',SystemId:'server',AccessKey:'grant',Url:'https://media.example.org',LocalAddress:'http://media.local:8096'}]);
       }
       assert.equal(headers['X-Connect-UserToken'],undefined);
       if(pathname==='/System/Info/Public')return Response.json({Id:mismatch?'wrong':'server'});
@@ -452,7 +454,8 @@ async function connections(){
     assert.deepEqual(await run('quick',{server:'http://media.local:8096'}),{quick:'123456'});
     await run('quickPoll');
     const list=await run('embyLogin',{username:'reader',password:'sample+&='});
-    assert.deepEqual(list.emby,['Living Room · http://media.local:8096']);
+    assert.deepEqual(list.emby,['Living Room · https://media.example.org']);
+    await assert.rejects(run('embySelect',{index:1}));
     await assert.rejects(run('embySelect',{index:0}));
     mismatch=false;
     await run('embySelect',{index:0});

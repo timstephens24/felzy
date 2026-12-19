@@ -1,10 +1,10 @@
 const {version:appVersion}=require('./package.json');
 const {randomUUID}=require('node:crypto');
 
-function endpoint(address) {
+function endpoint(address,allowLocal=false) {
   const url=new URL(address);
   if(url.username||url.password||url.search||url.hash||
-     !(url.protocol==='https:'||(url.protocol==='http:'&&require('./serverAddress').localHost(url.hostname))))
+     !(url.protocol==='https:'||(allowLocal&&url.protocol==='http:'&&require('./serverAddress').localHost(url.hostname))))
     throw Error('Use a secure server');
   return url.href.replace(/\/$/,'');
 }
@@ -48,7 +48,7 @@ function request(account,path,body,range,method=body?'POST':'GET') {
 
 async function login(service,address,user,password) {
   if(!['Jellyfin','Emby'].includes(service)) throw Error('Invalid service');
-  const account={base:endpoint(address),service,device:randomUUID()};
+  const account={base:endpoint(address,true),service,device:randomUUID()};
   const data=await (await request(account,'/Users/AuthenticateByName',{Username:user,Pw:password})).json();
   if(!data.AccessToken||!data.User?.Id) throw Error('Unauthorized');
   return {...account,token:data.AccessToken,userId:encodeURIComponent(data.User.Id),
@@ -238,7 +238,7 @@ function accounts(state,save) {
         return {term:titles[index]};
       case 'list':return {list:state.list.map(a=>a.label),linked:!!state.plex,...(!active&&state.list.length?{choose:true}:{})};
       case 'quick': {
-        const account={service:'Jellyfin',base:endpoint(value('server')),device:randomUUID()};
+        const account={service:'Jellyfin',base:endpoint(value('server'),true),device:randomUUID()};
         const result=await (await request(account,'/QuickConnect/Initiate',undefined,undefined,'POST')).json();
         if(!result.Secret||!result.Code)throw Error();
         quick={account,secret:result.Secret,until:Date.now()+300000};
@@ -276,7 +276,7 @@ function accounts(state,save) {
       case 'embySelect': {
         const choice=embyChoices[index];
         if(!choice||Date.now()>choice.until)throw Error();
-        const account={base:choice.base,service:'Emby',device:randomUUID()};
+        const account={base:endpoint(choice.base),service:'Emby',device:randomUUID()};
         const info=await (await request(account,'/System/Info/Public')).json();
         if(info.Id!==choice.id)throw Error();
         const data=await (await request({...account,token:choice.key},'/Connect/Exchange?format=json&ConnectUserId='+choice.user)).json();

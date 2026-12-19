@@ -312,8 +312,11 @@ internal class ProviderBackend(
         return Account("",connection.serverMachineId,connection.displayName,connection)
     }
 
+    private fun secureConnectEndpoint(address:String) = address.startsWith("https://") && mediaEndpoint(address)
+
     class ConnectServer(val label:String,val address:String,val machine:String,val user:String,val key:String)
     private suspend fun connectJson(url:String,headers:Map<String,String>,body:String?=null):JsonElement {
+        require(url.startsWith("https://"))
         val response=http.request(url) {
             headers.forEach { (k,v)->header(k,v) }
             if(body!=null) {
@@ -344,12 +347,13 @@ internal class ProviderBackend(
         return servers.flatMap { entry ->
             val row=entry.jsonObject
             fun field(key:String)=row[key]?.jsonPrimitive?.contentOrNull.orEmpty()
-            listOf(field("Url"),field("LocalAddress")).distinct().filter(::mediaEndpoint).map {
+            listOf(field("Url"),field("LocalAddress")).distinct().filter(::secureConnectEndpoint).map {
                 ConnectServer(field("Name")+" · "+it,it.trimEnd('/'),field("SystemId"),user,field("AccessKey"))
             }
         }
     }
     suspend fun exchange(server:ConnectServer):Account {
+        require(secureConnectEndpoint(server.address))
         val info=JellyfinAuthService(http,identity,MediaBrowserDialect.EMBY).probe(server.address)
         check(info.machineId==server.machine && server.machine.isNotBlank() && server.key.isNotBlank())
         val headers=mapOf("X-Emby-Token" to server.key,"X-Emby-Authorization" to
