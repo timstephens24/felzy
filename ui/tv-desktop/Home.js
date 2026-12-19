@@ -799,7 +799,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     },{page:'Account Preferences',entries:fields,back,anchor:'profile'});
   }
   const directoryBack=useRef(null);
-  function manageServers(labels,back) {
+  function manageServers(labels,back,initial=0) {
       const logout='Sign Out of Server…';
       const targets=labels.map((name,index)=>({name,index})).filter(({name,index})=>
         !/^Plex( ·|$)/.test(name)||index===labels.findIndex(label=>/^Plex( ·|$)/.test(label)));
@@ -810,7 +810,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
           ok=>ok?dispatch(all?'signoutall':'forgetserver:'+targets[n].index):signOut(),
           {back:signOut,anchor:'profile'});
       },{back:open,anchor:'profile'});
-      const open=()=>choose('Manage Servers',[...labels,'Add Server',logout],0,i=>{
+      const open=()=>choose('Manage Servers',[...labels,'Add Server',logout],initial,i=>{
         if(i<labels.length) return dispatch('server:'+i);
         if(i>labels.length) return signOut();
         choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile',profile:false});
@@ -980,6 +980,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     },{page,entries,anchor:'profile',back});
   }
   useLayoutEffect(()=>{
+    if(memory.current.delete('returnToServers')&&source.serverLabels){
+      return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
+    }
     if(source.view!=='home'||memory.current.has('started')) return;
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');

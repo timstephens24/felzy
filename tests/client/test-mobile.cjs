@@ -224,7 +224,14 @@ window.screenFor('home');`;
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['cancel']);
      if(viewport.width>viewport.height){
        await page.evaluate(()=>window.screenFor('tvForm','Jellyfin'));
+       const checkBack=async()=>{
+         await page.keyboard.press('ArrowLeft');
+         assert.equal(await button('Back').getAttribute('aria-selected'),'true');
+         await page.keyboard.press('ArrowRight');
+         assert.equal(await button('Back').getAttribute('aria-selected'),'false');
+       };
        await button('Quick Connect').waitFor();
+       await checkBack();
        assert.equal(await button('Password').count(),0);
        await tap('Server address');
        await page.getByRole('textbox').fill('media.local');
@@ -236,6 +243,7 @@ window.screenFor('home');`;
        assert.equal(await button('Server address').count(),0);
        for(const cloud of [true,false]){
          if(!cloud)await tap('Use Server');
+         await checkBack();
          const pass=await button('Password').boundingBox(),submit=await button('Sign In').boundingBox();
          assert(submit.y-pass.y-pass.height>viewport.height*.025);
          assert(submit.y+submit.height<viewport.height);

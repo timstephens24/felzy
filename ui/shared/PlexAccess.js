@@ -92,6 +92,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   };
   const u=Math.min(width/960,height/540);
   const [index,set]=useState(cloud?3:Math.min(model.selection||0,Math.max(0,labels.length-1)));
+  const returnField=React.useRef(0);
   const start=Math.max(0,Math.min(labels.length-5,index-2));
   useLayoutEffect(()=>{
     if(!form)return;
@@ -107,6 +108,17 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
       else if(k==='up'||k==='down') {edit(-1);set(Math.max(cloud?3:0,editing+(k==='up'?-1:1)));}
       return;
     }
+    if(form&&k==='select'&&index===labels.length)k='back';
+    if(form&&(k==='left'||k==='right')){
+      if(index===labels.length){
+        if(k==='right')set(returnField.current);
+      }else if(k==='left'){
+        if(index===labels.length-1)set(index-1);
+        else {returnField.current=index;set(labels.length);}
+      }else if(index===labels.length-2)set(index+1);
+      return;
+    }
+    if(form&&k==='down'&&index===labels.length-1)return;
     if(k==='back'&&manual){values.current=['',''];setManual(false);set(4);notice('');return;}
     if(k==='back')return cancel();
     if(form&&k==='select'&&index<labels.length)return choose(index);
@@ -138,7 +150,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const row=(label,i,small=false)=>{
     const active=i===index,fg=active?'#111114':'white';
     return <Pressable key={i} focusable={false} accessibilityRole="button" accessibilityLabel={label}
-      accessibilityState={{selected:active}} onPress={()=>i===labels.length?cancel():pick(i)}
+      accessibilityState={{selected:active}} onPress={()=>i===labels.length?key('back'):pick(i)}
       {...(web?{onHoverIn:()=>set(i)}:{})}
       style={{flexDirection:'row',alignItems:'center',height:(small?41:54)*u,paddingHorizontal:18*u,
         marginBottom:8*u,borderRadius:(small?22:13)*u,backgroundColor:active?'white':'#242427'}}>

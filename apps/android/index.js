@@ -45,6 +45,7 @@ function NativeArt({item,style,hero,logo,fallback,preview,station}) {
 
 function Client({keyChannel='labKey'}) {
   const {width,height}=useWindowDimensions();
+  const addingServer=useRef(false);
   const [frame,setFrame]=useState(null);
   const input=useRef(null),memory=useRef(new Map());
   const last=useRef(null),opening=useRef(false);
@@ -69,7 +70,7 @@ function Client({keyChannel='labKey'}) {
     if (!scene) return false;
     if(scene[0]==='!'){last.current=null;setFrame({access:JSON.parse(scene.slice(1))});return;}
     if(scene[0]==='@') {last.current=null;setFrame({player:JSON.parse(scene.slice(1))});return;}
-    if(scene==='welcome') {last.current=null;setFrame({welcome:true});return;}
+    if(scene==='welcome') {addingServer.current=false;last.current=null;setFrame({welcome:true});return;}
     if (scene[0]==='{') {
       let model=last.current;
       if(!model || model.raw!==scene) {
@@ -79,6 +80,7 @@ function Client({keyChannel='labKey'}) {
         model.raw=scene;
         transport.report('home-'+model.view);
       }
+      addingServer.current=false;
       setFrame({model});
       return;
     }
@@ -107,7 +109,10 @@ function Client({keyChannel='labKey'}) {
     return ()=>{clearTimeout(timer);state?.remove();key.remove();back.remove();};
   },[send,keyChannel]);
   if(frame?.access){
-    const pick=i=>send('access:'+frame.access.id+':'+i);
+    const pick=i=>{
+      if(i<0&&addingServer.current)memory.current.set('returnToServers',true);
+      send('access:'+frame.access.id+':'+i);
+    };
     return <PlexAccess mobile={mobile} onField={(row,editor)=>transport.report('form-focus-'+row+'-'+editor)} signIn={(url,user,password)=>transport.signIn(frame.access.id,url,user,password)} key={frame.access.id} model={frame.access} input={input} pick={pick} cancel={()=>pick(-1)}/>;
   }
   if(!mobile&&(!frame||(restoring&&frame.welcome)))return <PlexAccess model={{kind:'busy',title:'Felzy'}}
@@ -121,6 +126,7 @@ function Client({keyChannel='labKey'}) {
   }}/>;
   if(frame.model) return <Home gridImage={mobile?null:GridImage} warmPoster={mobile?null:warmPoster} mobile={mobile} libraryLoading={frame.loading} key={frame.model.version} model={frame.model}
     input={input} memory={memory} dispatch={(action,selected)=>{
+      if(action.startsWith('addserver:'))addingServer.current=true;
       if(!/^(item|play|resume):/.test(action))return send(action);
       const target=selected?.mediaId!=null?'media:'+encodeURIComponent(String(selected.mediaId))+':':'';
       send('page:'+frame.model.version+':'+target+action);
