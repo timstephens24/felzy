@@ -2,7 +2,11 @@ const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 const {library}=require('./library.cjs');
 const http=require('node:http');
-const {releaseInfo}=require('./releases');
+const {releaseInfo,aboutItems}=require('./releases');
+for(const platform of ['android','ios','tvos','unknown']){
+  assert.deepEqual(aboutItems('Installed',platform),['Installed','Third-Party Licenses']);
+}
+assert.deepEqual(aboutItems('Installed','web'),['Installed','Check for Updates','Release Notes','Third-Party Licenses']);
 const {languageMatches}=require('./preferences');
 const versions=[{tag_name:'1.0.0-beta.6.10',prerelease:true,body:'Example notes'},
   {tag_name:'1.0.0-beta.7',draft:true},{tag_name:'0.9.46'}];

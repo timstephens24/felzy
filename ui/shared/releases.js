@@ -17,4 +17,7 @@ function releaseInfo(releases,version){
   if(!available.length)throw Error('No releases');
   return {available,newer:compare(available[0].parts,current)>0};
 }
-module.exports={releaseInfo};
+function aboutItems(installed,platform){
+  return [installed,...(platform==='web'?['Check for Updates','Release Notes']:[]),'Third-Party Licenses'];
+}
+module.exports={releaseInfo,aboutItems};

@@ -1,4 +1,4 @@
-import {releaseInfo} from './releases';
+import {releaseInfo,aboutItems} from './releases';
 import {frames} from './frame-report';
 import {LinkQR} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
@@ -1008,10 +1008,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const installed=[source.appVersion,platform].filter(Boolean).join(' · ');
     const again=i=>aboutPage(i,back);
     const title=source.appVersion?.includes('-beta.')?'About Felzy Beta':'About Felzy';
-    choose(title,[installed,'Check for Updates','Release Notes','Third-Party Licenses'],index,async i=>{
+    const items=aboutItems(installed,Platform.OS);
+    choose(title,items,index,async i=>{
       const returnToAbout=()=>again(i);
       if(i===0)return information(title,[installed,'Your movies, shows and live TV from Plex, Jellyfin and Emby, together in one place.'],{back:returnToAbout});
-      if(i===3){
+      if(i===items.length-1){
         const records=require('./third-party.json');
         const sorted=[...records].sort((a,b)=>a[0].localeCompare(b[0]));
         const list=at=>choose('Third-Party Licenses',sorted.map(([name,paths])=>name+' · '+paths.split('\n')[0].split('/').pop()),at,n=>{
@@ -1020,6 +1021,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         },{back:returnToAbout});
         return list(0);
       }
+      if(!web)return;
       const controller=new AbortController();
       updateRequest.current=controller;
       const timer=setTimeout(()=>controller.abort(),12000);
@@ -1029,8 +1031,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         returnToAbout();
       }});
       try{
-        const response=await fetch(web?'/releases':'https://api.github.com/repos/timstephens24/felzy/releases?per_page=30',
-          {signal:controller.signal,headers:web?{}:{'User-Agent':'Felzy'}});
+        const response=await fetch('/releases',{signal:controller.signal});
         if(!response.ok)throw Error();
         const {available,newer}=releaseInfo(await response.json(),source.appVersion);
         if(updateRequest.current!==controller)return;
