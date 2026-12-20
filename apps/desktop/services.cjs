@@ -71,4 +71,71 @@ function services(folder,storage,version){
   }
   return {request,history,close};
 }
-module.exports={services};
+// Use the local Discord client only. The shared JVM formatter owns the app ID,
+// activity fields, title limits, clock and seek suppression.
+function presence(title,connect=address=>require('node:net').connect(address),launch=spawn){
+  const java=process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java();
+  const proc=launch(java,['-Dstdout.encoding=UTF-8','-Dstdin.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),
+    'com.timstephens24.felzy.services.PresenceMessages'],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+  const roots=process.platform==='win32'?['\\\\.\\pipe\\']:[...new Set([process.env.XDG_RUNTIME_DIR,process.env.TMPDIR,'/tmp'].filter(Boolean))];
+  const addresses=roots.flatMap(root=>Array.from({length:10},(_,i)=>path.join(root,'discord-ipc-'+i)));
+  let socket,hello,activity,ready=false,closed=false,timer,previous,last=0;
+  function frame(op,payload){
+    const data=Buffer.from(payload),header=Buffer.alloc(8);
+    header.writeUInt32LE(op);header.writeUInt32LE(data.length,4);
+    return Buffer.concat([header,data]);
+  }
+  function open(index=0){
+    if(closed)return;
+    if(index>=addresses.length){timer=setTimeout(open,30000);return;}
+    const link=socket=connect(addresses[index]);
+    let buffer=Buffer.alloc(0);
+    link.setTimeout(5000,()=>link.destroy());
+    link.on('error',()=>link.destroy()).on('close',()=>{
+      ready=false;
+      if(!closed)open(index+1);
+    }).on('connect',()=>link.write(frame(0,hello))).on('data',data=>{
+      if(closed)return;
+      buffer=Buffer.concat([buffer,data]);
+      while(buffer.length>=8){
+        const op=buffer.readUInt32LE(),size=buffer.readUInt32LE(4);
+        if(size>65536||op===2)return link.destroy();
+        if(buffer.length<8+size)return;
+        const payload=buffer.subarray(8,8+size);
+        buffer=buffer.subarray(8+size);
+        if(op===3)link.write(frame(4,payload));
+        if(op!==1||ready)continue;
+        try{
+          const msg=JSON.parse(payload);
+          if(msg.cmd!=='DISPATCH'||msg.evt!=='READY')return link.destroy();
+          link.setTimeout(0);ready=true;
+          if(activity)link.write(frame(1,activity));
+        }catch{return link.destroy();}
+      }
+    });
+  }
+  function close(){
+    if(closed)return;
+    closed=true;clearTimeout(timer);
+    if(ready)socket.end(frame(1,JSON.stringify({cmd:'SET_ACTIVITY',args:{pid:process.pid,activity:null},nonce:'stop'})));
+    else socket?.destroy();
+    socket?.unref();
+    proc.kill();
+  }
+  proc.on('error',close).on('exit',close);
+  proc.stdin.on('error',close);
+  createInterface({input:proc.stdout}).on('line',line=>{
+    if(closed||!line.startsWith('{'))return;
+    if(!hello){hello=line;open();return;}
+    activity=line;
+    if(ready)socket.write(frame(1,activity));
+  });
+  return {close,sample(m){
+    if(closed||!m.status)return;
+    const playing=m.status==='playing'&&!m.paused;
+    if(!playing&&previous!==true||playing===previous&&Date.now()-last<2000)return;
+    previous=playing;last=Date.now();
+    proc.stdin.write(JSON.stringify({title,playing,duration:m.duration,position:m.position,rate:m.speed})+'\n');
+  }};
+}
+module.exports={services,presence};

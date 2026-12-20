@@ -737,6 +737,10 @@ function library(account,vault,services) {
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
     },
+    presenceTitle(id){
+      const row=videos.get(id);
+      return row?.grandparentTitle||row?.SeriesName||row?.title||row?.Name;
+    },
     async showDownloads(id){
       const parent=videos.get(id);
       if(!safe(id)||!parent||!['show','Series'].includes(parent.type||parent.Type))throw Error('Unknown show');

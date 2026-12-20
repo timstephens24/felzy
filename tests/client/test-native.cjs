@@ -57,6 +57,30 @@ const {settings,config,playbackWindow}=require('./native.cjs');
   assert.equal(full,false);
 }
 const {transcode}=require('./vod.cjs');
+// Local fake process and socket only. Never advertise a test title.
+{
+  const {EventEmitter}=require('node:events'),{PassThrough}=require('node:stream');
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){this.stopped=true;}});
+  const sent=[];
+  const link=Object.assign(new EventEmitter(),{setTimeout(){},write(frame){sent.push(frame);},end(frame){sent.push(frame);},unref(){}});
+  const activity=require('./services.cjs').presence('Fixture',()=>link,()=>proc);
+  proc.stdout.write('{"v":1,"client_id":"test"}\n');
+  link.emit('connect');
+  assert.equal(sent[0].readUInt32LE(),0);
+  activity.sample({status:'playing',position:10,duration:600});
+  assert.equal(JSON.parse(proc.stdin.read()).title,'Fixture');
+  proc.stdout.write('{"cmd":"SET_ACTIVITY"}\n');
+  assert.equal(sent.length,1);
+  const ready=Buffer.from('{"evt":"READY","cmd":"DISPATCH"}');
+  const header=Buffer.alloc(8);header.writeUInt32LE(1);header.writeUInt32LE(ready.length,4);
+  link.emit('data',header);link.emit('data',ready);
+  assert.equal(sent[1].readUInt32LE(),1);
+  activity.sample({status:'playing',paused:true});
+  assert.equal(JSON.parse(proc.stdin.read()).playing,false);
+  activity.close();
+  assert.equal(JSON.parse(sent[2].subarray(8)).args.activity,null);
+  assert(proc.stopped);
+}
 const item={art:'7',resume:90,picks:[1,2]};
 const build=(p={},live=false)=>config(settings(p),item,live,false);
 assert.equal(build({audio_output_device:'alsa/hw:1,0'}).options['audio-device'],'alsa/hw:1,0');

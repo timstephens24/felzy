@@ -135,6 +135,7 @@ async function serve(secret,dir,vault,native,appVersion) {
             Object.values(values).some(v=>!['string','number','boolean'].includes(typeof v))) return end(400);
           const changed=(vault.preferences?.allowCasting===false)!==(values.allowCasting===false);
           vault.savePreferences(values);
+          if(!values.discord)native?.stopPresence?.();
           if(changed)native?.receiver?.reset();
           return end(204);
         }

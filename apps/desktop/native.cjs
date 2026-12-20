@@ -104,7 +104,7 @@ function controller(getWindow,screen) {
   const serialize=fn=>{queue=queue.catch(()=>{}).then(fn);return queue;};
   async function stop() {
     const s=active;if(!s)return;
-    active=null;clearTimeout(s.timeout);
+    active=null;clearTimeout(s.timeout);s.presence?.close();
     const checkpoint=s.tracker?.finish();
     if(s.child.exitCode===null&&!s.child.killed&&!s.child.signalCode) {
       s.child.stop();
@@ -176,6 +176,10 @@ function controller(getWindow,screen) {
     }
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
+    if(p.discord&&!offline&&!live){
+      const title=media.presenceTitle?.(item.art);
+      if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
+    }
     if(offline)s.context={};
     else if(!live)s.tracker=media.track(item.art,!!vod);
     if(!offline&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
@@ -184,6 +188,7 @@ function controller(getWindow,screen) {
       markers=rows.filter(m=>m.type==='intro'?p.skipIntro:m.type==='credits'&&p.skipCredits);
     }).catch(()=>{});
     s.done=new Promise(resolve=>child.once('close',()=>{
+      s.presence?.close();
       try {restore();} catch {}
       clearTimeout(s.timeout);
       if(!['ended','closed'].includes(s.state.status)) s.state={status:'failed'};
@@ -202,7 +207,7 @@ function controller(getWindow,screen) {
             child.control('jump',Math.ceil(skip.endTimeOffset/1000));
           }
         }
-        if(active===s) s.tracker?.sample(m);
+        if(active===s){s.tracker?.sample(m);s.presence?.sample(m);}
         if(m.unsupported) s.unsupported.push(m.unsupported);
         else if(m.status) s.state=m;
       } catch {}
@@ -214,6 +219,7 @@ function controller(getWindow,screen) {
     return s.state;
   }
   return {
+    stopPresence:()=>active?.presence?.close(),
     idle:()=>!active,
     playbackDisplays,
     authorizeFile(file,completed) {

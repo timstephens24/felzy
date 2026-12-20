@@ -1,5 +1,6 @@
 package com.timstephens24.felzy.services
 
+import com.timstephens24.felzy.presentation.player.*
 import com.timstephens24.felzy.net.FelzyHttpClient
 import com.timstephens24.felzy.secrets.SecretStore
 import com.timstephens24.felzy.trackers.ClientServices
@@ -19,6 +20,31 @@ private class PipeSecrets(private val records: MutableMap<String, JsonElement>) 
     private fun save() {
         println(buildJsonObject { put("save", JsonObject(records)) })
         check(readln() == "saved")
+    }
+}
+
+// Separate worker: never load account records or send artwork, paths or server IDs.
+object PresenceMessages {
+    @JvmStatic fun main(args: Array<String>) {
+        val app = BuildDiscordConfig.config.applicationId ?: return
+        val pid = ProcessHandle.current().parent().orElseThrow().pid()
+        println(DiscordRpc.handshake(app))
+        var previous: DiscordActivity? = null
+        var nonce = 0
+        while (true) {
+            val sample = Json.parseToJsonElement(readlnOrNull() ?: return).jsonObject
+            fun number(name: String) = sample[name]?.jsonPrimitive?.doubleOrNull ?: 0.0
+            val playing = sample["playing"]?.jsonPrimitive?.booleanOrNull == true
+            val activity = DiscordActivity.of(NowPlaying(
+                title = sample["title"]?.jsonPrimitive?.content.orEmpty(), subtitle = null, artworkUrl = null,
+                durationSeconds = number("duration"), positionSeconds = number("position"), rate = number("rate"),
+                status = if (playing) NowPlayingStatus.PLAYING else NowPlayingStatus.PAUSED,
+                canSeek = false, canSkipNext = false, canSkipPrevious = false, live = false
+            ), System.currentTimeMillis())
+            if (activity != null && previous?.sameAs(activity) == true || previous == null && activity == null) continue
+            println(DiscordRpc.setActivity(activity, pid, (++nonce).toString()))
+            previous = activity
+        }
     }
 }
 

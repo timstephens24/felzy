@@ -11,9 +11,9 @@ const {exportPreferences,importPreferences,themePalette}=require('./preferences'
 for(const [platform,mobile] of [['web',false],['ios',true],['ios',false],['android',true],['android',false]]){
   const base=preferencesFor({},platform,mobile);
   const saved={...base,skipIntroMode:'Off',skipCreditsMode:'Automatic',theme:'Custom',customText:'#EECCFF',
-    loudness:true,allowCasting:false,removeWatched:true,relayUrl:'https://secret.example',backup:'secret',trackChanges:'secret'};
+    discord:true,loudness:true,allowCasting:false,removeWatched:true,relayUrl:'https://secret.example',backup:'secret',trackChanges:'secret'};
   const text=exportPreferences(saved,platform,mobile);
-  assert(!/secret|removeWatched|allowCasting/.test(text));
+  assert(!/secret|discord|removeWatched|allowCasting/.test(text));
   const loaded=importPreferences(text,base,platform,mobile);
   assert.equal(loaded.skipIntroMode,'Off');
   assert(loaded.skipCredits&&loaded.loudness);

@@ -24,7 +24,7 @@ const defaults={
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
-  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
+  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
   layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
@@ -74,7 +74,7 @@ function portableControls(platform,mobile){
     seen.add(page);
     for(const row of pages[page].filter(Boolean)){
       if(row.go)walk(row.go);
-      if(row.key&&!['offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
+      if(row.key&&!['discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
         controls.set(row.key,row.choices||[true,false]);
     }
   }
@@ -174,6 +174,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       mobile&&field('Automatic picture in picture','autoPip'),
       action('Watch Together relay','relayUrl'),desktop&&action('Keyboard shortcuts','shortcuts'),
       (platform==='ios'||(android&&canSwitchIcon))&&action('App icon','appIcon'),
+      desktop&&field('Share playing titles with Discord','discord'),
       desktop&&field('Start in fullscreen','fullscreen'),
     ],
     'Touch controls':[
