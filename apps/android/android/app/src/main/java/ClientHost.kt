@@ -117,6 +117,7 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action == "frameReport" -> Diagnostics.show(host)
                 action == "clearImages" -> source.clearImages()
                 action.startsWith("preferences:") -> {
                     val data=org.json.JSONObject(action.removePrefix("preferences:"))

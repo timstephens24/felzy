@@ -414,6 +414,7 @@ public final class Clip {
     private void releaseMode(int token, String reason, int delay) {
         worker.execute(() -> {
             if (token!=generation || !modeHold || player==null || awaitingAudio) return;
+            Diagnostics.frames.display(android.os.SystemClock.elapsedRealtime(),delay);
             android.util.Log.i("FelzyFrames","display="+reason+" delay="+delay);
             if (pendingLoad!=null) {
                 Runnable load=pendingLoad;
@@ -529,6 +530,7 @@ public final class Clip {
     private void loadMedia(Activity host,int token,PlaySource input,String url,String roots) {
         if (mutedTrial && roots != null) player.setProperty("mute", true);
         if (input != null && style(host) != 0) applyStyle(style(host));
+        Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
         player.command("loadfile", url);
         reportedFormat = false;
         if (mutedTrial) report("load");
@@ -612,14 +614,15 @@ public final class Clip {
                 cacheStats="Buffer · "+(seconds==null?"—":String.format(java.util.Locale.ROOT,"%.1f s",seconds))+
                     " · "+(budget.getAheadBytes()>>20)+"/"+(budget.getBackBytes()>>20)+" MiB"+
                     (budget.equals(ceiling)?"":" (target "+(ceiling.getAheadBytes()>>20)+"/"+(ceiling.getBackBytes()>>20)+")");
-                dropStats=dropped==null?"":"Dropped Frames · "+dropped;
+                dropStats=dropped==null?"":"Dropped Frames · "+Diagnostics.frames.update(
+                    android.os.SystemClock.elapsedRealtime(),position,dropped,paused,buffering,modeHold);
                 if (logFrames) {
                     long now=android.os.SystemClock.elapsedRealtime();
                     if (dropped!=null && (now-lastFrameSample>=(upscaleSurface?5000:15000) || (dropped!=lastLoggedDrops && now-lastFrameSample>=1000))) {
                         lastFrameSample=now;
                         lastLoggedDrops=dropped;
                         // Use existing counters only. Diagnostics must not affect the playback loop.
-                        android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+
+                        android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+" "+dropStats+
                             " buffering="+buffering+" paused="+paused+" preset="+effect);
                     }
                 }

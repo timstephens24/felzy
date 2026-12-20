@@ -782,7 +782,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     },{anchor:back?'profile':'edit',back,peek});
   }
   function accountPage(data) {
-    const fields=accountFields(source.name==='Plex',data.labels);
+    const fields=accountFields(source.name==='Plex',data.labels||[]);
     const back=()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='Account preferences'));
     if(!fields.length) return choose(data.kind.includes(':')?'Save Not Confirmed':'Could Not Load Preferences',['Reload Preferences'],0,
       ()=>directory('accountprefs',back),{back,anchor:'profile'});
@@ -794,7 +794,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         if(n===f.index) return again();
         const note=f.key==='autoSelectAudio'&&!n?'Turn off automatic audio and subtitles?':'Save to '+source.name+' account?';
         choose(note,['Cancel','Save '+f.choices[n]],0,ok=>{
-          if(ok) directory('accountprefs:'+f.key+':'+f.values[n]);
+          if(ok) directory('accountprefs:'+f.key+':'+f.values[n],back);
           else again();
         },{back:again,anchor:'profile'});
       },{checked:f.index,back:again,anchor:'profile'});
@@ -941,6 +941,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         again();
       },{anchor:'profile',back:()=>again()});
       if(go==='favorites') return loadGuide(0,0,again);
+      if(go==='frames') { again(); return dispatch('frameReport'); }
       if(go==='logs') return info('Session log',memory.current.get('events')||['No events recorded']);
       if(go==='device') return info('Device information',['Display · '+Math.round(width)+' × '+Math.round(height),
         'Platform · '+(web?'Windows':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):mobile?'Android':'Android TV'),
@@ -1945,7 +1946,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             [i<2?'borderTopWidth':'borderBottomWidth']:2*scale}}/>)}
         </View>,'fullscreen')}
       </>}
-      {picker&&<View pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
+      {picker&&<View key={JSON.stringify([picker.title,!!picker.readOnly,picker.page])} collapsable={false} pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
         {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
         {(picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
           <InfoPanel key={picker.title} title={picker.title} back={dismiss} unit={mobile?1:scale}
