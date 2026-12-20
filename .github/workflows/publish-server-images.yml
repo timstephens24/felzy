@@ -1,0 +1,81 @@
+name: Publish Felzy server images
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to publish from reviewed main
+        required: true
+        type: choice
+        options:
+          - felzy-api
+          - felzy-bugs
+      approved_digest:
+        description: For Bugs, confirm the full sha256 digest in server/compose.bugs.unraid.yml
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.image }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'timstephens24/felzy' && github.ref == 'refs/heads/main' && vars.FELZY_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: inputs.image == 'felzy-api'
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Test and build the API
+        if: inputs.image == 'felzy-api'
+        run: |
+          bash scripts/ci_server_checks.sh
+          python3 scripts/codegen/generate_relay_protocol.py
+          git diff --exit-code -- server/relay_protocol_gen.go
+          docker build --platform linux/amd64 --provenance=false \
+            --label org.opencontainers.image.source=https://github.com/timstephens24/felzy \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -t "ghcr.io/timstephens24/felzy-api:sha-$GITHUB_SHA" server
+      - name: Publish versioned and stable tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ inputs.image }}
+          APPROVED_DIGEST: ${{ inputs.approved_digest }}
+        run: |
+          set -euo pipefail
+          dest="ghcr.io/timstephens24/$IMAGE"
+          case "$IMAGE" in
+            felzy-bugs)
+              src=$(awk '$1 == "image:" {print $2}' server/compose.bugs.unraid.yml)
+              [[ "$src" =~ ^ghcr\.io/edde746/bugs:sha-([0-9a-f]{7,40})@(sha256:[0-9a-f]{64})$ ]]
+              revision="${BASH_REMATCH[1]}"
+              digest="${BASH_REMATCH[2]}"
+              [[ "$digest" == "$APPROVED_DIGEST" ]]
+              ;;
+            felzy-api) ;;
+            *) exit 1 ;;
+          esac
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          if [[ "$IMAGE" == felzy-api ]]; then
+            docker push "$dest:sha-$GITHUB_SHA"
+            docker tag "$dest:sha-$GITHUB_SHA" "$dest:stable"
+            docker push "$dest:stable"
+          else
+            docker buildx imagetools create --prefer-index=false -t "$dest:approved-$revision" "$src"
+            docker buildx imagetools create --prefer-index=false -t "$dest:stable" "$dest@$digest"
+            [[ "$(docker buildx imagetools inspect "$dest:stable" --format '{{.Manifest.Digest}}')" == "$digest" ]]
+          fi
