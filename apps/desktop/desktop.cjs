@@ -106,7 +106,11 @@ function desktopServices(vault,state) {
     if(action==='play'){
       const row=await catalog.open(account,key);
       if(vault.active!==account)throw Error('Account changed');
-      return {title:row.title,art:native.authorizeFile(row.target),offline:true};
+      const completed=async()=>{
+        if(vault.active===account&&vault.preferences.removeWatched===true)
+          await catalog.completed(account,key,file=>require('electron').shell.trashItem(file));
+      };
+      return {title:row.title,art:native.authorizeFile(row.target,completed),offline:true};
     }
     if(action==='forget')catalog.forget(account,key);
     if(['pause','resume','cancel','first'].includes(action))transfers.update(account,action,key);
@@ -124,16 +128,38 @@ function desktopServices(vault,state) {
     return {title:path.parse(file).name,art:native.authorizeFile(file),offline:true};
   };
   const transfers=require('./downloads.cjs').queue(app.getPath('userData'),safeStorage,catalog,
-    (account,id,range)=>require('./library.cjs').library(account).downloadStream(id,range));
-  native.download=async(media,id,prefs,owner)=>{
+    (account,id,range)=>require('./library.cjs').library(account).downloadStream(id,range),fs.statfsSync,
+    ()=>vault.preferences.wifiOnly!==true||require('./downloads.cjs').wifiRoute());
+  function downloadName(title,container){
+    const ext=/^(mp4|mkv|webm|m4v|avi|ts|mov)$/i.test(container)?container:'mkv';
+    const name=title.replace(/[^\p{L}\p{N} _-]/gu,' ').trim().slice(0,120)||'Video';
+    return {name,ext};
+  }
+  native.download=async(media,id,prefs,owner,show)=>{
     const folder=app.getPath(prefs.downloadLocation==='Videos'?'videos':'downloads');
     if(id===undefined) {
       const error=await require('electron').shell.openPath(folder);
       return {message:error?'Folder Unavailable':'Opened Download Folder'};
     }
+    if(show){
+      const episodes=await media.showDownloads(id);
+      if(!episodes.length)return {message:'No episodes available'};
+      let directory=folder;
+      if(prefs.askDownload!==false){
+        const choice=await dialog.showOpenDialog(window,{defaultPath:folder,properties:['openDirectory','createDirectory']});
+        if(choice.canceled)return {message:'Download Canceled'};
+        directory=choice.filePaths[0];
+      }
+      if(vault.active!==owner)throw Error('Account changed');
+      let queued=0;
+      for(const episode of episodes){
+        const {name,ext}=downloadName(episode.title,episode.container);
+        if(transfers.add(owner,episode.id,episode.title,path.join(directory,name+'.'+ext)))queued++;
+      }
+      return {message:queued+' queued · '+(episodes.length-queued)+' already present'};
+    }
     const {title,container}=media.downloadInfo(id);
-    const ext=/^(mp4|mkv|webm|m4v|avi|ts|mov)$/i.test(container)?container:'mkv';
-    const name=title.replace(/[^\p{L}\p{N} _-]/gu,' ').trim().slice(0,120)||'Video';
+    const {name,ext}=downloadName(title,container);
     let target=path.join(folder,name+'.'+ext);
     if(prefs.askDownload!==false) {
       const choice=await dialog.showSaveDialog(window,{defaultPath:target,filters:[{name:'Video',extensions:[ext]}]});

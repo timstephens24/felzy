@@ -12,6 +12,7 @@ function settings(saved,displays) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
   p.volume=Math.min(p.volume,p.maxVolume);
   p.mpvConfig=typeof saved?.mpvConfig==='string'?saved.mpvConfig.slice(0,768):'';
@@ -50,6 +51,7 @@ function config(p,item,live,encoded) {
   if(p.channels==='Stereo'&&p.centerBoost) o['audio-swresample-o']='center_mix_level='+Math.pow(10,(p.centerBoost-3)/20).toFixed(4);
   o['volume-max']=p.maxVolume;
   if(p.loudness)o.af='loudnorm=I=-14:TP=-3:LRA=4,format=srate=48000:format=floatp';
+  if(p.audioDevice)o['audio-device']=p.audioDevice;
   if(p.channels!=='Auto') o['audio-channels']=p.channels.toLowerCase();
   if(!encoded&&clamp(item.picks?.[0],256)) o.aid=clamp(item.picks[0],256);
   if(!live&&item.resume>0) o.start=Math.max(0,clamp(item.resume,1e7)-p.rewind);
@@ -116,6 +118,7 @@ function controller(getWindow,screen) {
     await stop();
     const item=data.item;
     const offline=local&&item.art===local.id?local.url:null;
+    const completed=offline&&local.completed;
     if(offline)local=null;
     const live=!offline&&typeof item.stream==='string';
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
@@ -184,6 +187,7 @@ function controller(getWindow,screen) {
       try {restore();} catch {}
       clearTimeout(s.timeout);
       if(!['ended','closed'].includes(s.state.status)) s.state={status:'failed'};
+      if(completed&&s.state.status==='ended')completed().catch(()=>{});
       resolve();
     }));
     child.on('error',()=>{s.state={status:'failed'};});
@@ -212,9 +216,9 @@ function controller(getWindow,screen) {
   return {
     idle:()=>!active,
     playbackDisplays,
-    authorizeFile(file) {
+    authorizeFile(file,completed) {
       // Only a native picker can grant access. The renderer receives a single-use handle.
-      local={url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
+      local={completed,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
       return local.id;
     },
     close:()=>{local=null;return serialize(stop);},

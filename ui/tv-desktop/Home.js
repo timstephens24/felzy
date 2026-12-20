@@ -1,5 +1,5 @@
 import {releaseInfo,aboutItems} from './releases';
-import {exportPreferences,importPreferences} from './preferences';
+import {validAudioDevice,exportPreferences,importPreferences} from './preferences';
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
@@ -442,6 +442,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       choose('Download Original to This Device?',['Cancel','Download'],0,i=>{
         if(i)dispatch('local:save:'+subject.action.slice(5));
       })]);
+  if(subject?.kind==='show'&&(source.localCopies||(web&&source.nativePlayer)))actions.push(['Download',()=>
+    choose('Download all episodes'+(preferences.includeSpecials?' including specials':' without specials')+'?',['Cancel','Download Show'],0,i=>{
+      if(!i)return;
+      if(source.localCopies)return source.localCopies.busy?localCopies():dispatch('local:save:'+subject.action.slice(5));
+      download(subject.art,true);
+    })]);
   if(subject&&!folder&&source.nativePlayer) actions.push(['Download',()=>download(subject.art)]);
   if(subject&&(mobile||!narrow)&&subject.action?.startsWith('item:')&&subject.kind!=='collection') {
     const watched=changes[mediaKey(subject)]?.watched??subject.watched;
@@ -1124,6 +1130,15 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         };
         return choose(title,['Edit'],0,()=>editConfig(draft),{rule:current[go],anchor:'profile',back:()=>again()});
       }
+      if(go==='audioDevice')return choose('Audio Output Device',['System Default','Custom mpv Device'],current.audioDevice?1:0,i=>{
+        const apply=audioDevice=>{const next={...current,audioDevice};savePreferences(next);again(next);};
+        if(!i)return apply('');
+        return promptText('Audio output device','Enter the device ID from mpv --audio-device=help',()=>again(),raw=>{
+          const id=raw.trim();
+          if(!validAudioDevice(id))return information('Invalid device ID',['Use the driver and device ID shown by mpv.'],{back:()=>again()});
+          apply(id);
+        });
+      },{back:()=>again(),rule:current.audioDevice||'System default'});
       if(go==='relayUrl')return choose('Watch Together Relay',['Public Relays','Custom HTTPS Relay'],current.relayUrl?1:0,i=>{
         const apply=relayUrl=>{const next={...current,relayUrl};savePreferences(next);again(next);};
         if(!i)return apply('');
@@ -1324,12 +1339,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const log=memory.current.get('events')||[];
     memory.current.set('events',[new Date().toLocaleTimeString()+'  '+event,...log.slice(0,49)]);
   }
-  async function download(id) {
+  async function download(id,show) {
     const token={};
     memory.current.set('download',token);
     choose(id?'Downloading Original File':'Download Folder',['Dismiss'],0,()=>memory.current.delete('download'));
     try {
-      const res=await fetch('/download',{method:'POST',body:JSON.stringify({id})});
+      const res=await fetch('/download',{method:'POST',body:JSON.stringify({id,show})});
       if(!res.ok) throw Error();
       const result=await res.json();
       if(memory.current.get('download')===token) information('Downloads',[result.message]);

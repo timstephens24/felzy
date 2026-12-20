@@ -76,9 +76,24 @@ private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
     }
 }
 
-internal suspend fun Feed.loadHome(): HomeResult = coroutineScope {
+internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = coroutineScope {
     val server = plex
-    val promoted = async { if (server == null) home() else homeRows { home().filter { it.items.isNotEmpty() } } }
+    val promoted = async {
+        if (server == null) home()
+        else if (globalHubs) homeRows { home().filter { it.items.isNotEmpty() } }
+        else {
+            val limit = Semaphore(3)
+            libraries.filter { !it.hidden && it.kind in listOf(MediaKind.MOVIE, MediaKind.SHOW) }.map { section ->
+                async {
+                    limit.withPermit {
+                        homeRows { server.fetchLibraryHubs(section.id, section.title, 16, true, section.kind, null) }
+                            .filter { it.items.isNotEmpty() && it.title.lowercase() !in setOf("continue watching", "on deck") }
+                            .map { it.copy(title = section.title + " · " + it.title) }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+    }
     val progress = async { homeRows(resume) }
     // Start the independent Plex endpoints only if the normal request is slow or empty.
     suspend fun <T> fetch(primary: kotlinx.coroutines.Deferred<List<T>>, path: String): Pair<List<T>, List<MediaItem>> {
@@ -181,6 +196,7 @@ internal class Feed(
     private val browserUrl: ((String) -> String)? = null,
     private val userPreferences: JellyfinAccountPreferences? = null,
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
+    val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
     suspend fun rewatching(value:Boolean?):Boolean? {
         val prefs=userPreferences ?: return null
@@ -428,7 +444,7 @@ internal class ProviderBackend(
                 { id, members, offset ->
                     if (members) collections.fetchCollectionPage(id,offset,120,null,null)
                     else collections.fetchCollectionsPage(id,offset,120)
-                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary)
+                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue)
             } catch (e: Exception) {
                 core.transport.close()
                 throw e

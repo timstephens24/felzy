@@ -29,7 +29,17 @@ function serverTracks(plex,item,version) {
       .findIndex(t=>preferred==null?t.IsDefault===true:preferred>=0&&t.Index===preferred)+1;
   });
 }
+function orderedEpisodes(items,mode,include=true){
+  const season=e=>Number(e.parentIndex??e.ParentIndexNumber??0);
+  const number=e=>Number(e.index??e.IndexNumber??0);
+  const date=e=>Date.parse(e.originallyAvailableAt||e.PremiereDate)||Infinity;
+  const list=items.filter(e=>include||season(e)>0);
+  if(mode==='Server order')return list;
+  const sequence=(a,b)=>(season(a)||Infinity)-(season(b)||Infinity)||number(a)-number(b);
+  return list.sort(mode==='Air date'?(a,b)=>date(a)-date(b)||sequence(a,b):sequence);
+}
 function library(account,vault,services) {
+  const playbackPrefs=()=>require('./preferences.js').preferencesFor(vault?.preferences,'web');
   const catalogArt=new Map();
   const {service:name,userId}=account;
   const plex=name==='Plex',videos=new Map(),sourceIds=new Map(),sections=new Map(),sectionTypes=new Map();
@@ -330,12 +340,28 @@ function library(account,vault,services) {
         return [{title,detail:'Open library',action:'section:'+id}];
       }));
     } else if(path==='/library') {
+      const directory=browse('/libraries');
+      async function homeHubs(){
+        if((vault?.preferences?.globalHubs??vault?.preferences?.use_global_hubs)!==false)
+          return get('/hubs/promoted?count=60&includeGuids=1');
+        await directory;
+        const list=[...sections],Hub=[];
+        for(let i=0;i<list.length;i+=3){
+          const batch=await Promise.allSettled(list.slice(i,i+3).map(async([id,title])=>{
+            const data=await get('/hubs/sections/'+id+'?count=16');
+            return (data.Hub||[]).filter(h=>h.title&&!/^(continue watching|on deck)$/i.test(h.title))
+              .map(h=>({...h,title:title+' · '+h.title}));
+          }));
+          for(const result of batch)Hub.push(...(result.value||[]));
+        }
+        return {Hub};
+      }
       const [watching,latest,promoted,next]=await Promise.allSettled([
         get(plex?'/hubs/continueWatching/items?X-Plex-Container-Size=100':user+'/Items/Resume?MediaTypes=Video&'+fields),
         get(plex?'/library/recentlyAdded?X-Plex-Container-Size=40':recent),
-        plex?get('/hubs/promoted?count=60&includeGuids=1'):null,
+        plex?homeHubs():null,
         name==='Jellyfin'?Promise.resolve().then(()=>nextUpPreference(account)).catch(()=>false).then(enabled=>
-          get('/Shows/NextUp?UserId='+userId+(enabled?'&EnableRewatching=true':'')+'&'+fields)):null,browse('/libraries')]);
+          get('/Shows/NextUp?UserId='+userId+(enabled?'&EnableRewatching=true':'')+'&'+fields)):null,directory]);
       if(watching.status==='rejected'&&latest.status==='rejected'&&!promoted.value) throw Error('Home unavailable');
       if(watching.value) {
         const unique=new Map();
@@ -711,6 +737,32 @@ function library(account,vault,services) {
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
     },
+    async showDownloads(id){
+      const parent=videos.get(id);
+      if(!safe(id)||!parent||!['show','Series'].includes(parent.type||parent.Type))throw Error('Unknown show');
+      const prefs=playbackPrefs(),items=[],seen=new Set();
+      for(let start=0;;){
+        const page=await get(plex?'/library/metadata/'+id+'/allLeaves?X-Plex-Container-Start='+start+'&X-Plex-Container-Size=200':
+          user+'/Items?ParentId='+id+'&Recursive=true&IncludeItemTypes=Episode&Fields=MediaSources,PremiereDate&StartIndex='+start+'&Limit=200');
+        const rows=(plex?page.Metadata:page.Items)||[];
+        const before=seen.size;
+        for(const row of rows){
+          const key=plex?row.ratingKey:row.Id;
+          if(!safe(key)||seen.has(key)||(row.type||row.Type)?.toLowerCase()!=='episode')continue;
+          seen.add(key);
+          items.push(row);
+        }
+        start+=rows.length;
+        if(start>=(page.totalSize??page.TotalRecordCount??(rows.length<200?start:Infinity)))break;
+        if(before===seen.size)throw Error('Invalid episode page');
+      }
+      return orderedEpisodes(items,prefs.specialsOrder,prefs.includeSpecials).map(row=>{
+        const n=v=>String(v??0).padStart(2,'0');
+        const label='S'+n(row.parentIndex??row.ParentIndexNumber)+'E'+n(row.index??row.IndexNumber);
+        return {id:row.ratingKey||row.Id,title:(parent.title||parent.Name)+' '+label+' '+(row.title||row.Name||''),
+          container:row.Media?.[0]?.container||row.MediaSources?.[0]?.Container||row.Container};
+      });
+    },
     downloadInfo(id) {
       const item=videos.get(id);
       if(!item||!safe(id)) throw Error('Unknown item');
@@ -727,8 +779,10 @@ function library(account,vault,services) {
           return {time:c.StartPositionTicks/1e7,title:c.Name,art:c.ImageTag?'/chapter/'+key:null};
         })};
         if(safe(detail.SeasonId)){
-          const list=await get(user+'/Items?ParentId='+detail.SeasonId+'&IncludeItemTypes=Episode&SortBy=IndexNumber').catch(()=>null);
-          const episodes=(list?.Items||[]).filter(e=>safe(e.Id)&&e.Name);
+          const mode=playbackPrefs().specialsOrder;
+          const parent=mode!=='Server order'&&safe(detail.SeriesId)?detail.SeriesId+'&Recursive=true':detail.SeasonId;
+          const list=await get(user+'/Items?ParentId='+parent+'&IncludeItemTypes=Episode&SortBy=IndexNumber').catch(()=>null);
+          const episodes=orderedEpisodes((list?.Items||[]).filter(e=>safe(e.Id)&&e.Name),mode);
           const index=episodes.findIndex(e=>e.Id===id);
           if(index>=0){
             context.queueIndex=index;
@@ -752,7 +806,7 @@ function library(account,vault,services) {
       if(item.type==='episode'&&safe(item.parentRatingKey)){
         const path=safe(item.grandparentRatingKey)?item.grandparentRatingKey+'/allLeaves':item.parentRatingKey+'/children';
         const episodes=(await get('/library/metadata/'+path)).Metadata||[];
-        const order=episodes.filter(e=>e.type==='episode'&&safe(e.ratingKey)&&e.title);
+        const order=orderedEpisodes(episodes.filter(e=>e.type==='episode'&&safe(e.ratingKey)&&e.title),playbackPrefs().specialsOrder);
         const index=order.findIndex(e=>e.ratingKey===id);
         if(index>=0){
           context.queue=order.map(e=>e.title);
@@ -771,4 +825,4 @@ function library(account,vault,services) {
     sidebar:list=>list.map(i=>keys()[i]).filter(Boolean),
     hidden:list=>keys().flatMap((id,i)=>list?.includes(id)?[i]:[])};
 }
-module.exports={library,serverTracks,selectedSidecar};
+module.exports={library,serverTracks,selectedSidecar,orderedEpisodes};

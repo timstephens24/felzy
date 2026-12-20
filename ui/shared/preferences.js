@@ -24,7 +24,7 @@ const defaults={
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
-  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
+  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
   layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
@@ -104,8 +104,14 @@ function importPreferences(text,current,platform,mobile){
   }
   return preferencesFor(next,platform,mobile);
 }
+function validAudioDevice(value){
+  return typeof value==='string'&&value.length<=256&&/^[a-zA-Z0-9_-]+(?:\/[^\x00-\x1f\x7f]+)?$/.test(value);
+}
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
+  if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
+  const device=saved?.audioDevice??saved?.audio_output_device;
+  p.audioDevice=platform==='web'&&validAudioDevice(device)?device:'';
   const palette=saved?.custom_theme_palette;
   if(palette&&Object.keys(paletteKeys).every(name=>/^#?(?:[0-9a-f]{2})?[0-9a-f]{6}$/i.test(palette[name]))){
     for(const [name,key] of Object.entries(paletteKeys))if(saved[key]==null)p[key]='#'+palette[name].slice(-6);
@@ -119,7 +125,7 @@ function preferencesFor(saved,platform,mobile=false) {
   if(p.audio==='Automatic')p.audio='Server Selected';
   // Imports can contain pre-React keys. Explicit current choices always win.
   const previous={
-    followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
+    includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
     pinchZoom:'gesture_pinch_to_zoom',rememberBrightness:'remember_brightness_level',autoPip:'auto_pip',allowCasting:'allow_casting',matchRate:platform==='android'?'match_content_frame_rate':'match_refresh_rate',
     matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
     passthrough:'audio_passthrough',normalize:'audio_downmix_normalize',margins:'subtitle_use_margins',
@@ -175,6 +181,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Swipe right side for volume','swipeVolume'),field('Pinch to zoom','pinchZoom')
     ],
     'Offline video':[
+      field('Include specials in show downloads','includeSpecials'),
       android&&field('Download storage','offlineStorage',['Internal','External app storage']),
       field('Download on Wi-Fi only','wifiOnly'),field('Remove completed downloads after sync','removeWatched')
     ],
@@ -210,6 +217,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     Navigation:[
       field('Keep sidebar open','pinned'),field('Show navigation labels','labels'),
+      plex&&field('Use global Home hubs','globalHubs'),
       plex&&field('Show Explore tab','explore'),field('Show Unwatched Counts','unwatchedCounts'),
       field('Group Libraries by Server','groupServers'),field('Show service name','serverLabel')
     ],
@@ -222,6 +230,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Rewind on resume','rewind',[0,2,5,10,15,30],' s'),
       field('Continue Watching action','continueAction',['Details','Play']),
       field('Episode action','episodeAction',['Details','Play']),
+      field('Specials ordering','specialsOrder',['Server order','Air date','Specials last']),
       field('Open Shows At','showStart',['First Unwatched Episode','Show Overview']),
       field('Start shuffled titles from the beginning','shuffleBeginning'),field('Default Version','versionChoice',['Highest Bitrate','Server Default']),
       action('Remember Player Changes'),
@@ -294,6 +303,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Audio:[
       field('Preferred audio','audio',['Server Selected',...languages.slice(1)]),
       field('Volume','volume',[10,25,50,75,90,100,125,150,175,200,225,250,275,300],'%'),field('Audio delay','audioDelay',lag,' s'),
+      desktop&&action('Audio output device','audioDevice'),
       (android||desktop)&&action('Audio passthrough'),
       platform==='ios'&&!mobile&&field('Audio passthrough','passthrough'),
       field('Audio channel limit','channels',['Auto','Stereo','5.1','7.1']),
@@ -333,7 +343,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Background color','background',['Black','White','Grey']),
       field('Background opacity','opacity',[0,25,50,75,100],'%')
     ],
-    Downloads:[field('Download Location','downloadLocation',['Downloads','Videos']),field('Ask Where to Save','askDownload'),action('Play Download','offline'),action('Open Download Folder','downloadFolder')],
+    Downloads:[field('Include specials in show downloads','includeSpecials'),field('Download on Wi-Fi only','wifiOnly'),field('Move finished downloads to trash after playback','removeWatched'),field('Download Location','downloadLocation',['Downloads','Videos']),field('Ask Where to Save','askDownload'),action('Play Download','offline'),action('Open Download Folder','downloadFolder')],
     'Manage Libraries':[
       action('Edit Libraries','edit'),action('Edit Home Sections','editHome'),action('Refresh','refresh')
     ],
@@ -391,4 +401,4 @@ function accountFields(plex,labels) {
   }
   return fields;
 }
-module.exports={exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

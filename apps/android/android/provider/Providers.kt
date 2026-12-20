@@ -716,7 +716,15 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             if (item.isEpisode && sharedHost) {
                 scope.launch {
                     try {
-                        val queue = if(active.plex!=null) {
+                        val order = when (options.optString("specialsOrder")) {
+                            "Air date" -> SpecialsOrdering.AIR_DATE
+                            "Specials last" -> SpecialsOrdering.SPECIALS_LAST
+                            else -> SpecialsOrdering.RESPECT_SERVER
+                        }
+                        val queue = if(order != SpecialsOrdering.RESPECT_SERVER && item.grandparentId != null) {
+                            val show = requireNotNull(item.grandparentId)
+                            sortEpisodesByWatchOrder(active.seriesEpisodes(show).orEmpty().filter { it.isEpisode }, order)
+                        } else if(active.plex!=null) {
                             val show = item.grandparentId ?: return@launch
                             active.plex.fetchClientSideEpisodeQueue(show).orEmpty().filter { it.isEpisode && it.grandparentId==show }
                         } else active.children(item.parentId ?: return@launch).filter { it.isEpisode }
@@ -1103,72 +1111,83 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             return
         }
         if(!action.startsWith("local:save:") || transfer?.isActive==true)return
-        val card=page.cards.getOrNull(arg.toIntOrNull() ?: return) ?: return
-        if(card.kind !in listOf("movie","episode"))return
-        val key=localKey(card.mediaId)
-        val storage=JSONObject(prefs.getString("preferences","{}") ?: "{}").optString("offlineStorage")
-        val dir=originalFile(key)?.parentFile ?: downloadDirs().getOrNull(if(storage=="External app storage") 1 else 0)
-        if(dir==null) {
-            transferScope=layoutScope
-            transferStatus="External storage unavailable"
-            refresh()
-            return
-        }
-        val target=java.io.File(dir,"$key.media")
+        val selected=page.cards.getOrNull(arg.toIntOrNull() ?: return) ?: return
+        if(selected.kind !in listOf("movie","episode","show"))return
+        val settings=JSONObject(prefs.getString("preferences","{}") ?: "{}")
+        val storage=settings.optString("offlineStorage")
         transferScope=layoutScope
         transferStatus="Downloading"
         transfer=scope.launch {
-            val part=java.io.File(dir,"$key.part")
             try {
-                if(!target.exists()) {
-                    val wifiOnly=JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("wifiOnly")
-                    val network=if(wifiOnly)connectivity.activeNetwork?.takeIf {
-                        connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
-                    } ?: throw java.io.IOException("wifi") else null
-                    val url=requireNotNull(active.resolve(card.item).url)
-                    withContext(Dispatchers.IO) {
-                        check(dir.mkdirs() || dir.isDirectory)
-                        val endpoint=URI(url).toURL()
-                        val connection=(network?.openConnection(endpoint) ?: endpoint.openConnection()) as javax.net.ssl.HttpsURLConnection
-                        try {
-                            connection.instanceFollowRedirects=false
-                            connection.connectTimeout=15000
-                            connection.readTimeout=30000
-                            check(connection.responseCode==200)
-                            val bytes=connection.contentLengthLong
-                            check(bytes>0 && !connection.contentType.orEmpty().contains("text",true))
-                            val reserve=256L*1024*1024
-                            part.delete()
-                            if(dir.usableSpace-reserve<bytes)throw java.io.IOException("space")
-                            connection.inputStream.use { input ->
-                                part.outputStream().use { output ->
-                                    val buffer=ByteArray(131072)
-                                    var total=0L
-                                    while(true) {
-                                        currentCoroutineContext().ensureActive()
-                                        val n=input.read(buffer)
-                                        if(n<0)break
-                                        if(total%(8*1024*1024)<n && dir.usableSpace<reserve)throw java.io.IOException("space")
-                                        total+=n
-                                        check(total<=bytes)
-                                        output.write(buffer,0,n)
-                                    }
-                                    check(total==bytes)
-                                }
-                            }
-                        } finally { connection.disconnect() }
-                    }
+                val cards=if(selected.kind=="show") {
+                    val order=if(settings.optString("specialsOrder")=="Air date") SpecialsOrdering.AIR_DATE else SpecialsOrdering.SPECIALS_LAST
+                    val episodes=active.seriesEpisodes(selected.mediaId).orEmpty().filter {
+                        it.isEpisode && (settings.optBoolean("includeSpecials",true) || (it.parentIndex ?: 0)>0)
+                    }.distinctBy { it.id }
+                    sortEpisodesByWatchOrder(episodes,order).map { it.card("Downloads") }
+                } else listOf(selected)
+                check(cards.isNotEmpty())
+                for((index,card) in cards.withIndex()) {
                     ensureActive()
                     check(active===feed && transferScope==layoutScope)
-                    java.io.File(dir,"$key.title").writeText(card.title)
-                    check(part.renameTo(target))
-                    prefs.edit().putString(offlineKey(active.account),transferScope).apply()
+                    transferStatus="Downloading ${index+1} of ${cards.size}"
+                    val key=localKey(card.mediaId)
+                    val dir=originalFile(key)?.parentFile ?: downloadDirs().getOrNull(if(storage=="External app storage") 1 else 0)
+                        ?: throw java.io.IOException("storage")
+                    val target=java.io.File(dir,"$key.media")
+                    val part=java.io.File(dir,"$key.part")
+                    try {
+                        if(!target.exists()) {
+                            val wifiOnly=JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("wifiOnly")
+                            val network=if(wifiOnly)connectivity.activeNetwork?.takeIf {
+                                connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
+                            } ?: throw java.io.IOException("wifi") else null
+                            val url=requireNotNull(active.resolve(card.item).url)
+                            withContext(Dispatchers.IO) {
+                                check(dir.mkdirs() || dir.isDirectory)
+                                val endpoint=URI(url).toURL()
+                                val connection=(network?.openConnection(endpoint) ?: endpoint.openConnection()) as javax.net.ssl.HttpsURLConnection
+                                try {
+                                    connection.instanceFollowRedirects=false
+                                    connection.connectTimeout=15000
+                                    connection.readTimeout=30000
+                                    check(connection.responseCode==200)
+                                    val bytes=connection.contentLengthLong
+                                    check(bytes>0 && !connection.contentType.orEmpty().contains("text",true))
+                                    val reserve=256L*1024*1024
+                                    part.delete()
+                                    if(dir.usableSpace-reserve<bytes)throw java.io.IOException("space")
+                                    connection.inputStream.use { input ->
+                                        part.outputStream().use { output ->
+                                            val buffer=ByteArray(131072)
+                                            var total=0L
+                                            while(true) {
+                                                currentCoroutineContext().ensureActive()
+                                                val n=input.read(buffer)
+                                                if(n<0)break
+                                                if(total%(8*1024*1024)<n && dir.usableSpace<reserve)throw java.io.IOException("space")
+                                                total+=n
+                                                check(total<=bytes)
+                                                output.write(buffer,0,n)
+                                            }
+                                            check(total==bytes)
+                                        }
+                                    }
+                                } finally { connection.disconnect() }
+                            }
+                            ensureActive()
+                            check(active===feed && transferScope==layoutScope)
+                            java.io.File(dir,"$key.title").writeText(card.title)
+                            check(part.renameTo(target))
+                            prefs.edit().putString(offlineKey(active.account),transferScope).apply()
+                        }
+                        prefs.edit().putString("item-"+localPositionKey(target), card.mediaId).apply()
+                    } finally { part.delete() }
                 }
-                prefs.edit().putString("item-"+localPositionKey(target), card.mediaId).apply()
                 transferStatus="Saved"
             } catch(e:CancellationException) { transferStatus="Canceled";throw e }
-            catch(e:Exception) { transferStatus=if(e.message=="space") "Low Disk Space" else if(e.message=="wifi") "Wi-Fi Required" else "Download Failed" }
-            finally { part.delete();transfer=null;refresh() }
+            catch(e:Exception) { transferStatus=if(e.message=="storage") "External storage unavailable" else if(e.message=="space") "Low Disk Space" else if(e.message=="wifi") "Wi-Fi Required" else "Download Failed" }
+            finally { transfer=null;refresh() }
         }
         refresh()
     }
@@ -2484,7 +2503,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         watchedRefresh?.cancel()
         watchedRefresh = scope.launch {
             try {
-                val result = active.loadHome()
+                val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                 currentCoroutineContext().ensureActive()
                 if (feed !== active || current !== page || page.directory !== directory ||
                     viewing != null || operation?.isActive == true || result.cards.isEmpty()) return@launch
@@ -2529,7 +2548,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val active = feed ?: return
         when (tab) {
             0 -> runTask("Loading Home…",panel=accessPage!=null) {
-                val result = active.loadHome()
+                val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                 currentCoroutineContext().ensureActive()
                 if (active !== feed) return@runTask
                 val cards = result.cards
@@ -2545,7 +2564,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                         scope.launch {
                             delay(1200)
                             if (operation !== initial || feed !== active || current !== emptyPage) return@launch
-                            val retry = active.loadHome()
+                            val retry = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                             if (operation !== initial || feed !== active || current !== emptyPage ||
                                 retry.cards.isEmpty() || !playerIdle()) return@launch
                             display(0, active.account.label, retry.cards.map(::entry), retry.cards)

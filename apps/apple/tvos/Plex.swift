@@ -748,10 +748,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             self.reportSession = UUID().uuidString.replacingOccurrences(of:"-",with:"")
             self.reportStarted = false
             self.play(audioChoice:audioChoice,subtitleChoice:subtitleChoice)
+            let ordering = self.preferences["specialsOrder"] as? String ?? "Server order"
             if self.service != .plex, let season=detail["seasonId"] as? String, !season.isEmpty {
                 Task { @MainActor in
-                    guard let list=try? await library.episodes(season),
-                          let at=list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
+                    let show = detail["seriesId"] as? String ?? ""
+                    let whole = ordering != "Server order" && !show.isEmpty
+                    guard let episodes=try? await library.episodes(whole ? show : season, series:whole) else { return }
+                    let list = Library.orderedEpisodes(episodes,ordering)
+                    guard let at=list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
                           self.page=="player" || self.page=="prepare", self.current["ratingKey"] as? String==key else { return }
                     self.episodeQueue=list
                     self.queueIndex=at
@@ -763,8 +767,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                     let show = detail["grandparentRatingKey"] as? String ?? ""
                     let path = Int(show) == nil ? parent+"/children" : show+"/allLeaves"
                     guard let box = try? await library.get("/library/metadata/"+path),
-                          let list = box["Metadata"] as? [Row],
-                          let at = list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
+                          let episodes = box["Metadata"] as? [Row] else { return }
+                    let list = Library.orderedEpisodes(episodes,ordering)
+                    guard let at = list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
                           self.page == "player" || self.page == "prepare",
                           self.current["ratingKey"] as? String == key else { return }
                     self.episodeQueue = list
@@ -1853,8 +1858,24 @@ extension FelzyPlex {
         shelf.home = true
         shelf.watching = watching.count
         var items = watching
-        if active.service == .plex,
-           let hubs = try? await active.get("/hubs/promoted?count=60&includeGuids=1")["Hub"] as? [Row] {
+        if active.service == .plex {
+            var hubs = [Row]()
+            if (preferences["globalHubs"] as? Bool ?? preferences["use_global_hubs"] as? Bool) != false {
+                hubs = (try? await active.get("/hubs/promoted?count=60&includeGuids=1")["Hub"] as? [Row]) ?? []
+            } else {
+                for section in sections {
+                    try Task.checkCancellation()
+                    guard let key = section["key"] as? String, Int(key) != nil,
+                          let name = section["title"] as? String,
+                          let rows = try? await active.get("/hubs/sections/"+key+"?count=16")["Hub"] as? [Row] else { continue }
+                    for var row in rows {
+                        guard let title = row["title"] as? String, !title.isEmpty,
+                              !["on deck","continue watching"].contains(title.lowercased()) else { continue }
+                        row["title"] = name + " · " + title
+                        hubs.append(row)
+                    }
+                }
+            }
             for hub in hubs.prefix(16) {
                 guard let title = hub["title"] as? String, !title.isEmpty,
                       watching.isEmpty || !["on deck","continue watching"].contains(title.lowercased()) else { continue }
@@ -2041,6 +2062,7 @@ extension FelzyPlex {
         if key.hasPrefix("local:save:") {
             guard saving==nil,shelf.items.indices.contains(index),
                   let id=shelf.items[index]["ratingKey"] as? String,Library.safe(id) else { return }
+            let isShow = shelf.items[index]["type"] as? String == "show"
             savingScope=scope
             saveResult="Downloading"
             saving=Task { @MainActor in
@@ -2049,53 +2071,77 @@ extension FelzyPlex {
                     if page=="dashboard" { displayDashboard() }
                 }
                 do {
-                    let row=try await library.info(id)
-                    guard let media=Self.media(row),let parts=media["Part"] as? [Row],parts.count==1,
-                          let part=parts.first,let path=part["key"] as? String,
-                          path.hasPrefix("/"),!path.hasPrefix("//"),
-                          let url=URL(string:library.base+path),url.scheme==URL(string:library.base)?.scheme,url.host==URL(string:library.base)?.host,url.port==URL(string:library.base)?.port else { throw Problem.empty }
-                    let name=cacheKey(id)
-                    let file=dir.appendingPathComponent(name+".media")
-                    if fm.fileExists(atPath:file.path) {
+                    var ids=[id]
+                    if isShow {
+                        let episodes:[Row]
+                        if library.service == .plex {
+                            let box=try await library.get("/library/metadata/"+id+"/allLeaves")
+                            episodes=box["Metadata"] as? [Row] ?? []
+                        } else {
+                            episodes=try await library.episodes(id,series:true)
+                        }
+                        let include=preferences["includeSpecials"] as? Bool != false
+                        let order=preferences["specialsOrder"] as? String == "Air date" ? "Air date" : "Specials last"
+                        ids=Library.orderedEpisodes(episodes,order).compactMap { episode in
+                            guard episode["type"] as? String == "episode",
+                                  include || (episode["parentIndex"] as? Int ?? 0)>0,
+                                  let key=episode["ratingKey"] as? String, Library.safe(key) else { return nil }
+                            return key
+                        }
+                        guard !ids.isEmpty else { throw Problem.empty }
+                    }
+                    for (offset,id) in ids.enumerated() {
+                        try Task.checkCancellation()
+                        guard let currentLibrary=self.library,layoutKey(currentLibrary)==scope else { throw Problem.empty }
+                        saveResult="Downloading \(offset+1) of \(ids.count)"
+                        let row=try await library.info(id)
+                        guard let media=Self.media(row),let parts=media["Part"] as? [Row],parts.count==1,
+                              let part=parts.first,let path=part["key"] as? String,
+                              path.hasPrefix("/"),!path.hasPrefix("//"),
+                              let url=URL(string:library.base+path),url.scheme==URL(string:library.base)?.scheme,url.host==URL(string:library.base)?.host,url.port==URL(string:library.base)?.port else { throw Problem.empty }
+                        let name=cacheKey(id)
+                        let file=dir.appendingPathComponent(name+".media")
+                        if fm.fileExists(atPath:file.path) {
+                            #if os(iOS)
+                            let metadata=dir.appendingPathComponent(name+".json")
+                            if let data=try? Data(contentsOf:metadata),
+                               var record=try? JSONSerialization.jsonObject(with:data) as? Row,record["ratingKey"]==nil {
+                                record["ratingKey"]=id
+                                try JSONSerialization.data(withJSONObject:record).write(to:metadata,options:.atomic)
+                            }
+                            #endif
+                            continue
+                        }
+                        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+                        let size=(part["size"] as? Int) ?? (media["size"] as? Int) ?? 0
+                        let attributes=try fm.attributesOfFileSystem(forPath:dir.path)
+                        guard let free=attributes[.systemFreeSize] as? NSNumber,size>0,free.int64Value-268435456>Int64(size)
+                        else { saveResult="Check File Size and Free Space";return }
+                        var request=URLRequest(url:url,timeoutInterval:60)
+                        request.allHTTPHeaderFields=library.headers
                         #if os(iOS)
-                        let metadata=dir.appendingPathComponent(name+".json")
-                        if let data=try? Data(contentsOf:metadata),
-                           var record=try? JSONSerialization.jsonObject(with:data) as? Row,record["ratingKey"]==nil {
-                            record["ratingKey"]=id
-                            try JSONSerialization.data(withJSONObject:record).write(to:metadata,options:.atomic)
+                        if self.preferences["wifiOnly"] as? Bool == true {
+                            guard self.monitor?.currentPath.usesInterfaceType(.wifi)==true else { saveResult="Wi-Fi Required";return }
+                            request.allowsCellularAccess=false
                         }
                         #endif
-                        saveResult="Saved";return
+                        let (tmp,response)=try await Library.http.download(for:request)
+                        defer { try? fm.removeItem(at:tmp) }
+                        try Task.checkCancellation()
+                        guard let active=self.library,layoutKey(active)==scope,
+                              (response as? HTTPURLResponse)?.statusCode==200,
+                              try tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize==size else { throw Problem.empty }
+                        let record:Row=["ratingKey":id,"key":name,"title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
+                        try JSONSerialization.data(withJSONObject:record).write(to:dir.appendingPathComponent(name+".json"),options:.atomic)
+                        try fm.moveItem(at:tmp,to:file)
+                        #if os(iOS)
+                        var directory=dir
+                        var resources=URLResourceValues()
+                        resources.isExcludedFromBackup=true
+                        try? directory.setResourceValues(resources)
+                        if let account=offlineAccount(service) { UserDefaults.standard.set(cacheKey(scope),forKey:account) }
+                        #endif
                     }
-                    try fm.createDirectory(at:dir,withIntermediateDirectories:true)
-                    let size=(part["size"] as? Int) ?? (media["size"] as? Int) ?? 0
-                    let attributes=try fm.attributesOfFileSystem(forPath:dir.path)
-                    guard let free=attributes[.systemFreeSize] as? NSNumber,size>0,free.int64Value-268435456>Int64(size)
-                    else { saveResult="Check File Size and Free Space";return }
-                    var request=URLRequest(url:url,timeoutInterval:60)
-                    request.allHTTPHeaderFields=library.headers
-                    #if os(iOS)
-                    if self.preferences["wifiOnly"] as? Bool == true {
-                        guard self.monitor?.currentPath.usesInterfaceType(.wifi)==true else { saveResult="Wi-Fi Required";return }
-                        request.allowsCellularAccess=false
-                    }
-                    #endif
-                    let (tmp,response)=try await Library.http.download(for:request)
-                    defer { try? fm.removeItem(at:tmp) }
-                    try Task.checkCancellation()
-                    guard let active=self.library,layoutKey(active)==scope,
-                          (response as? HTTPURLResponse)?.statusCode==200,
-                          try tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize==size else { throw Problem.empty }
-                    let record:Row=["ratingKey":id,"key":name,"title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
-                    try JSONSerialization.data(withJSONObject:record).write(to:dir.appendingPathComponent(name+".json"),options:.atomic)
-                    try fm.moveItem(at:tmp,to:file)
-                    #if os(iOS)
-                    var directory=dir
-                    var resources=URLResourceValues()
-                    resources.isExcludedFromBackup=true
-                    try? directory.setResourceValues(resources)
-                    if let account=offlineAccount(service) { UserDefaults.standard.set(cacheKey(scope),forKey:account) }
-                    #endif
                     saveResult="Saved"
                 } catch { saveResult=Task.isCancelled ? "Canceled":"Download Failed" }
             }

@@ -108,8 +108,8 @@ async function serve(secret,dir,vault,native,appVersion) {
             if(body.length+chunk.length>512) return end(413);
             body+=chunk;
           }
-          const {id}=JSON.parse(body);
-          const result=await native.download(media,id,vault.preferences,account);
+          const {id,show}=JSON.parse(body);
+          const result=await native.download(media,id,vault.preferences,account,show===true);
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(result));
         }

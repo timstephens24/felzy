@@ -878,9 +878,19 @@ struct Library {
         }
         throw Problem.empty
     }
-    func episodes(_ season:String) async throws -> [Row] {
+    static func orderedEpisodes(_ rows:[Row],_ order:String) -> [Row] {
+        guard order == "Air date" || order == "Specials last" else { return rows }
+        func key(_ row:Row) -> (String,Int,Int) {
+            let season = row["parentIndex"] as? Int ?? 0
+            let date = String((row["originallyAvailableAt"] as? String ?? "").prefix(10))
+            return (order == "Air date" && date.count == 10 ? date : "9999-12-31",
+                    season == 0 ? Int.max : season,row["index"] as? Int ?? 0)
+        }
+        return rows.sorted { key($0) < key($1) }
+    }
+    func episodes(_ season:String, series:Bool = false) async throws -> [Row] {
         guard Self.safe(season) else { return [] }
-        let box=try await get("/Users/\(user)/Items?ParentId=\(season)&IncludeItemTypes=Episode&SortBy=IndexNumber")
+        let box=try await get("/Users/\(user)/Items?ParentId=\(season)&IncludeItemTypes=Episode&SortBy=IndexNumber"+(series ? "&Recursive=true" : ""))
         return (box["Items"] as? [Row] ?? []).compactMap(normalize)
     }
     func logo(_ item:Row) async throws -> Data {

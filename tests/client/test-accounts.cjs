@@ -101,7 +101,10 @@ async function test() {
         if(pathname==='/:/rate') assert.equal(params.get('rating'),'9');
         return new Response(null,{status:204});
       }
-      if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
+      if(pathname==='/library/metadata/2/allLeaves')return plex([
+        {ratingKey:'31',type:'episode',title:'Special',parentIndex:0,index:1},
+        {ratingKey:'32',type:'episode',title:'Pilot',parentIndex:1,index:1}]);
+      if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{title:'Recommended',Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
       if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'}]}});
       if(pathname==='/media/providers') return json({MediaContainer:{MediaProvider:[
         {identifier:'local:1',protocols:'livetv',Feature:[{type:'grid',key:'/local:1/grid'}]}]}});
@@ -297,6 +300,15 @@ async function test() {
     assert.equal(vault.active.service,'Plex');
     const first=async path=>(await media.browse(path)).rows[0].items[0];
     assert.equal((await first('/libraries')).action,'section:1');
+    const showPrefs={use_global_hubs:false,download_include_specials:false};
+    const sectioned=library(vault.active,{preferences:showPrefs});
+    assert.equal((await sectioned.browse('/library')).rows[0].title,'Television · Recommended');
+    await sectioned.browse('/section/1/0');
+    assert.deepEqual((await sectioned.showDownloads('2')).map(v=>v.id),['32']);
+    showPrefs.includeSpecials=true;
+    showPrefs.specialsOrder='Specials last';
+    assert.deepEqual((await sectioned.showDownloads('2')).map(v=>v.id),['32','31']);
+    await assert.rejects(sectioned.showDownloads('999'));
     const section=await media.browse('/section/1/0');
     assert.equal(section.sectionKeys[section.libraryIndex],'1');
     assert.equal((await media.browse('/recommended/1')).libraryIndex,section.libraryIndex);
