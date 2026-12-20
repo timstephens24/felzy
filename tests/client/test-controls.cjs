@@ -500,6 +500,8 @@ async function test(browser) {
   await changed;
   await back();
   await back();
+  assert.equal(await button('Manage Servers').count(),0);
+  await back();
   const before=page.url();
   await click('Manage Servers');
   await click('Add Server');
@@ -512,7 +514,6 @@ async function test(browser) {
   await page.goto('http://localhost/jellyfin');
   await page.getByTestId('home-home').waitFor();
   await click('Viewer');
-  await click('Settings');
   await click('Manage Servers');
   await click('Add Server');
   await click('Jellyfin');
@@ -613,12 +614,25 @@ async function test(browser) {
   await click('Add Server');
   for(const service of ['Plex','Jellyfin','Emby'])await button(service).waitFor();
   await page.route('**/library',route=>route.fulfill({json:{name:'Emby',scope:'shared',view:'home',
-    profileName:'Viewer',sectionKeys:['1'],serverLabels:['Emby · Server','Plex · Server'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
+    profileName:'Viewer',sectionKeys:['1'],serverLabels:['Plex · First','Plex · Second','Jellyfin','Emby'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
   await page.reload();
   for(let n=0;n<3;n++) {
     await click('Viewer');
     await click('Manage Servers');
     await button('Add Server').waitFor();
+    if(n===0){
+      // Reach the last action past both linked Plex servers and cancel safely.
+      for(const key of ['Down','Down','Up','Down','Down','Down','Down'])await page.keyboard.press('Arrow'+key);
+      await page.keyboard.press('Enter');
+      await button('Plex (All Linked Servers)').waitFor();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.getByText('Sign Out of Emby?',{exact:true}).waitFor();
+      await click('Cancel');
+      await back();
+      await button('Add Server').waitFor();
+    }
     assert.equal(await page.getByText('Loading…').count(),0);
     await click('Dismiss');
   }

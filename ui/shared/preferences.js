@@ -102,7 +102,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Settings:[
       action('General'),action('Video & Audio'),action('Subtitles'),action('Appearance'),
       desktop&&action('Downloads'),action('Manage Libraries'),action('Account preferences'),
-      action('Manage Servers','servers'),services&&action('Services'),action('Advanced'),action('About')
+      services&&action('Services'),action('Advanced'),action('About')
     ],
     General:[
       field('Startup Section','startup',['Home',...libraries]),

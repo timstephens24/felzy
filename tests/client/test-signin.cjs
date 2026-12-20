@@ -174,7 +174,8 @@ async function run() {
           await page.keyboard.press('Escape');
           console.log('PASS stalled provider cancellation, Home, Trakt approval, sign-out and Seerr request confirmation');
         }
-        await page.getByLabel('Manage Servers',{exact:true}).click();
+        await page.keyboard.press('Escape');
+        await switcher.click();
       }
       await manageServers();
       await page.getByRole('button',{name:'Add Server',exact:true}).click();

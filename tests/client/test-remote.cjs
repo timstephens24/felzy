@@ -19,6 +19,16 @@ for(const ms of [65,470]){
   assert.equal(motion(pan('Ended',100,750),ms),undefined);
   assert.equal(motion({eventType:'swipeRight'},ms+10),undefined);
 }
+// Resting a thumb on the pad can leave a pan open across several ring clicks.
+for(const key of ['down','up']){
+  const motion=createMotion();
+  motion(pan('Began'),0);
+  for(const at of [50,200,350,500,650])
+    assert.deepEqual(motion({eventType:key,eventKeyAction:1},at),{key,steps:1});
+  const y=key==='up'?-140:140;
+  assert.equal(motion({eventType:'pan',body:{state:'Ended',y,velocityY:0}},700),undefined);
+  assert.deepEqual(motion({eventType:key,eventKeyAction:1},790),{key,steps:1});
+}
 const early=createMotion();
 assert.equal(early({eventType:'swipeLeft'},0).steps,1);
 early(pan('Began'),10);

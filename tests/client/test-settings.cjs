@@ -92,6 +92,26 @@ assert(defaults.autoFormats&&defaults.passthrough&&defaults.matchResolution&&def
 assert(!preferencesFor({displayDefaults:true,matchRate:false}).matchRate);
 assert.equal(preferencesFor({unwatchedCounts:false}).unwatchedCounts,false);
 
+for(const [platform,mobile] of [['web',false],['android',false],['android',true],['ios',false],['ios',true]]){
+  for(const plex of [true,false])for(const services of [true,false]){
+    const rows=settingsPages(platform,plex,[],[],mobile,services).Settings.filter(Boolean);
+    assert(!rows.some(r=>r.go==='servers'||r.title==='Manage Servers'));
+    assert(rows.some(r=>r.go==='Account preferences'));
+  }
+  const old={allow_casting:false,auto_pip:false,subtitle_border_size:0,watch_party_relay_url:'https://relay.example/path'};
+  const restore=values=>preferencesFor(JSON.parse(JSON.stringify(values)),platform,mobile);
+  const migrated=restore(old);
+  assert.equal(migrated.allowCasting,false);
+  assert.equal(migrated.border,0);
+  assert.equal(migrated.autoPip,false);
+  assert.equal(migrated.relayUrl,old.watch_party_relay_url);
+  const current=restore({...migrated,allowCasting:true,relayUrl:'',volume:0,versionChoice:'Server Default'});
+  assert.equal(current.allowCasting,true);
+  assert.equal(current.relayUrl,'');
+  assert.equal(current.volume,0);
+  assert.equal(current.versionChoice,'Server Default');
+  assert.deepEqual(restore(current),current);
+}
 const {titleCase,shortcutAction,validRelay}=require('./preferences');
 assert.equal(shortcutAction('z','{"toggle":"Z"}'),'toggle');
 assert.equal(shortcutAction(' ','{}'),'toggle');

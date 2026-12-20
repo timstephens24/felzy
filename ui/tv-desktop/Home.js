@@ -1233,7 +1233,6 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(go==='offline') return dispatch('offline');
       if(go==='downloadFolder') return download();
       if(go==='Services') return requestService('list',()=>again());
-      if(go==='servers') return directory('servers',()=>again());
       if(go==='profiles') return directory('profiles',()=>again());
       if(go==='refresh') {
         again();
@@ -1276,9 +1275,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(!peek)setDetailTab(null);
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
-      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(showServerPicker?['Manage Servers']:[]),'My Lists','Home Artwork'];
-      const selectProfileOption=index=>{
-      const i=!showServerPicker&&index>=5?index+1:index;
+      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile','Manage Servers','My Lists','Home Artwork'];
+      const selectProfileOption=i=>{
       if(i===6) return lists();
       if(i===7) return artwork();
       if(i===0) return editHome(sections,0,undefined,0,()=>run('account'));

@@ -34,13 +34,19 @@ function createMotion(){
     if(event.eventType!=='pan'){
       const key=directions[event.eventType];
       if(!key)return;
+      // A click is a complete press even if the thumb is still touching
+      // the pad. Only swipe events can be duplicates of the ongoing pan.
+      if(!event.eventType.startsWith('swipe')){
+        if(start!==undefined)first=key;
+        return {key,steps:1};
+      }
       if(lastPan?.key===key&&now-lastPan.at<120&&lastPan.swipe!==event.eventType){
         lastPan.swipe=event.eventType;
         return;
       }
       if(start!==undefined&&first===key)return;
       if(start!==undefined)first=key;
-      else if(event.eventType.startsWith('swipe'))earlySwipe={key,at:now};
+      else earlySwipe={key,at:now};
       return {key,steps:1};
     }
     const {state,x=0,y=0,velocityX=0,velocityY=0}=event.body||{};
