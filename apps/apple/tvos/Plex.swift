@@ -409,7 +409,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var reportStarted = false
     private var reports:Task<Void,Never>?
     private var seeking = 0
-    private var current: Row { cachedRow ?? shelf.items[shelf.selected] }
+    private var songRow:Row?
+    private var current: Row { songRow ?? cachedRow ?? shelf.items[shelf.selected] }
     private func pickProvider() {
         providerIndex = Service.allCases.firstIndex(of:service) ?? 0
         providerMenu()
@@ -1012,7 +1013,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             state["library"] = current["librarySectionTitle"] as? String ?? shelf.title
             state["queueIndex"] = queueIndex
             state["artScope"] = shelf.scope
-            if cachedRow == nil { state["playerLogo"] = shelf.scope+":"+String(shelf.selected)+":logo" }
+            if cachedRow == nil && songRow == nil { state["playerLogo"] = shelf.scope+":"+String(shelf.selected)+":logo" }
             if let media = Self.media(current) {
                 state["sourceDiagnostics"] = media.filter { ["videoCodec","audioCodec","audioChannels"].contains($0.key) && !($0.value is NSNull) }
                 state["fileInfo"] = ["container","videoCodec","videoFrameRate","audioCodec","audioChannels","bitrate"].compactMap { key -> String? in
@@ -1025,7 +1026,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 state["queue"] = episodeQueue.map { $0["title"] as? String ?? "Episode" }
             }
             state["next"] = episodeQueue.indices.contains(queueIndex+1) ? episodeQueue[queueIndex+1]["title"] as? String : nil
-            state["canChangeQuality"] = cachedRow == nil
+            state["canChangeQuality"] = songRow == nil && cachedRow == nil
             state["quality"] = deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic"
             state["duration"] = (current["duration"] as? Int ?? 0)/1000
             if state["chapters"] == nil {
@@ -1133,6 +1134,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         #endif
     }
 
+    private var subtitleResults:(String,[Row])?
     private var songPositionKey:String?
     private func report(_ status:String,ended:Bool=false) {
         if let key=songPositionKey {
@@ -1538,6 +1540,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     private func stop() {
         songPositionKey=nil
+        songRow=nil
         retryChannel=nil
         received=false
         #if os(iOS)
@@ -2609,7 +2612,7 @@ extension FelzyPlex {
         }
     }
 
-    private var subtitleResults:(String,[Row])?
+
     private func options(_ library:Library,_ key:String,_ index:Int) async throws -> [String] {
         if key=="music" {
             let plex=library.service == .plex
@@ -2769,7 +2772,7 @@ extension FelzyPlex {
             }
             let resume="song-"+self.cacheKey(self.layoutKey(library)+":"+id)
             self.songPositionKey=resume
-            self.current=["title":row[plex ? "title":"Name"] ?? "Music","type":"track","ratingKey":id]
+            self.songRow=["title":row[plex ? "title":"Name"] ?? "Music","type":"track","ratingKey":id]
             self.position=0
             self.pendingPosition=self.preferences["resumeMusic"] as? Bool == false ? 0:UserDefaults.standard.integer(forKey:resume)
             self.seeking=self.pendingPosition

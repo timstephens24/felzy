@@ -13,6 +13,8 @@ function settings(saved,displays) {
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
+  p.matchRange=process.platform==='win32'&&saved.matchRange===true;
+  p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
   p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
   p.volume=Math.min(p.volume,p.maxVolume);
@@ -59,7 +61,12 @@ function config(p,item,live,encoded) {
   for(const line of p.mpvConfig.split('\n').filter(validMpvLine)){
     const [key,value]=line.split('=');o[key]=value;
   }
-  return {formats,delay:p.switchDelay,rate:p.matchRate&&speed===1,size:p.matchResolution,click:p.clickPause,
+  if(p.hdr&&p.hdrMapping==='Player'){
+    o['target-colorspace-hint']='no';
+    o['target-trc']='bt.1886';
+    o['target-prim']='bt.709';
+  }
+  return {formats,range:p.hdr&&p.matchRange,delay:p.switchDelay,rate:p.matchRate&&speed===1,size:p.matchResolution,click:p.clickPause,
     options:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]))};
 }
 // Keep the existing macOS video surface alive while another app has focus.

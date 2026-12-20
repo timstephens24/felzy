@@ -23,7 +23,7 @@ const defaults={
   episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
-  toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
+  matchRange:false,hdrMapping:'Compositor',hdrConversion:'Auto',toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
   pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',musicQuality:'Original',musicVolume:100,resumeMusic:true,musicSession:'',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
@@ -149,6 +149,8 @@ function preferencesFor(saved,platform,mobile=false) {
     for(const [name,key] of Object.entries(paletteKeys))if(saved[key]==null)p[key]='#'+palette[name].slice(-6);
     if(!saved.theme&&saved.theme_mode==='custom')p.theme='Custom';
   }
+  if(saved?.hdrMapping==null&&saved?.hdr_tone_mapping==='player')p.hdrMapping='Player';
+  if(saved?.hdrConversion==null)p.hdrConversion=({device:'Device',player:'Player'})[saved?.hdr_sdr_conversion]||'Auto';
   if(!saved?.deinterlaceMode)p.deinterlaceMode=({off:'Off',video:'Video',film:'Film'})[saved?.deinterlace_mode]||(p.deinterlace?'Video':'Off');
   if((platform==='android'||platform==='web')&&saved?.autoPip==null)p.autoPip=false;
   if(saved?.relayUrl==null&&validRelay(saved?.watch_party_relay_url))p.relayUrl=saved.watch_party_relay_url;
@@ -159,7 +161,7 @@ function preferencesFor(saved,platform,mobile=false) {
   const previous={
     resumeMusic:'resume_music_on_launch',ambient:'ambient_lighting',includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
     pinchZoom:'gesture_pinch_to_zoom',rememberBrightness:'remember_brightness_level',autoPip:'auto_pip',allowCasting:'allow_casting',matchRate:platform==='android'?'match_content_frame_rate':'match_refresh_rate',
-    matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
+    hdr:'enable_hdr',matchRange:'match_dynamic_range',matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
     passthrough:'audio_passthrough',normalize:'audio_downmix_normalize',margins:'subtitle_use_margins',
     skipIntro:'auto_skip_intro',skipCredits:'auto_skip_credits'
   };
@@ -314,7 +316,10 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
         labels:{[-1]:'Auto',0:'No Extra Delay',1:'1 s',2:'2 s',3:'3 s',5:'5 s',8:'8 s',10:'10 s'}
       }),
       (desktop||android)&&field('HDR output','hdr'),
-      platform==='ios'&&!mobile&&field('Disable Dolby Vision display matching','disableDolbyVision'),
+      desktop&&platformName==='Windows'&&field('Match dynamic range','matchRange'),
+      desktop&&platformName==='Linux'&&field('HDR tone mapping by','hdrMapping',['Compositor','Player']),
+      android&&field('HDR to SDR conversion','hdrConversion',['Auto','Device','Player']),
+      platform==='ios'&&!mobile&&field('Disable Dolby Vision','disableDolbyVision'),
       desktop&&field('Dolby Vision processing','dvProcessing',['Auto','HDR fallback']),
       android&&field('Dolby Vision processing','dvProcessing',['Auto','Original','Profile 8.1','HDR fallback']),
       (android||desktop)&&field(desktop?'Direct GPU decoding':'Direct video surface','directSurface')

@@ -234,6 +234,11 @@ private final class MpvSession: @unchecked Sendable {
             let colors=["White":"#ffffff","Yellow":"#ffe467","Cyan":"#80eeff","Black":"#000000","Grey":"#777777"]
             func number(_ key:String,_ fallback:Int) -> Int { prefs[key] as? Int ?? fallback }
             func flag(_ key:String,_ fallback:Bool=false) -> String { (prefs[key] as? Bool ?? fallback) ? "yes":"no" }
+            #if os(tvOS)
+            if prefs["disableDolbyVision"] as? Bool == true {
+                options["vf"]="format:dolbyvision=no"
+            }
+            #endif
             options["sub-font-size"]=String(Double(number("font",38))*720/Double(max(1,number("renderSize",720))))
             options["sub-color"]=colors[prefs["text"] as? String ?? "White"]
             options["sub-bold"]=flag("bold")

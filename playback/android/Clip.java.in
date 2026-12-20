@@ -1323,7 +1323,13 @@ public final class Clip {
                                 boolean scaleSdr = input!=null && !input.getHdrSource() &&
                                     (input.getDoviProfile()==null||input.getDoviProfile()==0) &&
                                     !"Default".equals(prefs.optString("scaler","Default"));
-                                boolean plane = hardware && !scaleSdr && prefs.optBoolean("directSurface",true) && prefs.optBoolean("hdr",true);
+                                boolean hdrEnabled = prefs.optBoolean("hdr",true);
+                                String conversion = prefs.optString("hdrConversion","Auto");
+                                boolean convert = input!=null && input.getHdrSource() &&
+                                    (!hdrEnabled || (!"Auto".equals(conversion) && DisplayHdr.INSTANCE.hdrTypes(host).length==0));
+                                boolean useDevice = convert && "Device".equals(conversion) && hardware;
+                                boolean forceSdr = !useDevice && (!hdrEnabled || (convert && "Player".equals(conversion)));
+                                boolean plane = useDevice || (hardware && !scaleSdr && prefs.optBoolean("directSurface",true) && !forceSdr);
                                 displayResume = 0;
                                 showInfo = prefs.optBoolean("playInfo");
                                 boolean legacy = !prefs.optBoolean("displayDefaults");
@@ -1367,7 +1373,7 @@ public final class Clip {
                                         if (prefs.optBoolean(codec,true)) codecs.add(codec);
                                     if (codecs.isEmpty()) config.setOption("hwdec","no");
                                     else config.setOption("hwdec-codecs",android.text.TextUtils.join(",",codecs));
-                                    if (!prefs.optBoolean("hdr",true)) {
+                                    if (forceSdr) {
                                         config.setOption("target-prim","bt.709");
                                         config.setOption("target-trc","bt.1886");
                                     }
