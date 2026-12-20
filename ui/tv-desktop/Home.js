@@ -2,7 +2,7 @@ import {releaseInfo,aboutItems} from './releases';
 import {frames} from './frame-report';
 import {LinkQR} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
@@ -100,8 +100,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const windowSize=useWindowDimensions();
   const [bounds,setBounds]=useState(null);
   const {width,height}=mobile&&bounds?bounds:windowSize;
-  const narrow=width/height<1.16;
-  const W=mobile?Math.max(390,width):narrow?470:web?Math.max(960,520*width/Math.max(1,height)):960;
+  const tvLayout=web&&source.preferences?.forceTv===true;
+  const narrow=!tvLayout&&width/height<1.16;
+  const W=mobile?Math.max(390,width):narrow?470:web&&!tvLayout?Math.max(960,520*width/Math.max(1,height)):960;
   const scale=mobile?width/W:Math.min(width/W,height/(narrow?660:520));
   const H=mobile?height/scale:Math.min(height/scale,narrow?930:720);
 
@@ -115,7 +116,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const pinned=preferences.pinned&&!narrow;
   const showLabels=preferences.labels&&!narrow;
   const m=narrow?58:pinned?210:showLabels?164:88,span=W-m-22;
-  const backdrop={OLED:ink,Forest:'#0b2119',Plum:'#241328',Slate:'#1e2531',Charcoal:'#1a1a1c',Midnight:'#091628'}[preferences.theme]||ink;
+  const backdrop={Custom:/^#[0-9a-f]{6}$/i.test(preferences.customBackground)?preferences.customBackground:ink,OLED:ink,Forest:'#0b2119',Plum:'#241328',Slate:'#1e2531',Charcoal:'#1a1a1c',Midnight:'#091628'}[preferences.theme]||ink;
   function savePreferences(next) {
     if(source.providerTools) {
       if(artKeys.some(key=>next[key]!==preferences[key])) {
@@ -989,9 +990,24 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         n=>n?requestService('disconnect:seerr',back):browseSeerr(again),{back:again});
       if(status==='connected'){
         const enabled=view.syncing?.includes(id);
-        return choose(names[id],['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Sign Out'],0,n=>{
+        const filter=view.libraries?.[id];
+        function libraryFilter(mode=filter?.mode||'all',ids=filter?.ids||[],at=0){
+          const entries=(source.sectionKeys||[]).map((key,i)=>({key:String(key),label:source.libraries?.[i]}))
+            .filter(v=>v.label&&/^[A-Za-z0-9_-]+$/.test(v.key));
+          const modes=['all','only','except'];
+          const labels=['All libraries','Only selected libraries','All except selected libraries'];
+          const items=mode==='all'?[]:entries.map(({key,label})=>(ids.includes(key)?'✓ ':'')+label);
+          choose(names[id]+' · Library Filter',['Mode · '+labels[modes.indexOf(mode)],...items,'Save'],at,n=>{
+            if(!n)return choose('Library Filter',labels,modes.indexOf(mode),i=>libraryFilter(modes[i],ids),{back:()=>libraryFilter(mode,ids)});
+            if(n===items.length+1)return requestService('libraries:'+id+':'+mode+':'+(mode==='all'?'':ids.join(',')),back);
+            const key=entries[n-1].key;
+            libraryFilter(mode,ids.includes(key)?ids.filter(v=>v!==key):[...ids,key],n);
+          },{back:again});
+        }
+        return choose(names[id],['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Library Filter','Sign Out'],0,n=>{
           if(!n)return again();
-          if(n===2)return requestService('disconnect:'+id,back);
+          if(n===2)return libraryFilter();
+          if(n===3)return requestService('disconnect:'+id,back);
           if(enabled)return requestService('disable:'+id,back);
           choose('Share completed plays and watched changes with '+names[id]+'?',
             ['Cancel','Share Watch History'],0,k=>k?requestService('enable:'+id,back):again(),{back:again});
@@ -1085,6 +1101,64 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         };
         return choose(title,['Edit'],0,()=>editConfig(draft),{rule:current[go],anchor:'profile',back:()=>again()});
       }
+      if(go==='relayUrl')return choose('Watch Together Relay',['Public Relays','Custom HTTPS Relay'],current.relayUrl?1:0,i=>{
+        const apply=relayUrl=>{const next={...current,relayUrl};savePreferences(next);again(next);};
+        if(!i)return apply('');
+        return promptText('Custom relay','HTTPS base address without credentials or a query string',()=>again(),raw=>{
+          const url=raw.trim().replace(/^https:/i,'https:');
+          if(!validRelay(url))return information('Invalid relay address',['Enter an HTTPS base address.'],{back:()=>again()});
+          apply(url);
+        });
+      },{back:()=>again(),rule:current.relayUrl||'Public relays'});
+      if(go==='shortcuts'){
+        const keys=shortcutMap(current.shortcuts),actions=Object.keys(keys);
+        const apply=shortcuts=>{const next={...current,shortcuts:JSON.stringify(shortcuts)};savePreferences(next);again(next);};
+        return choose('Keyboard Shortcuts',[...actions.map(k=>({full:'Fullscreen',toggle:'Play / Pause'}[k]||titleCase(k))+' · '+keys[k]),'Restore Defaults'],0,i=>{
+          if(i===actions.length)return apply({});
+          return promptText('Keyboard shortcut','Enter one letter or digit',()=>again(),raw=>{
+            const key=raw.trim().toUpperCase();
+            if(!/^[A-Z0-9]$/.test(key)||actions.some(k=>k!==actions[i]&&keys[k]===key))
+              return information('Choose another key',['Use an unused letter or digit.'],{back:()=>again()});
+            apply({...keys,[actions[i]]:key});
+          });
+        },{back:()=>again()});
+      }
+      if(go==='customBackground')return promptText('Custom background color','Enter a hex color such as #121722',()=>again(),raw=>{
+        const color=raw.trim();
+        if(!/^#[0-9a-f]{6}$/i.test(color))return information('Invalid color',['Use # followed by six hexadecimal digits.'],{back:()=>again()});
+        const next={...current,customBackground:color,theme:'Custom'};
+        savePreferences(next);again(next);
+      });
+      if(go==='mpvPresets'){
+        let list=[];
+        try{
+          list=JSON.parse(current.mpvPresets).filter(p=>typeof p?.name==='string'&&typeof p.value==='string'&&
+            p.value.length<=768&&p.value.split('\n').every(validMpvLine)).slice(0,8);
+        }catch{}
+        const back=()=>again();
+        const store=items=>{
+          const next={...current,mpvPresets:JSON.stringify(items)};
+          savePreferences(next);again(next);
+        };
+        return choose('mpv Presets',['Save Current Configuration',...list.map(p=>p.name)],0,i=>{
+          if(!i){
+            if(!current.mpvConfig)return information('No configuration',['Edit mpv.conf before saving a preset.'],{back});
+            if(list.length>=8)return information('Eight presets saved',['Delete a preset to make space.'],{back});
+            return promptText('Save preset','Enter a unique name',back,raw=>{
+              const name=raw.trim().slice(0,40);
+              if(!name||list.some(p=>p.name===name))return information('Choose a different name',['Enter a unique preset name.'],{back});
+              store([...list,{name,value:current.mpvConfig}]);
+            });
+          }
+          const preset=list[i-1];
+          return choose(preset.name,['Cancel','Apply','Delete'],0,k=>{
+            if(!k)return back();
+            if(k===2)return store(list.filter(p=>p!==preset));
+            const next={...current,mpvConfig:preset.value};
+            savePreferences(next);again(next);
+          },{back});
+        },{back});
+      }
       if(go==='mpvConfig') {
         const draft={value:current.mpvConfig||'',back:()=>{editConfig(null);again();}};
         draft.change=v=>{draft.value=v;};
@@ -1138,7 +1212,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         return choose(prompt,['Cancel','Confirm'],0,yes=>{
           if(!yes) return again();
           const {backup,...values}=current;
-          const next=go==='restore'?{...defaults,...JSON.parse(backup),backup}:{...values,backup:go==='backup'?JSON.stringify(values):''};
+          const next=go==='restore'?preferencesFor({...JSON.parse(backup),backup},Platform.OS,mobile):{...values,backup:go==='backup'?JSON.stringify(values):''};
           savePreferences(next);
           again(next);
         },{anchor:'profile',back:()=>again()});
@@ -1552,11 +1626,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(configEditor) {if(e.key==='Escape') configEditor.back();return;}
       if(document.querySelector('[data-server-form]')) return;
       if(e.altKey||e.metaKey||e.ctrlKey) return;
-      if(e.key==='F11'||(e.key==='Escape'&&document.fullscreenElement)) {
+      const action=shortcutAction(e.key,preferences.shortcuts);
+      if(action==='full'||(e.key==='Escape'&&document.fullscreenElement)) {
         e.preventDefault();e.stopPropagation();toggleScreen();return;
       }
-      const key={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
-        Enter:'select',Escape:'back',Backspace:'back',' ':'select'}[e.key];
+      const key=action==='toggle'?'select':action;
       if(key) { e.preventDefault();e.stopPropagation();if(!e.repeat || key!=='select') send(key); }
     }
     function wheel(e) {

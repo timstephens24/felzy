@@ -42,7 +42,8 @@ if(process.platform==='win32'){
   cp.spawn=spawn;
   let saved='W10=';
   const store={read:()=>saved,write:value=>{saved=value;}};
-  const open=()=>listen(null,null,null,null,null,'test-'+process.pid,store);
+  let allowCasting=true;
+  const open=()=>listen(null,null,null,()=>({allowCasting}),null,'test-'+process.pid,store);
   (async()=>{
     const first=open(),second=open();
     try{
@@ -64,6 +65,13 @@ if(process.platform==='win32'){
     }finally{first.close();second.close();}
     const next=open();
     try{await wait(200);assert.equal(starts,3);}finally{next.close();}
+    allowCasting=false;
+    const disabled=open();
+    try{
+      await wait(200);assert.equal(starts,3);
+      allowCasting=true;disabled.reset();
+      await wait(200);assert.equal(starts,4);
+    }finally{disabled.close();}
     console.log('PASS one receiver per desktop identity, reset and reacquisition');
   })().catch(error=>{console.error(error);process.exitCode=1;});
 }

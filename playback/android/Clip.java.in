@@ -1054,6 +1054,7 @@ public final class Clip {
                         case "shader": effect(host,Integer.parseInt(v));break;
                         case "speed": player.setProperty("speed",Double.parseDouble(v));break;
                         case "fit":player.setProperty("panscan",v.equals("Cover")?1.0:0.0);break;
+                        case "volume":player.setProperty("volume",Math.min(100,Math.max(0,Double.parseDouble(v))));break;
                         case "zoom":player.setProperty("video-zoom",Math.log1p(Double.parseDouble(v)/100)/Math.log(2));break;
                         case "audioDelay":player.setProperty("audio-delay",Double.parseDouble(v));break;
                         case "subtitleDelay":player.setProperty("sub-delay",Double.parseDouble(v));break;

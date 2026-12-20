@@ -158,6 +158,10 @@ internal class ClientServices(
 
     suspend fun sharesHistory(): Boolean = TrackerService.entries.any { secrets.get(historyKey(it)) != null }
 
+    private fun filterKey(service: TrackerService) = "libraries." + service.id
+    private suspend fun filterFor(service: TrackerService): JsonObject? =
+        secrets.get(filterKey(service))?.let { Json.parseToJsonElement(it.decodeToString()).jsonObject }
+
     private suspend fun record(data: JsonObject) {
         fun number(key: String) = data[key]?.jsonPrimitive?.intOrNull
         val episode = number("episode")
@@ -178,6 +182,13 @@ internal class ClientServices(
         for (binding in accounts.bindings(profile).first()) {
             val tracker = binding.tracker
             if (!enabled(binding.service)) continue
+            val filter = filterFor(binding.service)
+            if (filter != null) {
+                // Never share an unclassified item under a restricted policy.
+                val library = data["library"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
+                val selected = filter.getValue("ids").jsonArray.any { it.jsonPrimitive.content == library }
+                if (selected != (filter.getValue("mode").jsonPrimitive.content == "only")) continue
+            }
             if (tracker.needsAnimeIds && (anime.isEmpty || (season ?: 1) != 1)) continue
             if (!tracker.needsAnimeIds && !ids.hasCatalogIds) continue
             try {
@@ -210,7 +221,7 @@ internal class ClientServices(
         if (action == "list" || command == "disconnect:seerr" || command.startsWith("connect:seerr:")) {
             seerr(command, emit)
         } else {
-            val service = accounts.services.single { it.id == command.substringAfter(':') }
+            val service = accounts.services.single { it.id == command.substringAfter(':').substringBefore(':') }
             when (action) {
                 "connect" -> checkNotNull(accounts.signIn(profile, service) { prompt ->
                     emit(buildJsonObject {
@@ -225,6 +236,21 @@ internal class ClientServices(
                         }
                     })
                 })
+                "libraries" -> {
+                    checkNotNull(index.account(profile, service))
+                    val parts = command.split(':', limit = 4)
+                    require(parts.size == 4 && parts[2] in setOf("all", "only", "except"))
+                    val ids = parts[3].split(',').filter { it.isNotEmpty() }.distinct()
+                    require(ids.size <= 100 && ids.all { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) })
+                    if (parts[2] == "all") secrets.delete(filterKey(service))
+                    else {
+                        val value = buildJsonObject {
+                            put("mode", parts[2])
+                            put("ids", JsonArray(ids.map { JsonPrimitive(it) }))
+                        }
+                        secrets.put(filterKey(service), value.toString().encodeToByteArray())
+                    }
+                }
                 "enable" -> {
                     val row = checkNotNull(index.account(profile, service))
                     secrets.put(historyKey(service), row.connectedAt.toString().encodeToByteArray())
@@ -252,6 +278,9 @@ internal class ClientServices(
             put("states", buildJsonObject {
                 states.forEach { (key, state) -> put(key.id, state.id) }
                 put("seerr", seerrState.id)
+            })
+            put("libraries", buildJsonObject {
+                for (service in states.keys) filterFor(service)?.let { put(service.id, it) }
             })
             put("syncing", JsonArray(syncing.map { JsonPrimitive(it.id) }))
             put("unavailable", JsonArray(unavailable.map { JsonPrimitive(it) }))

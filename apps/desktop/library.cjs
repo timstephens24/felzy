@@ -1,4 +1,4 @@
-const {request}=require('./accounts.cjs');
+const {request,nextUpPreference}=require('./accounts.cjs');
 const safe=id=>typeof id==='string'&&/^[a-f0-9-]+$/i.test(id);
 const mediaPath=path=>typeof path==='string'&&/^\/library\/(metadata|parts)\/[\w./-]+$/.test(path)&&!path.includes('..');
 
@@ -9,8 +9,16 @@ function selectedSidecar(streams) {
   const ext=['ass','ssa','vtt','srt'].includes(sub.codec)?sub.codec:'srt';
   return {path:sub.key+'.'+ext+'?encoding=utf-8',label:sub.displayTitle||sub.language||'External subtitles',id:sub.id};
 }
+function sources(item) {
+  const all=[...(item?.MediaSources||[]),...(item?.AlternateMediaSources||[])];
+  return all.filter((s,i)=>s&&(!s.Id||all.findIndex(t=>t?.Id===s.Id)===i));
+}
+function seconds(value) {
+  const time=Date.parse(value);
+  return Number.isFinite(time)?Math.floor(time/1000):undefined;
+}
 function serverTracks(plex,item,version) {
-  const copies=(plex?item?.Media:item?.MediaSources)||[];
+  const copies=(plex?item?.Media:sources(item))||[];
   const copy=version==null?copies[0]:copies.find((v,i)=>String(plex?v.id??i:v.Id)===String(version));
   return ['Audio','Subtitle'].map((kind,n)=>{
     if(plex)return (copy?.Part?.[0]?.Stream||[]).filter(t=>t.streamType===2+n&&!t.key)
@@ -71,8 +79,19 @@ function library(account,vault,services) {
   const user='/Users/'+userId;
   // Emby withholds both scores on list endpoints unless requested explicitly.
   const fields='Fields=Overview,UserData,Genres,MediaSources,PremiereDate'+
-    (name==='Emby'?',CommunityRating,CriticRating':'')+'&EnableUserData=true&Limit=40';
+    (name==='Emby'?',CommunityRating,CriticRating,AlternateMediaSources':'')+',Studios,ProductionLocations,DateCreated,SortName&EnableUserData=true&Limit=40';
   const recent='/Items?Recursive=true&IncludeItemTypes=Movie,Video,Episode&SortBy=DateCreated&SortOrder=Descending&UserId='+userId+'&'+fields;
+  const pendingSegments=new Map();
+  function segments(id) {
+    if(name!=='Jellyfin'||!safe(id))return Promise.resolve([]);
+    if(!pendingSegments.has(id))pendingSegments.set(id,get('/MediaSegments/'+id).then(data=>
+      (data.Items||[]).flatMap(({Type,StartTicks,EndTicks})=>{
+        if(!['Intro','Outro','Credits'].includes(Type)||!Number.isFinite(StartTicks)||!Number.isFinite(EndTicks)||
+          StartTicks<0||EndTicks<=StartTicks)return [];
+        return [{type:Type==='Intro'?'intro':'credits',startTimeOffset:StartTicks/10000,endTimeOffset:EndTicks/10000}];
+      })).catch(()=>[]).finally(()=>pendingSegments.delete(id)));
+    return pendingSegments.get(id);
+  }
   function cards(items) {
     return (items||[]).flatMap(v=>{
       const id=plex?v.ratingKey:v.Id;
@@ -92,18 +111,18 @@ function library(account,vault,services) {
         if(Number.isFinite(v.CriticRating)&&v.CriticRating>=0&&v.CriticRating<=100)ratings.critic=v.CriticRating/10;
       }
       if(v.audienceRating) ratings[v.audienceRatingImage||'audience']=v.audienceRating;
-      const copies=(plex?v.Media:v.MediaSources)||[];
+      const copies=(plex?v.Media:sources(v))||[];
       const versions=copies.length>1?copies.flatMap((copy,i)=>{
         const part=copy.Part?.[0];
         if(plex&&(copy.Part?.length!==1||part.exists===false||part.accessible===false))return [];
         const track=plex?part.Stream?.find(t=>t.streamType===1):copy.MediaStreams?.find(t=>t.Type==='Video');
         const w=copy.width||track?.Width||0,h=copy.height||track?.Height||0;
-        const profile=track?.DOVIProfile||track?.DvProfile;
+        const profile=track?.DOVIProfile||track?.DvProfile||track?.DoviProfile;
         const id=plex?String(copy.id??i):copy.Id;
         return id?[{id,size:h?h+'p':copy.videoResolution,pixels:w*h,codec:(copy.videoCodec||track?.Codec||'').toUpperCase(),
           range:profile?'DV P'+profile:'',bitrate:copy.bitrate||Math.round((copy.Bitrate||track?.BitRate||0)/1000)}]:[];
       }):undefined;
-      const media=v.Media?.[0]||{},source=v.MediaSources?.[0];
+      const media=v.Media?.[0]||{},source=plex?undefined:copies[0];
       const tracksFromServer=source?.MediaStreams?.length?source.MediaStreams:v.MediaStreams||[];
       const embedded=tracksFromServer.filter(t=>!t.IsExternal&&t.DeliveryMethod!=='External');
       if(!plex&&source?.Id&&!sourceIds.has(id)) sourceIds.set(id,source.Id);
@@ -119,15 +138,16 @@ function library(account,vault,services) {
       const duration=Math.floor(plex?(v.duration||0)/1000:(v.RunTimeTicks||0)/1e7);
       const tags=key=>v[key]?.map(t=>t.tag).filter(Boolean);
       const streams=media.Part?.[0]?.Stream||tracksFromServer.map(s=>({
-        streamType:s.Type==='Audio'?2:s.Type==='Subtitle'?3:1,language:s.Language,DOVIProfile:s.DvProfile||s.DoviProfile,
+        streamType:s.Type==='Audio'?2:s.Type==='Subtitle'?3:1,language:s.Language,DOVIProfile:s.DvProfile||s.DoviProfile||s.DOVIProfile,
+        dv:s.Type==='Video'&&(/dovi|dolby ?vision/i.test([s.VideoRangeType,s.VideoRange,s.VideoDoViTitle].join(' '))||s.DvVersionMajor>0),
         colorTrc:s.ColorTransfer,displayTitle:s.DisplayTitle
       }));
-      const facets={unmatched:v.guid?.startsWith('local://'),duplicate:v.Media?.length>1,
-        atmos:streams.some(s=>/Atmos/i.test(s.displayTitle)),hdr:streams.some(s=>s.DOVIProfile||s.colorTrc==='smpte2084'||s.colorTrc==='arib-std-b67'),
-        dovi:streams.some(s=>s.DOVIProfile),audience:v.audienceRating,
+      const facets={unmatched:v.guid?.startsWith('local://'),duplicate:copies.length>1,
+        atmos:streams.some(s=>/Atmos/i.test(s.displayTitle)),hdr:streams.some(s=>s.DOVIProfile||s.dv||s.colorTrc==='smpte2084'||s.colorTrc==='arib-std-b67'),
+        dovi:streams.some(s=>s.DOVIProfile||s.dv),audience:v.audienceRating,
         languages:streams.filter(s=>s.streamType===2).map(s=>s.language),
-        captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt,played:v.lastViewedAt,plays:v.viewCount,release:v.originallyAvailableAt||v.PremiereDate,
-        score:plex?v.rating:ratings.community,userRating:v.userRating,studio:v.studio,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country'),
+        captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt??seconds(v.DateCreated),played:v.lastViewedAt??seconds(v.UserData?.LastPlayedDate),plays:v.viewCount??v.UserData?.PlayCount,release:v.originallyAvailableAt||v.PremiereDate,
+        score:plex?v.rating:ratings.community,userRating:v.userRating??(Number.isFinite(v.UserData?.Rating)&&v.UserData.Rating>=0&&v.UserData.Rating<=10?v.UserData.Rating:undefined),studio:v.studio??v.Studios?.[0]?.Name,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country')??v.ProductionLocations,
         actors:tags('Role')||v.People?.filter(p=>p.Type==='Actor').map(p=>p.Name),collections:tags('Collection'),bitrate:media.bitrate||video?.BitRate/1000||undefined};
       return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,
         runtime:duration,edition:v.editionTitle,certificate:v.contentRating||v.OfficialRating,
@@ -137,7 +157,7 @@ function library(account,vault,services) {
         genres:v.Genres||v.Genre?.map(g=>g.tag),resolution:media.videoResolution||String(video?.Height||''),
         channels:media.audioChannels||audio?.Channels,bytes:source?.Size||media.Part?.reduce((sum,p)=>sum+Number(p.size),0)||undefined,
         codec:media.videoCodec||video?.Codec,audio:media.audioCodec||audio?.Codec,audioTracks:tracks(2),subtitleTracks:tracks(3),serverAudio,serverSubtitle,serverSidecar,
-        profile:media.Part?.[0]?.Stream?.find(s=>s.streamType===1)?.DOVIProfile,
+        profile:video?.DvProfile??video?.DoviProfile??video?.DOVIProfile??media.Part?.[0]?.Stream?.find(s=>s.streamType===1)?.DOVIProfile,
         summary:(v.Overview||v.summary||'').slice(0,500),
         detail:[type,v.ProductionYear||v.year,duration?Math.ceil(duration/60)+' min':'',
           resume?'Resume at '+Math.floor(resume/60)+':'+String(resume%60).padStart(2,'0'):''].filter(Boolean).join('   ·   '),
@@ -310,10 +330,12 @@ function library(account,vault,services) {
         return [{title,detail:'Open library',action:'section:'+id}];
       }));
     } else if(path==='/library') {
-      const [watching,latest,promoted]=await Promise.allSettled([
+      const [watching,latest,promoted,next]=await Promise.allSettled([
         get(plex?'/hubs/continueWatching/items?X-Plex-Container-Size=100':user+'/Items/Resume?MediaTypes=Video&'+fields),
         get(plex?'/library/recentlyAdded?X-Plex-Container-Size=40':recent),
-        plex?get('/hubs/promoted?count=60&includeGuids=1'):null,browse('/libraries')]);
+        plex?get('/hubs/promoted?count=60&includeGuids=1'):null,
+        name==='Jellyfin'?Promise.resolve().then(()=>nextUpPreference(account)).catch(()=>false).then(enabled=>
+          get('/Shows/NextUp?UserId='+userId+(enabled?'&EnableRewatching=true':'')+'&'+fields)):null,browse('/libraries')]);
       if(watching.status==='rejected'&&latest.status==='rejected'&&!promoted.value) throw Error('Home unavailable');
       if(watching.value) {
         const unique=new Map();
@@ -321,6 +343,7 @@ function library(account,vault,services) {
           const id=item.grandparentRatingKey||item.ratingKey||item.Id;
           if(!unique.has(id)||(!unique.get(id).viewOffset&&item.viewOffset)) unique.set(id,item);
         }
+        for(const item of next.value?.Items||[])if(!unique.has(item.Id))unique.set(item.Id,item);
         add('Continue Watching',cards([...unique.values()]));
       }
       const before=rows.length;
@@ -478,7 +501,7 @@ function library(account,vault,services) {
         let cursor=0,previous;
         for(;;) {
           const url=endpoint.replace('Size=40','Size=500').replace('Limit=40','Limit=500')
-            .replace('Fields=Overview,UserData,Genres,MediaSources,PremiereDate',detailed?'Fields=SortName,Overview,UserData,Genres,MediaStreams':'Fields=SortName,Overview,UserData,Genres').replace(/(StartIndex|Container-Start)=\d+/,'$1='+cursor);
+            .replace('Fields=Overview,UserData,Genres,MediaSources,PremiereDate',detailed?'Fields=Overview,UserData,Genres,MediaStreams,MediaSources':'Fields=Overview,UserData,Genres').replace(/(StartIndex|Container-Start)=\d+/,'$1='+cursor);
           const data=await get(url+(plex&&detailed?'&includeStreams=1':'')),raw=items(data)||[];
           const first=raw[0]?.Id||raw[0]?.ratingKey;
           if(first&&first===previous) throw Error('Repeated library page');
@@ -562,7 +585,7 @@ function library(account,vault,services) {
       let source=sourceIds.get(id);
       if(version!=null){
         const detail=await get(user+'/Items/'+id);
-        if(!detail.MediaSources?.some(s=>s.Id===version))return null;
+        if(!sources(detail).some(s=>s.Id===version))return null;
         source=version;
       }
       return request(account,'/Videos/'+id+'/stream?Static=true'+(source?'&MediaSourceId='+encodeURIComponent(source):''),null,range);
@@ -586,6 +609,11 @@ function library(account,vault,services) {
         await get(user+'/Items/'+key+'?Fields=ProviderIds');
       if(!row)return;
       const event={watched,guids:row.Guid,providers:row.ProviderIds};
+      if(plex)event.library=String(row.librarySectionID??item.librarySectionID??'');
+      else {
+        const parents=await get('/Items/'+key+'/Ancestors?userId='+encodeURIComponent(userId)).catch(()=>null);
+        if(Array.isArray(parents))event.library=parents.find(v=>v.Type==='CollectionFolder')?.Id;
+      }
       if(series){
         event.season=item.parentIndex??item.ParentIndexNumber;
         event.episode=item.index??item.IndexNumber;
@@ -691,9 +719,9 @@ function library(account,vault,services) {
     async context(id) {
       if(!videos.has(id))return {};
       if(!plex){
-        const detail=await get(user+'/Items/'+id);
+        const [detail,marks]=await Promise.all([get(user+'/Items/'+id),segments(id)]);
         chapterPaths.clear();
-        const context={series:detail.SeriesName,chapters:(detail.Chapters||[]).map((c,i)=>{
+        const context={series:detail.SeriesName,markers:marks.map(m=>({type:m.type,start:m.startTimeOffset/1000,end:m.endTimeOffset/1000})),chapters:(detail.Chapters||[]).map((c,i)=>{
           const key=id+'-'+i;
           if(c.ImageTag)chapterPaths.set(key,'/Items/'+id+'/Images/Chapter/'+i+'?maxWidth=400&tag='+encodeURIComponent(c.ImageTag));
           return {time:c.StartPositionTicks/1e7,title:c.Name,art:c.ImageTag?'/chapter/'+key:null};
@@ -736,7 +764,8 @@ function library(account,vault,services) {
       return context;
     },
     async markers(id) {
-      if(!plex||!videos.has(id))return [];
+      if(!videos.has(id))return [];
+      if(!plex)return segments(id);
       return (await get('/library/metadata/'+id+'?includeMarkers=1')).Metadata?.[0]?.Marker||[];
     },hasVideo:id=>safe(id)&&videos.has(id),relay:(path,res)=>playing.relay(path,res),
     sidebar:list=>list.map(i=>keys()[i]).filter(Boolean),

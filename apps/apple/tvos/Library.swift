@@ -229,7 +229,10 @@ struct Library {
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 401 || status == 403 { throw Problem.denied }
         if let status,(200...299).contains(status),data.isEmpty { return [:] }
-        guard status == 200,let result = try JSONSerialization.jsonObject(with:data) as? Row else { throw Problem.offline }
+        guard status == 200 else { throw Problem.offline }
+        let decoded=try JSONSerialization.jsonObject(with:data)
+        if path.contains("/Ancestors?"),let list=decoded as? [Row] { return ["Items":list] }
+        guard let result=decoded as? Row else { throw Problem.offline }
         return result["MediaContainer"] as? Row ?? result
     }
     static func escape(_ value:String) -> String {
@@ -318,7 +321,11 @@ struct Library {
         }
         guard let key = Self.id(item["Id"]) else { return nil }
         let data = item["UserData"] as? Row
-        let sources = item["MediaSources"] as? [Row] ?? []
+        var seen=Set<String>()
+        let sources = ((item["MediaSources"] as? [Row] ?? []) + (item["AlternateMediaSources"] as? [Row] ?? [])).filter {
+            guard let id=$0["Id"] as? String,!id.isEmpty else { return true }
+            return seen.insert(id).inserted
+        }
         let valid=sources.filter { ($0["Id"] as? String)?.isEmpty==false }
         let selected:Row?
         if let version {
@@ -337,8 +344,10 @@ struct Library {
         let source = selected?["Id"] as? String ?? key
         let range = (video?["VideoRangeType"] as? String ?? "").uppercased()
         let transfer = video?["ColorTransfer"] as? String ?? ""
-        let profile = video?["DvProfile"] as? Int ?? video?["DoviProfile"] as? Int ?? 0
-        let info:Row = ["streamType":1,"DOVIProfile":profile,
+        let profile = video?["DvProfile"] as? Int ?? video?["DoviProfile"] as? Int ?? video?["DOVIProfile"] as? Int ?? 0
+        let tags=["VideoRangeType","VideoRange","VideoDoViTitle"].compactMap { video?[$0] as? String }.joined().lowercased()
+        let dv=tags.contains("dovi") || tags.contains("dolby vision") || tags.contains("dolbyvision")
+        let info:Row = ["streamType":1,"DOVIProfile":profile,"dv":dv,
                         "colorTrc":range.contains("HDR10") ? "smpte2084" : transfer]
         // Preserve source indexes when the selected HLS rendition omits its
         // alternate tracks. These indexes are local to this media source.
@@ -364,7 +373,7 @@ struct Library {
                 return ["tag":name]
             }
         }
-        return ["title":item["Name"] as? String ?? "Video","ratingKey":key,"type":kind,
+        var normalized:Row = ["title":item["Name"] as? String ?? "Video","ratingKey":key,"type":kind,
                 "Role":credits("Actor"),"Director":credits("Director"),
                 "grandparentTitle":item["SeriesName"] as? String as Any,
                 "originallyAvailableAt":item["PremiereDate"] ?? "","year":item["ProductionYear"] ?? 0,"contentRating":item["OfficialRating"] ?? "",
@@ -375,12 +384,26 @@ struct Library {
                 "duration":(item["RunTimeTicks"] as? Int ?? 0)/10000,
                 "lastPlayedDate":data?["LastPlayedDate"] ?? "",
                 "viewOffset":(data?["PlaybackPositionTicks"] as? Int ?? 0)/10000]
+        normalized["studio"]=(item["Studios"] as? [Row])?.first?["Name"]
+        normalized["Country"]=(item["ProductionLocations"] as? [String])?.map { ["tag":$0] }
+        normalized["SortName"]=item["SortName"]
+        normalized["playCount"]=data?["PlayCount"]
+        if let score=data?["Rating"] as? Double,(0...10).contains(score) { normalized["userRating"]=score }
+        normalized["addedAt"]=Self.timestamp(item["DateCreated"])
+        normalized["lastViewedAt"]=Self.timestamp(data?["LastPlayedDate"])
+        return normalized
     }
-    private var ratingFields:String { service == .emby ? ",CommunityRating,CriticRating" : "" }
+    private static func timestamp(_ value:Any?) -> Int? {
+        guard let text=value as? String else { return nil }
+        let iso=ISO8601DateFormatter()
+        if text.contains(".") { iso.formatOptions.insert(.withFractionalSeconds) }
+        return iso.date(from:text).map { Int($0.timeIntervalSince1970) }
+    }
+    private var ratingFields:String { service == .emby ? ",CommunityRating,CriticRating,AlternateMediaSources" : "" }
     func page(_ title:String,_ path:String,_ start:Int = 0) async throws -> Shelf {
         let plex = service == .plex
         let paging = plex ? "X-Plex-Container-Start=\(start)&X-Plex-Container-Size=40" :
-            "StartIndex=\(start)&Limit=40&Fields=Overview,Genres,MediaSources,MediaStreams,UserData,PremiereDate" + ratingFields
+            "StartIndex=\(start)&Limit=40&Fields=Overview,Genres,MediaSources,MediaStreams,UserData,PremiereDate,Studios,ProductionLocations,SortName,DateCreated" + ratingFields
         let body = try await get(path + (path.contains("?") ? "&" : "?") + paging)
         let raw = body[plex ? "Metadata" : "Items"] as? [Row] ?? []
         let count = body[plex ? "totalSize" : "TotalRecordCount"] as? Int
@@ -410,8 +433,8 @@ struct Library {
         while true {
             try Task.checkCancellation()
             let paging = service == .plex ? "&X-Plex-Container-Start=\(offset)&X-Plex-Container-Size=\(limit)" :
-                "&StartIndex=\(offset)&Limit=\(limit)&Fields=SortName,Genres,UserData" + ratingFields
-            let extra = streams ? (service == .plex ? "&includeStreams=1" : ",MediaStreams") : ""
+                "&StartIndex=\(offset)&Limit=\(limit)&Fields=SortName,Genres,UserData,Studios,ProductionLocations,DateCreated" + ratingFields
+            let extra = streams ? (service == .plex ? "&includeStreams=1" : ",MediaStreams,MediaSources") : ""
             let body = try await get(path+paging+extra)
             let raw = body[service == .plex ? "Metadata":"Items"] as? [Row] ?? []
             list.items.append(contentsOf:raw.compactMap(normalize))
@@ -614,11 +637,27 @@ struct Library {
             .filter { seen.insert($0["ratingKey"] as? String ?? "").inserted }
         return Shelf(title:title,path:"",items:items)
     }
+    func nextUpPreference(_ value:Bool?=nil) async throws -> Bool {
+        guard service == .jellyfin else { throw Problem.offline }
+        let path="/DisplayPreferences/usersettings?userId="+Self.escape(user)+"&client=Felzy"
+        var row=try await get(path)
+        let key="enableRewatchingInNextUp"
+        guard row["CustomPrefs"] == nil || row["CustomPrefs"] is NSNull || row["CustomPrefs"] is Row else { throw Problem.offline }
+        var prefs=row["CustomPrefs"] as? Row ?? [:]
+        if let value {
+            prefs[key]=String(value)
+            row["CustomPrefs"]=prefs
+            _ = try await get(path,post:row)
+            return value
+        }
+        return (prefs[key] as? Bool ?? false) || prefs[key] as? String == "true"
+    }
     func resume() async throws -> Shelf {
         if service != .plex {
             let path = "/Users/\(user)/Items/Resume?MediaTypes=Video"
             if service == .emby { return try await page("Continue watching",path) }
-            async let next = try? page("Next Up","/Shows/NextUp?UserId=\(user)")
+            let rewatch=(try? await nextUpPreference()) ?? false
+            async let next = try? page("Next Up","/Shows/NextUp?UserId=\(user)"+(rewatch ? "&EnableRewatching=true":""))
             var combined = try await page("Continue watching",path)
             if let episodes = await next { combined.items += episodes.items }
             return combined
@@ -818,6 +857,14 @@ struct Library {
          } else {
             let item = try await get("/Users/\(user)/Items/\(key)")
             if var row = normalize(item,version:version) {
+                if service == .jellyfin,let body=try? await get("/MediaSegments/"+key) {
+                    row["Marker"]=(body["Items"] as? [Row] ?? []).compactMap { segment -> Row? in
+                        guard let kind=segment["Type"] as? String,["Intro","Outro","Credits"].contains(kind),
+                              let start=segment["StartTicks"] as? Int,let end=segment["EndTicks"] as? Int,
+                              start>=0,end>start else { return nil }
+                        return ["type":kind=="Intro" ? "intro":"credits","startTimeOffset":start/10000,"endTimeOffset":end/10000]
+                    }
+                }
                 row["Chapter"] = (item["Chapters"] as? [Row] ?? []).enumerated().map { i,c -> Row in
                     var chapter:Row=["startTimeOffset":(c["StartPositionTicks"] as? Int ?? 0)/10000]
                     chapter["title"]=c["Name"]

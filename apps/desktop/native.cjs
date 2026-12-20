@@ -2,17 +2,17 @@ const {spawn}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const path=require('node:path');
-const {validMpvLine,defaults,colors,settingsPages}=require('./preferences.js');
+const {validMpvLine,defaults,colors,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
 function settings(saved,displays) {
   const p={...defaults};
+  saved=preferencesFor(saved,'web');
   for(const row of Object.values(settingsPages('web',true,[],displays)).flat().filter(Boolean)) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
   p.mpvConfig=typeof saved?.mpvConfig==='string'?saved.mpvConfig.slice(0,768):'';
-  if(!saved?.displayDefaults) p.matchRate=p.matchResolution=true;
   return p;
 }
 function config(p,item,live,encoded) {

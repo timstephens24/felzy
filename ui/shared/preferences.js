@@ -18,7 +18,7 @@ const scopes=['Don’t Save','Everywhere','Per Library','Per Show or Movie'];
 const defaults={
   playerChanges:'{}',shaderScope:scopes[0],speedScope:scopes[0],fitScope:scopes[0],syncScope:scopes[0],zoomScope:scopes[0],
   h264:true,hevc:true,vp9:true,av1:true,mpeg2video:true,vc1:true,encode:'H.264',hdr:true,matchResolution:true,displayDefaults:true,downloadLocation:'Downloads',askDownload:true,trackChanges:'{}',trackScope:'Session',onlyDirect:false,vp8:true,mpvConfig:'',skipIntro:false,skipCredits:false,skipDelay:0,bufferSeconds:0,
-  passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
+  forceTv:false,rotationLock:false,wifiOnly:false,removeWatched:false,swipeBrightness:true,swipeVolume:true,pinchZoom:true,rememberBrightness:false,autoPip:true,relayUrl:'',shortcuts:'{}',allowCasting:true,customBackground:'#121722',mpvPresets:'[]',disableDolbyVision:false,passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
   directSurface:true,matchRate:true,videoDelivery:'Automatic',quality:8,directAudio:true,
   episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
@@ -36,6 +36,23 @@ const defaults={
   androidCacheMode:'Automatic',cacheBack:50,deinterlace:false,cache:32,timeout:15,controls:5,subtitleDelay:0,audioDelay:0,closeFullscreen:false,playbackFullscreen:false,playbackMonitor:'current'
 };
 
+function validRelay(url) {
+  return typeof url==='string'&&url.length<=240&&/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?(?:\/[a-z0-9._~/-]*)?$/i.test(url);
+}
+function shortcutMap(raw) {
+  const keys={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',select:'Enter',back:'Escape',toggle:'Space',full:'F11'};
+  try {
+    const saved=JSON.parse(raw);
+    for(const action of Object.keys(keys))if(/^[A-Z0-9]$/.test(saved?.[action])&&typeof saved[action]==='string')keys[action]=saved[action];
+  }catch{}
+  return keys;
+}
+function shortcutAction(key,raw) {
+  const match=key===' '?'Space':key.length===1?key.toUpperCase():key;
+  if(match==='Backspace')return 'back';
+  if(match==='MediaPlayPause')return 'toggle';
+  return Object.entries(shortcutMap(raw)).find(([,v])=>v===match)?.[0];
+}
 function validMpvLine(line) {
   return /^(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))$/.test(line);
 }
@@ -44,10 +61,31 @@ function titleCase(s) {
 }
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
+  if(platform==='android'&&saved?.autoPip==null)p.autoPip=false;
+  if(saved?.relayUrl==null&&validRelay(saved?.watch_party_relay_url))p.relayUrl=saved.watch_party_relay_url;
   // Older builds serialized Off even when the user never chose a track.
   if(!saved?.trackDefaults&&p.subtitle==='Off')p.subtitle='Server Selected';
   if(p.audio==='Automatic')p.audio='Server Selected';
-  if(!saved?.displayDefaults) p.matchRate=p.matchResolution=true;
+  // Imports can contain pre-React keys. Explicit current choices always win.
+  const previous={
+    forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
+    pinchZoom:'gesture_pinch_to_zoom',rememberBrightness:'remember_brightness_level',autoPip:'auto_pip',allowCasting:'allow_casting',matchRate:platform==='android'?'match_content_frame_rate':'match_refresh_rate',
+    matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
+    passthrough:'audio_passthrough',normalize:'audio_downmix_normalize',margins:'subtitle_use_margins',
+    skipIntro:'auto_skip_intro',skipCredits:'auto_skip_credits'
+  };
+  for(const [key,old] of Object.entries(previous)){
+    if(typeof saved?.[key]!=='boolean'&&typeof saved?.[old]==='boolean')p[key]=saved[old];
+  }
+  for(const [key,old,min,max] of [['font','subtitle_font_size',10,80],['border','subtitle_border_size',0,5],
+    ['subtitlePos','subtitle_position',0,150],['skipDelay','auto_skip_delay',0,30]]){
+    const value=saved?.[old];
+    if(saved?.[key]==null&&Number.isInteger(value)&&value>=min&&value<=max)p[key]=value;
+  }
+  for(const [key,old] of [['skipIntro','skip_intro_mode'],['skipCredits','skip_credits_mode']]){
+    if(saved?.[key]==null&&typeof saved?.[old]==='string')p[key]=saved[old].toLowerCase()==='auto';
+  }
+  if(platform==='android'&&saved?.dvProcessing==null&&p.disableDolbyVision)p.dvProcessing='HDR fallback';
   if(platform==='android'&&!saved?.androidCacheMode) {
     // Older releases serialized the 32 MiB default even when untouched.
     p.androidCacheMode=saved?.cache&&saved.cache!==32?'Manual':'Automatic';
@@ -68,12 +106,24 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     General:[
       field('Startup Section','startup',['Home',...libraries]),
-      field('Ask for profile on app open','ask'),
+      field('Ask for profile on app open','ask'),field('Allow casting to this device','allowCasting'),
+      (desktop||android)&&field('Force TV mode after restart','forceTv'),
+      android&&mobile&&field('Lock orientation during playback','rotationLock'),
+      mobile&&action('Touch controls'),mobile&&action('Offline video'),
+      mobile&&field('Automatic picture in picture','autoPip'),
+      action('Watch Together relay','relayUrl'),desktop&&action('Keyboard shortcuts','shortcuts'),
       platform==='ios'&&action('App icon','appIcon'),
       desktop&&field('Start in fullscreen','fullscreen'),
     ],
+    'Touch controls':[
+      field('Swipe left side for brightness','swipeBrightness'),field('Remember brightness this session','rememberBrightness'),
+      field('Swipe right side for volume','swipeVolume'),field('Pinch to zoom','pinchZoom')
+    ],
+    'Offline video':[
+      field('Download on Wi-Fi only','wifiOnly'),field('Remove completed downloads after sync','removeWatched')
+    ],
     Appearance:[
-      field('Theme','theme',['OLED','Charcoal','Midnight','Forest','Plum','Slate']),action('Layout'),
+      field('Theme','theme',['OLED','Charcoal','Midnight','Forest','Plum','Slate','Custom']),action('Custom background color','customBackground'),action('Layout'),
       action('Artwork'),action('Card details'),action('Navigation'),plex&&action('Live TV'),
       field('Focus ring','focus',['White','Yellow','Cyan']),field('Visual Effects','effects')
     ],
@@ -154,6 +204,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
         labels:{[-1]:'Auto',0:'No Extra Delay',1:'1 s',2:'2 s',3:'3 s',5:'5 s',8:'8 s',10:'10 s'}
       }),
       (desktop||android)&&field('HDR output','hdr'),
+      platform==='ios'&&!mobile&&field('Disable Dolby Vision display matching','disableDolbyVision'),
       desktop&&field('Dolby Vision processing','dvProcessing',['Auto','HDR fallback']),
       android&&field('Dolby Vision processing','dvProcessing',['Auto','Original','Profile 8.1','HDR fallback']),
       (android||desktop)&&field(desktop?'Direct GPU decoding':'Direct video surface','directSurface')
@@ -182,8 +233,9 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Preferred audio','audio',['Server Selected',...languages.slice(1)]),
       field('Volume','volume',[10,25,50,75,90,100],'%'),field('Audio delay','audioDelay',lag,' s'),
       (android||desktop)&&action('Audio passthrough'),
-      (android||desktop)&&field('Audio channel limit','channels',['Auto','Stereo','5.1','7.1']),
-      (android||desktop)&&field('Normalize downmix','normalize'),
+      platform==='ios'&&!mobile&&field('Audio passthrough','passthrough'),
+      field('Audio channel limit','channels',['Auto','Stereo','5.1','7.1']),
+      field('Normalize downmix','normalize'),
       (android||desktop)&&field('Stereo Center Boost','centerBoost',[0,1,2,3,4,5,6,9,12],' dB')
     ],
     'Audio passthrough':[
@@ -196,25 +248,25 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Subtitles:[
       field('Preferred subtitles','subtitle',['Server Selected','Off','First available',...languages.slice(1)]),
       field('Subtitle delay','subtitleDelay',lag,' s'),action('Text style'),action('Border and background'),
-      (android||desktop)&&field('Subtitle size reference','renderSize',[480,720,1080,1440,2160],'p'),
-      (android||desktop)&&field('ASS Override','ass',['No','Yes','Force'])
+      field('Subtitle size reference','renderSize',[480,720,1080,1440,2160],'p'),
+      field('ASS Override','ass',['No','Yes','Force'])
     ],
     'Text style':[
       field('Font Size','font',[24,30,34,38,42,48,54,64]),
       field('Text Color','text',['White','Yellow','Cyan','Black']),field('Bold','bold'),
-      field('Italic','italic'),(android||desktop)&&field('Position','position',['Bottom','Center','Top']),
-      (android||desktop)&&field('Use margins','margins'),(android||desktop)&&action('Typography')
+      field('Italic','italic'),field('Position','position',['Bottom','Center','Top']),
+      field('Use margins','margins'),action('Typography')
     ],
     Typography:[
-      field('Font family','subtitleFont',desktop?['Roboto','Arial','Consolas','Georgia']:['Roboto','Noto Sans','Droid Sans Mono','Noto Serif']),
+      (android||desktop)&&field('Font family','subtitleFont',desktop?['Roboto','Arial','Consolas','Georgia']:['Roboto','Noto Sans','Droid Sans Mono','Noto Serif']),
       field('Text scale','subtitleScale',[75,90,100,110,125,150,175,200],'%'),
       field('Vertical position','subtitlePos',[50,60,70,75,80,85,90,95,100],'%'),
       field('Character spacing','subtitleSpacing',[0,1,2,3,4]),
       field('Shadow distance','subtitleShadow',[0,1,2,3,4,5])
     ],
     'Border and background':[
-      (android||desktop)&&field('Border size','border',[0,1,2,3,4,5]),
-      (android||desktop)&&field('Border color','outline',['Black','White','Grey']),
+      field('Border size','border',[0,1,2,3,4,5]),
+      field('Border color','outline',['Black','White','Grey']),
       field('Background color','background',['Black','White','Grey']),
       field('Background opacity','opacity',[0,25,50,75,100],'%')
     ],
@@ -224,7 +276,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     Advanced:[
       action('Performance'),action('Diagnostics'),action('Settings backup'),
-      (android||desktop)&&action('Edit mpv.conf','mpvConfig'),action('Clear image cache','clearImages'),
+      action('Edit mpv.conf','mpvConfig'),action('mpv presets','mpvPresets'),action('Clear image cache','clearImages'),
       action('Reset settings','reset')
     ],
     Diagnostics:[
@@ -270,9 +322,9 @@ function accountFields(plex,labels) {
     for(const [key,title] of Object.entries({
       PlayDefaultAudioTrack:'Play default audio track',RememberAudioSelections:'Remember audio',
       RememberSubtitleSelections:'Remember subtitles',EnableNextEpisodeAutoPlay:'Auto-play next episode',
-      DisplayMissingEpisodes:'Show missing episodes',HidePlayedInLatest:'Hide played in Latest',DisplayCollectionsView:'Collections view'
+      enableRewatchingInNextUp:'Rewatching in Next Up',DisplayMissingEpisodes:'Show missing episodes',HidePlayedInLatest:'Hide played in Latest',DisplayCollectionsView:'Collections view'
     })) add(key,title,yes,['false','true']);
   }
   return fields;
 }
-module.exports={languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

@@ -172,7 +172,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
         if(party.current!==connection)return;
         if(key==='pause')return native.current(n?'pause':'play');
         native.current(key,key==='speed'?n/1000:n);
-      },report,undefined,true);
+      },report,undefined,true,s.preferences?.relayUrl);
       party.current=connection;
       report('Connecting…');
       connection.open(intent.code,{...s,status:'playing'}).catch(()=>{
@@ -192,6 +192,8 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const p={...defaults,...s.preferences};
   const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
+  const gesture=useRef(null);
+  const [dim,setDim]=useState(()=>mobile&&p.rememberBrightness?memory?.current?.get('videoDim')||0:0);
   const [values,change]=useState({}),[left,tick]=useState(p.countdown);
   const timer=useRef(),message=useRef(),applied=useRef(false),prefs=useRef(p);
   const latest=useRef(command);latest.current=command;
@@ -503,6 +505,39 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   useLayoutEffect(()=>{input.current=key;return ()=>{if(input.current===key)input.current=null;};});
   const frame=(x,y,a,b)=>({position:'absolute',left:x*u,top:y*u,width:a*u,height:b*u});
   const text=(v,size,color=white,extra={})=><Text numberOfLines={1} style={{fontSize:size*u,fontWeight:'600',color,...extra}}>{v}</Text>;
+  function gestureStart({nativeEvent:{touches}}){
+    if(!touches?.length)return;
+    const [a,b]=touches;
+    if(b&&p.pinchZoom){
+      gesture.current={span:Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY),zoom:values.zoom||0,moved:true};
+    }else if(!b){
+      gesture.current={x:a.pageX,y:a.pageY,dim,volume:values.volume??p.volume};
+    }
+  }
+  function gestureMove({nativeEvent:{touches}}){
+    const start=gesture.current;
+    if(!start||!touches?.length)return;
+    const [a,b]=touches;
+    if(start.span){
+      if(!b||s.effect===5)return;
+      const ratio=Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY)/start.span;
+      const zoom=Math.min(50,Math.max(0,Math.round((100+start.zoom)*ratio)-100));
+      if(values.zoom!==zoom){apply('zoom',zoom);change(v=>({...v,zoom}));announce('Zoom '+(100+zoom)+'%');}
+      return;
+    }
+    const delta=start.y-a.pageY;
+    if(b||Math.abs(delta)<14||Math.abs(delta)<Math.abs(start.x-a.pageX))return;
+    if(start.x<width/2&&p.swipeBrightness){
+      const opacity=Math.max(0,Math.min(.85,start.dim-delta/height));
+      setDim(opacity);
+      if(p.rememberBrightness)memory?.current?.set('videoDim',opacity);
+      announce('Brightness '+Math.round(100-opacity*100)+'%');
+    }else if(start.x>=width/2&&p.swipeVolume){
+      const volume=Math.max(0,Math.min(100,Math.round(start.volume+100*delta/height)));
+      apply('volume',volume);change(v=>({...v,volume}));announce('Volume '+volume+'%');
+    }else return;
+    start.moved=true;
+  }
   const hit=(name,fn,style,body,hover)=> <Pressable key={name} focusable={false} accessibilityRole="button" accessibilityLabel={name}
     onPress={fn} {...(web?{onHoverIn:()=>{if(!keyboard.current)hover?.();}}:null)} style={style}>{body}</Pressable>;
   const center={justifyContent:'center',alignItems:'center'};
@@ -534,7 +569,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
     {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
-    {hit('Show Playback Controls',()=>{if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');},frame(0,0,w,h),null)}
+    {mobile&&dim>0&&<View pointerEvents="none" style={{...frame(0,0,w,h),backgroundColor:'#000',opacity:dim}}/>}
+    <Pressable focusable={false} accessibilityRole="button" accessibilityLabel="Show Playback Controls"
+      onTouchStart={mobile?gestureStart:undefined} onTouchMove={mobile?gestureMove:undefined}
+      onPress={()=>{if(mobile&&gesture.current?.moved)return;if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');}} style={frame(0,0,w,h)}/>
     {showDashboard&&!page&&!showingSummary&&!s.ended&&!s.failed&&<View pointerEvents="none"
       testID="playback-dashboard" style={{position:'absolute',bottom:(open?140:18)*u,left:24*u,right:24*u,
         flexDirection:'row',padding:12*u,borderRadius:14*u,backgroundColor:'#09090dce',minHeight:(sampling?276:0)*u}}>

@@ -178,13 +178,13 @@ function Connected({state:s}) {
     return ()=>sub.remove();
   },[]);
   const frame=(left,top,w,h)=>({position:'absolute',left:left*scale,top:top*scale,width:w*scale,height:h*scale});
-  const access=mobile&&s.page==='login'?{kind:'credentials',title:s.title}:s.page==='link'?{kind:'link',code:s.title}:s.page==='account'&&s.serverNames?
+  const access=s.page==='login'?{kind:'credentials',title:s.title}:s.page==='link'?{kind:'link',code:s.title}:s.page==='account'&&s.serverNames?
     {kind:'servers',items:s.serverNames,selection:s.selection}:s.page==='loading'&&!s.loadingShelf?
     {kind:'busy',title:s.title}:s.page==='provider'||s.page==='menu'?
     {kind:'choices',title:s.title,code:s.code,detail:s.subtitle,items:s.options,selection:s.selection}:
     s.page==='account'?{kind:'choices',title:s.title,items:['Media Services','Sign Out']}:
     !playing&&!waiting&&s.page!=='dashboard'?{kind:'choices',title:s.title||'Felzy',detail:s.subtitle,
-      items:s.page==='confirm'?['Cancel','Sign Out']:s.page==='login'?['Sign In']:['Try Again']}:null;
+      items:s.page==='confirm'?['Cancel','Sign Out']:['Try Again']}:null;
   function pickAccess(i) {
     if(s.page==='provider'||s.page==='menu')return send('option:'+i);
     if(s.page==='account')return send(s.serverNames?'openServer:'+i:i?'down':'up');
@@ -222,14 +222,14 @@ function Connected({state:s}) {
           }}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}}
           config={{token:s.mpv,diagnostics:sampling===s.mpv?'yes':'no',serial:String(s.serial),seek:String(s.seek),listening:s.listening?'yes':'no',pause:s.paused?'yes':'no',
-            speed:String(tuning.speed||s.preferences?.speed||1),volume:String(s.preferences?.volume??100),
+            speed:String(tuning.speed||s.preferences?.speed||1),volume:String(tuning.volume??s.preferences?.volume??100),
             'audio-delay':String(tuning.audioDelay??s.preferences?.audioDelay??0),
             'sub-delay':String(tuning.subtitleDelay??s.preferences?.subtitleDelay??0),
             mute:s.muted?'yes':'no',fit:tuning.fit??s.preferences?.fit??'Contain',
-            aid:String(s.audioIndex??0),sid:String(s.captionIndex??-1)}}/>:<Video playInBackground={mobile} enterPictureInPictureOnLeave={mobile&&!s.listening} key={attempt} preferredForwardBufferDuration={s.preferences?.bufferSeconds??0} ref={video} source={source} focusable={false}
+            aid:String(s.audioIndex??0),sid:String(s.captionIndex??-1)}}/>:<Video playInBackground={mobile} enterPictureInPictureOnLeave={mobile&&!s.listening&&s.preferences?.autoPip!==false} key={attempt} preferredForwardBufferDuration={s.preferences?.bufferSeconds??0} ref={video} source={source} focusable={false}
           selectedAudioTrack={s.audioIndex==null?undefined:{type:'index',value:s.audioIndex}}
           selectedTextTrack={s.captionIndex==null?undefined:s.captionIndex<0?{type:'disabled'}:{type:'index',value:s.captionIndex}} paused={s.paused} muted={s.muted} resizeMode={(tuning.fit??s.preferences?.fit)==='Cover'?'cover':'contain'}
-          volume={(s.preferences?.volume??100)/100} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
+          volume={(tuning.volume??s.preferences?.volume??100)/100} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}} progressUpdateInterval={250}
           onLoad={e=>{
             videoHeight.current=Math.round(e.naturalSize.height);
@@ -272,7 +272,7 @@ function Connected({state:s}) {
               receive(null);sample(k==='diagnostics:on'?s.mpv:null);return;
             }
             if(k==='remember')memory.current.delete('preferences');
-            if(['fit','zoom','speed','audioDelay','subtitleDelay'].includes(k))return tune(old=>({...old,[k]:v}));
+            if(['fit','zoom','speed','audioDelay','subtitleDelay','volume'].includes(k))return tune(old=>({...old,[k]:v}));
             send(k==='toggle'?'select':k==='back'&&ended?'end':v===undefined?k:k+':'+(k==='jump'?Math.floor(v):v));
           }}/>
       </React.Fragment>:null}

@@ -179,7 +179,20 @@ internal class Feed(
     private val browserPlayback: JellyfinPlayback? = null,
     val liveTv: com.timstephens24.felzy.livetv.LiveTvSupport? = plex?.liveTv,
     private val browserUrl: ((String) -> String)? = null,
+    private val userPreferences: JellyfinAccountPreferences? = null,
+    val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
 ) {
+    suspend fun rewatching(value:Boolean?):Boolean? {
+        val prefs=userPreferences ?: return null
+        val key=AccountPreferenceKey.REWATCHING_IN_NEXT_UP
+        if(!prefs.capabilities.supports(key))return null
+        return (if(value==null)prefs.fetchAccountPreferences()
+            else prefs.updateAccountPreferences(AccountPreferencesPatch.of(key,value))).rewatchingInNextUp ?: false
+    }
+
+    suspend fun playbackExtras(id:String) =
+        plex?.fetchPlaybackExtras(id,null,null,false,false) ?: browserPlayback?.fetchPlaybackExtras(id)
+
     suspend fun resolve(item:MediaItem,version:String?=null)=resolveSource(item,version)
 
     // Only used after the player has ruled out the original video stream.
@@ -396,6 +409,8 @@ internal class ProviderBackend(
                 var libraries = browse.fetchLibraries()
                 val search = JellyfinSearch(core, { libraries }, browse::fetchItem, browse::fetchChildren, browse::stampLibrary)
                 val collections = JellyfinCollections(core)
+                val userPreferences=JellyfinAccountPreferences(core)
+                core.loadRewatchingInNextUp=userPreferences::loadRewatchingInNextUp
                 val hubs = JellyfinHubs(core) { libraries }
                 val images = JellyfinPlayback(core, browse::fetchItem, browse::fetchItemFreshCacheFirst, { null })
                 val tv = JellyfinLiveTvSupport(core, images, { _, _ -> error("Favorites unavailable") },
@@ -413,7 +428,7 @@ internal class ProviderBackend(
                 { id, members, offset ->
                     if (members) collections.fetchCollectionPage(id,offset,120,null,null)
                     else collections.fetchCollectionsPage(id,offset,120)
-                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey)
+                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary)
             } catch (e: Exception) {
                 core.transport.close()
                 throw e
@@ -535,6 +550,8 @@ class LiveCard internal constructor(
         "unmatched" to item.guid?.startsWith("local://"),
         "hdr" to streams.any { it.hdr || it.dolbyVision },
         "dovi" to streams.any { it.dolbyVision },
+        "atmos" to streams.any { it.kind == MediaStreamKind.AUDIO &&
+            listOfNotNull(it.displayTitle,it.title).any { label -> label.contains("Atmos",ignoreCase=true) } },
         "languages" to streams.filter { it.kind == MediaStreamKind.AUDIO }.mapNotNull { it.language }.distinct(),
         "captions" to streams.filter { it.kind == MediaStreamKind.SUBTITLE }.mapNotNull { it.language }.distinct(),
         "actors" to item.roles.orEmpty().map { it.tag }, "countries" to item.countries.orEmpty(), "collections" to item.collections.orEmpty(),

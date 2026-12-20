@@ -197,7 +197,7 @@ async function start() {
   window.setMenu(null);
   window.webContents.on('did-start-navigation',(_e,_url,inPlace,main)=>{if(main&&!inPlace) native?.close();});
   window.webContents.on('render-process-gone',()=>native?.close());
-  if(vault.preferences.fullscreen===true) window.setFullScreen(true);
+  if(vault.preferences.fullscreen===true||vault.preferences.forceTv===true) window.setFullScreen(true);
   window.on('app-command',(event,cmd)=>{
     if(cmd==='browser-backward') {
       event.preventDefault();

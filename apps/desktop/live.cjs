@@ -133,7 +133,9 @@ async function serve(secret,dir,vault,native,appVersion) {
           const values=JSON.parse(body);
           if(!values||Array.isArray(values)||typeof values!=='object'||
             Object.values(values).some(v=>!['string','number','boolean'].includes(typeof v))) return end(400);
+          const changed=(vault.preferences?.allowCasting===false)!==(values.allowCasting===false);
           vault.savePreferences(values);
+          if(changed)native?.receiver?.reset();
           return end(204);
         }
         if(/^\/media\/(seen|unseen|star|unstar|watch|unwatch|like|dislike|clear|[1-9]|10)\/[a-f0-9-]+$/i.test(req.url)) {

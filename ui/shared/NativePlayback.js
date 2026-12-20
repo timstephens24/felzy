@@ -4,6 +4,7 @@ import {frames} from './frame-report';
 import PlayerOverlay from './PlayerOverlay';
 
 // Windows embeds mpv. On Unix the owned window hosts controls beside native video.
+import {shortcutAction} from './preferences';
 import {roomFor} from './watch';
 export default function NativePlayback({room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
   const party=useRef(null);
@@ -21,7 +22,7 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
   },[id]);
   useEffect(()=>{
     if(!room||!state.duration||state.status!=='playing'||party.current)return;
-    const session=roomFor(item.title,state.duration,(op,n)=>post(op,n),report);
+    const session=roomFor(item.title,state.duration,(op,n)=>post(op,n),report,undefined,false,p.relayUrl);
     party.current=session;
     report('Connecting…');
     session.open(room.code,state).catch(()=>{
@@ -60,9 +61,10 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
     styles();
     const interval=setInterval(styles,150);
     const keys=e=>{
-      const k={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'select',Escape:'back',Backspace:'back',' ':'toggle',MediaPlayPause:'toggle'}[e.key];
+      if(e.altKey||e.ctrlKey||e.metaKey)return;
+      const k=shortcutAction(e.key,p.shortcuts);
+      if(k==='full'){e.preventDefault();command('full');return;}
       if(k){e.preventDefault();if(!e.repeat||['left','right','up','down'].includes(k))input.current?.(k);}
-      if(e.key==='F11'){e.preventDefault();command('full');}
     };
     const closed=()=>exit();
     win.addEventListener('keydown',keys);window.addEventListener('keydown',keys);

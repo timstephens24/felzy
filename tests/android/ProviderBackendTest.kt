@@ -16,6 +16,19 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun importKeepsDeviceChoicesWithoutActivatingDeletion() {
+        val old = mapOf("allow_casting" to "false", "auto_pip" to "true",
+            "gesture_volume_swipe" to "false", "download_on_wifi_only" to "true",
+            "auto_remove_watched_downloads" to "true", "match_content_frame_rate" to "false")
+        val converted = PreviousSettings.convert(old)
+        assertEquals("false", converted["allowCasting"].toString())
+        assertEquals("true", converted["autoPip"].toString())
+        assertEquals("false", converted["swipeVolume"].toString())
+        assertEquals("true", converted["wifiOnly"].toString())
+        assertEquals("false", converted["matchRate"].toString())
+        assertEquals(null, converted["removeWatched"])
+    }
+
     @Test fun upgradeKeepsExistingValuesAndExcludesSecrets() {
         val old = mapOf("grid_spacing" to "\"tight\"", "require_profile_selection_on_open" to "true",
             "theme_mode" to "\"plum\"", "volume" to "65.0", "video_zoom_scope" to "\"library\"",

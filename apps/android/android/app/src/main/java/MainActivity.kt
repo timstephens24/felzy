@@ -15,9 +15,7 @@ import android.widget.ImageView
 import com.timstephens24.felzy.lab.Clip
 
 internal fun android.content.Context.touchClient() =
-    packageManager.hasSystemFeature("android.hardware.touchscreen") &&
-    !packageManager.hasSystemFeature("android.software.leanback") &&
-    !packageManager.hasSystemFeature("android.hardware.type.television")
+    com.timstephens24.felzy.lab.useTouchLayout(this)
 
 class MainActivity : ReactActivity() {
     // The React host outlives activities. Each root must receive only its own remote events.
@@ -43,9 +41,14 @@ class MainActivity : ReactActivity() {
                 val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
                 if (playing) {
+                    if (org.json.JSONObject(getSharedPreferences("lab-player",0).getString("preferences","{}") ?: "{}").optBoolean("rotationLock")) {
+                        requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                    }
                     controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     controller.hide(bars)
                 } else {
+                    if(requestedOrientation==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED)
+                        requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     controller.show(bars)
                     controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 }
@@ -71,6 +74,10 @@ class MainActivity : ReactActivity() {
             lab.backgroundAudio(true)
             if(!moveTaskToBack(true)) lab.backgroundAudio(false)
         }.onFailure { lab.backgroundAudio(false) }
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if(touchClient() && lab.autoPip())pip()
     }
     fun pip() {
         if (touchClient() && android.os.Build.VERSION.SDK_INT >= 26 &&

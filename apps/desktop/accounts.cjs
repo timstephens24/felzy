@@ -152,7 +152,7 @@ function accounts(state,save) {
     switch(value('action')) {
       case 'accountprefs': {
         const kind=value('index'),[,field,setting]=kind.split(':');
-        const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView').split(' ');
+        const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp').split(' ');
         if(!active||field&&(!allowed.includes(field)||!/^([a-zA-Z]{0,14}|[0-3])$/.test(setting))) throw Error();
         let data;
         if(isPlex) {
@@ -168,12 +168,17 @@ function accounts(state,save) {
           const path='/Users/'+active.userId;
           const read=async()=>(await (await request(active,path)).json()).Configuration;
           data=await read();
-          if(field) {
+          const next='enableRewatchingInNextUp';
+          delete data[next];
+          if(field===next&&active.service!=='Jellyfin')throw Error();
+          if(field&&field!==next) {
             if(!(field in data)) throw Error();
             data[field]=['true','false'].includes(setting)?setting==='true':setting;
             await request(active,path+'/Configuration',data);
             data=await read();
           }
+          const enabled=field===next?await nextUpPreference(active,setting):await nextUpPreference(active).catch(()=>undefined);
+          if(enabled!==undefined)data[next]=enabled;
         }
         return {kind,labels:allowed.filter(k=>k in data).map(k=>{
           const v=data[k];
@@ -430,4 +435,16 @@ function accounts(state,save) {
     }
   };
 }
-module.exports={request,login,accounts};
+async function nextUpPreference(account,value) {
+  if(account.service!=='Jellyfin')return;
+  const path='/DisplayPreferences/usersettings?userId='+encodeURIComponent(account.userId)+'&client=Felzy';
+  const row=await (await request(account,path)).json();
+  if(!row||typeof row!=='object'||Array.isArray(row)||row.CustomPrefs!=null&&
+    (typeof row.CustomPrefs!=='object'||Array.isArray(row.CustomPrefs)))throw Error('Invalid display preferences');
+  const key='enableRewatchingInNextUp';
+  if(value===undefined)return String(row.CustomPrefs?.[key])==='true';
+  if(!['true','false'].includes(value))throw Error('Invalid rewatching preference');
+  await request(account,path,{...row,CustomPrefs:{...row.CustomPrefs,[key]:value}});
+  return value==='true';
+}
+module.exports={request,login,accounts,nextUpPreference};

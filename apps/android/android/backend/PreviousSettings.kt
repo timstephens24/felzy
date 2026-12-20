@@ -5,6 +5,11 @@ import kotlinx.serialization.json.*
 /** Read only beta 5 values with matching semantics. Never copy secrets or profile bindings. */
 internal object PreviousSettings {
     private val flags = mapOf(
+        "force_tv_mode" to "forceTv", "rotation_locked" to "rotationLock",
+        "allow_casting" to "allowCasting", "auto_pip" to "autoPip",
+        "download_on_wifi_only" to "wifiOnly", "gesture_brightness_swipe" to "swipeBrightness",
+        "gesture_volume_swipe" to "swipeVolume", "gesture_pinch_to_zoom" to "pinchZoom",
+        "remember_brightness_level" to "rememberBrightness",
         "require_profile_selection_on_open" to "ask", "enable_debug_logging" to "debug",
         "visual_effects" to "effects", "tv_full_card_layout" to "fullCards",
         "show_server_name_on_hubs" to "serverLabel", "group_libraries_by_server" to "groupServers",

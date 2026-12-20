@@ -301,6 +301,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     private val artwork = Artwork(scope, repaint)
+    val sectionKeys get() = feed?.libraries?.map { it.id }.orEmpty()
     val libraries get() = feed?.libraries?.map { it.title }.orEmpty()
     fun libraryIndex(page: LivePage) = page.section?.let { feed?.libraries?.indexOf(it) }
     private var openPlaylist: ((Int) -> Unit)? = null
@@ -362,9 +363,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private var current: LivePage? = null
 
     private val importable = host.packageName in setOf("com.timstephens24.felzy","com.timstephens24.felzy.alpha","com.timstephens24.felzy.mobile","com.timstephens24.felzy.dev")
-    private val mobile = host.packageManager.hasSystemFeature("android.hardware.touchscreen") &&
-        !host.packageManager.hasSystemFeature("android.software.leanback") &&
-        !host.packageManager.hasSystemFeature("android.hardware.type.television")
+    private val mobile = useTouchLayout(host)
     private val sharedHost = importable || host.packageName.endsWith(".rnlab")
     private fun peer(name:String) = CastPeerInfo(vault.deviceId,name,
         if(mobile) "Android" else "Android TV", if(mobile) CastDeviceKind.HANDHELD else CastDeviceKind.TV)
@@ -397,7 +396,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private var countdown: Job? = null
     private var foreground = true
     private val incoming = kotlinx.coroutines.flow.MutableStateFlow<CastState?>(null)
-    private val accepting = kotlinx.coroutines.flow.MutableStateFlow(true)
+    private fun castingEnabled() = JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("allowCasting",true)
+    private val accepting = kotlinx.coroutines.flow.MutableStateFlow(castingEnabled())
+    fun refreshCasting() { accepting.value=foreground && castingEnabled() }
     private var approval: Dialog? = null
 
     // Native prompts can also appear when the React Home screen is not mounted.
@@ -555,7 +556,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     fun foreground(value: Boolean) {
         foreground = value
         if (value && mobile) scheduleDownloadSync()
-        accepting.value = value
+        refreshCasting()
         if(!value) { castWatch?.cancel();castDialog?.dismiss();castSender?.closePicker() }
         if (!value && countdown?.isActive == true) {
             countdown?.cancel()
@@ -725,10 +726,10 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 }
             }
             val settings = org.json.JSONObject(prefs.getString("preferences","{}") ?: "{}")
-            if (active.plex != null && sharedHost) {
+            if (sharedHost) {
                 try {
                     val extras = withTimeoutOrNull(2500L) {
-                        active.plex.fetchPlaybackExtras(item.id,null,null,false,false)
+                        active.playbackExtras(item.id)
                     }
                     if (!extras?.chapters.isNullOrEmpty()) {
                         source.chapterArt = extras!!.chapters.map { it.thumb }
@@ -797,7 +798,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         localPlayback?.let { local ->
             localPlayback = null
             if (ended) local.seconds = 0
-            local.save()
+            local.save(ended)
             local.onReturn?.invoke()
             scheduleDownloadSync()
             return
@@ -980,7 +981,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                                         accepting.value=false
                                         try {
                                             trustedSenders.load().forEach { trustedSenders.forget(it.device.id) }
-                                        } finally { accepting.value=foreground }
+                                        } finally { refreshCasting() }
                                     }
                                 }
                             })
@@ -1032,10 +1033,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         var seconds = prefs.getInt(key, 0)
         var saved = seconds
             private set
-        fun save() {
-            if (saved == seconds) return
+        fun save(completed:Boolean=false) {
+            if (saved == seconds && !completed) return
             val offset = if (seconds == 0) duration else seconds
-            prefs.edit().putInt(key, seconds)
+            val remove=completed && duration>0 && JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("removeWatched")
+            prefs.edit().putInt(key, seconds).putBoolean("completed-$key",remove)
                 .putString("pending-$key", "$offset:${System.currentTimeMillis()}").apply()
             saved = seconds
         }
@@ -1096,10 +1098,15 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val part=java.io.File(dir,"$key.part")
             try {
                 if(!target.exists()) {
+                    val wifiOnly=mobile && JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("wifiOnly")
+                    val network=if(wifiOnly)connectivity.activeNetwork?.takeIf {
+                        connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
+                    } ?: throw java.io.IOException("wifi") else null
                     val url=requireNotNull(active.resolve(card.item).url)
                     withContext(Dispatchers.IO) {
                         check(dir.mkdirs() || dir.isDirectory)
-                        val connection=URI(url).toURL().openConnection() as javax.net.ssl.HttpsURLConnection
+                        val endpoint=URI(url).toURL()
+                        val connection=(network?.openConnection(endpoint) ?: endpoint.openConnection()) as javax.net.ssl.HttpsURLConnection
                         try {
                             connection.instanceFollowRedirects=false
                             connection.connectTimeout=15000
@@ -1139,7 +1146,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 if (mobile) prefs.edit().putString("item-"+localPositionKey(target), card.mediaId).apply()
                 transferStatus="Saved"
             } catch(e:CancellationException) { transferStatus="Canceled";throw e }
-            catch(e:Exception) { transferStatus=if(e.message=="space") "Low Disk Space" else "Download Failed" }
+            catch(e:Exception) { transferStatus=if(e.message=="space") "Low Disk Space" else if(e.message=="wifi") "Wi-Fi Required" else "Download Failed" }
             finally { part.delete();transfer=null;refresh() }
         }
         refresh()
@@ -1178,6 +1185,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 val key = (if (item.isEpisode) item.grandparentId else item.id) ?: return@launch
                 if (!key.matches(Regex("[A-Za-z0-9_-]+"))) return@launch
                 val event = JSONObject().put("watched", watched)
+                event.put("library",item.libraryId ?: active.stampLibrary(item).libraryId)
                 if (item.isEpisode) {
                     event.put("season", item.parentIndex ?: return@launch)
                     event.put("episode", item.index ?: return@launch)
@@ -1630,7 +1638,13 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                                     android.util.Log.i("FelzySync", "$provider accepted ${offset / 1000}s")
                                 } else android.util.Log.i("FelzySync", "$provider newer server playback")
                                 if (prefs.getString(key, null) == value && vault.read(provider)?.encode() == account.encode()) {
-                                    val edit = prefs.edit().remove(key)
+                                    val edit = prefs.edit().remove(key).remove("completed-$positionKey")
+                                    if(remote==null && localPlayback==null && prefs.getBoolean("completed-$positionKey",false) &&
+                                        JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("removeWatched") &&
+                                        owner==layoutScope && java.io.File(originals(),"$fileId.media").delete()) {
+                                        java.io.File(originals(),"$fileId.title").delete()
+                                        edit.remove(positionKey).remove(itemKey)
+                                    }
                                     if (remote != null && prefs.contains(positionKey)) edit.putInt(positionKey, remote)
                                     edit.apply()
                                 }
@@ -1819,7 +1833,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     private suspend fun accountFields(account:Account,key:String):List<String> {
         val browser=account.browser
-        val allowed=(if(browser==null) "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" else "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView").split(" ")
+        val allowed=(if(browser==null) "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" else "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp").split(" ")
         val args=key.split(':')
         val field=args.getOrNull(1)
         val value=args.getOrNull(2).orEmpty()
@@ -1835,13 +1849,23 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } else {
             val path="/Users/"+android.net.Uri.encode(browser.userId)
             suspend fun read()=(directoryRequest(account,path,profile=true) as JSONObject).getJSONObject("Configuration")
-            if(field!=null) {
+            val next="enableRewatchingInNextUp"
+            val current=feed?.takeIf { it.account===account }
+            if(field==next) {
+                requireNotNull(current?.rewatching(value.toBooleanStrict()))
+            } else if(field!=null) {
                 val config=read()
                 require(config.has(field))
                 config.put(field,value.toBooleanStrictOrNull() ?: value)
                 directoryRequest(account,"$path/Configuration",config,profile=true)
             }
-            read()
+            val config=read()
+            val enabled=try { current?.rewatching(null) }
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){null}
+            config.remove(next)
+            if(enabled!=null)config.put(next,enabled)
+            config
         }
         return allowed.filter { data.has(it) }.map {
             val raw=data.get(it)
@@ -2557,4 +2581,18 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             if (current === target) refreshProfile()
         }
     }
+}
+
+// React exports the layout as a constant. Keep the native host in sync until process restart.
+private var touchLayout: Boolean? = null
+@Synchronized
+fun useTouchLayout(context: android.content.Context): Boolean {
+    touchLayout?.let { return it }
+    val pm=context.packageManager
+    val prefs=context.getSharedPreferences("lab-player",0)
+    val forced=runCatching { JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("forceTv") }.getOrDefault(false)
+    val touch=!forced && pm.hasSystemFeature("android.hardware.touchscreen") &&
+        !pm.hasSystemFeature("android.software.leanback") && !pm.hasSystemFeature("android.hardware.type.television")
+    touchLayout=touch
+    return touch
 }

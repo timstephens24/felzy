@@ -47,6 +47,7 @@ async function test() {
   const tuned=[],timers=[];
   let permission=true,flags={};
   const config={DisplayMissingEpisodes:false,Unrelated:22};
+  let display={Id:'usersettings',CustomPrefs:{unrelated:'preserved'}};
   global.fetch=async(url,{headers,redirect,method,body})=>{
     assert.equal(redirect,'error');
     if(headers['X-Plex-Product']) assert.equal(headers['X-Plex-Product'],'Felzy Beta');
@@ -146,6 +147,11 @@ async function test() {
         {Type:'Audio',Index:2,DisplayTitle:'Atmos'},{Type:'Subtitle',Index:3,IsExternal:true,Language:'External'},
         {Type:'Subtitle',Index:5,Language:'English'}]},{Id:'alternate',MediaStreams:[{Type:'Audio',Language:'Other'}]}]});
     if(pathname.startsWith('/Sessions/Playing')||pathname.endsWith('/PlayedItems/abc2'))return json({});
+    if(pathname==='/DisplayPreferences/usersettings'){
+      assert.equal(new URL(url).searchParams.get('client'),'Felzy');
+      if(method==='POST')display=JSON.parse(body);
+      return json(display);
+    }
     if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
     if(pathname==='/Users/abc/Configuration') {
       assert.equal(method,'POST');
@@ -226,7 +232,10 @@ async function test() {
     vault.saveLayout(parentLayout);
     vault.saveSidebar(['library-1']);
     const preferences=index=>run('accountprefs',{index});
-    assert.deepEqual((await preferences('accountprefs:DisplayMissingEpisodes:true')).labels,['DisplayMissingEpisodes=true']);
+    assert.deepEqual((await preferences('accountprefs:DisplayMissingEpisodes:true')).labels,['DisplayMissingEpisodes=true','enableRewatchingInNextUp=false']);
+    await preferences('accountprefs:enableRewatchingInNextUp:true');
+    assert.deepEqual(display,{Id:'usersettings',CustomPrefs:{unrelated:'preserved',enableRewatchingInNextUp:'true'}});
+    assert.equal(config.enableRewatchingInNextUp,undefined);
     assert.equal(config.DisplayMissingEpisodes,true);
     await assert.rejects(preferences('accountprefs:Unrelated:false'));
     assert.deepEqual((await run('profiles')).labels,['Child']);

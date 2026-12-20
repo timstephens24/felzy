@@ -349,7 +349,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             self.episodeQueue=[];self.queueIndex = -1;self.mode="Cast"
             self.present(host+part,direct:true,guest:guest)
         }
-        receiver.start()
+        if preferences["allowCasting"] as? Bool != false { receiver.start() }
     }
     private var library: Library? {
         willSet {
@@ -384,11 +384,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var menuIndex = 0
     private var choices = [(String,()->Void)]()
     private var inputOpen = false
-    private var retryAddress = "https://", retryName = ""
-    private func clearDraft() {
-        retryAddress = "https://"
-        retryName = ""
-    }
     private let poster = TVPoster()
     private var pendingPosition = 0
     private var episodeQueue = [Row]()
@@ -406,7 +401,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var seeking = 0
     private var current: Row { cachedRow ?? shelf.items[shelf.selected] }
     private func pickProvider() {
-        clearDraft()
         providerIndex = Service.allCases.firstIndex(of:service) ?? 0
         providerMenu()
     }
@@ -517,96 +511,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         form.preferredAction = ok
         root.present(form,animated:true)
     }
-    private func credentials(direct:Bool=false) {
-        show("login","Sign in to "+service.rawValue,"Choose HTTPS or local HTTP and enter your server address.","Select   Enter details     Menu   Back")
-        #if os(tvOS)
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-            guard self.page == "login" else { return }
-            guard let root = TVPoster.window?.rootViewController,!self.inputOpen else { return }
-            let cloud=self.service == .emby && !direct
-            let picker = UIAlertController(title:cloud ? "Emby Connect" : "Connection",
-                message:cloud ? "Sign in with your Emby Connect account or use a server address." : "HTTP is unencrypted. Only use it on a trusted local network.",preferredStyle:.alert)
-            self.inputOpen = true
-            NotificationCenter.default.post(name:.init("FelzyEditing"),object:true)
-            for scheme in cloud ? [] : ["https","http"] {
-                picker.addAction(UIAlertAction(title:scheme.uppercased(),style:.default) { _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                        self.inputOpen = false
-                        self.promptAddress(scheme)
-                    }
-                })
-            }
-            if cloud {
-                picker.addAction(UIAlertAction(title:"Emby Connect",style:.default) { _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                        self.inputOpen=false
-                        self.prompt("Emby Connect email or username") { user in
-                            self.prompt("Emby Connect password",secret:true) { password in self.connectLogin(user,password) }
-                        }
-                    }
-                })
-                picker.addAction(UIAlertAction(title:"Use Server",style:.default) { _ in
-                    self.inputOpen=false
-                    NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
-                    self.credentials(direct:true)
-                })
-            }
-            picker.addAction(UIAlertAction(title:"Cancel",style:.cancel) { _ in
-                self.inputOpen = false
-                NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
-                if self.library == nil { self.pickProvider() } else { self.browse() }
-            })
-            root.present(picker,animated:true)
-        }
-        #endif
+    private func credentials() {
+        // PlexAccess owns the form and validation on handheld and TV.
+        show("login",service.rawValue)
     }
-    #if os(tvOS)
-    private func promptAddress(_ scheme:String) {
-        let prefix = scheme+"://"
-        let initial = retryAddress.hasPrefix(prefix) ? String(retryAddress.dropFirst(prefix.count)) : ""
-        self.prompt("IP address or hostname",initial:initial) { value in
-            let address = value.trimmingCharacters(in:.whitespacesAndNewlines)
-            guard var parts = URLComponents(string:address.contains("://") ? address : prefix+address),
-                  parts.scheme?.lowercased()==scheme,let host=parts.host,!host.isEmpty,parts.user==nil,parts.password==nil,
-                  parts.query==nil,parts.fragment==nil else { self.promptAddress(scheme);return }
-            let ip = Library.ipAddress(host)
-            let port = parts.port ?? (scheme=="https" ? (ip ? 8920 : 443) : (ip ? 8096 : 80))
-            self.prompt("Port",initial:String(port)) { number in
-                guard let n=Int(number),(1...65535).contains(n) else { self.promptAddress(scheme);return }
-                parts.scheme=scheme
-                parts.port=n
-                guard let url=parts.string else { self.promptAddress(scheme);return }
-                self.retryAddress = url
-                if self.service == .jellyfin {
-                    self.menu([("Quick Connect",{ self.quickLogin(url) }),("Sign In",{ self.promptPassword() })])
-                    return
-                }
-                self.promptPassword()
-            }
-        }
-    }
-    private func promptPassword() {
-                self.prompt("Username",initial:self.retryName) { name in
-                    self.retryName = name.trimmingCharacters(in:.whitespacesAndNewlines)
-                    self.prompt("Password", secret:true) { password in
-                        self.show("loading","Signing in")
-                        self.run {
-                            let next = try await Library.login(self.service,self.retryAddress,self.retryName,password,client:self.client)
-                            try Task.checkCancellation()
-                            try next.save()
-                            self.clearDraft()
-                            self.mark("authenticated")
-                            try await self.openOther(next)
-                        }
-                    }
-                }
-    }
-    #endif
     private func finishConnection(_ next:Library) async throws {
         try Task.checkCancellation()
         choices.removeAll()
         try next.save()
-        clearDraft()
         try await openOther(next)
     }
     private func quickLogin(_ address:String) {
@@ -655,7 +567,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             let next=try await Library.login(service,address,user,password,client:p.client)
             try Task.checkCancellation()
             try next.save()
-            p.clearDraft()
             try await p.openOther(next)
         }
     }
@@ -1176,9 +1087,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 if library.service == .plex {
                     let box=try? await library.get("/library/metadata/"+key+"?includeGuids=1")
                     event["guids"]=(box?["Metadata"] as? [Row])?.first?["Guid"]
+                    if let id=(box?["Metadata"] as? [Row])?.first?["librarySectionID"] ?? row["librarySectionID"] {
+                        event["library"]=String(describing:id)
+                    }
                 } else {
                     let box=try? await library.get("/Users/"+library.user+"/Items/"+key+"?Fields=ProviderIds")
                     event["providers"]=box?["ProviderIds"]
+                    let parents=try? await library.get("/Items/"+key+"/Ancestors?userId="+Library.escape(library.user))
+                    event["library"]=(parents?["Items"] as? [Row])?.first { $0["Type"] as? String=="CollectionFolder" }?["Id"]
                 }
                 guard self.integrationOwner==owner,let bytes=try? JSONSerialization.data(withJSONObject:event),
                       let json=String(data:bytes,encoding:.utf8) else { return }
@@ -1198,6 +1114,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             // even when the last sample was a second short.
             row["resume"]=ended || (length>0 && position>=length-2) ? 0:position
             row["seconds"]=ended && length>0 ? length:position
+            row["completedDownload"]=ended && preferences["removeWatched"] as? Bool == true
             row["pending"]=Date().timeIntervalSince1970
             if let bytes=try? JSONSerialization.data(withJSONObject:row),
                (try? bytes.write(to:file,options:.atomic)) != nil {
@@ -1484,8 +1401,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
               let fps=sample["fps"] as? Double,fps>0,w>0,h>0 else { return }
         let video=p.sourceTracks.first { $0["streamType"] as? Int == 1 }
         let profile=Int(sample["dv"] as? String ?? "") ?? video?["DOVIProfile"] as? Int ?? 0
-        let dv=[5,7,8].contains(profile) && hw.contains("videotoolbox")
-        let pq=dv || sample["gamma"] as? String=="pq" || (video?["colorTrc"] as? String ?? "").contains("2084")
+        let allowDV=p.preferences["disableDolbyVision"] as? Bool != true
+        let dv=allowDV && [5,7,8].contains(profile) && hw.contains("videotoolbox")
+        let pq=dv || (!allowDV && profile==7) || sample["gamma"] as? String=="pq" || (video?["colorTrc"] as? String ?? "").contains("2084")
         var ext:[CFString:Any]=[:]
         if pq {
             ext[kCMFormatDescriptionExtension_ColorPrimaries]=kCMFormatDescriptionColorPrimaries_ITU_R_2020
@@ -1616,7 +1534,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         menu(entries)
     }
     private func close(chooseServer:Bool=false) {
-        clearDraft()
         task?.cancel()
         stop()
         shelf = .init(title:"",path:"")
@@ -2032,6 +1949,12 @@ extension FelzyPlex {
                                 _=try await remote.get("/Sessions/Playing/Stopped",post:body)
                             }
                             guard valid() else {continue}
+                            if !newer, row["completedDownload"] as? Bool == true,
+                               preferences["removeWatched"] as? Bool == true,downloadFile != file {
+                                try FileManager.default.removeItem(at:dir.appendingPathComponent(cacheKey(id)+".media"))
+                                try? FileManager.default.removeItem(at:file)
+                                continue
+                            }
                             var acknowledged=row
                             if newer { acknowledged["resume"]=(metadata["viewOffset"] as? Int ?? 0)/1000 }
                             acknowledged.removeValue(forKey:"pending")
@@ -2126,6 +2049,12 @@ extension FelzyPlex {
                     else { saveResult="Check File Size and Free Space";return }
                     var request=URLRequest(url:url,timeoutInterval:60)
                     request.allHTTPHeaderFields=library.headers
+                    #if os(iOS)
+                    if self.preferences["wifiOnly"] as? Bool == true {
+                        guard self.monitor?.currentPath.usesInterfaceType(.wifi)==true else { saveResult="Wi-Fi Required";return }
+                        request.allowsCellularAccess=false
+                    }
+                    #endif
                     let (tmp,response)=try await Library.http.download(for:request)
                     defer { try? fm.removeItem(at:tmp) }
                     try Task.checkCancellation()
@@ -2258,10 +2187,10 @@ extension FelzyPlex {
             data["sortName"] = item["titleSort"] ?? item["SortName"]
             var facets = Row()
             facets["unmatched"] = (item["guid"] as? String)?.hasPrefix("local://")
-            facets["duplicate"] = (item["Media"] as? [Row] ?? []).count > 1
+            facets["duplicate"] = (item["Media"] as? [Row] ?? []).count > 1 || (item["versions"] as? [Row] ?? []).count > 1
             facets["atmos"] = streams?.contains { ($0["displayTitle"] as? String)?.localizedCaseInsensitiveContains("Atmos") == true }
-            facets["dovi"] = streams?.contains { ($0["DOVIProfile"] as? Int ?? 0)>0 }
-            facets["hdr"] = streams?.contains { ($0["DOVIProfile"] as? Int ?? 0)>0 || ["smpte2084","arib-std-b67"].contains($0["colorTrc"] as? String ?? "") }
+            facets["dovi"] = streams?.contains { $0["dv"] as? Bool == true || ($0["DOVIProfile"] as? Int ?? 0)>0 }
+            facets["hdr"] = streams?.contains { $0["dv"] as? Bool == true || ($0["DOVIProfile"] as? Int ?? 0)>0 || ["smpte2084","arib-std-b67"].contains($0["colorTrc"] as? String ?? "") }
             facets["languages"] = streams?.filter { $0["streamType"] as? Int == 2 }.compactMap { $0["language"] as? String }
             facets["captions"] = streams?.filter { $0["streamType"] as? Int == 3 }.compactMap { $0["language"] as? String }
             facets["audience"] = item["audienceRating"]
@@ -2270,6 +2199,7 @@ extension FelzyPlex {
             for (name,key) in [("directors","Director"),("countries","Country"),("collections","Collection"),("actors","Role")] {
                 facets[name] = (item[key] as? [Row])?.compactMap { $0["tag"] as? String }
             }
+            if let plays=item["playCount"] as? Int { facets["plays"]=plays }
             data["facets"] = facets
             data["mediaId"] = item["ratingKey"]
             data["watched"] = (item["viewCount"] as? Int ?? 0) > 0
@@ -2323,7 +2253,7 @@ extension FelzyPlex {
         }
         let owner = shelf.extrasOwner.map { "\(shelf.scope):\($0)" } ?? ""
         var model:Row = ["extras":extras,"owner":owner,"name":service.rawValue,"scope":shelf.scope+view,"view":view,
-                         "rows":rows,"nav":nav,"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
+                         "rows":rows,"nav":nav,"sectionKeys":sections.map { $0["key"] as? String ?? "" },"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
         model["providerTools"]=true
         model["appVersion"]=Library.appVersion
         model["canCast"]=true
@@ -2549,7 +2479,7 @@ extension FelzyPlex {
     }
 
     private func accountFields(_ library:Library,_ key:String) async throws -> [String] {
-        let allowed = (library.service == .plex ? "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" : "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView").components(separatedBy:" ")
+        let allowed = (library.service == .plex ? "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" : "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp").components(separatedBy:" ")
         let args = key.components(separatedBy:":")
         let field = args.count==3 ? args[1] : ""
         let value = args.count==3 ? args[2] : ""
@@ -2571,12 +2501,17 @@ extension FelzyPlex {
             data = raw["profile"] as? Row ?? raw
         } else {
             let path = "/Users/"+Library.escape(library.user)
-            if !field.isEmpty {
+            let next="enableRewatchingInNextUp"
+            if field==next {
+                guard let flag=Bool(value) else { throw Problem.denied }
+                _ = try await library.nextUpPreference(flag)
+            } else if !field.isEmpty {
                 guard var config = try await library.get(path)["Configuration"] as? Row,config[field] != nil else { throw Problem.offline }
                 if let flag = Bool(value) { config[field] = flag } else { config[field] = value }
                 _ = try await library.get(path+"/Configuration",post:config)
             }
-            guard let config = try await library.get(path)["Configuration"] as? Row else { throw Problem.offline }
+            guard var config = try await library.get(path)["Configuration"] as? Row else { throw Problem.offline }
+            config[next]=try? await library.nextUpPreference()
             data = config
         }
         return allowed.compactMap { name in
@@ -2850,7 +2785,7 @@ extension FelzyPlex {
         case _ where key.hasPrefix("addserver:") && Service.allCases.indices.contains(index):
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
-            else { clearDraft();service=target;credentials() }
+            else { service=target;credentials() }
         case _ where key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
@@ -2898,7 +2833,12 @@ extension FelzyPlex {
         case _ where key.hasPrefix("preferences:"):
             if let prefs = try? JSONSerialization.jsonObject(with:Data(key.dropFirst(12).utf8)) as? Row,
                PropertyListSerialization.propertyList(prefs,isValidFor:.binary) {
+                let prior=preferences["allowCasting"] as? Bool ?? true
                 UserDefaults.standard.set(prefs,forKey:"homePreferences")
+                let allowed=prefs["allowCasting"] as? Bool ?? true
+                if prior != allowed {
+                    if allowed { listenForCasts() } else { receiver.stop() }
+                }
             }
         case _ where key.hasPrefix("layout:"):
             if let layout = try? JSONDecoder().decode([String:[String]].self,from:Data(key.dropFirst(7).utf8)) {

@@ -56,7 +56,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   visit('Settings');
   // Only follow settings reachable from this platform's menu. Unlinked pages are shared.
   for(const key of ['downloadLocation','askDownload'])assert.equal(keys.has(key),platform==='web',key);
-  for(const key of ['subtitleSpacing','subtitleShadow','subtitlePos','vp9','av1'])
+  for(const key of ['vp9','av1'])
     assert.equal(keys.has(key),platform!=='ios',key);
   for(const key of ['matchRate','matchResolution']) {
     if(keys.has(key))assert.equal(preferencesFor({},platform,mobile)[key],true,key);
@@ -69,16 +69,38 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
     assert.equal(keys.has('matchRate'),platform==='android');
     assert.equal(keys.has('match'),false);
   }
-  for(const key of ['centerBoost','passthrough','autoFormats'])
+  for(const key of ['centerBoost','autoFormats'])
     assert.equal(keys.has(key),platform!=='ios',platform+' '+key);
+  for(const key of ['subtitleSpacing','subtitleShadow','subtitlePos','border','outline','ass','channels','normalize'])assert(keys.has(key),key);
+  assert.equal(keys.has('passthrough'),platform!=='ios'||!mobile);
+  assert.equal(keys.has('disableDolbyVision'),platform==='ios'&&!mobile);
   assert.equal(seen.has('Downloads'),platform==='web');
   console.log(platform,mobile?'touch':'',plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
 }
+const legacy={match_content_frame_rate:false,match_content_resolution:false,disable_dolby_vision:true,
+  subtitle_border_size:0,subtitle_position:75,skip_intro_mode:'auto',audio_passthrough:false};
+const migrated=preferencesFor(legacy,'android');
+assert(!migrated.matchRate&&!migrated.matchResolution&&!migrated.passthrough&&migrated.skipIntro);
+assert.equal(migrated.dvProcessing,'HDR fallback');
+assert.equal(migrated.border,0);
+assert.equal(migrated.subtitlePos,75);
+assert.equal(preferencesFor(legacy,'ios').disableDolbyVision,true);
+assert.equal(preferencesFor({matchRate:false},'web').matchRate,false);
+assert.equal(preferencesFor({...legacy,matchRate:true},'android').matchRate,true);
+assert.deepEqual(preferencesFor(JSON.parse(JSON.stringify(migrated)),'android'),migrated);
 assert(defaults.autoFormats&&defaults.passthrough&&defaults.matchResolution&&defaults.matchRate);
 assert(!preferencesFor({displayDefaults:true,matchRate:false}).matchRate);
 assert.equal(preferencesFor({unwatchedCounts:false}).unwatchedCounts,false);
 
-const {titleCase}=require('./preferences');
+const {titleCase,shortcutAction,validRelay}=require('./preferences');
+assert.equal(shortcutAction('z','{"toggle":"Z"}'),'toggle');
+assert.equal(shortcutAction(' ','{}'),'toggle');
+assert.equal(shortcutAction('Backspace','invalid'),'back');
+assert(validRelay('https://relay.example/path'));
+for(const url of ['https://user@host','http://host','https://host?a=key'])assert(!validRelay(url));
+assert.equal(preferencesFor({allow_casting:false},'android').allowCasting,false);
+assert.equal(preferencesFor({auto_pip:false},'ios',true).autoPip,false);
+assert(!preferencesFor({},'android',true).removeWatched);
 assert.equal(titleCase("don't save"),"Don't Save");
 assert.equal(titleCase('Don’t Save'),'Don’t Save');
 assert.equal(preferencesFor({cache:32},'android').androidCacheMode,'Automatic');
