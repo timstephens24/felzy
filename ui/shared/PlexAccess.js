@@ -4,11 +4,12 @@ import {ActivityIndicator,Image,Keyboard,Platform,Pressable,Text,TextInput,View,
 import qrcode from 'qrcode-generator';
 
 const web=Platform.OS==='web',brand=require('./felzy-wordmark.png');
+const plexLink=code=>'https://www.plex.tv/link/?pin='+encodeURIComponent(code);
 const amber='#ffa124',soft='#b7b7bf';
 export function LinkQR({code,size,text}){
   const matrix=useMemo(()=>{
     const qr=qrcode(0,'M');
-    qr.addData(text||'https://www.plex.tv/link/?pin='+encodeURIComponent(code));
+    qr.addData(text||plexLink(code));
     qr.make();
     const n=qr.getModuleCount(),bars=[];
     for(let y=0;y<n;y++)for(let x=0;x<n;){
@@ -186,7 +187,9 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
           {text(form?'ADD SERVER':servers?'PLEX':link?'SIGN IN':'FELZY',12,amber,'700',{letterSpacing:2*u,marginBottom:10*u})}
           {text(heading,36,'white','700',{letterSpacing:-u,marginBottom:14*u})}
           {link?<>{text('Scan the QR code with your phone or visit',17,soft)}
-            {text('plex.tv/link',22,'white','600',{marginVertical:5*u})}
+            {web?<a href={plexLink(code)} target="_blank" rel="noopener noreferrer"
+              style={{color:amber,fontSize:22*u,fontWeight:600,marginBlock:5*u,textDecoration:'underline'}}>plex.tv/link</a>:
+              text('plex.tv/link',22,'white','600',{marginVertical:5*u})}
             {text('and enter this code.',17,soft)}
             <View style={{flexDirection:'row',marginTop:21*u}}>{Array.from(code).map((c,i)=><View key={i} style={{width:53*u,height:63*u,marginRight:8*u,borderRadius:11*u,backgroundColor:'#252528',justifyContent:'center',alignItems:'center'}}>{text(c,34,'white','700')}</View>)}</View>
             <View style={{flexDirection:'row',alignItems:'center',marginTop:15*u}}>

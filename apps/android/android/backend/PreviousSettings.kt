@@ -5,6 +5,7 @@ import kotlinx.serialization.json.*
 /** Read only beta 5 values with matching semantics. Never copy secrets or profile bindings. */
 internal object PreviousSettings {
     private val flags = mapOf(
+        "require_profile_selection_on_open" to "ask", "enable_debug_logging" to "debug",
         "visual_effects" to "effects", "tv_full_card_layout" to "fullCards",
         "show_server_name_on_hubs" to "serverLabel", "group_libraries_by_server" to "groupServers",
         "show_explore_tab" to "explore", "always_keep_sidebar_open" to "pinned",
@@ -29,7 +30,20 @@ internal object PreviousSettings {
         "subtitle_font_size" to ("font" to 8..100), "subtitle_border_size" to ("border" to 0..5),
         "subtitle_background_opacity" to ("opacity" to 0..100), "subtitle_position" to ("subtitlePos" to 0..150),
     )
+    private val scopeNames = mapOf("off" to "Don’t Save", "global" to "Everywhere",
+        "library" to "Per Library", "title" to "Per Show or Movie")
     private val choices = mapOf(
+        "sub_ass_override" to ("ass" to mapOf("no" to "No","yes" to "Yes","force" to "Force")),
+        "dv_conversion_mode" to ("dvProcessing" to mapOf("auto" to "Auto", "disabled" to "Original",
+            "dv81" to "Profile 8.1", "hevcstrip" to "HDR fallback")),
+        "grid_spacing" to ("spacing" to mapOf("tight" to "Compact", "normal" to "Normal", "spacious" to "Wide")),
+        "theme_mode" to ("theme" to mapOf("oled" to "OLED", "forest" to "Forest", "plum" to "Plum")),
+        "audio_channel_limit" to ("channels" to mapOf("original" to "Auto", "stereo" to "Stereo", "surround51" to "5.1")),
+        "playback_speed_scope" to ("speedScope" to scopeNames),
+        "box_fit_scope" to ("fitScope" to scopeNames),
+        "shader_preset_scope" to ("shaderScope" to scopeNames),
+        "sync_offset_scope" to ("syncScope" to scopeNames),
+        "video_zoom_scope" to ("zoomScope" to scopeNames),
         "episode_poster_mode" to ("episodePoster" to mapOf("seriesposter" to "Series", "seasonposter" to "Season", "episodethumbnail" to "Thumbnail")),
         "view_mode" to ("layout" to mapOf("grid" to "Grid", "list" to "List")),
         "continue_watching_action" to ("continueAction" to mapOf("details" to "Details", "play" to "Play")),
@@ -37,6 +51,7 @@ internal object PreviousSettings {
         "default_box_fit_mode" to ("fit" to mapOf("0" to "Contain", "1" to "Cover")),
     )
     val keys = flags.keys + numbers.keys + choices.keys + setOf(
+        "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
         "home_density", "default_playback_speed", "audio_passthrough_formats", "skip_intro_mode",
         "skip_credits_mode", "subtitle_text_color", "subtitle_border_color", "subtitle_background_color",
         "audio_sync_offset", "subtitle_sync_offset", "intro_pattern", "credits_pattern",
@@ -48,19 +63,29 @@ internal object PreviousSettings {
 
     fun convert(rows: Map<String, String>): JsonObject = buildJsonObject {
         fun value(key: String) = parse(rows[key]) as? JsonPrimitive
+        value("volume")?.doubleOrNull?.takeIf { it.isFinite() }?.let { put("volume", it.coerceIn(0.0,100.0)) }
+        value("deinterlace")?.booleanOrNull?.let { put("deinterlace", it) }
+        if ("audio_channel_limit" !in rows) value("audio_downmix")?.booleanOrNull?.let { put("channels", if(it) "Stereo" else "Auto") }
+        when(value("visual_effects")?.content) {
+            "full" -> put("effects", true)
+            "reduced" -> put("effects", false)
+        }
         for ((key, name) in flags) value(key)?.booleanOrNull?.let { put(name, it) }
         for ((key, spec) in numbers) {
             val n = value(key)?.intOrNull ?: (if (key == "library_density") value("home_density")?.intOrNull else null)
             if (n != null) put(spec.first, n.coerceIn(spec.second))
         }
         for ((key, spec) in choices) spec.second[value(key)?.content?.lowercase()?.replace("_", "")]?.let { put(spec.first, it) }
+        if (value("disable_dolby_vision")?.booleanOrNull == true) put("dvProcessing","HDR fallback")
         if ("match_content_frame_rate" in rows || "match_content_resolution" in rows) put("displayDefaults", true)
         value("default_playback_speed")?.doubleOrNull?.takeIf { it in 0.25..4.0 }?.let { put("speed", it) }
         for ((key, name) in mapOf("audio_sync_offset" to "audioDelay", "subtitle_sync_offset" to "subtitleDelay")) {
             value(key)?.intOrNull?.let { put(name, it.coerceIn(-10000, 10000) / 1000.0) }
         }
         for ((key, name) in mapOf("skip_intro_mode" to "skipIntro", "skip_credits_mode" to "skipCredits")) {
-            value(key)?.content?.let { put(name, it == "auto") }
+            val mode = value(key)?.content
+            if (mode == "auto" || mode == "button") put(name, mode == "auto")
+            else if (key !in rows) value("auto_" + key.removeSuffix("_mode"))?.booleanOrNull?.let { put(name, it) }
         }
         for ((key, name) in mapOf("intro_pattern" to "introTitles", "credits_pattern" to "creditTitles")) {
             value(key)?.takeIf { it.isString && it.content.length in 1..256 }?.let { put(name, it.content) }
@@ -74,7 +99,15 @@ internal object PreviousSettings {
         }
     }
 
+    // A beta 6 value wins even when it is false, zero or an explicit empty string.
+    fun merge(rows: Map<String,String>, current: JsonObject) = JsonObject(convert(rows) + current)
+
     fun libraries(raw: String?, server: String): List<String> =
         strings(raw).orEmpty().filter { it.startsWith("$server:") }.map { it.removePrefix("$server:") }
             .filter { it.isNotBlank() }.distinct()
+}
+
+internal class UpgradeProfile(val id:String, val name:String, private val verifier:String) {
+    fun unlocks(pin:String) = pin.isNotBlank() &&
+        com.timstephens24.felzy.profiles.verifyPin(pin,verifier)
 }

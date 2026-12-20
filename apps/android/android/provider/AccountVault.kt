@@ -12,11 +12,15 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Android Keystore owns the non-exportable key. This app's preferences hold IV + ciphertext only. */
-internal class AccountVault(context: Context) {
-    private val prefs = context.getSharedPreferences("providers", Context.MODE_PRIVATE)
-    private val alias = "felzy.lab.session"
-    val deviceId = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
-        prefs.edit().putString("device", it).apply()
+internal class AccountVault(context: Context, profile: String? = null) {
+    // Keep the pre-existing unscoped names intact. A PIN unlock never populates the default vault.
+    private val suffix = profile?.let { "." + UUID.nameUUIDFromBytes(it.toByteArray()) }.orEmpty()
+    private val prefs = context.getSharedPreferences("providers$suffix", Context.MODE_PRIVATE)
+    private val alias = "felzy.lab.session$suffix"
+    private val device = context.getSharedPreferences("providers", Context.MODE_PRIVATE)
+    val hasSession get() = prefs.contains("session")
+    val deviceId = device.getString("device", null) ?: UUID.randomUUID().toString().also {
+        device.edit().putString("device", it).apply()
     }
 
     private fun key(): SecretKey {
@@ -52,7 +56,7 @@ internal class AccountVault(context: Context) {
         check(prefs.edit().putString("session", encoded).putString("saved-$provider", encoded).commit())
     }
 
-    val needsImport get() = !prefs.getBoolean("imported-v1", false) && !prefs.contains("session")
+    val needsImport get() = !prefs.getBoolean("imported-v1", false) && !hasSession && stored().isEmpty()
 
     fun importAccounts(accounts: List<Account>) {
         if (!needsImport || accounts.isEmpty()) return

@@ -109,7 +109,7 @@ function Live() {
   const linkRun=useRef(0);
   async function connect(form) {
     const attempt=++linkRun.current;
-    setAdding(v=>({...v,busy:true,error:false}));
+    if(form.action!=='poll')setAdding(v=>({...v,busy:true,error:false}));
     try {
       const response=await fetch('/accounts',{method:'POST',body:new URLSearchParams(form)});
       if(!response.ok) throw Error();

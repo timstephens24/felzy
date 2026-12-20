@@ -16,6 +16,35 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun upgradeKeepsExistingValuesAndExcludesSecrets() {
+        val old = mapOf("grid_spacing" to "\"tight\"", "require_profile_selection_on_open" to "true",
+            "theme_mode" to "\"plum\"", "volume" to "65.0", "video_zoom_scope" to "\"library\"",
+            "audio_channel_limit" to "\"surround51\"", "visual_effects" to "\"reduced\"",
+            "sub_ass_override" to "\"force\"", "dv_conversion_mode" to "\"dv81\"",
+            "auto_skip_intro" to "true", "pinHash" to "\"secret\"", "mpv_config_text" to "\"private\"")
+        val current = kotlinx.serialization.json.Json.parseToJsonElement("""{"ask":false,"volume":0}""") as kotlinx.serialization.json.JsonObject
+        val merged = PreviousSettings.merge(old,current)
+        assertEquals("false",merged["ask"].toString())
+        assertEquals("0",merged["volume"].toString())
+        assertEquals("\"Compact\"",merged["spacing"].toString())
+        assertEquals("\"Plum\"",merged["theme"].toString())
+        assertEquals("\"5.1\"",merged["channels"].toString())
+        assertEquals("\"Per Library\"",merged["zoomScope"].toString())
+        assertEquals("false",merged["effects"].toString())
+        assertEquals("true",merged["skipIntro"].toString())
+        assertEquals("\"Force\"",merged["ass"].toString())
+        assertEquals("\"Profile 8.1\"",merged["dvProcessing"].toString())
+        assertFalse(merged.toString().contains("secret") || merged.toString().contains("private"))
+        assertEquals(merged,PreviousSettings.merge(old,merged))
+    }
+
+    @Test fun upgradeRequiresTheOriginalProfilePin() {
+        val profile=UpgradeProfile("local-test","Fixture",com.timstephens24.felzy.profiles.computePinHash("2468"))
+        assertFalse(profile.unlocks(""))
+        assertFalse(profile.unlocks("1111"))
+        assertTrue(profile.unlocks("2468"))
+    }
+
     @Test fun localMediaEndpoints() {
         for (url in listOf("http://192.168.1.2:8096","http://10.1.2.3:9010/sub","http://media.local","https://media.example.org"))
             assertTrue(mediaEndpoint(url))

@@ -23,7 +23,8 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     const app=new EventEmitter();
     let ready,cookie,error,opened,server,receiverOrigin,appId;
-    const switches=new Map();
+    const switches=new Map(),external=[];
+    let currentLink;
     app.commandLine={appendSwitch:(key,value)=>switches.set(key,value)};
     if(platform==='win32'){
       app.setAppUserModelId=id=>{appId=id;};
@@ -47,6 +48,18 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
       getContentBounds(){return {};}
       async loadURL(url){
         opened=url;
+        for(const page of ['/account','/jellyfin']){
+          this.webContents.getURL=()=>cookie.url+page;
+          currentLink='https://www.plex.tv/link/?pin=FIRST';
+          const stale=currentLink;
+          assert.equal(this.open({url:currentLink}).action,'deny');
+          currentLink='https://www.plex.tv/link/?pin=NEXT';
+          assert.equal(this.open({url:stale}).action,'deny');
+          assert.equal(this.open({url:currentLink+'&extra=1'}).action,'deny');
+          assert.equal(this.open({url:currentLink}).action,'deny');
+          assert.deepEqual(external.splice(0),[stale,currentLink]);
+          currentLink=null;
+        }
         this.webContents.emit('did-start-navigation',{},url,false,true);
         const overlay=this.open({url:'about:blank',frameName:'felzy-controls'});
         assert.equal(overlay.action,'allow');
@@ -54,7 +67,7 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
         assert.equal(this.open({url,frameName:'felzy-controls'}).action,'deny');
       }
     }
-    const electron={app,BrowserWindow,session:{fromPartition:()=>isolated},
+    const electron={app,BrowserWindow,shell:{openExternal:async url=>external.push(url)},session:{fromPartition:()=>isolated},
       dialog:{showOpenDialog:async()=>({filePaths:[platform==='win32'?'C:/test.mp4':'/tmp/test.mp4']}),showErrorBox:()=>{error=true;}},safeStorage:{isEncryptionAvailable:()=>true,
         getSelectedStorageBackend:()=>backend}};
     const native={authorizeFile:()=> 'local-test',access:()=>false,close(){}};
@@ -73,6 +86,7 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
         return receiver;
       }},
       './live.cjs':{serve:async(...args)=>{
+        Object.defineProperty(args[2],'pendingLink',{get:()=>currentLink});
         assert.equal(args[3],native);
         assert.equal(native.cast,sender);
         assert.equal(typeof native.download,'function');

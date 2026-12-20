@@ -334,12 +334,13 @@ function accounts(state,save) {
         return {};
       case 'unlink':
         servers=[];pin=null;
-        update({plex:null,list:state.list.filter(a=>a.service!=='Plex'),active:null});
+        update({plex:null,list:state.list.filter(a=>a.service!=='Plex'),active:active?.service==='Plex'?null:state.active});
         return {};
       case 'link':
         if(state.plex) return discover();
+        pin=null;
         pin=await plex('pins?strong=false',{});
-        if(!Number.isInteger(pin.id)||!pin.code) throw Error();
+        if(!Number.isInteger(pin.id)||typeof pin.code!=='string'||!pin.code){pin=null;throw Error();}
         return {code:pin.code};
       case 'poll': {
         if(!pin) throw Error();
@@ -401,6 +402,9 @@ function accounts(state,save) {
       update({list:state.list.map(a=>a===active?{...a,hidden}:a)});
     },
     get serverCount(){return state.list.length+servers.filter(s=>!state.list.some(a=>a.service==='Plex'&&a.userId===s.clientIdentifier)).length;},
+    get pendingLink(){
+      return pin?.code?'https://www.plex.tv/link/?pin='+encodeURIComponent(pin.code):null;
+    },
     get active(){return state.list.find(a=>a.device===state.active);},
     cancelQuick(attempt){
       if(!quick||quick.account.device!==attempt)return;

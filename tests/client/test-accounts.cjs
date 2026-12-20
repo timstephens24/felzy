@@ -3,6 +3,25 @@ const {accounts}=require('./accounts.cjs');
 const {library}=require('./library.cjs');
 
 async function test() {
+  {
+    let stored={device:'test',list:[{device:'one',service:'Emby',label:'First'},
+      {device:'two',service:'Jellyfin',base:'https://media.invalid',token:'fixture',label:'Second'}],active:'one'};
+    const restart=()=>accounts(structuredClone(stored),value=>{stored=structuredClone(value);});
+    const run=(action,index)=>restart().run(new URLSearchParams({action,index}));
+    await run('switch',1);
+    assert.equal(restart().active.device,'two');
+    const fetch=global.fetch;
+    try{
+      global.fetch=async()=>{throw Error('temporary outage');};
+      await assert.rejects(run('profiles',0));
+      assert.equal(restart().active.device,'two');
+      await run('unlink',0);
+      assert.equal(restart().active.device,'two');
+      await run('remove',1);
+      assert.equal(restart().active,undefined);
+      assert.equal((await run('list',0)).choose,true);
+    }finally{global.fetch=fetch;}
+  }
   const {serverAddress}=require('./serverAddress');
   for(const [host,scheme,port,url] of [
     ['192.168.1.5','http','','http://192.168.1.5:8096'],
@@ -221,7 +240,9 @@ async function test() {
     assert.deepEqual(accounts(JSON.parse(JSON.stringify(state)),save).active.layout,childLayout);
     assert.equal(JSON.stringify(state).includes('form-only'),false);
     assert.equal((await run('link')).code,'TEST');
+    assert.equal(vault.pendingLink,'https://www.plex.tv/link/?pin=TEST');
     assert.deepEqual(await run('poll'),{servers:['Movies']});
+    assert.equal(vault.pendingLink,null);
     await run('connect',{index:0});
     const prefs=await preferences('accountprefs:autoSelectAudio:0');
     assert.deepEqual(prefs.labels,['defaultAudioLanguage=en','autoSelectAudio=0','autoSelectSubtitle=0']);

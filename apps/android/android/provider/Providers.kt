@@ -71,7 +71,7 @@ class LivePage(val tab: Int, val heading: String, labels: List<String>, cards: L
 class Providers(private val host: Activity, private val repaint: () -> Unit, private val play: (PlaySource, Boolean) -> Unit, private val publish: (LivePage?) -> Unit, private val playerIdle: () -> Boolean, private val playerCommand: (String) -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Executor { handler.post(it) }.asCoroutineDispatcher())
-    private val vault = AccountVault(host)
+    @Volatile private var vault = AccountVault(host)
     private val appVersion = requireNotNull(host.packageManager.getPackageInfo(host.packageName, 0).versionName)
     private val backend = ProviderBackend(vault.deviceId, scope, android.os.Build.VERSION.RELEASE, appVersion)
     private val television=host.packageManager.hasSystemFeature("android.software.leanback") ||
@@ -1248,16 +1248,17 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     // Only use the previous installation's preferences, never any other app's data.
     private fun restoreDeviceSettings(db: android.database.sqlite.SQLiteDatabase) {
-        if (prefs.contains("preferences") || prefs.getBoolean("device-settings-v2", false)) return
+        if (prefs.getBoolean("device-settings-v3", false)) return
         val keys = PreviousSettings.keys.toTypedArray()
         val rows = mutableMapOf<String, String>()
         db.rawQuery("SELECT setting_key,value_json FROM device_setting WHERE setting_key IN (" +
             keys.joinToString(",") { "?" } + ")", keys).use { cursor ->
             while (cursor.moveToNext()) rows[cursor.getString(0)] = cursor.getString(1)
         }
-        val data = JSONObject(PreviousSettings.convert(rows).toString())
-        if (prefs.contains("preferences")) return
-        val edit = prefs.edit().putBoolean("device-settings-v2",true)
+        val current = kotlinx.serialization.json.Json.parseToJsonElement(prefs.getString("preferences","{}") ?: "{}")
+            as? kotlinx.serialization.json.JsonObject ?: return
+        val data = JSONObject(PreviousSettings.merge(rows,current).toString())
+        val edit = prefs.edit().putBoolean("device-settings-v3",true).putBoolean("device-settings-v2",true)
         if (data.length() > 0) edit.putString("preferences",data.toString())
         if (data.has("autoplay") && !prefs.contains("autoplay")) edit.putBoolean("autoplay",data.getBoolean("autoplay"))
         if (data.has("countdown") && !prefs.contains("countdown")) edit.putInt("countdown",data.getInt("countdown"))
@@ -1309,40 +1310,59 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         active.libraries = active.libraries.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
     }
 
-    // Repair only the missing poster choice on devices that ran the first beta 6 converter.
-    private fun repairPosterChoice() {
-        val file = host.getDatabasePath(com.timstephens24.felzy.data.DATABASE_FILE_NAME)
-        if (!file.isFile) return
-        val raw = android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null,
+    private fun previousProfiles():List<UpgradeProfile> {
+        val file=host.getDatabasePath(com.timstephens24.felzy.data.DATABASE_FILE_NAME)
+        if(!file.isFile)return emptyList()
+        return android.database.sqlite.SQLiteDatabase.openDatabase(file.path,null,
             android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("SELECT value_json FROM device_setting WHERE setting_key='episode_poster_mode'", null)
-                .use { if (it.moveToFirst()) it.getString(0) else null }
-        }
-        val current = JSONObject(prefs.getString("preferences", "{}") ?: "{}")
-        val edit = prefs.edit().putBoolean("device-settings-v2", true)
-        if (raw != null && !current.has("episodePoster")) {
-            val restored = PreviousSettings.convert(mapOf("episode_poster_mode" to raw))
-            restored["episodePoster"]?.jsonPrimitive?.content?.let {
-                edit.putString("preferences", current.put("episodePoster", it).toString())
+            db.rawQuery("SELECT id,display_name,config_json FROM profiles WHERE kind='local' ORDER BY last_used_at DESC",null).use { rows ->
+                buildList {
+                    while(rows.moveToNext()) {
+                        val config=JSONObject(rows.getString(2))
+                        if(!config.isNull("pinHash") && config.optString("pinHash").isNotEmpty())
+                            add(UpgradeProfile(rows.getString(0),rows.getString(1),config.getString("pinHash")))
+                    }
+                }
             }
         }
-        edit.apply()
     }
 
-    private suspend fun previousAccounts():List<Account> = withContext(Dispatchers.IO) {
+    private fun unlockPrevious(profile:UpgradeProfile, failed:Boolean=false) {
+        val input=field("Profile PIN",true)
+        fun recover() {
+            access("choices","Sign in again to access your server. Your old profile stays locked.",
+                listOf("Sign In","Try PIN Again")) { if(it==0)menu() else unlockPrevious(profile) }
+        }
+        dialog=felzyMenu(profile.name,listOf("Unlock","Forgot PIN?","Cancel"),
+            if(failed)"Incorrect PIN. Try again." else "Enter your previous Felzy profile PIN.",
+            input=input,cancel={input.text.clear()}) { choice ->
+            val ok=choice==0 && profile.unlocks(input.text.toString())
+            input.text.clear()
+            when {
+                choice==1 -> recover()
+                choice!=0 -> menu()
+                !ok -> unlockPrevious(profile,true)
+                else -> {
+                    vault=AccountVault(host,profile.id)
+                    restoreSession(profile)
+                }
+            }
+        }.also { it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
+    private suspend fun previousAccounts(profile:UpgradeProfile?):List<Account> = withContext(Dispatchers.IO) {
         val path=host.getDatabasePath(com.timstephens24.felzy.data.DATABASE_FILE_NAME)
         if(!path.isFile)return@withContext emptyList()
         val old=AndroidSecretStore(host)
-        val imported=mutableListOf<Account>()
+        val imported=linkedMapOf<String,Account>()
+        val bindings=linkedMapOf<String,String>()
         val db=android.database.sqlite.SQLiteDatabase.openDatabase(path.path,null,
             android.database.sqlite.SQLiteDatabase.OPEN_READONLY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS)
         db.use {
-            try { restoreDeviceSettings(db) } catch (_: Exception) { /* Older schemas may lack settings. */ }
-            // A protected local profile needs an interactive sign-in. Never flatten its bindings.
-            db.rawQuery("SELECT config_json FROM profiles WHERE kind='local'",null).use { profiles ->
-                while(profiles.moveToNext()) {
-                    val config=JSONObject(profiles.getString(0))
-                    if(!config.isNull("pinHash") && config.optString("pinHash").isNotBlank())return@withContext emptyList()
+            if(profile!=null) {
+                db.rawQuery("SELECT connection_id,user_identifier FROM profile_connections WHERE profile_id=? ORDER BY is_default DESC,last_used_at DESC",
+                    arrayOf(profile.id)).use { rows ->
+                    while(rows.moveToNext())bindings[rows.getString(0)]=rows.getString(1)
                 }
             }
             val versioned=db.rawQuery("PRAGMA table_info(connections)",null).use { columns ->
@@ -1355,6 +1375,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 while(rows.moveToNext()) {
                     try {
                         val id=rows.getString(0)
+                        if(profile!=null && id !in bindings)continue
                         val kind=rows.getString(1)
                         val config=JSONObject(rows.getString(2))
                         val suffix=rows.getString(3)?.let { ".v$it" }.orEmpty()
@@ -1369,25 +1390,27 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             val info=backend.plex.getUserInfo(token)
                             val uuid=info["uuid"]?.jsonPrimitive?.content ?: continue
                             val expected=user?.optString("uuid").orEmpty().ifBlank { id.removePrefix("plex.") }
-                            if(expected!=uuid)continue
+                            if(expected!=uuid || (profile!=null && bindings[id]!=uuid))continue
                             val members=backend.plex.getHomeUsers(token).users
                             if(members.none { it.uuid==uuid && !it.protected })continue
                             val available=backend.plex.fetchServers(token)
-                            val server=available.firstOrNull { it.clientIdentifier==selected?.optString("clientIdentifier") }
-                                ?: available.firstOrNull() ?: continue
+                            val preferred=selected?.optString("clientIdentifier").orEmpty()
+                            val server=(if(preferred.isEmpty())available.firstOrNull()
+                                else available.firstOrNull { it.clientIdentifier==preferred }) ?: continue
                             val restored=Account(token,server.clientIdentifier,server.name)
-                            imported.add(restored)
+                            imported[id]=restored
                             val name=(info["title"] ?: info["username"])?.jsonPrimitive?.content.orEmpty()
                             restoreLibrarySettings(db,id,uuid,restored,name)
                         } else if(kind=="jellyfin" || kind=="emby") {
                             val dialect=if(kind=="emby")MediaBrowserDialect.EMBY else MediaBrowserDialect.JELLYFIN
                             val json=kotlinx.serialization.json.Json.parseToJsonElement(config.put("accessToken",token).toString())
                             val browser=com.timstephens24.felzy.jellyfin.JellyfinConnection.fromConfigJson(id,json as kotlinx.serialization.json.JsonObject,0L,dialect=dialect)
+                            if(profile!=null && bindings[id]!=browser.userId)continue
                             if(browser.userId.isBlank() || !mediaEndpoint(browser.baseUrl))continue
                             val candidate=Account(token,browser.id,browser.serverName,browser)
                             val identity=directoryRequest(candidate,"/Users/"+android.net.Uri.encode(browser.userId)) as JSONObject
                             if(identity.optString("Id")==browser.userId) {
-                                imported.add(candidate)
+                                imported[id]=candidate
                                 restoreLibrarySettings(db,id,browser.userId,candidate,browser.userId)
                             }
                         }
@@ -1396,7 +1419,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 }
             }
         }
-        imported.sortedBy { it.browser!=null }
+        if(profile!=null) bindings.keys.mapNotNull { imported[it] } else imported.values.toList()
     }
 
     fun restore() {
@@ -1410,26 +1433,51 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             downloadNetwork = callback
             scheduleDownloadSync()
         }
-        if (importable && prefs.getBoolean("device-settings-v1", false) && !prefs.getBoolean("device-settings-v2", false)) {
-            runCatching { repairPosterChoice() }
+        if (importable && !prefs.getBoolean("device-settings-v3",false)) {
+            val file=host.getDatabasePath(com.timstephens24.felzy.data.DATABASE_FILE_NAME)
+            if(file.isFile) runCatching {
+                android.database.sqlite.SQLiteDatabase.openDatabase(file.path,null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { restoreDeviceSettings(it) }
+            }
         }
         if(sharedHost)startReceiver()
         if(importable && vault.needsImport) {
+            val locked=runCatching { previousProfiles() }.getOrElse { menu();return }
+            if(locked.isNotEmpty()) {
+                access("choices","Unlock Previous Profile",locked.map { it.name }+"Sign In Instead") { i ->
+                    locked.getOrNull(i)?.let { unlockPrevious(it) } ?: menu()
+                }
+                return
+            }
+        }
+        restoreSession(null)
+    }
+
+    private fun restoreSession(profile:UpgradeProfile?) {
+        if(importable && vault.needsImport) {
             runTask("Restoring Accounts…",panel=true) {
-                val saved=previousAccounts()
+                val saved=previousAccounts(profile)
                 if(saved.isNotEmpty() && vault.needsImport) {
                     vault.importAccounts(saved)
                     connect(saved.first())
-                } else if(feed==null) publish(null)
+                } else if(feed==null) {
+                    publish(null)
+                    if(profile!=null)menu()
+                }
             }
             return
         }
-        if (host.getSharedPreferences("providers", 0).contains("session")) {
+        if (vault.hasSession) {
             if (mobile) {
                 restoreMobile()
                 return
             }
-            runTask("Opening Felzy…",panel=true) { vault.read()?.let { connect(it) } }
+            runTask("Opening Felzy…",retry={ chooseSavedServer() },panel=true) {
+                val account=vault.read() ?: return@runTask chooseSavedServer()
+                try { connect(account) }
+                catch(e:CancellationException) { throw e }
+                catch(_:Exception) { chooseSavedServer() }
+            }
         } else if(vault.stored().isNotEmpty()) {
             chooseSavedServer()
         }
@@ -1600,7 +1648,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             if (network.activeNetwork == null && offlineDownloads()) return@runTask
             try { connect(account) }
             catch(e:java.io.IOException) {
-                if (!offlineDownloads()) throw e
+                if (!offlineDownloads()) chooseSavedServer()
             }
         }
     }
@@ -1651,7 +1699,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val b=account.browser
         require(path.startsWith("/") && (profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin"))
         val url=URI((b?.baseUrl ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
-        val c=url.toURL().openConnection() as javax.net.ssl.HttpsURLConnection
+        require(b == null || mediaEndpoint(b.baseUrl))
+        val c=url.toURL().openConnection() as java.net.HttpURLConnection
         try {
             c.instanceFollowRedirects=false
             c.connectTimeout=8000
@@ -1756,7 +1805,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
         if(key.startsWith("member:")) {
             val member=members.getOrNull(index) ?: return
-            fun change(pin:String?) = runTask("Switching profile…") {
+            fun change(pin:String?) = runTask("Switching profile…",retry={ if(active===feed) directory(page,key,refresh) }) {
                 if(active!==feed) return@runTask
                 val browser=account.browser
                 if(browser==null) servers(backend.plex.switchToUser(member.id,account.token,pin))

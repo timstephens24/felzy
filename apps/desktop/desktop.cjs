@@ -208,6 +208,14 @@ async function start() {
   };
   for(const event of ['move','resize','restore','enter-full-screen','leave-full-screen'])window.on(event,layout);
   window.webContents.setWindowOpenHandler(({url:target,frameName})=>{
+    // Only the current host-issued code may leave the app. Never forward an arbitrary renderer URL.
+    const link=vault.pendingLink;
+    if(link&&target===link&&[url+'/account',url+'/jellyfin'].includes(window.webContents.getURL())){
+      require('electron').shell.openExternal(link).catch(()=>{
+        dialog.showErrorBox('Could not open the browser','Open plex.tv/link and enter the code shown in Felzy.');
+      });
+      return {action:'deny'};
+    }
     if(!native||target!=='about:blank'||frameName!=='felzy-controls'||overlay)return {action:'deny'};
     return {action:'allow',overrideBrowserWindowOptions:{...window.getContentBounds(),parent:window,
       transparent:true,backgroundColor:'#00000000',frame:false,resizable:false,skipTaskbar:true,hasShadow:false,

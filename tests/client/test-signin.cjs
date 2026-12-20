@@ -45,6 +45,40 @@ async function run() {
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       assert.equal((await page.request.post(origin+'/accounts',{headers:{Origin:'https://example.invalid'}})).status(),403);
       assert.equal((await page.request.get(origin+'/signin.js')).status(),403);
+      // Intercept both the pairing service and external window. No real link or token.
+      async function linkPlex(){
+        let issued=0,approved=false;
+        const route=async r=>{
+          const action=new URLSearchParams(r.request().postData()).get('action');
+          if(action==='link')return r.fulfill({json:{code:++issued===1?'ABCD':'EFGH'}});
+          if(action==='poll')return r.fulfill({json:approved?{servers:['Fixture Plex']}:{waiting:true}});
+          return r.continue();
+        };
+        await page.route('**/accounts',route);
+        const target='https://www.plex.tv/link/?pin=';
+        await page.context().route('https://www.plex.tv/**',r=>r.fulfill({body:'Fixture'}));
+        const start=page.url();
+        await page.getByRole('button',{name:'Plex',exact:true}).click();
+        for(const code of ['ABCD','EFGH']){
+          const link=page.getByRole('link',{name:'plex.tv/link'});
+          await link.waitFor();
+          assert.equal(await link.getAttribute('href'),target+code);
+          await page.getByLabel('Scan to link Plex').waitFor();
+          const popup=page.context().waitForEvent('page');
+          await link.click();
+          const browser=await popup;
+          await browser.waitForURL(target+code);
+          await browser.close();
+          assert.equal(page.url(),start);
+          if(code==='ABCD')await page.getByText('Get a New Code',{exact:true}).click();
+        }
+        approved=true;
+        await page.getByText('Fixture Plex',{exact:true}).waitFor();
+        assert.equal(issued,2);
+        await page.unroute('**/accounts',route);
+        await page.reload();
+      }
+      await linkPlex();
       await page.getByRole('button',{name:'Emby',exact:true}).click();
       assert.equal(await page.getByLabel('Server address').isVisible(),false);
       await page.getByRole('button',{name:'Use Server'}).click();
@@ -97,6 +131,10 @@ async function run() {
         await page.getByLabel('Settings',{exact:true}).click();
         await page.getByLabel('Manage Servers',{exact:true}).click();
       }
+      await manageServers();
+      await page.getByRole('button',{name:'Add Server',exact:true}).click();
+      await linkPlex();
+      console.log('PASS Plex first login and Add Server, fresh codes and automatic approval');
       await manageServers(true);
       await page.getByRole('button',{name:'Add Server',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
