@@ -52,6 +52,8 @@ function arrange(groups,prefs) {
 const detailIcons={Watched:'Visibility',Unwatched:'CheckCircle',Options:'MoreVert',Watchlist:'BookmarkBorder',
   Audio:'VolumeUp',Subtitles:'Subtitles',Remove:'Bookmark',Download:'Download',Info:'Info',Version:'VideoLibrary',Back:'ArrowBack',Play:'PlayArrow',Resume:'PlayArrow'};
 const glyphs=require('./PlayerIcons');
+// Seerr's public favicon, seerr-team/seerr (MIT, licenses/common/seerr).
+const seerrIcon=require('./seerr.png');
 const logos={
   fresh:require('./rt_fresh.png'),rotten:require('./rt_rotten.png'),
   upright:require('./rt_upright.png'),spilled:require('./rt_spilled.png'),
@@ -117,7 +119,8 @@ export default function Home(props){
     model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null}}
     dispatch={(action,...args)=>{
       if(action==='back'||action==='home')return setExplore(null);
-      if(/^(library:|search$|term:|guide$)/.test(action))setExplore(null);
+      // Keep the Explore screen mounted until the server replaces its model.
+      if(/^(library:|search$|term:|guide$)/.test(action)&&!props.memory.current.has('seerrTarget'))setExplore(null);
       return dispatch(action,...args);
     }}/>;
 }
@@ -320,7 +323,9 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     if(source.view==='home')memory.current.delete(sectionKey);
     else if(source.libraryIndex>=0)memory.current.set(sectionKey,source.libraryIndex);
   },[sectionKey,source.view,source.libraryIndex]);
-  const model={...source,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
+  const seerrBadge=hasSeerr&&(source.view!=='explore'||source.scope==='seerr')?
+    (web?{uri:seerrIcon}:seerrIcon):null;
+  const model={...source,seerrBadge,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
   const currentTab=activeTab({...model,guideOpen:!!epg});
   const entryTab=currentTab<0?homeIndex:currentTab;
   const [savedCursor,setCursor]=useState(()=>{
@@ -879,6 +884,20 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
   const musicKey='musicReturn:'+layoutKey;
   const musicRequest=useRef(null);
   const [musicPage,setMusicPage]=useState(null);
+  const [opening,setOpening]=useState(null);
+  // Native navigation replaces this scope on success. Release the loader if
+  // a provider fails without sending a replacement page.
+  const waiting=opening?.scope===source.scope&&!!opening;
+  function waitFor(destination){setOpening({destination,scope:source.scope});}
+  useLayoutEffect(()=>{
+    if(!opening)return;
+    if(!waiting){setOpening(null);return;}
+    const timer=setTimeout(()=>{
+      if(opening.destination==='title')memory.current.delete('seerrTarget');
+      setOpening(null);
+    },30000);
+    return ()=>clearTimeout(timer);
+  },[opening,waiting]);
   const musicColumns=musicPage?.trackList?1:W<600?3:W<900?5:7;
   const musicTabs=['Browse','Recommended','Collections','Playlists'];
   const musicGroups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
@@ -892,16 +911,17 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const request='music:'+page.section+':'+page.kind+':'+page.id+':'+offset;
     musicRequest.current={request,page,exit,append};
     memory.current.set('pendingDirectory',request);
-    if(!append)musicShow(page,exit,true);
+    if(page.autoPlay!=null)waitFor('music');
+    else if(!append)musicShow(page,exit,true);
     dispatch(request);
   }
   function startMusic(page,index,exit){
     const row=page.rows[index];
-    if(!row||row.type!=='track')return musicShow(page,exit);
+    if(!row||row.type!=='track'){setOpening(null);return musicShow(page,exit);}
+    waitFor('music');
     const album=page.entity?.type==='album'?page.entity:null;
     // Finish fetching a long album before handing the queue to the player.
     if(album&&page.more){
-      musicShow(page,exit,true);
       return musicLoad({...page,autoPlay:index},exit,true);
     }
     const {autoPlay,...saved}=page;
@@ -912,7 +932,6 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       cover:style=><Art item={{art:-Number(cover.id),version:source.version}} style={style}/>});
     memory.current.set(musicKey,saved);
     savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
-    musicShow(saved,exit);
     dispatch('songStart:'+row.id);
   }
   function albumAction(n,menu){
@@ -1029,11 +1048,11 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       musicRequest.current=null;
       const {page,exit,append}=request;
       const batch=labels.map(raw=>{try{return JSON.parse(raw);}catch{return null;}}).filter(Boolean);
-      if(append&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
+      if(append&&page.autoPlay==null&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
       const repeated=append&&batch[0]?.id===page.rows.at(-50)?.id;
       const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50)];
       const updated={...page,rows,more:!repeated&&batch.length>50,focus:append?option:page.focus};
-      if(page.autoPlay!=null&&rows.length)return startMusic(updated,page.autoPlay,exit);
+      if(page.autoPlay!=null)return startMusic(updated,page.autoPlay,exit);
       return musicShow(updated,exit);
     }
     if(data.kind==='music'||data.kind.startsWith('music:')){
@@ -1183,6 +1202,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const show=title.type==='tv',kind=show?'Show':'Movie';
     if(['available','partially_available'].includes(title.status)){
       return choose(label,['Go to '+kind],0,()=>{
+        waitFor('title');
         memory.current.set('seerrTarget',{title,layoutKey,expires:Date.now()+30000});
         dispatch('term:'+title.title);
       },{back:reload});
@@ -1209,7 +1229,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const matches=exact.length?exact:candidates.filter(t=>!tmdb(t)&&t.title.trim().toLowerCase()===title.title.trim().toLowerCase()&&
       title.year&&String(t.year)===String(title.year));
     if(matches.length===1){
-      if(kind==='show')dispatch(matches[0].action.replace('item:','play:'));
+      if(kind==='show'){waitFor('title');dispatch(matches[0].action.replace('item:','play:'));}
       else showDetails(matches[0]);
     }else if(!matches.length)information(title.title,['No matching '+(kind==='show'?'show':'movie')+' found on the current server.'],{back:()=>setPicker(null)});
   },[source.scope,source.searchTerm]);
@@ -1955,6 +1975,18 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     if(i!==season) dispatch('season:'+i);
   }
   function send(key) {
+    if(waiting){
+      if(key==='back'){
+        if(opening.destination==='title')memory.current.delete('seerrTarget');
+        if(musicRequest.current?.page.autoPlay!=null){
+          musicRequest.current=null;
+          memory.current.delete('pendingDirectory');
+          if(musicPage)musicShow(musicPage,musicPage.exit);
+        }
+        setOpening(null);
+      }
+      return;
+    }
     if(picker?.seerr)return addressInput.current?.(key);
     if(key==='albumPlay')key=picker?.music?'play':'select';
     if(picker?.music&&['context','play','toggle'].includes(key)){
@@ -2456,7 +2488,8 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const symbol={home:'Home',explore:'Explore',search:'Search',guide:'LiveTv',libraryServer:'VideoLibrary',edit:'Edit',libraryGroup:'VideoLibrary'}[action]||
       (/movie|film|cinema|video/i.test(title)?'Movie':'Tv');
     return <View style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
-      {action.startsWith('library:')&&musicSection(Number(action.slice(8)))?<Text style={{color,fontSize:21*scale}}>♫</Text>:action!=='account'?glyph(symbol,17,color===ink):source.avatar?
+      {action==='explore'&&seerrBadge?<Image testID="seerr-icon" source={seerrBadge} style={{width:20*scale,height:20*scale}}/>:
+        action.startsWith('library:')&&musicSection(Number(action.slice(8)))?<Text style={{color,fontSize:21*scale}}>♫</Text>:action!=='account'?glyph(symbol,17,color===ink):source.avatar?
         <Image source={{uri:source.avatar}} style={{width:22*scale,height:22*scale,borderRadius:11*scale}}/>:
         <View style={{width:22*scale,height:22*scale,backgroundColor:'#264865',borderRadius:11*scale,
           alignItems:'center',justifyContent:'center'}}><Text style={{color:'#ffd281',fontSize:12*scale,fontWeight:'800'}}>{profile[0]}</Text></View>}
@@ -2735,6 +2768,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
   }
   const letterStep=Math.min(21,(H-100)/Math.max(1,letters.length));
   const currentLetter=selected?initial(selected):'#';
+  if(waiting)return <View testID="opening-destination" style={{flex:1,backgroundColor:backdrop}}><LibrarySpinner/></View>;
   return <View testID={panel?'stream-details':'home-'+model.view}
     onLayout={mobile?e=>{
       const {width,height}=e.nativeEvent.layout;

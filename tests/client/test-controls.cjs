@@ -697,7 +697,8 @@ async function test(browser) {
     rows:[{title:'Plex picks',items:[{...items[0],title:'Plex Discovery'}]}]}}));
   await click('Explore');
   await button('Open Plex Discovery').waitFor();
-  await page.route('**/library',r=>r.fulfill({json:{...plex,scope:'music',view:'home',profileName:'Viewer',
+  assert.equal(await page.getByTestId('seerr-icon').count(),0);
+  await page.route('**/library',r=>r.fulfill({json:{...plex,scope:'music',layoutScope:'test-profile',view:'home',profileName:'Viewer',
     libraries:['Music'],sectionKeys:['8'],musicSections:['8'],servicesAvailable:true,rows:[{title:'Recent',items}]}}));
   await page.route('**/music-page',r=>{
     const kind=r.request().postData().split(':')[1];
@@ -726,11 +727,19 @@ async function test(browser) {
   await button('Concert').waitFor();
   await button('Concert').click({button:'right'});
   await button('Play').waitFor();
+  let releaseAlbum;
+  const pendingAlbum=new Promise(resolve=>{releaseAlbum=resolve;});
+  await page.route('**/music-page',async r=>{await pendingAlbum;await r.fulfill({json:[]});});
+  await click('Play');
+  await page.getByTestId('library-spinner').waitFor();
+  assert.equal(await button('Concert').count(),0);
   await back();
+  releaseAlbum();
   await button('Concert').waitFor();
   await back();
   await click('Explore');
   await button('Open Requestable').first().waitFor();
+  await page.getByTestId('seerr-icon').waitFor();
   assert.deepEqual(feeds,['browse','movies','series','upcomingMovies','upcomingSeries'].map(id=>'seerr:'+id+':1:'));
   await button('Open Requestable').first().click();
   await button('Request Movie').waitFor();
@@ -747,12 +756,19 @@ async function test(browser) {
   await click('Request Movie');
   await page.getByText('pending',{exact:true}).waitFor();
   await back();
+  await page.route('**/search/On%20Server',r=>r.fulfill({json:{...plex,scope:'seerr-search',layoutScope:'test-profile',searchTerm:'On Server',
+    rows:[{title:'Search results',items:[{title:'On Server',kind:'show',art:'99',action:'item:99',ratingIds:{Tmdb:125}}]}]}}));
+  await page.route('**/series/99/*',r=>r.fulfill({json:{...plex,scope:'show-99',rows:[{title:'Season',items:[{...items[0],title:'Found episode'}]}]}}));
+  await button('Open On Server').first().click();
+  await click('Go to Show');
+  await button('Open Found episode').waitFor();
   await page.unroute('**/services');
   await page.route('**/services',r=>r.fulfill({body:JSON.stringify(r.request().postData()==='presence'?{hasSeerr:true}:{failed:true})+'\n'}));
   await page.reload();
   await click('Menu');
   await click('Explore');
   await button('Open Plex Discovery').waitFor();
+  assert.equal(await page.getByTestId('seerr-icon').count(),0);
   await page.unroute('**/explore');
   await page.unroute('**/services');
   await page.unroute('**/music-page');

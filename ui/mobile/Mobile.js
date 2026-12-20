@@ -278,7 +278,8 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
     style={({pressed})=>({height:52,alignItems:'center',borderRadius:28,gap:3,
       backgroundColor:pressed||selected===action?'#ffffff29':'transparent',
       flex:1,justifyContent:'center'})}>
-    <Glyph name={icon}/><Text numberOfLines={1} style={{fontSize:width>=600?13:11,fontWeight:'600',color:foreground}}>{title}</Text>
+    {action==='explore'&&model.seerrBadge?<Image source={model.seerrBadge} style={{width:22,height:22}}/>:<Glyph name={icon}/>}
+    <Text numberOfLines={1} style={{fontSize:width>=600?13:11,fontWeight:'600',color:foreground}}>{title}</Text>
   </Pressable>;
   const nav=<View pointerEvents="box-none" style={{...line,position:'absolute',bottom:wideLandscape?12:20,height:62,left:12,right:12,justifyContent:'center',gap:10}}>
     <View style={{...line,...chrome,padding:4,flex:width>=600?undefined:1,maxWidth:112*tabs.length,...(width>=600?{width:Math.min(width-144,112*tabs.length)}:{})}}>{tabs.map(tab)}</View>
