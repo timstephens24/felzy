@@ -234,9 +234,8 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
   const lag=[-2,-1,-0.5,-0.25,0,0.25,0.5,1,2];
   return {
     Settings:[
-      action('General'),action('Video & Audio'),action('Subtitles'),action('Appearance'),
-      desktop&&action('Downloads'),action('Manage Libraries'),action('Account preferences'),
-      action('Music'),services&&action('Services'),action('Advanced'),action('About')
+      action('General'),action('Appearance'),action('Video & Audio'),action('Subtitles'),
+      action('Account preferences'),action('Manage Libraries'),services&&action('Services'),action('Advanced'),action('About')
     ],
     Music:[
       field('Music quality','musicQuality',['Original','320 kbps','192 kbps','128 kbps']),
@@ -255,7 +254,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       (platform==='ios'||(android&&canSwitchIcon))&&action('App icon','appIcon'),
       desktop&&field('Share playing titles with Discord','discord'),
       desktop&&field('Start in fullscreen','fullscreen'),
-      desktop&&field('Check for updates on startup','checkAtStartup'),
+      desktop&&field('Check for updates on startup','checkAtStartup'),desktop&&action('Downloads'),
     ],
     'Touch controls':[
       field('Swipe left side for brightness','swipeBrightness'),field('Remember brightness','rememberBrightness'),
@@ -268,7 +267,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     Appearance:[
       field('Theme','theme',['OLED','Charcoal','Midnight','Forest','Plum','Slate','Custom']),action('Custom palette'),action('Layout'),
-      action('Artwork'),action('Card details'),action('Navigation'),plex&&action('Live TV'),
+      action('Home Artwork'),action('Card details'),action('Navigation'),plex&&action('Live TV'),
       field('Focus ring','focus',['White','Yellow','Cyan']),field('Visual Effects','effects')
     ],
     'Custom palette':[
@@ -284,7 +283,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       desktop&&{...field('Home density','homeDensity',[0,1,2,3,4]),labels:{0:'Follow library',1:'1',2:'2',3:'3',4:'4'}},field('Grid Spacing','spacing',['Compact','Normal','Wide']),field('Fit full Home cards','fullCards'),
       field('Show item counts','counts')
     ],
-    Artwork:[
+    'Home Artwork':[
       field('Hide spoilers','spoilers'),
       field('Episode poster style','episodePoster',['Series','Season','Thumbnail']),
       field('Show season posters','seasonPosters'),field('Show title logos','logos'),
@@ -303,8 +302,8 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Group Libraries by Server','groupServers'),field('Show service name','serverLabel')
     ],
     'Video & Audio':[
-      action('Playback controls'),action('Behavior'),action('Auto-Play & Skip'),action('Audio'),
-      (!mobile||android)&&action('Video output'),action('Video processing'),action('Quality & codecs')
+      action('Video output'),action('Audio'),action('Playback controls'),action('Behavior'),
+      action('Auto-Play & Skip'),action('Video processing'),action('Quality & codecs')
     ],
     Behavior:[
       field('Resume Behavior','resumeBehavior',['Resume from Current Position','Prompt','Always Start from the Beginning']),
@@ -341,13 +340,14 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Transcode limit','quality',android?[2,3,4,8,10,12,20]:[2,4,8,12,20,40],' Mbps'),
       desktop&&field('Transcode codec','encode',['H.264','HEVC']),
       platform==='ios'&&field('Allow audio stream copy','directAudio'),
-      (desktop||android)&&action('Hardware codecs')
+      (desktop||android)&&action('Hardware codecs'),action('Music')
     ],
     'Hardware codecs':[
       field('H.264','h264'),field('HEVC','hevc'),field('AV1','av1'),field('VP9','vp9'),
       android&&field('VP8','vp8'),field('MPEG-2','mpeg2video'),desktop&&field('VC-1','vc1')
     ],
     'Video output':[
+      mobile&&platform==='ios'&&field('Aspect Ratio','fit',['Contain','Cover']),
       (android||desktop)&&field('Match content frame rate','matchRate'),
       !mobile&&platform==='ios'&&field('Match Frame Rate & Dynamic Range','match'),
       !mobile&&(android||desktop)&&field('Match resolution','matchResolution'),
@@ -365,7 +365,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       (android||desktop)&&field(desktop?'Direct GPU decoding':'Direct video surface','directSurface')
     ],
     'Video processing':[
-      field('Aspect Ratio','fit',['Contain','Cover']),field('Hardware Decoding','hardware'),
+      !(mobile&&platform==='ios')&&field('Aspect Ratio','fit',['Contain','Cover']),field('Hardware Decoding','hardware'),
       field('Deinterlace','deinterlaceMode',['Off','Video','Film']),
       ...(android||desktop?[
         field('Default shader','globalShader',shaderChoices),

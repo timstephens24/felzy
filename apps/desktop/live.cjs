@@ -93,8 +93,8 @@ async function serve(secret,dir,vault,native,appVersion) {
             return end(started?204:409);
           }catch{if(external===grant)external=null;return end(502);}
         }
-        if(req.url==='/music'||/^\/song\/[a-f0-9-]+$/i.test(req.url)){
-          const value=req.url==='/music'?await media.recentMusic():await media.song(req.url.slice(6));
+        if(/^\/music(?:\/[0-9]+)?$/.test(req.url)||/^\/song\/[a-f0-9-]+$/i.test(req.url)){
+          const value=req.url.startsWith('/music')?await media.recentMusic(req.url.split('/')[2]):await media.song(req.url.slice(6));
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(value));
         }

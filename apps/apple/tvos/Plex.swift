@@ -1090,7 +1090,23 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         let owner=Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
         if integrations == nil || integrationOwner != owner {
             integrations?.close()
-            integrations=AppleServices(owner:owner,version:Library.appVersion)
+            let defaults=UserDefaults.standard
+            var linked=[String]()
+            func primary(_ value:Library,_ scope:String)->Bool {
+                let key="services-member-"+value.service.rawValue
+                guard value.service != .plex || profileName != nil else { return false }
+                if defaults.string(forKey:key)==nil { defaults.set(scope,forKey:key) }
+                return defaults.string(forKey:key)==scope
+            }
+            if primary(library,owner) {
+                linked.append(owner)
+                for service in Service.allCases where service != library.service && service != .plex {
+                    guard let saved=try? Library.saved(service,client:client) else { continue }
+                    let scope=Data(SHA256.hash(data:Data(layoutKey(saved).utf8))).base64EncodedString()
+                    if primary(saved,scope){linked.append(scope)}
+                }
+            }
+            integrations=AppleServices(owner:owner,version:Library.appVersion,linked:linked)
             integrationOwner=owner
             serviceView=nil
         }
@@ -2333,6 +2349,7 @@ extension FelzyPlex {
             }
             data["runtime"] = duration
             data["ratings"] = scores
+            data["ratingIds"] = item["ratingIds"] as? Row
             data["resolution"] = shelf.streamFields ? (media?["videoResolution"] as? String ?? (width>0 ? String(media?["height"] as? Int ?? 0) : "")) : resolution
             if item["type"] as? String == "episode" {
                 data["resolution"] = media?["videoResolution"] as? String ?? String(media?["height"] as? Int ?? 0)
@@ -2417,6 +2434,7 @@ extension FelzyPlex {
             model["hidden"] = sections.indices.filter { hidden.contains(sections[$0]["key"] as? String ?? "") }
         }
         model["preferences"] = preferences
+        model["musicSections"]=sections.filter { $0["type"] as? String == "artist" }.compactMap { $0["key"] as? String }
         model["previousDevice"] = previousDevice()
         model["seasonWatched"] = shelf.seasons.map { season in
             let count=season["leafCount"] as? Int ?? 0
@@ -2645,9 +2663,15 @@ extension FelzyPlex {
 
 
     private func options(_ library:Library,_ key:String,_ index:Int) async throws -> [String] {
-        if key=="music" {
+        if key=="music" || key.hasPrefix("music:") {
             let plex=library.service == .plex
-            let path=plex ? "/library/all?type=10&sort=addedAt:desc&X-Plex-Container-Size=100" :
+            var location="/library/all"
+            if key.hasPrefix("music:") {
+                let id=String(key.dropFirst(6))
+                guard plex, Int(id) != nil, sections.contains(where: { $0["key"] as? String == id && $0["type"] as? String == "artist" }) else { return [] }
+                location="/library/sections/"+id+"/all"
+            }
+            let path=plex ? location+"?type=10&sort=addedAt:desc&X-Plex-Container-Size=100" :
                 "/Users/"+Library.escape(library.user)+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100"
             let page=try await library.get(path)
             return (page[plex ? "Metadata":"Items"] as? [Row] ?? []).compactMap { row in
@@ -3017,7 +3041,7 @@ extension FelzyPlex {
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
             else { service=target;credentials() }
-        case _ where key=="music" || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
+        case _ where key=="music" || key.hasPrefix("music:") || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
                 let labels = (try? await self.options(library,key,index)) ?? []

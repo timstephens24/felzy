@@ -4,12 +4,13 @@ import com.timstephens24.felzy.presentation.player.*
 import com.timstephens24.felzy.net.FelzyHttpClient
 import com.timstephens24.felzy.secrets.SecretStore
 import com.timstephens24.felzy.trackers.ClientServices
+import com.timstephens24.felzy.trackers.ProfileConnections
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import java.util.Base64
 
 // The private pipes terminate in Electron's main process. Only "view" goes to the renderer.
-private class PipeSecrets(private val records: MutableMap<String, JsonElement>) : SecretStore {
+private class PipeSecrets(private val records: MutableMap<String, JsonElement>,private val connection:Boolean=false) : SecretStore {
     override suspend fun get(key: String) = records[key]?.let { Base64.getDecoder().decode(it.jsonPrimitive.content) }
     override suspend fun put(key: String, value: ByteArray) {
         records[key] = JsonPrimitive(Base64.getEncoder().encodeToString(value))
@@ -18,7 +19,7 @@ private class PipeSecrets(private val records: MutableMap<String, JsonElement>) 
     override suspend fun delete(key: String) { records.remove(key); save() }
     override suspend fun deleteAll(prefix: String) { records.keys.removeIf { it.startsWith(prefix) }; save() }
     private fun save() {
-        println(buildJsonObject { put("save", JsonObject(records)) })
+        println(buildJsonObject { put("save", JsonObject(records));put("connection",connection) })
         check(readln() == "saved")
     }
 }
@@ -54,7 +55,10 @@ fun main() = runBlocking {
     val http = FelzyHttpClient.create(version) { followRedirects = false }
     try {
         val secrets = PipeSecrets(input.getValue("records").jsonObject.toMutableMap())
-        val client = ClientServices(http, version, secrets)
+        val shared=input["shared"] as? JsonObject
+        val store=if(shared==null) secrets else ProfileConnections(secrets,PipeSecrets(shared.toMutableMap(),true),
+            listOf(secrets)+input["previous"]?.jsonArray.orEmpty().map { PipeSecrets(it.jsonObject.toMutableMap()) })
+        val client = ClientServices(http, version, store)
         while (true) {
             val command = readlnOrNull() ?: break
             try {

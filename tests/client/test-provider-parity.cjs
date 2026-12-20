@@ -2,7 +2,7 @@
 const path=require('node:path'),assert=require('node:assert/strict');
 const app=require('node:fs').existsSync(path.join(__dirname,'library.cjs'))?__dirname:path.resolve(__dirname,'../../apps/desktop');
 const plex={ratingKey:'123',type:'movie',title:'Test',titleSort:'Sorted',summary:'Summary',year:2025,contentRating:'PG',duration:900000,viewOffset:30000,viewCount:4,lastViewedAt:1700000000,addedAt:1690000000,originallyAvailableAt:'2025-01-02',studio:'Studio',Country:[{tag:'USA'}],Role:[{tag:'Actor'}],Director:[{tag:'Director'}],Collection:[{tag:'Collection'}],Genre:[{tag:'Drama'}],rating:7.4,audienceRating:8.1,userRating:9,editionTitle:'Extended',Media:[1,2].map(id=>({id,width:3840,height:2160,videoResolution:'4k',videoCodec:'hevc',audioCodec:'truehd',bitrate:22000,Part:[{size:10000000,Stream:[{streamType:1,DOVIProfile:7},{streamType:2,displayTitle:'Atmos',language:'English'}]}]}))};
-const alt={Id:'123',Type:'Movie',Name:'Test',SortName:'Sorted',Overview:'Summary',ProductionYear:2025,OfficialRating:'PG',PremiereDate:'2025-01-02',RunTimeTicks:9000000000,UserData:{PlayCount:4,PlaybackPositionTicks:300000000,Played:true,LastPlayedDate:'2023-11-14T22:13:20Z',Rating:9,IsFavorite:true},DateCreated:'2023-07-22T04:26:40Z',Studios:[{Name:'Studio'}],ProductionLocations:['USA'],People:[{Type:'Actor',Name:'Actor'},{Type:'Director',Name:'Director'}],Genres:['Drama'],CommunityRating:7.4,CriticRating:83,MediaSources:['aa','bb'].map(Id=>({Id,Name:'Extended',Size:10000000,MediaStreams:[{Type:'Video',Height:2160,Width:3840,Codec:'hevc',BitRate:22000000,DvProfile:7},{Type:'Audio',Codec:'truehd',DisplayTitle:'Atmos',Language:'eng'}]}))};
+const alt={Id:'123',Type:'Movie',Name:'Test',SortName:'Sorted',Overview:'Summary',ProductionYear:2025,OfficialRating:'PG',PremiereDate:'2025-01-02',RunTimeTicks:9000000000,UserData:{PlayCount:4,PlaybackPositionTicks:300000000,Played:true,LastPlayedDate:'2023-11-14T22:13:20Z',Rating:9,IsFavorite:true},DateCreated:'2023-07-22T04:26:40Z',Studios:[{Name:'Studio'}],ProductionLocations:['USA'],People:[{Type:'Actor',Name:'Actor'},{Type:'Director',Name:'Director'}],Genres:['Drama'],ProviderIds:{Imdb:"tt1234567"},CommunityRating:7.4,CriticRating:83,MediaSources:['aa','bb'].map(Id=>({Id,Name:'Extended',Size:10000000,MediaStreams:[{Type:'Video',Height:2160,Width:3840,Codec:'hevc',BitRate:22000000,DvProfile:7},{Type:'Audio',Codec:'truehd',DisplayTitle:'Atmos',Language:'eng'}]}))};
 const requests={};
 const file=path.join(app,'accounts.cjs');
 require.cache[file]={exports:{nextUpPreference:async()=>true,request:async(a,url)=>{
@@ -38,7 +38,7 @@ const {library}=require(path.join(app,'library.cjs'));
   assert.equal(p.facets.duplicate,true);assert.equal(v.facets.duplicate,true);
   assert.equal(v.versions.length,2);
   assert.equal(v.facets.dovi,true);
-  assert.equal(v.ratings.critic,8.3);assert.equal(v.ratings.community,7.4);
+  assert.equal(v.ratingIds.Imdb,"tt1234567");assert.equal(v.ratings.critic,8.3);assert.equal(v.ratings.community,7.4);
   assert.equal(v.resume,30);assert.equal(v.runtime,900);
   assert.equal(v.watched,true);assert.equal(v.facets.directors[0],'Director');
  }

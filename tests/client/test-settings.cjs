@@ -1,5 +1,12 @@
 const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
+for(const locale of 'es fr de it pt pt-PT nl sv da nb pl ru bg hu tr ja ko zh zh-Hant az kk uz'.split(' ')){
+  const tr=require('./preferences').translator(locale);
+  for(const label of ['Manage Servers','My Lists','Home Artwork','Edit Home Sections','Custom Palette','Video & Audio']){
+    assert.notEqual(tr(label),label,locale+' '+label);
+    assert.equal(tr(label.toLowerCase()),tr(label));
+  }
+}
 const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
 assert.equal(preferencesFor({hdr_sdr_conversion:'device'},'android').hdrConversion,'Device');
@@ -89,8 +96,10 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   let count=0;
   const pages=settingsPages(platform,plex,[],displays,mobile),seen=new Set(),keys=new Set();
   const order=name=>pages[name].filter(Boolean).map(v=>v.go||v.key);
-  assert.deepEqual(order('Settings').slice(0,4),['General','Video & Audio','Subtitles','Appearance']);
-  assert.deepEqual(order('Video & Audio').slice(0,4),['Playback controls','Behavior','Auto-Play & Skip','Audio']);
+  assert.deepEqual(order('Settings'),['General','Appearance','Video & Audio','Subtitles','Account preferences','Manage Libraries','Advanced','About']);
+  assert.deepEqual(order('Video & Audio').slice(0,4),['Video output','Audio','Playback controls','Behavior']);
+  assert.ok(order('Quality & codecs').includes('Music'));
+  assert.ok(order('Appearance').includes('Home Artwork'));
   assert.deepEqual(order('Behavior').slice(0,2),['resumeBehavior','rewind']);
   assert.deepEqual(order('Audio').slice(0,3),['audio','volume','audioDelay']);
   assert.deepEqual(order('Subtitles').slice(0,4),['subtitle','subtitleDelay','Text style','Border and background']);

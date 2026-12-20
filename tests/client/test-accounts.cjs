@@ -137,7 +137,12 @@ async function test() {
         {ratingKey:'31',type:'episode',title:'Special',parentIndex:0,index:1},
         {ratingKey:'32',type:'episode',title:'Pilot',parentIndex:1,index:1}]);
       if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{title:'Recommended',Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
-      if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'}]}});
+      if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'},{key:'8',type:'artist',title:'Albums'}]}});
+      if(pathname==='/library/sections/8/all'){
+        const params=new URL(url).searchParams;
+        assert.equal(params.get('type'),'10');
+        return plex(params.get('sort')==='addedAt:desc'?[{ratingKey:'91',type:'track',title:'Solo'}]:[]);
+      }
       if(pathname==='/media/providers') return json({MediaContainer:{MediaProvider:[
         {identifier:'local:1',protocols:'livetv',Feature:[{type:'grid',key:'/local:1/grid'}]}]}});
       if(pathname==='/local:1/lineups/dvr/channels') return json({MediaContainer:{Channel:[{callSign:'ABC',thumb:'/private/station'}]}});
@@ -273,6 +278,7 @@ async function test() {
     assert.deepEqual((await run('profiles')).labels,[]);
     await login('Jellyfin');
     assert.equal(vault.serverCount,2);
+    assert.equal(vault.serviceGroup(vault.active).length,2);
     assert.equal(vault.active.layout,undefined);
     const parentLayout={artwork:['off','off','on','off'],order:['Episodes','Shows'],hidden:['Shows']};
     vault.saveLayout(parentLayout);
@@ -288,6 +294,7 @@ async function test() {
     assert.deepEqual(await run('member',{index:0}),{pin:true});
     assert.deepEqual(await run('member',{index:0,pin:'1234'}),{ready:true});
     assert.equal(vault.active.userId,'a');
+    assert.deepEqual(vault.serviceGroup(vault.active),[]);
     assert.equal(vault.active.layout,undefined);
     assert.deepEqual(vault.active.layouts['user:abc'],parentLayout);
     assert.deepEqual(vault.active.hidden,[]);
@@ -336,6 +343,9 @@ async function test() {
     assert.equal(vault.active.service,'Plex');
     const first=async path=>(await media.browse(path)).rows[0].items[0];
     assert.equal((await first('/libraries')).action,'section:1');
+    assert.deepEqual((await media.browse('/libraries')).musicSections,['8']);
+    assert.deepEqual(await media.recentMusic('8'),['91|Solo']);
+    await assert.rejects(media.recentMusic('1'));
     const music=library(vault.active,vault);
     assert.deepEqual(await music.recentMusic(),['90|Prelude']);
     assert.equal((await music.song('90')).title,'Prelude');

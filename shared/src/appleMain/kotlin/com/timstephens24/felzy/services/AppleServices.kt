@@ -3,13 +3,16 @@ package com.timstephens24.felzy.services
 import com.timstephens24.felzy.net.FelzyHttpClient
 import com.timstephens24.felzy.secrets.KeychainSecretStore
 import com.timstephens24.felzy.trackers.ClientServices
+import com.timstephens24.felzy.trackers.ProfileConnections
 import kotlinx.coroutines.*
 
 /** Per-profile entry point shared by the iOS and tvOS React hosts. */
-class AppleServices(owner: String, version: String) {
+class AppleServices(owner: String, version: String, linked: List<String>) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = FelzyHttpClient.create(version) { followRedirects = false }
-    private val client = ClientServices(http, version, KeychainSecretStore("com.timstephens24.felzy.services.$owner"))
+    private fun store(key:String)=KeychainSecretStore("com.timstephens24.felzy.services.$key")
+    private val client = ClientServices(http, version, if(linked.isEmpty())store(owner) else
+        ProfileConnections(store(owner),store("linked-v1"),linked.distinct().map(::store)))
     private var pending: Job? = null
 
     fun request(command: String, emit: (String) -> Unit) {

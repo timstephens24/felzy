@@ -198,9 +198,11 @@ internal class Feed(
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
-    suspend fun recentSongs():List<Pair<String,String>> {
+    suspend fun recentSongs(section:String?=null):List<Pair<String,String>> {
         val client=requireNotNull(plex)
-        val box=client.getWithFailover("/library/all",mapOf("type" to 10,"sort" to "addedAt:desc","X-Plex-Container-Size" to 100))
+        require(section==null || (section.toIntOrNull()!=null && libraries.any { it.id==section && it.kind==MediaKind.ARTIST }))
+        val path=if(section==null) "/library/all" else "/library/sections/$section/all"
+        val box=client.getWithFailover(path,mapOf("type" to 10,"sort" to "addedAt:desc","X-Plex-Container-Size" to 100))
         return (box.data.mediaContainer()?.get("Metadata") as? JsonArray).orEmpty().mapNotNull { raw ->
             val song=client.mediaItemFromJson(raw as? JsonObject ?: return@mapNotNull null)
             if(song.kind!=MediaKind.TRACK)null else song.id to song.displayTitle
@@ -608,6 +610,7 @@ class LiveCard internal constructor(
     val channels get() = streams.firstOrNull { it.kind == MediaStreamKind.AUDIO }?.channels
     val audio get() = streams.firstOrNull { it.kind == MediaStreamKind.AUDIO }?.codec
     val profile get() = streams.firstNotNullOfOrNull { it.dolbyVisionProfile }
+    val ratingIds get() = (item.raw?.get("ProviderIds") as? JsonObject)?.toString()
     val ratings get() = item.ratings.orEmpty().associate {
         // Plex can return both audience badges under the same normalized source.
         val key = if (it.source == "rottenTomatoesAudience" && it.value < 6.0) "spilled" else it.source

@@ -18,6 +18,15 @@ internal class AccountVault(context: Context, profile: String? = null) {
     private val prefs = context.getSharedPreferences("providers$suffix", Context.MODE_PRIVATE)
     private val alias = "felzy.lab.session$suffix"
     private val device = context.getSharedPreferences("providers", Context.MODE_PRIVATE)
+    // Keep a separate connection group for every locally unlocked profile.
+    // A different member on a server never inherits the original member's credentials.
+    fun connectionGroup(provider:String, member:String, fallback:String):String {
+        if(member.isBlank())return fallback
+        val key="service-member-$provider"
+        val saved=prefs.getString(key,null)
+        if(saved==null)prefs.edit().putString(key,member).apply()
+        return if(saved==null || saved==member) "linked-v1$suffix" else fallback
+    }
     val hasSession get() = prefs.contains("session")
     val deviceId = device.getString("device", null) ?: UUID.randomUUID().toString().also {
         device.edit().putString("device", it).apply()

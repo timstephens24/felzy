@@ -445,6 +445,17 @@ function accounts(state,save) {
     get pendingLink(){
       return pin?.code?'https://www.plex.tv/link/?pin='+encodeURIComponent(pin.code):null;
     },
+    serviceGroup(account){
+      const members={...state.serviceMembers};
+      const allowed=state.list.filter(row=>{
+        const member=row.profileId||row.userId||row.device;
+        const key=row.service==='Plex'?'Plex':row.service+'@'+row.base;
+        if(members[key]==null)members[key]=member;
+        return members[key]===member;
+      });
+      if(JSON.stringify(members)!==JSON.stringify(state.serviceMembers))update({serviceMembers:members});
+      return allowed.some(row=>row.device===account.device)?allowed:[];
+    },
     get active(){return state.list.find(a=>a.device===state.active);},
     cancelQuick(attempt){
       if(!quick||quick.account.device!==attempt)return;

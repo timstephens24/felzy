@@ -277,7 +277,7 @@ struct Library {
         if service == .plex {
             let body = try await get("/library/sections")
             return (body["Directory"] as? [Row] ?? []).filter {
-                Int($0["key"] as? String ?? "") != nil && ["movie","show"].contains($0["type"] as? String ?? "")
+                Int($0["key"] as? String ?? "") != nil && ["movie","show","artist"].contains($0["type"] as? String ?? "")
             }
         }
         let body = try await get("/Users/\(user)/Views")
@@ -378,6 +378,7 @@ struct Library {
                 "grandparentTitle":item["SeriesName"] as? String as Any,
                 "originallyAvailableAt":item["PremiereDate"] ?? "","year":item["ProductionYear"] ?? 0,"contentRating":item["OfficialRating"] ?? "",
                 "seriesId":item["SeriesId"] ?? "", "seasonId":item["SeasonId"] ?? "", "genres":item["Genres"] ?? [],
+                "ratingIds":item["ProviderIds"] ?? NSNull(),
                 "rating":item["CommunityRating"] ?? NSNull(), "criticPercent":item["CriticRating"] ?? NSNull(), "unwatchedCount":data?["UnplayedItemCount"] ?? NSNull(), "viewCount":(data?["Played"] as? Bool == true ? 1 : 0),
                 "parentIndex":item["ParentIndexNumber"] ?? 0,"index":item["IndexNumber"] ?? 0,
                 "summary":item["Overview"] as? String ?? "","Media":[media],"versions":versions,"source":source,
@@ -399,7 +400,7 @@ struct Library {
         if text.contains(".") { iso.formatOptions.insert(.withFractionalSeconds) }
         return iso.date(from:text).map { Int($0.timeIntervalSince1970) }
     }
-    private var ratingFields:String { service == .emby ? ",CommunityRating,CriticRating,AlternateMediaSources" : "" }
+    private var ratingFields:String { ",ProviderIds" + (service == .emby ? ",CommunityRating,CriticRating,AlternateMediaSources" : "") }
     func page(_ title:String,_ path:String,_ start:Int = 0) async throws -> Shelf {
         let plex = service == .plex
         let paging = plex ? "X-Plex-Container-Start=\(start)&X-Plex-Container-Size=40" :

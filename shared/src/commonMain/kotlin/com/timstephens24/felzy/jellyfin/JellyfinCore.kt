@@ -241,11 +241,11 @@ class JellyfinCore(
         )
 
         /** CanDelete on the rows a menu opens from: whether it offers Delete, without a request per item. */
-        const val BROWSE_FIELDS = "RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete"
+        const val BROWSE_FIELDS = "ProviderIds,RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete"
         /** No count fields: Latest returns Series folders and counts cost a DB query per row. */
         const val HUB_ROW_FIELDS = "Overview,DateCreated,CanDelete"
         const val EPISODE_ROW_FIELDS = "$BROWSE_FIELDS,MediaSources"
-        const val FOLDER_BROWSE_FIELDS = "UserData,PremiereDate,OriginalTitle,SortName,CanDelete"
+        const val FOLDER_BROWSE_FIELDS = "ProviderIds,UserData,PremiereDate,OriginalTitle,SortName,CanDelete"
         const val FOLDER_ROW_FIELDS = "SortName"
         const val MUSIC_ALBUM_ROW_FIELDS = "PremiereDate,OriginalTitle,SortName,DateCreated"
         const val MUSIC_TRACK_ROW_FIELDS = "UserData,PremiereDate,OriginalTitle,SortName"

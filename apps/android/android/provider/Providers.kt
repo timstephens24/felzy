@@ -304,6 +304,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     private val artwork = Artwork(scope, repaint)
+    val musicSections get() = feed?.libraries?.filter { it.kind==MediaKind.ARTIST && feed?.plex!=null }?.map { it.id }.orEmpty()
     val sectionKeys get() = feed?.libraries?.map { it.id }.orEmpty()
     val libraries get() = feed?.libraries?.map { it.title }.orEmpty()
     fun libraryIndex(page: LivePage) = page.section?.let { feed?.libraries?.indexOf(it) }
@@ -1242,12 +1243,31 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private fun serviceClient(owner: String): com.timstephens24.felzy.trackers.ClientServices {
         if (services == null || serviceOwner != owner) {
             val store = AndroidSecretStore(host)
-            val prefix = "integrations.$owner."
-            val secrets = object : com.timstephens24.felzy.secrets.SecretStore {
-                override suspend fun get(key: String) = store.get(prefix + key)
-                override suspend fun put(key: String, value: ByteArray) = store.put(prefix + key, value)
-                override suspend fun delete(key: String) = store.delete(prefix + key)
-                override suspend fun deleteAll(prefix: String) = store.deleteAll("integrations.$owner.$prefix")
+            fun scoped(scope: String):com.timstephens24.felzy.secrets.SecretStore {
+                val root="integrations.$scope."
+                return object : com.timstephens24.felzy.secrets.SecretStore {
+                    override suspend fun get(key: String) = store.get(root + key)
+                    override suspend fun put(key: String, value: ByteArray) = store.put(root + key, value)
+                    override suspend fun delete(key: String) = store.delete(root + key)
+                    override suspend fun deleteAll(prefix: String) = store.deleteAll(root + prefix)
+                }
+            }
+            val selected=feed?.account
+            val provider=selected?.browser?.dialect?.productName ?: "Plex"
+            val member=selected?.browser?.userId ?: profile.orEmpty()
+            val group=vault.connectionGroup(provider,member,owner)
+            val local=scoped(owner)
+            val secrets=if(group==owner) local else {
+                val previous=mutableSetOf(owner)
+                for(name in vault.stored()){
+                    val account=runCatching { vault.read(name) }.getOrNull() ?: continue
+                    val id=offlineScope(account) ?: continue
+                    val user=account.browser?.userId ?: host.getSharedPreferences("felzy-portrait",0).let {
+                        if(it.getString("owner",null)==portraitOwner(account))it.getString("name",null) else null
+                    } ?: continue
+                    if(vault.connectionGroup(name,user,id)==group)previous.add(id)
+                }
+                com.timstephens24.felzy.trackers.ProfileConnections(local,scoped(group),previous.map(::scoped))
             }
             services = com.timstephens24.felzy.trackers.ClientServices(backend.http, appVersion, secrets)
             serviceOwner = owner
@@ -2108,9 +2128,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             listOf("Saved")
                         }
                     }
-                    key=="music" -> {
+                    key=="music" || key.startsWith("music:") -> {
                         val browser=account.browser
-                        if(browser==null)active.recentSongs().map { it.first+"|"+it.second }
+                        if(browser==null)active.recentSongs(key.substringAfter(":","").ifBlank { null }).map { it.first+"|"+it.second }
                         else {
                             val data=directoryRequest(account,"/Users/"+browser.userId+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100") as JSONObject
                             rows(data.optJSONArray("Items")).map { it.getString("Id")+"|"+it.getString("Name") }

@@ -103,7 +103,7 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
   assert.equal(defaults.passthrough,true);
   assert.equal(defaults.autoFormats,true);
   assert.equal(defaults.dvProcessing,'Auto');
-  assert.ok(pages.Artwork.some(r=>r.key==='episodePoster'));
+  assert.ok(pages['Home Artwork'].some(r=>r.key==='episodePoster'));
 }
 assert.equal(trackIndex(['fr','ENG 5.1'],'English'),2);
 assert.equal(trackIndex(['Japanese stereo'],'Spanish'),0);

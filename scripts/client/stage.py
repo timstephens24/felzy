@@ -49,6 +49,7 @@ def client_strings():
                    for name in ("shared/preferences.js", "tv-desktop/Home.js", "mobile/Mobile.js",
                                 "shared/PlayerOverlay.js", "shared/PlexAccess.js"))
     english = {key: label for key, label in english.items() if label.lower() in ui}
+    menus = json.loads((ROOT / "ui/shared/menu-translations.json").read_text(encoding="utf8"))
     tables = {}
     for path in sorted(folder.glob("*.i18n.json")):
         tag = path.name.split(".")[0]
@@ -59,6 +60,7 @@ def client_strings():
         for key, label in english.items():
             if key in translated and len(label) <= 52 and label != translated[key]:
                 table.setdefault(label.lower(), translated[key])
+        table.update(menus.get(tag, {}))
         tables[tag] = table
     return json.dumps(tables, ensure_ascii=False, separators=(",", ":"))
 

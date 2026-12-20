@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 // Scope the worker and encrypted file to the current media account and profile.
-function services(folder,storage,version){
+function services(folder,storage,version,group=()=>[]){
   let worker,owner,pending;
   let epoch=0;
   function close(){
@@ -16,9 +16,14 @@ function services(folder,storage,version){
     pending=null;
     proc?.kill();
   }
-  function start(scope){
+  function start(scope,account){
     const file=path.join(folder,'services-'+scope+'.bin');
-    const records=fs.existsSync(file)?JSON.parse(storage.decryptString(fs.readFileSync(file))):{};
+    const load=file=>fs.existsSync(file)?JSON.parse(storage.decryptString(fs.readFileSync(file))):{};
+    const records=load(file);
+    const peers=group(account);
+    const linked=path.join(folder,'services-linked-v1.bin');
+    const shared=peers.length?load(linked):null;
+    const previous=peers.filter(row=>identity(row)!==scope).map(row=>load(path.join(folder,'services-'+identity(row)+'.bin')));
     const java=process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java();
     const proc=worker=spawn(java,['-Dstdout.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),
       'com.timstephens24.felzy.services.DesktopServicesKt'],{windowsHide:true,stdio:['pipe','pipe','ignore']});
@@ -31,10 +36,11 @@ function services(folder,storage,version){
       if(worker!==proc)return;
       try{
         if(!line.startsWith('{'))return;
-        const {save,view}=JSON.parse(line);
+        const {save,view,connection}=JSON.parse(line);
         if(save){
-          fs.writeFileSync(file+'.new',storage.encryptString(JSON.stringify(save)),{mode:0o600});
-          fs.renameSync(file+'.new',file);
+          const target=connection&&shared?linked:file;
+          fs.writeFileSync(target+'.new',storage.encryptString(JSON.stringify(save)),{mode:0o600});
+          fs.renameSync(target+'.new',target);
           proc.stdin.write('saved\n');
         }else if(view&&!view.finished&&pending){
           pending.write(JSON.stringify(view)+'\n');
@@ -42,7 +48,7 @@ function services(folder,storage,version){
         }
       }catch{stop();}
     });
-    proc.stdin.write(JSON.stringify({records,version})+'\n');
+    proc.stdin.write(JSON.stringify({records,version,shared,previous})+'\n');
   }
   function identity(account){
     return createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
@@ -54,16 +60,16 @@ function services(folder,storage,version){
     const event=await resolve();
     if(!event||generation!==epoch||pending)return;
     if(owner!==scope)close();
-    if(!worker)start(scope);
+    if(!worker)start(scope,account);
     worker.stdin.write('history:'+JSON.stringify(event)+'\n');
   }
   function request(account,command,res){
     if(command.length>4096||/[\r\n]/.test(command)||
-      !/^(list|cancel|manual(On|Off):trakt|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
+      !/^(list|cancel|ratings:\{.*\}|manual(On|Off):trakt|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
     const scope=identity(account);
     if(command==='cancel'){close();return res.end();}
     if(owner!==scope||pending)close();
-    if(!worker)start(scope);
+    if(!worker)start(scope,account);
     pending=res;
     res.setHeader('Content-Type','application/x-ndjson');
     res.on('close',()=>{if(pending===res)close();});

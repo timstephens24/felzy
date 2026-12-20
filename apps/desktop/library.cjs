@@ -91,7 +91,7 @@ function library(account,vault,services) {
   const user='/Users/'+userId;
   // Emby withholds both scores on list endpoints unless requested explicitly.
   const fields='Fields=Overview,UserData,Genres,MediaSources,PremiereDate'+
-    (name==='Emby'?',CommunityRating,CriticRating,AlternateMediaSources':'')+',Studios,ProductionLocations,DateCreated,SortName&EnableUserData=true&Limit=40';
+    (name==='Emby'?',CommunityRating,CriticRating,AlternateMediaSources':'')+',ProviderIds,Studios,ProductionLocations,DateCreated,SortName&EnableUserData=true&Limit=40';
   const recent='/Items?Recursive=true&IncludeItemTypes=Movie,Video,Episode&SortBy=DateCreated&SortOrder=Descending&UserId='+userId+'&'+fields;
   const pendingSegments=new Map();
   function segments(id) {
@@ -161,7 +161,7 @@ function library(account,vault,services) {
         captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt??seconds(v.DateCreated),played:v.lastViewedAt??seconds(v.UserData?.LastPlayedDate),plays:v.viewCount??v.UserData?.PlayCount,release:v.originallyAvailableAt||v.PremiereDate,
         score:plex?v.rating:ratings.community,userRating:v.userRating??(Number.isFinite(v.UserData?.Rating)&&v.UserData.Rating>=0&&v.UserData.Rating<=10?v.UserData.Rating:undefined),studio:v.studio??v.Studios?.[0]?.Name,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country')??v.ProductionLocations,
         actors:tags('Role')||v.People?.filter(p=>p.Type==='Actor').map(p=>p.Name),collections:tags('Collection'),bitrate:media.bitrate||video?.BitRate/1000||undefined};
-      return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,
+      return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,ratingIds:v.ProviderIds,
         runtime:duration,edition:v.editionTitle,certificate:v.contentRating||v.OfficialRating,
         year:v.year||v.ProductionYear,unwatchedCount:remaining,
         watched:remaining!=null?remaining===0:!!(v.viewCount||v.UserData?.Played),
@@ -255,7 +255,7 @@ function library(account,vault,services) {
       const list=playlists[Number(path.split('/')[2])];
       if(!list) throw Error('Unknown playlist');
       add(list.title,cards((await get('/playlists/'+list.ratingKey+'/items')).Metadata||[]));
-      return {scope:path,view:'collection',name,nav,rows,empty:'Empty playlist',hasLiveTV,libraries:[...sections.values()],sectionKeys:[...sections.keys()]};
+      return {scope:path,view:'collection',name,nav,rows,empty:'Empty playlist',hasLiveTV,musicSections:[...sections.keys()].filter(id=>sectionTypes.get(id)===10),libraries:[...sections.values()],sectionKeys:[...sections.keys()]};
     }
     if(path.startsWith('/metadata/')) {
       const id=path.slice(10);
@@ -336,9 +336,9 @@ function library(account,vault,services) {
       add('Libraries',(plex?data.Directory:data.Items).flatMap(v=>{
         if(!plex&&isTV(v))return [];
         const id=plex?v.key:v.Id,title=plex?v.title:v.Name;
-        if(!safe(id)||!title||(plex?!['movie','show'].includes(v.type):['music','photos','books'].includes(v.CollectionType))) return [];
+        if(!safe(id)||!title||(plex?!['movie','show','artist'].includes(v.type):['music','photos','books'].includes(v.CollectionType))) return [];
         sections.set(id,title);
-        sectionTypes.set(id,v.type==='show'?4:1);
+        sectionTypes.set(id,v.type==='artist'?10:v.type==='show'?4:1);
         return [{title,detail:'Open library',action:'section:'+id}];
       }));
     } else if(path==='/library') {
@@ -552,7 +552,7 @@ function library(account,vault,services) {
     }
     const sectionKeys=[...sections.keys()];
     const libraryIndex=/^\/(section|recommended|collections)\//.test(path)?sectionKeys.indexOf(path.split('/')[2]):undefined;
-    return {scope:path,shelfTitle,libraryIndex,canLoadStreams:!!query&&!detailed,seasons,seriesId,seasonWatched:seasonFlags,seriesTitle,seasonIndex,children:!!seasons||path.startsWith("/children/"),view,name,nav,rows,empty,query,searchTerm:view==='search'?decodeURIComponent(path.slice(8)):undefined,hasLiveTV,libraries:[...sections.values()],sectionKeys};
+    return {scope:path,shelfTitle,libraryIndex,canLoadStreams:!!query&&!detailed,seasons,seriesId,seasonWatched:seasonFlags,seriesTitle,seasonIndex,children:!!seasons||path.startsWith("/children/"),view,name,nav,rows,empty,query,searchTerm:view==='search'?decodeURIComponent(path.slice(8)):undefined,hasLiveTV,musicSections:[...sections.keys()].filter(id=>sectionTypes.get(id)===10),libraries:[...sections.values()],sectionKeys};
   }
   const chapterPaths=new Map();
   const chapterPath=path=>mediaPath(path)||typeof path==='string'&&/^\/library\/media\/\d+\/chapterImages\/\d+$/.test(path);
@@ -747,8 +747,10 @@ function library(account,vault,services) {
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
     },
-    async recentMusic(){
-      const data=await get(plex?'/library/all?type=10&sort=addedAt:desc&X-Plex-Container-Size=100':
+    async recentMusic(section){
+      if(section&&(!plex||!sections.has(section)||sectionTypes.get(section)!==10))throw Error('Unknown music library');
+      const location=section?'/library/sections/'+section+'/all':'/library/all';
+      const data=await get(plex?location+'?type=10&sort=addedAt:desc&X-Plex-Container-Size=100':
         user+'/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100');
       return (plex?data.Metadata||[]:data.Items||[]).filter(row=>safe(row.ratingKey||row.Id)&&['track','Audio'].includes(row.type||row.Type)).map(row=>
         (row.ratingKey||row.Id)+'|'+[row.grandparentTitle||row.AlbumArtist,row.title||row.Name].filter(Boolean).join(' · '));

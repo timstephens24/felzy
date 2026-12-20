@@ -234,7 +234,7 @@ async function start() {
     if(canceled)return null;
     return require('./accounts.cjs').previousDevice(filePaths[0]);
   };
-  if(native)native.services=require('./services.cjs').services(app.getPath('userData'),safeStorage,require('./package.json').version);
+  if(native)native.services=require('./services.cjs').services(app.getPath('userData'),safeStorage,require('./package.json').version,account=>vault.serviceGroup(account));
   const web=windows||app.isPackaged?path.join(__dirname,'web'):path.join(__dirname,'build','web');
   await fs.promises.access(path.join(web,'app.js'));
   host=await serve(secret,web,vault,native,require('./package.json').version);

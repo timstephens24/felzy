@@ -7,6 +7,33 @@ import kotlin.test.*
 import kotlinx.serialization.json.*
 
 class ClientServicesTest {
+    @Test fun sharedSignInDoesNotShareConsentOrReviveDisconnectedAccounts() = runTest {
+        val plex=MemorySecretStore()
+        val jellyfin=MemorySecretStore()
+        val emby=MemorySecretStore()
+        val profile=MemorySecretStore()
+        val sources=listOf(plex,jellyfin,emby)
+        val original=byteArrayOf(7,1)
+        jellyfin.put("history.trakt",original)
+        jellyfin.put("libraries.trakt",original)
+        for(key in listOf("tracker.trakt.current","tracker.mal.current","seerr_session.current")){
+            jellyfin.put(key,original)
+            for(server in sources){
+                val view=ProfileConnections(server,profile,sources)
+                assertContentEquals(original,view.get(key))
+                if(server!=jellyfin){
+                    assertNull(view.get("history.trakt"))
+                    assertNull(view.get("libraries.trakt"))
+                }
+            }
+            val other=ProfileConnections(emby,MemorySecretStore(),listOf(emby))
+            assertNull(other.get(key))
+            ProfileConnections(plex,profile,sources).delete(key)
+            assertNull(ProfileConnections(jellyfin,profile,sources).get(key))
+            assertContentEquals(original,jellyfin.get(key))
+        }
+    }
+
     @Test fun seerrReportsTheFailureStageWithoutLeakingTheAddress() = runTest {
         val server=ScriptedService(this) { request ->
             when(request.path){
@@ -46,6 +73,7 @@ class ClientServicesTest {
                 "/oauth/device/code" -> json("""{"device_code":"private-code","user_code":"TEST","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":1}""")
                 "/oauth/device/token" -> json("""{"access_token":"private-access","expires_in":86400,"refresh_token":"private-refresh"}""")
                 "/users/settings" -> if (valid) json("""{"user":{"username":"fixture"}}""") else Answer(401)
+                "/movies/tt1234567/ratings" -> json("""{"rating":7.5,"votes":100}""")
                 "/sync/history" -> json("""{"added":{"movies":1}}""")
                 "/oauth/revoke" -> Answer(200)
                 else -> error("unexpected path")
@@ -62,6 +90,13 @@ class ClientServicesTest {
         val restarted = open()
         restarted.handle("list", events::add)
         assertEquals("connected", events.last()["states"]?.jsonObject?.get("trakt")?.jsonPrimitive?.content)
+        val scoreRequest = """ratings:{"kind":"movie","providers":{"Imdb":"tt1234567"}}"""
+        repeat(2) {
+            restarted.handle(scoreRequest, events::add)
+            assertEquals(7.5, events.last()["ratings"]!!.jsonObject["trakt"]!!.jsonPrimitive.double)
+        }
+        assertEquals(1, server.to("/movies/tt1234567/ratings").size)
+        assertTrue(server.to("/sync/history").isEmpty())
         val completed = """history:{"watched":true,"providers":{"Tmdb":"42"}}"""
         restarted.handle(completed, events::add)
         assertEquals(0, server.to("/sync/history").size)

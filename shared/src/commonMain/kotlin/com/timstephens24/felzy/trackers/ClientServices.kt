@@ -2,6 +2,10 @@ package com.timstephens24.felzy.trackers
 
 import com.timstephens24.felzy.ServiceConnection
 import com.timstephens24.felzy.model.ExternalIds
+import com.timstephens24.felzy.model.MediaKind
+import com.timstephens24.felzy.trackers.ratings.TitleIds
+import com.timstephens24.felzy.trackers.ratings.TrackerRatings
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +44,50 @@ internal fun seerrEndpoint(fields: JsonObject): String {
     return url
 }
 
+/**
+ * Connections follow the local profile across its saved servers. History consent,
+ * manual sync and library filters still belong to the specific media account.
+ * Import a credential once without deleting or modifying its former storage.
+ */
+internal class ProfileConnections(
+    private val local: SecretStore,
+    private val shared: SecretStore,
+    private val previous: List<SecretStore>,
+) : SecretStore {
+    private fun connection(key: String) = key.startsWith("tracker.") || key.startsWith("seerr_session.")
+    private fun migrated(key: String) = "imported.$key"
+
+    override suspend fun get(key: String): ByteArray? {
+        if (!connection(key)) return local.get(key)
+        shared.get(key)?.let { return it }
+        if (shared.get(migrated(key)) != null) return null
+        for (source in previous) {
+            val bytes = source.get(key) ?: continue
+            put(key, bytes)
+            return bytes
+        }
+        return null
+    }
+
+    override suspend fun put(key: String, value: ByteArray) {
+        if (!connection(key)) return local.put(key, value)
+        shared.put(key, value)
+        shared.put(migrated(key), byteArrayOf(1))
+    }
+
+    override suspend fun delete(key: String) {
+        if (!connection(key)) return local.delete(key)
+        shared.put(migrated(key), byteArrayOf(1))
+        shared.delete(key)
+    }
+
+    override suspend fun deleteAll(prefix: String) {
+        local.deleteAll(prefix)
+        shared.deleteAll(prefix)
+        previous.forEach { it.deleteAll(prefix) }
+    }
+}
+
 /** One instance per authenticated host profile. No database migration or playback dependency. */
 internal class ClientServices(
     private val http: HttpClient,
@@ -74,6 +122,8 @@ internal class ClientServices(
         }
     }
     private val accounts = TrackerAccounts(index, tokens, providers, relay, clock, timeSource) {}
+    // Hosts already supply provider IDs. Reuse the catalog path, tracker cache and score precedence.
+    private val ratings = TrackerRatings(accounts::ratingsSources, null, TimeSource.Monotonic)
     private var loaded = false
 
     // Keep background cookie updates inside the host request, including the last protected write.
@@ -234,6 +284,29 @@ internal class ClientServices(
             loaded = true
         }
         val action = command.substringBefore(':')
+        if (action == "ratings") {
+            val data = Json.parseToJsonElement(command.substringAfter(':')).jsonObject
+            val kind = when (data["kind"]?.jsonPrimitive?.content) {
+                "movie" -> MediaKind.MOVIE
+                "show" -> MediaKind.SHOW
+                else -> null
+            }
+            val providers = data["providers"]?.jsonObject
+            fun id(name: String) = providers?.entries?.firstOrNull { it.key.equals(name, true) }
+                ?.value?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+            val ids = TitleIds.of(ExternalIds.fromJellyfinProviderIds(providers),
+                AnimeIds(mal = id("MyAnimeList") ?: id("Mal"), anilist = id("AniList"), simkl = id("Simkl")))
+            var scores = buildJsonObject {}
+            if (kind != null && ids.hasAny) withTimeoutOrNull(6000L) {
+                ratings.forCatalogTitle(profile, kind, ids, null).collect { rows ->
+                    scores = buildJsonObject {
+                        for (row in rows) if (row.value in 0.0..10.0) put(row.source, row.value)
+                    }
+                }
+            }
+            emit(buildJsonObject { put("ratings", scores) })
+            return
+        }
         if (action == "history") {
             record(Json.parseToJsonElement(command.substringAfter(':')).jsonObject)
             emit(buildJsonObject { put("finished", true) })
