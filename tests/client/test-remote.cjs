@@ -4,10 +4,10 @@ const {initial,move,describe}=require('../model');
 const journey=require('../journey.json');
 assert.equal(panMotion({state:'Changed',x:30}),undefined);
 assert.equal(panMotion({state:'Ended',x:8,velocityX:2400}),undefined);
-for(const [velocityX,steps] of [[100,1],[750,2],[1400,3],[2500,5]]){
+for(const [velocityX,steps] of [[100,1],[750,1],[850,2],[1400,2],[1500,3],[2199,3],[2200,4]]){
   assert.deepEqual(panMotion({state:'Ended',x:-100,y:4,velocityX:-velocityX}),{key:'left',steps});
 }
-assert.deepEqual(panMotion({state:'Ended',y:45,velocityY:3100}),{key:'down',steps:3});
+assert.deepEqual(panMotion({state:'Ended',y:45,velocityY:3100}),{key:'down',steps:2});
 for(const swipes of [false,true]) {
   let state=initial;
   for(const [key,expected] of journey) {

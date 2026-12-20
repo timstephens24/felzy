@@ -51,9 +51,9 @@ function useInput(send,screen) {
       const tick=()=>{
         if(remaining<=0)return;
         send(key);
-        if(--remaining)momentum.current=setTimeout(tick,65);
+        if(--remaining)momentum.current=setTimeout(tick,85);
       };
-      if(matched)momentum.current=setTimeout(tick,65);else tick();
+      if(matched)momentum.current=setTimeout(tick,85);else tick();
       return;
     }
     const direction={longLeft:'left',longRight:'right',longUp:'up',longDown:'down'}[event.eventType];

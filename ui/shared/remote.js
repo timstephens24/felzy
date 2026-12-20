@@ -35,7 +35,7 @@ function panMotion(body) {
   if(Math.abs(distance)<12)return;
   const velocity=(horizontal?velocityX:velocityY)*Math.sign(distance);
   const key=horizontal?(distance>0?'right':'left'):(distance>0?'down':'up');
-  const steps=velocity>=1900?5:velocity>=1200?3:velocity>=650?2:1;
-  return {key,steps:horizontal?steps:Math.min(3,steps)};
+  const steps=velocity>=2200?4:velocity>=1500?3:velocity>=850?2:1;
+  return {key,steps:horizontal?steps:Math.min(2,steps)};
 }
 module.exports={remoteAction,createRemote,panMotion};
