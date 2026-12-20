@@ -26,6 +26,8 @@ fetch() {
     fi
     echo "$3  $cache/$1" | sha256sum -c -
 }
+FELZY_CACHE="$cache" bash "$here/appimage-sources.sh" "$work/sources"
+cp "$work/sources/Felzy-AppImage-sources.tar.gz" "$out/"
 package() (
     arch=$1
     zip=electron-v45.7.0-linux-$2.zip
@@ -80,6 +82,8 @@ LAUNCH
     cp tree/usr/share/{applications/felzy-beta.desktop,pixmaps/felzy-beta.png} tree/
     cp tree/felzy-beta.png tree/.DirIcon
     cp "$here/appimage-runtime-license.txt" tree/
+    cp -R "$work/sources/notices" tree/appimage-notices
+    grep -Fx "runtime-$3 $(stat -c %s "$cache/$runtime") $5" tree/appimage-notices/runtimes.txt
     printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/opt/felzy-beta/launch" "$@"' > tree/AppRun
     chmod 755 tree/AppRun
     image="$out/Felzy-$version-$3.AppImage"
@@ -91,4 +95,4 @@ LAUNCH
 )
 package amd64 x64 x86_64 12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
 package arm64 arm64 aarch64 34f0aa414768e9703a00dc64fcd9e318ed4a65fa182e4ccac5e6b2e86c1121a8 9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900
-(cd "$out"; sha256sum *.deb *.AppImage > SHA256SUMS)
+(cd "$out"; sha256sum *.deb *.AppImage *.tar.gz > SHA256SUMS)

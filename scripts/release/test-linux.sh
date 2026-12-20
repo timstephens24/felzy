@@ -5,6 +5,9 @@ cd "${1:?output directory required}"
 sha256sum -c SHA256SUMS
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+tar xzf Felzy-AppImage-sources.tar.gz -C "$work"
+sources=$work/Felzy-AppImage-sources
+(cd "$sources" && sha256sum -c SHA256SUMS && bash -n appimage-relink.sh)
 for arch in amd64 arm64; do
     cpu=x86_64
     machine=X86-64
@@ -36,5 +39,12 @@ PY
 )
     unsquashfs -no-progress -offset "$offset" -d "$work/$cpu" "$image"
     test -x "$work/$cpu/AppRun"
+    notices=$work/$cpu/appimage-notices
+    for name in runtime.c runtime.txt libfuse-LGPL2.txt libfuse-copyright.txt mimalloc.txt musl.txt squashfuse.txt zlib.txt zstd.txt; do
+        test -s "$notices/$name"
+        cmp "$sources/notices/$name" "$notices/$name"
+    done
+    digest=$(head -c "$offset" "$image" | sha256sum | cut -d' ' -f1)
+    grep -Fx "runtime-$cpu $offset $digest" "$sources/runtimes.txt"
     diff -qr "$player" "$work/$cpu/opt/felzy-beta"
 done

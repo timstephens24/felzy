@@ -81,3 +81,11 @@ requires a TCP connection to the advertised port (preferred 48640).
 Check reachability on the trusted network if the device appears without
 a pairing prompt. Match both codes before granting access. Use an isolated
 test account to verify playback and remote pause and stop.
+
+## Release source files
+
+Keep the exact Felzy source archive and the [Electron source supplement](electron-sources.md)
+with the downloads. Check the source manifests before publishing.
+Include the [IINA source kit](iina-sources.txt) for both architectures.
+Run the picture test with an unlocked desktop. Apple Development builds
+are for local testing and do not pass Gatekeeper distribution checks.

@@ -32,8 +32,9 @@ AppImage runtime comes from AppImage/type2-runtime commit
 fedfad51acc2860b2916a1eef32ba4a500ff31ef. Keep the verified downloads in
 `$FELZY_CACHE` (default ~/.cache/felzy). The continuous upstream runtime URL
 changes over time and the build rejects replacement bytes. Preserve the
-runtime license, Chromium notices, Electron license and payload notices. Review
-static dependency source obligations before any distribution. SOURCE_DATE_EPOCH
+runtime license, Chromium notices, Electron license and payload notices. Ship
+`Felzy-AppImage-sources.tar.gz` at the same location as both AppImages.
+SOURCE_DATE_EPOCH
 sets the package timestamp. Compare SHA256SUMS after repeat packaging with the
 same input files and tools. The test script checks architectures and compares
 both extracted payloads without installing.
@@ -108,8 +109,46 @@ bash scripts/release/test-linux-embed.sh "$work/opt/felzy-beta"
 For an AppImage run `--appimage-extract` and supply
 `squashfs-root/opt/felzy-beta` instead. The test copies the extracted app,
 loads its desktop host from a test entry point with isolated config and
-generates a silent 640×360 H.264 video. It verifies a full-size child X
+generates a silent 640Ã—360 H.264 video. It verifies a full-size child X
 window, visible test pattern after resizing and fullscreen changes, pause and seek, overlay creation, resize, parent fullscreen and
 restore, resume and child teardown. It logs mpv's output and decoder.
 Verify control visibility and input manually. Audio, HDR, server playback,
 profile progress and physical display changes require separate tests.
+
+
+## AppImage corresponding sources
+
+The Linux packaging script also creates a shared source archive. Keep this
+file beside the images for download along with matching Felzy and Electron
+FFmpeg sources. Each image carries the static library licenses, input hashes,
+runtime provenance and [relinking guide](appimage-sources.md) under
+`appimage-notices/`. The Debian payload has no AppImage runtime.
+[The source lock](appimage-sources.lock) pins the runtime, libfuse,
+squashfuse, musl, mimalloc, zlib, zstd and historical Alpine recipes.
+
+Generate just the source archive independently with
+`bash scripts/release/appimage-sources.sh ~/felzy-runtime-source`. Test
+a relink on the matching architecture with Docker and GNU tools as follows.
+
+```sh
+cd ~/felzy-packages
+tar xzf Felzy-AppImage-sources.tar.gz
+cd Felzy-AppImage-sources
+bash appimage-relink.sh x86_64 ../Felzy-1.0.0-beta.6.1-x86_64.AppImage
+./relinked-x86_64.AppImage --appimage-extract
+```
+
+For native Linux rootless testing without Docker, set FELZY_ALPINE_ROOT
+to a disposable Alpine 3.21 root filesystem populated with the development
+dependencies from the runtime's scripts/docker/Dockerfile. It must be
+writable, support unprivileged user namespaces and have no existing
+`/inputs` or `/ws` directory. The script builds inside this root with
+unshare and chroot. Never supply the installed system root. The rebuild
+uses the original libfuse patch and omits privileged helper setup, examples
+and tests. This verifies relinking and payload extraction. It does not
+establish binary identity with the upstream runtime.
+
+## Release source files
+
+Keep the exact Felzy source archive and the [Electron source supplement](electron-sources.md)
+with the downloads. Check the source manifests before publishing.

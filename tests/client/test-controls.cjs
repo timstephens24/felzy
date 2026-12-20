@@ -504,10 +504,10 @@ async function test(browser) {
   await click('Manage Servers');
   await click('Add Server');
   await click('Emby');
-  await page.getByPlaceholder('Email or Username').fill('sample');
+  await page.getByLabel('Email or Username',{exact:true}).fill('sample');
   await page.getByText('Use Server',{exact:true}).click();
   await page.getByPlaceholder('IP address or hostname').waitFor();
-  assert.equal(await page.getByPlaceholder('Username').inputValue(),'');
+  assert.equal(await page.getByLabel('Username',{exact:true}).inputValue(),'');
   await page.getByText('Cancel',{exact:true}).click();
   await page.goto('http://localhost/jellyfin');
   await page.getByTestId('home-home').waitFor();
@@ -517,9 +517,9 @@ async function test(browser) {
   await click('Add Server');
   await click('Jellyfin');
   await page.getByPlaceholder('IP address or hostname').fill('media.local');
-  assert.equal(await page.getByPlaceholder('Password').count(),0);
+  assert.equal(await page.getByLabel('Password',{exact:true}).count(),0);
   await page.getByText('Sign In',{exact:true}).click();
-  await page.getByPlaceholder('Password').waitFor();
+  await page.getByLabel('Password',{exact:true}).waitFor();
   assert.equal(page.url(),before);
   await page.getByText('Cancel',{exact:true}).click();
   await page.goto('http://localhost/jellyfin');

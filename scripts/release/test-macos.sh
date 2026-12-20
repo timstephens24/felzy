@@ -2,6 +2,10 @@
 # Run the real host with a disposable profile and a synthetic local clip.
 set -euo pipefail
 app=${1:?path to the packaged app}
+if ioreg -n Root -d1 | grep -F 'CGSSessionScreenIsLocked"=Yes' >/dev/null; then
+  echo "Unlock the macOS session before running the visible playback checks." >&2
+  exit 1
+fi
 codesign --verify --strict --deep "$app"
 "$app/Contents/Resources/app/player/FelzyDisplay" --test
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/FelzyEmbed.XXXXXXXX")

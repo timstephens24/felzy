@@ -1,0 +1,28 @@
+{
+  "chromium": "04cd28fb9edd379e94d707a46295f03739c917afdd3381086b96375514f5c88e",
+  "DEPS": "57eae1aba8cb06a08cb459f13c7d60da4b875bb1c0150ac8209a04eb89b84718",
+  "credits": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8",
+  "runtime": {
+    "electron-v45.7.0-darwin-arm64.zip": "6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3",
+    "electron-v45.7.0-darwin-x64.zip": "1c1610dd4f2176690ad8b89a4db62f1beef155c05db372bd5c5c4493f5bc3091",
+    "electron-v45.7.0-linux-arm64.zip": "34f0aa414768e9703a00dc64fcd9e318ed4a65fa182e4ccac5e6b2e86c1121a8",
+    "electron-v45.7.0-linux-x64.zip": "12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d"
+  },
+  "sources": {
+    "electron": "a5033a3a4a9c7c76cc14d430d62c05c08dc73f5bbc19c3db1e43c54502875da5",
+    "ffmpeg": "c322b8c686b95cec1a3e281c1d0d60a256b9b7700caf1669ab577e4e578c8bb4",
+    "liblouis": "f4484c9cdc45a1edace1b700b03ff7abdbab492ab44ac521a5edb64982a0f65d",
+    "hunspell_dictionaries": "ec1afed5443c8eabc15059df028e23363c9d9fc8a12b6af163e08e5e1504ed58",
+    "plasma": "ec2836e0cb22623c672808ef51941bb4888ae1afca799b8510ee85e352efd580",
+    "gtk": "51ff4abc62a0a9889bcc6d572ea97037ef7c405ba54acbee4084a4998aabd6dd",
+    "build": "c000a856b660f85a072fe4ddf5df3eea5295277c167344cdc678a56a05d85600",
+    "public": "f50c5752bab7ada6f01c17b386d910f91262608523ad6e47452a3fb409d757aa",
+    "renderer": "a11a82bda5f0fac423ec6594931c1b720edbec99b348c80e3ef5f6e0067e6cdf",
+    "hyphenation-patterns": "b99dcd7abf27c4ba066d0ca55bf6274018672839c35c636b743911a041866ab3",
+    "libbrlapi": "ca1208b935acae33bb786080607b1936670c8414b5f30419bf76b8b0dd9a0903",
+    "libsecret": "485b7263a7c3a5b9472a20ac875217b2268773087eaf58918fb6b234ec70624b",
+    "libusb": "6abe46cae50138123df55101c8b9e826056940e977395610439487d73fb5dd0c",
+    "speech-dispatcher": "b48df0890d807e7cb783c825223cabf94db976eef7f7cc4ecd2b2298e567e0d7",
+    "v4l-utils": "83dea2ca41c003a6025a5f1f5cd3a3d4119f2dadebd96fb1c4f850e7d53bc96b"
+  }
+}

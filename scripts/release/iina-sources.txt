@@ -1,0 +1,94 @@
+# Felzy macOS native playback source kit
+
+This kit covers the 44 libraries extracted from the IINA 1.5.2 disk image and
+Felzy's packaging changes. It includes the interface source for the Felzy
+video addon and display helper. The rest of the Felzy application, Electron,
+Apple SDKs and host build tools have separate source and license records.
+
+## Verify and stage
+
+Use Python 3.12 or later on macOS or Linux. From this kit run
+
+```sh
+shasum -a 256 -c SHA256SUMS
+python3 iina-sources.py . --offline --stage ../iina-build
+```
+
+Use a fresh stage directory. The script checks the 49 archive digests in
+`iina-notices/archives.json`, unpacks the upstream build recipe and stages
+the input source cache. In a Felzy checkout, run
+`python3 scripts/release/iina-sources.py /new/kit` with curl and Git to fetch
+these sources. Git fetches restore files omitted by archive export rules.
+The optional binary comparison reports require separate upstream artifacts.
+
+## Rebuild on macOS
+
+Follow `.github/workflows/build.yml` from the extracted recipe. Its macOS 26
+arm64 and Intel jobs used Xcode 26.6, Meson, Ninja, NASM, pkg-config,
+Autoconf, Automake, Libtool and CMake. Use a separate fresh stage for each
+architecture. From the arm64 stage run `bash build.sh arm64` and on Intel
+run `bash build.sh x86_64`. The scripts recreate their own install directories.
+They apply the four mpv patches and the Rubber Band patch in `patches/`.
+Do not preapply them.
+
+Follow the upstream packaging job to copy regular dylibs from each
+`install/<cpu>/lib` into the same relative directories in a fresh recipe
+tree on one Mac. Skip symlinks. Run `bash fix-install-names.sh all` and
+`bash lipo.sh`. The universal files are in `output/fat`. Local packaging
+takes its initial libraries from the verified IINA DMG. To use a rebuild
+instead, replace the DMG extraction step of a working copy of
+`bundle-libmpv.sh` with a copy of those 44 rebuilt files into the script's
+temporary directory. Retain its inventory check, architecture selection,
+runtime path change and local ad hoc signatures. See `package-macos.sh`
+for the matching addon compile and bundle layout. The application payload
+and icon are separate inputs. No signing keys are included.
+
+## Sources, generated files and patches
+
+The upstream [recipe revision](https://github.com/iina/deps-buildscripts/tree/253bbaab26b0404a954d3caf70423c24245165e5)
+in recipes.tar.gz contains the complete build scripts, patch files, cross
+files and CI workflow. The 28 source downloads match its versions.env
+checksums. Two recursive checkouts and their 16 submodules are stored as
+commit snapshots under git/. Two additional tar files restore the 236
+Brotli and seven libjpeg-turbo files excluded from GitHub's archive exports.
+The tree comparison covered 5,246 Git blobs, including symlink contents.
+The snapshots omit Git history. Version strings derived from Git metadata
+may differ on rebuild.
+
+Both architecture logs for [the dependency run](https://github.com/iina/deps-buildscripts/actions/runs/45926811545)
+recorded the same 28 archive names, 16 submodule commits and five patch
+names. The 82 unique Meson custom-command targets found in both logs are
+listed in iina-notices/generated-targets.txt. This list describes those
+commands only. The source inputs include FriBidi's Unicode tables, the
+HarfBuzz shader templates, mpv's Lua and JavaScript, EBML generators and
+font inputs, LuaJIT DynASM and libplacebo's glad generator with registry
+XML and templates. Upstream build tools regenerate the derived files.
+See iina-notices/sources.json for library-to-source mappings.
+
+## Binary comparison
+
+The historical hotfix CI artifact was compared with the official IINA
+image before local slicing or signing. All 1,016 nonempty file-backed
+Mach-O sections matched by name and SHA-256 across 44 libraries and both
+architectures. This includes the executable code. Whole-file hashes differ
+with packaging and signing. The comparison excludes load commands, padding,
+link-edit metadata outside sections and signatures. It does not establish
+bit-for-bit independent rebuilds or validate the upstream toolchain.
+
+To repeat the comparison while the GitHub Actions artifact remains
+available, use an authenticated GitHub CLI with access to public artifacts,
+curl and 7zz in a scratch directory. Set KIT to the source kit path.
+
+```sh
+gh api repos/iina/deps-buildscripts/actions/artifacts/15168271671/zip > upstream.zip
+curl -fsSL https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg -o iina.dmg
+echo '59f72c0ce3d70f929ced4e4343124705db55fb2aa1acf46d7c8dd1e5b7134b17  iina.dmg' | shasum -a 256 -c -
+7zz e -oimage iina.dmg 'IINA/IINA.app/Contents/Frameworks/lib*.dylib'
+python3 "$KIT/iina-verify.py" upstream.zip image report.json
+cmp report.json "$KIT/sections.json"
+```
+
+The verification tool pins the CI artifact digest. The retained reports
+contain hashes and counts only. The upstream binaries and build logs are
+not included. The source staging and patch checks were run under Linux.
+An independent macOS source rebuild remains unverified.
