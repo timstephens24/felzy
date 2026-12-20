@@ -161,7 +161,7 @@ function library(account,vault,services) {
         captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt??seconds(v.DateCreated),played:v.lastViewedAt??seconds(v.UserData?.LastPlayedDate),plays:v.viewCount??v.UserData?.PlayCount,release:v.originallyAvailableAt||v.PremiereDate,
         score:plex?v.rating:ratings.community,userRating:v.userRating??(Number.isFinite(v.UserData?.Rating)&&v.UserData.Rating>=0&&v.UserData.Rating<=10?v.UserData.Rating:undefined),studio:v.studio??v.Studios?.[0]?.Name,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country')??v.ProductionLocations,
         actors:tags('Role')||v.People?.filter(p=>p.Type==='Actor').map(p=>p.Name),collections:tags('Collection'),bitrate:media.bitrate||video?.BitRate/1000||undefined};
-      return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,ratingIds:v.ProviderIds,
+      return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,ratingIds:v.ProviderIds??v.Guid,
         runtime:duration,edition:v.editionTitle,certificate:v.contentRating||v.OfficialRating,
         year:v.year||v.ProductionYear,unwatchedCount:remaining,
         watched:remaining!=null?remaining===0:!!(v.viewCount||v.UserData?.Played),
@@ -260,14 +260,14 @@ function library(account,vault,services) {
     if(path.startsWith('/metadata/')) {
       const id=path.slice(10);
       if(!videos.has(id)) return {};
-      const item=plex?(await get('/library/metadata/'+id)).Metadata?.[0]:await get(user+'/Items/'+id);
+      const item=plex?(await get('/library/metadata/'+id+'?includeGuids=1')).Metadata?.[0]:await get(user+'/Items/'+id);
       return {full:item?cards([item])[0]:null};
     }
     if(path.startsWith('/details/')) {
       const id=path.slice(9);
       if(!plex||!videos.has(id)) return {};
       const [info,extra]=await Promise.allSettled([
-        get('/library/metadata/'+id),get('/library/metadata/'+id+'/extras')]);
+        get('/library/metadata/'+id+'?includeGuids=1'),get('/library/metadata/'+id+'/extras')]);
       const item=info.value?.Metadata?.[0];
       const extras=cards(extra.value?.Metadata||[]).slice(0,12)
         .map(clip=>({...clip,action:'play:'+clip.art}));

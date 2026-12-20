@@ -787,7 +787,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     /** Returns true only for a natural episode end or a server-terminated session. */
     private var songKey:String?=null
     private var songSeconds=0
-    fun song(id:String){
+    fun song(id:String,resume:Boolean=true){
         val active=feed ?: return
         val owner=layoutScope
         scope.launch {
@@ -796,7 +796,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 val song=active.song(id,config.optString("musicQuality").substringBefore(" ").toIntOrNull() ?: 0)
                 if(active!==feed || owner!=layoutScope || !playerIdle() || !foreground)return@launch
                 songKey=if(config.optBoolean("resumeMusic",true)) "song-$owner-$id" else null
-                songSeconds=songKey?.let { prefs.getInt(it,0) } ?: 0
+                songSeconds=if(resume) songKey?.let { prefs.getInt(it,0) } ?: 0 else 0
                 song.resumeMs=songSeconds*1000L
                 play(song,songSeconds>0)
             }catch(e:CancellationException){ throw e }

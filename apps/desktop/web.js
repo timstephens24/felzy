@@ -208,10 +208,10 @@ function Live() {
     if(action==='offline')return playDownload();
     const parts=action.split(':');
     const [key,id,start]=parts.length===5?[parts[0],parts[4]]:parts.length===4?[parts[0],parts[3]]:parts;
-    if(key==='song')return fetch('/song/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
+    if(key==='song'||key==='songStart')return fetch('/song/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
       if(!r.ok)throw Error();
       return r.json();
-    }).then(setSelected).catch(()=>window.alert('Track unavailable.'));
+    }).then(track=>setSelected(key==='songStart'?{...track,resume:0}:track)).catch(()=>window.alert('Track unavailable.'));
     if(key==='external')return fetch('/external/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
       if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
     }).catch(()=>window.alert('External player unavailable.'));
@@ -428,7 +428,7 @@ function Live() {
     <Text style={{color:'white',fontSize:24}}>Tuning channel…</Text>
   </View>;
   const VideoPlayer=page?.nativePlayer?NativePlayback:Playback;
-  if(selected) return <VideoPlayer item={selected} room={selected.stream?null:room} leaveRoom={()=>setRoom(null)} provider={page.name}
+  if(selected) return <VideoPlayer memory={memory} item={selected} room={selected.stream?null:room} leaveRoom={()=>setRoom(null)} provider={page.name}
     checkpoint={value=>{
       const patch=v=>v?.art===value.art?{...v,...value}:v;
       memory.current.set('reopen',patch(memory.current.get('reopen')));
@@ -436,7 +436,7 @@ function Live() {
     }}
     save={value=>{const updated={...preferences,playerChanges:value};memory.current.set('preferences',updated);dispatch('preferences:'+JSON.stringify(updated));}}
     advance={next=>{memory.current.set('reopen',next);setSelected({...next,resume:0});}} preferences={preferences} close={()=>{
-    if(preferences.closeFullscreen&&document.fullscreenElement) document.exitFullscreen();
+    if(selected.kind!=='track'&&preferences.closeFullscreen&&document.fullscreenElement) document.exitFullscreen();
     setRoom(null);
     if(selected.stream) fetch('/stop',{method:'POST'}).catch(()=>{});setSelected(null);}}/>;
   if(pinFor!==null) return <form style={{margin:'20vh auto',color:'white'}} onSubmit={e=>{

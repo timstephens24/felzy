@@ -137,6 +137,7 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action.startsWith("songStart:") -> source.song(action.substringAfter(':'),resume=false)
                 action.startsWith("song:") -> source.song(action.substringAfter(':'))
                 action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
                     source.revokeExternal={ ExternalVideo.clear() }
@@ -436,7 +437,7 @@ class ClientHost(private val host: Activity) {
             val source = playingSource ?: return ""
             when {
                 action=="back" || action=="next" || action.startsWith("queue:") -> {
-                    finishPlayer(false)
+                    finishPlayer(source.music && clip.ended())
                     if(action!="back") {
                         val chosen=action.substringAfter(':',"").toIntOrNull() ?: (source.queueIndex+1)
                         host.runOnUiThread { providers?.startNext(source,chosen) }

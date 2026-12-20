@@ -240,7 +240,8 @@ async function test(browser) {
     await mediaPanel.getByText(text,{exact:true}).first().waitFor();
   assert.equal(await mediaPanel.getByRole('button').count(),1);
   await page.keyboard.press('Escape');
-  for(const score of ['57%','95%','83%','74%']) await page.getByText(score,{exact:true}).first().waitFor();
+  for(const score of ['57%','83%','74%']) await page.getByText(score,{exact:true}).first().waitFor();
+  assert.equal(await page.getByText('95%',{exact:true}).count(),0); // Only one audience badge
   await click('Watched');
   await click('Cancel');
   assert.deepEqual(writes,['/record/0']);
@@ -687,11 +688,15 @@ async function test(browser) {
   await page.waitForTimeout(1250);
   await page.mouse.up();
   await button('Open One').waitFor();
-  const expected=['Viewer','Search','Home','TV','Movies','Live TV','Edit Libraries'];
-  assert.deepEqual(await sidebarItems(),expected.slice(0,3));
+  const expected=['Viewer','Explore','Search','Home','TV','Movies','Live TV','Edit Libraries'];
+  assert.deepEqual(await sidebarItems(),expected.slice(0,4));
   await click('Menu');
   assert.deepEqual(await sidebarItems(),expected);
-  assert.equal(await button('Explore').count(),0);
+  assert.equal(await button('Explore').count(),1);
+  await page.route('**/explore',r=>r.fulfill({json:{...plex,scope:'discover',view:'explore',
+    rows:[{title:'Plex picks',items:[{...items[0],title:'Plex Discovery'}]}]}}));
+  await click('Explore');
+  await button('Open Plex Discovery').waitFor();
   await page.route('**/library',r=>r.fulfill({json:{...plex,scope:'music',view:'home',profileName:'Viewer',
     libraries:['Music'],sectionKeys:['8'],musicSections:['8'],servicesAvailable:true,rows:[{title:'Recent',items}]}}));
   await page.route('**/music-page',r=>{
@@ -703,8 +708,10 @@ async function test(browser) {
   await page.route('**/services',r=>{
     const command=r.request().postData();
     if(command==='presence')return r.fulfill({body:JSON.stringify({hasSeerr:true})+'\n'});
+    if(command==='seerr:request:123:movie')return r.fulfill({body:JSON.stringify({requested:'pending'})+'\n'});
     feeds.push(command);
-    return r.fulfill({body:JSON.stringify({titles:[{title:'Requestable',id:123,type:'movie',status:'unknown'}]})+'\n'});
+    return r.fulfill({body:JSON.stringify({titles:[{title:'Requestable',id:123,type:'movie',status:'unknown'},
+      {title:'In Flight',id:124,type:'tv',status:'processing'},{title:'On Server',id:125,type:'tv',status:'available'}]})+'\n'});
   });
   await page.reload();
   await click('Menu');
@@ -717,13 +724,36 @@ async function test(browser) {
   for(const name of ['Albums by Artist','Tracks','Folders'])await button(name).waitFor();
   await click('Albums');
   await button('Concert').waitFor();
+  await button('Concert').click({button:'right'});
+  await button('Play').waitFor();
+  await back();
+  await button('Concert').waitFor();
   await back();
   await click('Explore');
   await button('Open Requestable').first().waitFor();
   assert.deepEqual(feeds,['browse','movies','series','upcomingMovies','upcomingSeries'].map(id=>'seerr:'+id+':1:'));
   await button('Open Requestable').first().click();
   await button('Request Movie').waitFor();
-  await click('Cancel');
+  assert.equal(await button('Cancel').count(),0);
+  await back();
+  await button('Search Seerr').waitFor();
+  await button('Open In Flight').first().click();
+  await page.getByText('The Show has already been requested but is not currently available.',{exact:true}).waitFor();
+  await back();
+  await button('Open On Server').first().click();
+  await button('Go to Show').waitFor();
+  await back();
+  await button('Open Requestable').first().click();
+  await click('Request Movie');
+  await page.getByText('pending',{exact:true}).waitFor();
+  await back();
+  await page.unroute('**/services');
+  await page.route('**/services',r=>r.fulfill({body:JSON.stringify(r.request().postData()==='presence'?{hasSeerr:true}:{failed:true})+'\n'}));
+  await page.reload();
+  await click('Menu');
+  await click('Explore');
+  await button('Open Plex Discovery').waitFor();
+  await page.unroute('**/explore');
   await page.unroute('**/services');
   await page.unroute('**/music-page');
   await page.route('**/library',r=>r.fulfill({json:{...plex,nativePlayer:true,scope:'grouped',view:'home',

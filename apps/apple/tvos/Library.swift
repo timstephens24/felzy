@@ -850,7 +850,7 @@ struct Library {
     func info(_ key:String,version:String?) async throws -> Row {
         guard Self.safe(key) else { throw Problem.offline }
         if service == .plex {
-            let body = try await get("/library/metadata/"+key+"?includeMarkers=1&includeChapters=1")
+            let body = try await get("/library/metadata/"+key+"?includeMarkers=1&includeChapters=1&includeGuids=1")
             if var row = (body["Metadata"] as? [Row])?.first {
                 row["chosenVersion"]=version
                 return row

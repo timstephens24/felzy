@@ -368,6 +368,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   },[stats,p.hideInfo]);
   useEffect(()=>{
     if(!s.ended)return;
+    if(s.music)return changeSong(songIndex+1,true);
     if(!next||!p.autoplay){latest.current('back');return;}
     if(!left){latest.current('next');return;}
     const t=setTimeout(()=>tick(countdown(left,false)),1000);return ()=>clearTimeout(t);
@@ -425,11 +426,34 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     if(page!=='shader')announce(row.name);menu(null);
   }
   const keyboard=useRef(false),fileScroll=useRef(null);
+  const songQueue=s.music?memory?.current.get('nowPlaying'):null;
+  const songIndex=songQueue?.current??0, songs=songQueue?.tracks||[];
+  const [musicControl,focusMusic]=useState(1),[songFocus,focusSong]=useState(-1);
+  const leaving=useRef(false);
+  function changeSong(index,finished=false){
+    if(leaving.current)return;
+    if(songs[index])songQueue.next=index;
+    else if(!finished)return;
+    leaving.current=true;
+    command('back');
+  }
+  function transport(index){
+    if(index===1)return command(s.failed||s.ended?'back':'toggle');
+    if(index===0&&!songIndex)return command('jump',0);
+    changeSong(songIndex+index-1);
+  }
   function key(k){
     if(s.music){
       if(k==='back')return command('back');
-      if(k==='select'||k==='toggle')return command(s.failed||s.ended?'back':'toggle');
-      if(k==='left'||k==='right')return quickSeek(k==='right'?1:-1);
+      if(k==='toggle')return transport(1);
+      if(k==='select')return songFocus<0?transport(musicControl):songFocus===songIndex?transport(1):changeSong(songFocus);
+      if(songFocus>=0){
+        if(k==='left'||(k==='up'&&songFocus===0))focusSong(-1);
+        else if(k==='up'||k==='down')focusSong(Math.min(songs.length-1,songFocus+(k==='up'?-1:1)));
+      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===2)){
+        if(songs.length)focusSong(Math.min(songIndex+1,songs.length-1));
+      }else if(k==='left'||k==='right')focusMusic(Math.max(0,musicControl+(k==='right'?1:-1)));
+      else if(k==='forward'||k==='rewind')quickSeek(k==='forward'?1:-1);
       return;
     }
     if(k==='showControls'){
@@ -574,20 +598,65 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const dashboardScale=mobile?(stacked?1.08:Math.min(1.25,Math.max(1,width/960))):u;
   const dashboardGroups=showDashboard&&!page&&!s.ended&&!s.failed&&dashboardSections(columns,dashboardScale,stacked,sampling,mobile);
   if(s.music){
-    const status=s.failed?'Could not play this track':s.ended?'Finished':loading?'Opening track…':s.paused?'Paused':'Now playing';
-    const close=s.failed||s.ended;
-    return <View style={{...frame(0,0,w,h),backgroundColor:'#10141e',alignItems:'center',justifyContent:'center'}}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={frame(22,18,65,48)} onPress={()=>command('back')}>{text('‹',30)}</Pressable>
-      {text('♫',42,accent)}
-      {text(status,15,muted,{marginTop:12*u})}
-      {text(s.title||'Music',22,white,{maxWidth:'85%',marginVertical:12*u})}
-      <View style={{width:'70%',height:5*u,backgroundColor:'#343a44',borderRadius:3*u}}>
-        <View style={{width:(ratio*100)+'%',height:'100%',backgroundColor:accent}}/>
+    const song=songs[songIndex],artist=song?.artist||songQueue?.artist;
+    const portrait=h>w,unit=portrait?width/480:u;
+    const box=(x,y,a,b)=>({position:'absolute',left:x*unit,top:y*unit,width:a*unit,height:b*unit});
+    const cover=portrait?214:282,left=portrait?32:40,span=portrait?416:290;
+    const start=portrait?430:38,qx=portrait?24:378,qw=portrait?432:w-qx-40;
+    const capacity=Math.max(1,Math.floor((height/unit-start-126)/57));
+    const from=Math.max(0,Math.min(songs.length-capacity-1,Math.max(0,songFocus-songIndex-capacity)))+songIndex+1;
+    const begin=songFocus>=0&&songFocus<songIndex?Math.max(0,songFocus):from;
+    const row=(i,y)=>{
+      const track=songs[i],active=i===songIndex,on=songFocus===i;
+      if(!track&&!active)return null;
+      return <Pressable key={i} accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+        onPress={()=>active?transport(1):changeSong(i)} onFocus={()=>focusSong(i)}
+        style={{...box(qx,y,qw,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
+        <View style={{...box(10,6,42,42),overflow:'hidden',borderRadius:4*unit,backgroundColor:'#303039'}}>
+          {songQueue?.cover({width:42*unit,height:42*unit})}
+        </View>
+        <View style={{...box(66,5,qw-145,44),justifyContent:'center'}}>
+          {text(track?.title||s.title,16,on?'#16161a':active?accent:white)}
+          {text(track?.artist||artist||songQueue?.album||'',13,on?'#444':muted)}
+        </View>
+        <View style={{...box(qw-75,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
+          {text(clock(Math.floor(+track?.duration/1000)||(active?duration:0)),14,on?'#222':muted)}
+        </View>
+      </Pressable>;
+    };
+    const y=cover+48;
+    return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#0e0e13'}}>
+      <View style={{...box(left+(span-cover)/2,32,cover,cover),alignItems:'center',justifyContent:'center',overflow:'hidden',
+        borderRadius:12*unit,backgroundColor:'#24242e'}}>
+        {songQueue?.cover({width:cover*unit,height:cover*unit})||text('♫',64,accent)}
       </View>
-      {text(clock(pos)+'  /  '+clock(duration),14,muted,{marginTop:9*u})}
-      <Pressable accessibilityRole="button" onPress={()=>key('select')} style={{paddingHorizontal:26*u,paddingVertical:10*u,backgroundColor:white,borderRadius:24*u,marginTop:14*u}}>
-        {text(close?'Return to Music':s.paused?'Resume':'Pause',16,'#141414')}
+      {mobile&&<Pressable accessibilityLabel="Back" onPress={()=>command('back')} style={box(12,8,48,48)}>{icon('back',false,28*unit)}</Pressable>}
+      <View style={box(left,y,span,78)}>
+        {text(song?.title||s.title,21)}
+        {text(songQueue?.album||'',15,muted,{marginTop:4*unit})}
+        {text(artist||'',15,muted)}
+      </View>
+      <Pressable accessibilityLabel="Seek" onPress={e=>{if(duration)command('jump',duration*Math.min(1,Math.max(0,e.nativeEvent.locationX/(span*unit))));}}
+        style={{...box(left,y+72,span,22),justifyContent:'center'}}>
+        <View pointerEvents="none" style={{height:4*unit,borderRadius:2*unit,backgroundColor:'#45454a'}}>
+          <View style={{width:(100*ratio)+'%',height:'100%',backgroundColor:accent}}/>
+        </View>
       </Pressable>
+      <View style={{...box(left,y+96,span,24),flexDirection:'row',justifyContent:'space-between'}}>
+        {text(clock(pos),13,muted)}{text(s.failed?'Track unavailable':loading?'Opening…':s.paused?'Paused':'',13,accent)}
+        {text('−'+clock(Math.max(0,duration-pos)),13,muted)}
+      </View>
+      {['previous','toggle','next'].map((name,i)=>{
+        const on=songFocus<0&&musicControl===i,disabled=i===2&&!songs[songIndex+1];
+        return <Pressable key={name} accessibilityRole="button" accessibilityLabel={i===1?(s.paused?'Resume':'Pause'):i?'Next track':'Previous track'}
+          disabled={disabled} onPress={()=>transport(i)} onFocus={()=>{focusSong(-1);focusMusic(i);}}
+          style={{...box(left+span/2-25+(i-1)*78,y+124,50,50),backgroundColor:on?white:'#27272c',opacity:disabled ? .35 : 1,
+            alignItems:'center',justifyContent:'center',borderRadius:25*unit}}>{icon(name,on,26*unit)}</Pressable>;
+      })}
+      <View style={box(qx,start,300,25)}>{text('Now Playing',16)}</View>
+      {row(songIndex,start+30)}
+      {songs.length>1&&<View style={box(qx,start+100,360,25)}>{text(begin<=songIndex?'Queue':'Next Up',16)}</View>}
+      {Array.from({length:capacity},(_,i)=>row(begin+i+(begin<=songIndex&&begin+i>=songIndex?1:0),start+130+i*57))}
     </View>;
   }
   if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>

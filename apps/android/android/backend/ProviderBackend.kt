@@ -198,6 +198,10 @@ internal class Feed(
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
+    // Album rows carry track identity. Playback still fetches the current stream and quality.
+    private val recentTracks=object:LinkedHashMap<String,MediaItem>(128,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,MediaItem>?)=size>128
+    }
     suspend fun musicPage(key:String):List<String> {
         val (_,section,kind,id,offset)=key.split(':')
         require(libraries.any { it.id==section && it.kind==MediaKind.ARTIST } && section.toLongOrNull()!=null)
@@ -225,6 +229,10 @@ internal class Feed(
             val item=field("ratingKey") ?: field("key")?.substringAfter("parent=")?.substringBefore('&') ?: return@mapNotNull null
             if(item.toLongOrNull()==null)return@mapNotNull null
             val title=field("title") ?: return@mapNotNull null
+            if(field("type")=="track"){
+                val track=runCatching { requireNotNull(plex).mediaItemFromJson(row) }.getOrNull()
+                if(track?.kind==MediaKind.TRACK && track.id==item)synchronized(recentTracks){recentTracks[item]=track}
+            }
             buildJsonObject {
                 put("id",item)
                 put("title",title)
@@ -249,7 +257,7 @@ internal class Feed(
     }
     suspend fun song(id:String,kbps:Int):PlaySource {
         require(id.matches(Regex("[a-zA-Z0-9_-]+")))
-        val item=requireNotNull(lookup(id))
+        val item=synchronized(recentTracks){recentTracks[id]} ?: requireNotNull(lookup(id))
         require(item.kind==MediaKind.TRACK)
         val quality=com.timstephens24.felzy.backend.AudioQualityPreset.entries.firstOrNull { it.bitrateKbps==kbps }
             ?: com.timstephens24.felzy.backend.AudioQualityPreset.ORIGINAL

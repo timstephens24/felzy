@@ -6,7 +6,7 @@ import PlayerOverlay from './PlayerOverlay';
 // Windows embeds mpv. On Unix the owned window hosts controls beside native video.
 import {shortcutAction} from './preferences';
 import {roomFor} from './watch';
-export default function NativePlayback({room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
+export default function NativePlayback({memory,room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
   const party=useRef(null);
   const [notice,report]=useState('');
   const [id]=useState(()=>crypto.randomUUID());
@@ -134,7 +134,7 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
     {layer&&room&&createPortal(<button onClick={leaveRoom}
       style={{position:'fixed',zIndex:100,top:12,right:20,borderRadius:24,background:'#171719',color:'white',border:0,fontSize:16,padding:14}}>
       {notice||'Watch Together'} · Leave Room</button>,layer.document.body)}
-    {layer&&createPortal(<PlayerOverlay input={input} command={command} key={delivery+':'+item.art}
+    {layer&&createPortal(<PlayerOverlay memory={memory} input={input} command={command} key={delivery+':'+item.art}
       state={{...state,music:item.kind==='track',supportsDiagnostics:true,playerLogo:!item.offline&&item.art!=null?'/logo/'+item.art:null,summary:item.summary||context?.summary,gpu:true,queueKeys:context?.queueKeys,provider,preferences:p,awaitContext:!item.stream&&!context,series:context?.series,library:context?.library,queue:context?.queue,queueIndex:context?.queueIndex,
         markers:context?.markers,title:(context?.series&&item.title?.startsWith(context.series+' · ')?item.title.slice(context.series.length+3):item.title)||'Live TV',live:!!item.stream,ready:status==='playing',ended:status==='ended',failed:status==='failed',
         quality:delivery,qualities:item.offline?[]:['Automatic','Transcode'],chapters:context?.chapters?.length?context.chapters:state.chapters,info}}/>,layer.document.body)}

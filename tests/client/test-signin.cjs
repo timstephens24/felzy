@@ -201,19 +201,12 @@ async function run() {
           await select('Manage Seerr Explore Sections');
           await page.getByText('Upcoming Series',{exact:true}).first().waitFor();
           await page.keyboard.press('Escape');
-          await select('Browse and Search');
-          await select('Fixture Film · Movie');
-          await select('Request Movie');
-          await page.getByText('Request status',{exact:true}).waitFor();
-          await page.getByText('pending',{exact:true}).waitFor();
-          await page.keyboard.press('Escape');
-          await page.getByLabel('Search',{exact:true}).last().waitFor();
-          await page.keyboard.press('Escape');
-          await page.getByLabel('Browse and Search',{exact:true}).waitFor();
+          await page.getByLabel('Manage Seerr Explore Sections',{exact:true}).waitFor();
+          assert.equal(await page.getByLabel('Browse and Search',{exact:true}).count(),0);
           await page.keyboard.press('Escape');
           await page.getByLabel('Seerr · Connected',{exact:true}).waitFor();
           await page.keyboard.press('Escape');
-          console.log('PASS stalled provider cancellation, Home, Trakt approval, sign-out and Seerr request confirmation');
+          console.log('PASS stalled provider cancellation, Home, Trakt approval, sign-out and Seerr section settings');
         }
         await page.keyboard.press('Escape');
         await switcher.click();

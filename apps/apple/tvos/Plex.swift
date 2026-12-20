@@ -2280,7 +2280,7 @@ extension FelzyPlex {
         func card(_ i:Int) -> Row {
             var item = shelf.items[i]
             if let metadata = shelf.metadata, metadata.index == i {
-                for field in ["ratingIds","duration","Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
+                for field in ["ratingIds","Guid","duration","Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
                     guard let value = metadata.fields[field], !(value is NSNull) else { continue }
                     if let text = value as? String, text.isEmpty { continue }
                     if let list = value as? [Any], list.isEmpty { continue }
@@ -2375,7 +2375,7 @@ extension FelzyPlex {
             }
             data["runtime"] = duration
             data["ratings"] = scores
-            data["ratingIds"] = item["ratingIds"] as? Row
+            data["ratingIds"] = item["ratingIds"] ?? item["Guid"]
             data["resolution"] = shelf.streamFields ? (media?["videoResolution"] as? String ?? (width>0 ? String(media?["height"] as? Int ?? 0) : "")) : resolution
             if item["type"] as? String == "episode" {
                 data["resolution"] = media?["videoResolution"] as? String ?? String(media?["height"] as? Int ?? 0)
@@ -2854,7 +2854,7 @@ extension FelzyPlex {
         if locked { prompt("Profile PIN",secret:true,submit:change) } else { change("") }
     }
 
-    private func openSong(_ id:String,_ library:Library) {
+    private func openSong(_ id:String,_ library:Library,fromStart:Bool=false) {
         guard Library.safe(id) else { return }
         let rate=["128 kbps":128,"192 kbps":192,"320 kbps":320][preferences["musicQuality"] as? String ?? ""] ?? 0
         show("prepare","Opening music")
@@ -2878,7 +2878,7 @@ extension FelzyPlex {
             self.songPositionKey=resume
             self.songRow=["title":row[plex ? "title":"Name"] ?? "Music","type":"track","ratingKey":id]
             self.position=0
-            self.pendingPosition=self.preferences["resumeMusic"] as? Bool == false ? 0:UserDefaults.standard.integer(forKey:resume)
+            self.pendingPosition=fromStart || self.preferences["resumeMusic"] as? Bool == false ? 0:UserDefaults.standard.integer(forKey:resume)
             self.seeking=self.pendingPosition
             self.seekSerial+=1
             self.lastReport=self.pendingPosition
@@ -2899,6 +2899,7 @@ extension FelzyPlex {
     private func dashboardAction(_ key:String) {
         guard let library else { return }
         let index = Int(key.split(separator:":").last ?? "") ?? -1
+        if key.hasPrefix("songStart:"){openSong(String(key.dropFirst(10)),library,fromStart:true);return}
         if key.hasPrefix("song:"){openSong(String(key.dropFirst(5)),library);return}
         #if os(iOS)
         if key.hasPrefix("external:"), shelf.items.indices.contains(index),

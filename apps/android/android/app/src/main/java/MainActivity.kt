@@ -130,6 +130,7 @@ class MainActivity : ReactActivity() {
         if (lab.media(event)) return true
         if (touchClient() && event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "play"
             KeyEvent.KEYCODE_BACK -> "back"
             KeyEvent.KEYCODE_DPAD_LEFT -> "left"
             KeyEvent.KEYCODE_DPAD_RIGHT -> "right"

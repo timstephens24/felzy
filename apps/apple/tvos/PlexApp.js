@@ -56,6 +56,7 @@ function useInput(send,screen,playing) {
       return;
     }
     const pan=event.eventType==='pan';
+    if(screen&&event.eventType==='playPause'&&event.eventKeyAction!==0){send('albumPlay');return;}
     const action=pan?null:remoteAction(event,1);
     if(!pan&&!action)return;
     if(!motion.current||(!pan&&!['left','right','up','down'].includes(action))){
@@ -71,7 +72,7 @@ function useInput(send,screen,playing) {
       if(--remaining)momentum.current=setTimeout(tick,95);
     };
     if(move.delayed)momentum.current=setTimeout(tick,95);else tick();
-  },[send,remoteAction]));
+  },[send,remoteAction,screen]));
 }
 
 import {frames} from './frame-report';
@@ -144,7 +145,7 @@ function Connected({state:s}) {
   },[s.serial,s.url]);
   // Some streams stop emitting progress at the last decodable frame.
   const clock=useRef({}),[attempt,reload]=useState(0);
-  const finish=()=>s.next&&s.preferences?.autoplay!==false?end(true):send('end');
+  const finish=()=>s.music||(s.next&&s.preferences?.autoplay!==false)?end(true):send('end');
   useEffect(()=>{
     const sample=clock.current={at:Date.now(),time:s.position||0,target:s.seek||0};
     if(!playing||s.mpv||s.live||s.paused||ended)return;
