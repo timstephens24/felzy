@@ -229,6 +229,9 @@ internal class Feed(
                 put("id",item)
                 put("title",title)
                 put("type",if(field("playlistType")!=null)"playlist" else field("type") ?: "directory")
+                put("summary",field("summary").orEmpty().take(500))
+                put("year",field("year").orEmpty())
+                put("duration",field("duration").orEmpty())
                 put("artist",field("grandparentTitle") ?: field("parentTitle").orEmpty())
             }.toString()
         }

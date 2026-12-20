@@ -80,6 +80,7 @@ class ClientHost(private val host: Activity) {
     @Synchronized fun homeArt(version: Int, index: Int, wide: Boolean, preview: Boolean): Int {
         if (version != revision) return 0
         val page = live ?: return 0
+        if (index < 0 && index != Int.MIN_VALUE) return providers?.musicArt(-index,wide) ?: 0
         if (preview) return providers?.preview(page,index) ?: 0
         val raw = settingsStore.getString("preferences","{}") ?: "{}"
         if (raw != artworkPreferences) {

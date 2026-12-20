@@ -437,6 +437,14 @@ internal class ClientServices(
                 states.forEach { (key, state) -> put(key.id, state.id) }
                 put("seerr", seerrState.id)
             })
+            put("displayNames", buildJsonObject {
+                fun display(id: String, name: String?) {
+                    name?.trim()?.takeIf { it.isNotEmpty() && '@' !in it && it.none(Char::isISOControl) }
+                        ?.let { put(id, it.take(64)) }
+                }
+                for (service in states.keys) display(service.id, index.account(profile, service)?.username)
+                display("seerr", SeerrSessionStore(secrets).load(profile)?.displayName)
+            })
             put("blocked", buildJsonObject {
                 for (service in states.keys) put(service.id, JsonArray(blocked(service).map { JsonPrimitive(it) }))
             })

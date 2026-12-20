@@ -91,6 +91,7 @@ class ClientServicesTest {
         val restarted = open()
         restarted.handle("list", events::add)
         assertEquals("connected", events.last()["states"]?.jsonObject?.get("trakt")?.jsonPrimitive?.content)
+        assertEquals("fixture", events.last()["displayNames"]!!.jsonObject["trakt"]!!.jsonPrimitive.content)
         val scoreRequest = """ratings:{"kind":"movie","providers":{"Imdb":"tt1234567"}}"""
         repeat(2) {
             restarted.handle(scoreRequest, events::add)

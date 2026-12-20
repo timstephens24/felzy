@@ -2695,7 +2695,9 @@ extension FelzyPlex {
                               Int(id) != nil, let title=row["title"] as? String else { return nil }
                         let type=row["playlistType"] != nil ? "playlist" : (row["type"] as? String ?? "directory")
                         let artist=(row["grandparentTitle"] ?? row["parentTitle"]) as? String ?? ""
-                        guard let data=try? JSONSerialization.data(withJSONObject:["title":title,"type":type,"id":id,"artist":artist]) else { return nil }
+                        guard let data=try? JSONSerialization.data(withJSONObject:["title":title,"type":type,"id":id,"artist":artist,
+                            "year":row["year"] as? Int ?? 0,"duration":row["duration"] as? Int ?? 0,
+                            "summary":String((row["summary"] as? String ?? "").prefix(500))] as Row) else { return nil }
                         return String(data:data,encoding:.utf8)
                     }
                 }
@@ -3230,6 +3232,17 @@ extension FelzyPlex {
     fileprivate static func artwork(_ handle:String) async -> UIImage? {
         if let logo=lab.castLogo,logo.handle==handle { return logo.image }
         let parts = handle.split(separator:":")
+        if parts.count==2,let id=Int(parts[0]),id<0,id > -Int.max,let active=lab.library,active.service == .plex {
+            let wide=parts[1]=="hero"
+            let path="/library/metadata/"+String(-id)+(wide ? "/art" : "/thumb")
+            let key=("music:"+active.id+":"+path) as NSString
+            if let image=pictures.object(forKey:key){return image}
+            let dims=wide ? "width=960&height=540" : "width=300&height=300"
+            guard let bytes=try? await active.image("/photo/:/transcode?"+dims+"&minSize=1&upscale=0&url="+Library.escape(path)),
+                  let image=UIImage(data:bytes) else { return nil }
+            pictures.setObject(image,forKey:key,cost:bytes.count)
+            return image
+        }
         if parts.count==4,parts[0]==lab.shelf.scope,let active=lab.library,let i=Int(parts[3]),lab.page=="player",lab.shelf.items.indices.contains(lab.shelf.selected) {
             let rows=parts[2]=="queue" ? lab.episodeQueue : (lab.current["Chapter"] as? [Row] ?? [])
             guard rows.indices.contains(i) else { return nil }

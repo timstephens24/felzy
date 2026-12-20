@@ -584,6 +584,11 @@ function library(account,vault,services) {
         !(url.hostname.endsWith('.plex.tv')||url.hostname==='image.tmdb.org'))return null;
       return vault.discoverImage(account,url);
     }
+    if(plex&&/^-[1-9][0-9]*$/.test(id)&&['art','hero'].includes(type)){
+      const dims=type==='hero'?'width=960&height=540':'width=300&height=300';
+      const path='/library/metadata/'+id.slice(1)+(type==='hero'?'/art':'/thumb');
+      return request(account,'/photo/:/transcode?'+dims+'&minSize=1&upscale=0&url='+encodeURIComponent(path));
+    }
     if(type==='stream'&&music.has(id))return request(account,music.get(id),null,range);
     const v=videos.get(id);
     if(!v) return null;
@@ -762,7 +767,7 @@ function library(account,vault,services) {
       return [...box.Directory||[],...box.Metadata||[]].flatMap(v=>{
         const key=String(v.ratingKey||v.key?.match?.(/[?&]parent=(\d+)/)?.[1]||v.key||'');
         const type=v.playlistType?'playlist':v.type||'directory';
-        return /^\d+$/.test(key)&&v.title?[JSON.stringify({id:key,type,title:v.title,artist:v.grandparentTitle||v.parentTitle})]:[];
+        return /^\d+$/.test(key)&&v.title?[JSON.stringify({id:key,type,title:v.title,year:v.year,duration:v.duration,summary:v.summary?.slice(0,500),artist:v.grandparentTitle||v.parentTitle})]:[];
       });
     },
     async recentMusic(section){

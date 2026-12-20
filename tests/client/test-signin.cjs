@@ -201,7 +201,6 @@ async function run() {
           await select('Manage Seerr Explore Sections');
           await page.getByText('Upcoming Series',{exact:true}).first().waitFor();
           await page.keyboard.press('Escape');
-          await select('Seerr · Connected');
           await select('Browse and Search');
           await select('Fixture Film · Movie');
           await select('Request Movie');
@@ -209,6 +208,8 @@ async function run() {
           await page.getByText('pending',{exact:true}).waitFor();
           await page.keyboard.press('Escape');
           await page.getByLabel('Search',{exact:true}).last().waitFor();
+          await page.keyboard.press('Escape');
+          await page.getByLabel('Browse and Search',{exact:true}).waitFor();
           await page.keyboard.press('Escape');
           await page.getByLabel('Seerr · Connected',{exact:true}).waitFor();
           await page.keyboard.press('Escape');

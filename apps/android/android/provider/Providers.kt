@@ -345,6 +345,10 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     fun preview(page: LivePage, index: Int) = artwork.request(page, index, wide = true, preview = true)
     fun logo(page: LivePage, index: Int) = artwork.request(page, index, wide = false, logo = true)
+    fun musicArt(id:Int,wide:Boolean):Int {
+        if(feed?.plex==null || id<=0)return 0
+        return artwork.music("/library/metadata/$id/"+if(wide)"art" else "thumb",wide)
+    }
     fun image(page: LivePage, index: Int, wide: Boolean, posterMode: String = "Series"): Int =
         artwork.request(page, index, wide, posterMode = posterMode)
     fun playbackLogo(source:PlaySource):Int {
