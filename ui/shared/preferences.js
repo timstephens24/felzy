@@ -225,7 +225,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false) {
     Diagnostics:[
       action('Device information','device'),field('Show playback info','playInfo'),
       field('Auto-hide playback info','hideInfo'),field('Debug logging','debug'),
-      action('View session log','logs'),android&&action('Playback diagnostics','frames')
+      action('View session log','logs'),action('Playback diagnostics','frames')
     ],
     'Settings backup':[action('Save on this device','backup'),action('Restore from device','restore'),action('Delete saved copy','deleteBackup')],
     Performance:[

@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {frames} from './frame-report';
 import PlayerOverlay from './PlayerOverlay';
 
 // Windows embeds mpv. On Unix the owned window hosts controls beside native video.
@@ -84,12 +85,14 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
         const next=await post('status');
         if(disconnected||leaving.current)return;
         if(next.status==='closed')return exit();
+        if(next.status==='playing')next.dropSummary=frames.sample(next);
         update(next);
         if(!['failed','ended'].includes(next.status))poll=setTimeout(refresh,300);
       } catch {fail();}
     }
     const {art,stream,picks}=item;
     update({status:'loading'});
+    frames.reset();
     post('start',0,{item:{art,stream,picks,version:item.version,resume:startAt.current,delivery,restart:restarted.current},bottom:0}).then(refresh).catch(fail);
     return ()=>{disconnected=true;clearTimeout(poll);if(!leaving.current)post('stop').catch(()=>{});};
   },[id,delivery,layer,item.art]);
@@ -122,7 +125,7 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
   }
   const {width,height,fps,hw,video,sound,output,detected,gamma,dv,vo,target,ao,status,context}=state;
   const info=[provider,delivery,state.container&&'Container · '+state.container,vo&&'Renderer · '+vo,width&&height&&width+'×'+height,fps&&fps.toFixed(2)+' fps',video&&'Video · '+video,'Decoder · '+(hw||'Software'),
-    dv&&'DV P'+dv,gamma,target&&'Output '+target,sound&&'Audio · '+sound,ao&&'Device Output · '+ao,state.channels,state.hz&&state.hz+' Hz',state.bitrate&&Math.round(state.bitrate/1000)+' kbps video',state.dropped!=null&&'Dropped frames · '+state.dropped,output&&(/spdif/.test(output)?'Passthrough '+output.slice(6):'PCM '+output),
+    dv&&'DV P'+dv,gamma,target&&'Output '+target,sound&&'Audio · '+sound,ao&&'Device Output · '+ao,state.channels,state.hz&&state.hz+' Hz',state.bitrate&&Math.round(state.bitrate/1000)+' kbps video',state.dropped!=null&&'Dropped frames · '+(state.dropSummary||state.dropped),output&&(/spdif/.test(output)?'Passthrough '+output.slice(6):'PCM '+output),
     state.checkedRoute&&(detected?'Route '+detected:'PCM audio route'),state.unsupported?.length&&'Unavailable: '+state.unsupported.join(', ')];
   return <div data-testid="stream-player" style={{position:'fixed',inset:0,background:'black',color:'white'}}>
     {!layer&&status==='failed'&&<button onClick={()=>exit()}>Playback unavailable · Back</button>}

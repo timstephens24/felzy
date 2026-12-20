@@ -5,10 +5,10 @@ import qrcode from 'qrcode-generator';
 
 const web=Platform.OS==='web',brand=require('./felzy-wordmark.png');
 const amber='#ffa124',soft='#b7b7bf';
-function LinkQR({code,size}){
+export function LinkQR({code,size,text}){
   const matrix=useMemo(()=>{
     const qr=qrcode(0,'M');
-    qr.addData('https://www.plex.tv/link/?pin='+encodeURIComponent(code));
+    qr.addData(text||'https://www.plex.tv/link/?pin='+encodeURIComponent(code));
     qr.make();
     const n=qr.getModuleCount(),bars=[];
     for(let y=0;y<n;y++)for(let x=0;x<n;){
@@ -18,9 +18,9 @@ function LinkQR({code,size}){
       bars.push([start+4,y+4,x-start]);
     }
     return {n:n+8,bars};
-  },[code]);
+  },[code,text]);
   const unit=Math.max(1,Math.floor(size/matrix.n)),edge=unit*matrix.n;
-  return <View accessible accessibilityLabel="Scan to link Plex" style={{width:edge,height:edge,backgroundColor:'white',borderRadius:unit*1.6}}>
+  return <View accessible accessibilityLabel={text?'Scan playback report':'Scan to link Plex'} style={{width:edge,height:edge,backgroundColor:'white',borderRadius:unit*1.6}}>
     {matrix.bars.map(([x,y,w],i)=><View key={i} style={{position:'absolute',left:x*unit,top:y*unit,width:w*unit,height:unit,backgroundColor:'#000'}}/>)}
   </View>;
 }

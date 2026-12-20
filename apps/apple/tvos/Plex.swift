@@ -1463,6 +1463,13 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             return nil
         }
         guard let item = player(window.layer) else { return }
+        // Read only the counter. Access log entries also contain private request URLs.
+        if let entries=item.accessLog()?.events, !entries.isEmpty {
+            state["rendererDrops"]=entries.reduce(0) { $0 + max(0,$1.numberOfDroppedVideoFrames) }
+        } else { state.removeValue(forKey:"rendererDrops") }
+        #if os(tvOS)
+        state["displaySwitching"]=window.avDisplayManager.isDisplayModeSwitchInProgress
+        #endif
         if styledItem !== item {
             styledItem = item
             func color(_ key:String, _ fallback:String, _ alpha:Double) -> [Double] {

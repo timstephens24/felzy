@@ -75,6 +75,7 @@ function useInput(send,screen) {
   },[send,remoteAction,screen]));
 }
 
+import {frames} from './frame-report';
 import PlayerOverlay from './PlayerOverlay';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
@@ -123,6 +124,14 @@ function Connected({state:s}) {
   const {width,height}=useWindowDimensions();
   const scale=Math.min(width/960,height/540);
   const playing=s.page==='player';
+  const [dropSummary,setDrops]=useState(null);
+  const switching=useRef(false),cacheWait=useRef(false);
+  React.useLayoutEffect(()=>{
+    if(!playing)return;
+    frames.reset();
+    switching.current=cacheWait.current=false;
+    setDrops(null);
+  },[playing,s.mpv,s.url]);
   const [sampling,sample]=useState(null),[reading,receive]=useState(null);
   const diagnostics=s.mpv&&sampling===s.mpv&&reading?.token===s.mpv?reading.values:null;
   const [tuning,tune]=useState({});
@@ -203,7 +212,15 @@ function Connected({state:s}) {
     </View>:<View style={{width:mobile?width:960*scale,height:mobile?height:540*scale}}>
       {playing?<React.Fragment>
         {s.mpv?<NativeMpv key={s.mpv} pointerEvents="none" onFinish={finish}
-          onDiagnostics={e=>{if(sampling===s.mpv)receive(e.nativeEvent);}}
+          onDiagnostics={({nativeEvent:e})=>{
+            if(e.token!==s.mpv)return;
+            if(e.switching!=null){
+              switching.current=e.switching;
+              frames.sample({switching:e.switching,paused:true});
+            }
+            if(e.measurement)setDrops(frames.sample({...e.measurement,switching:switching.current}));
+            if(e.values&&sampling===s.mpv)receive(e);
+          }}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}}
           config={{token:s.mpv,diagnostics:sampling===s.mpv?'yes':'no',serial:String(s.serial),seek:String(s.seek),listening:s.listening?'yes':'no',pause:s.paused?'yes':'no',
             speed:String(tuning.speed||s.preferences?.speed||1),volume:String(s.preferences?.volume??100),
@@ -222,7 +239,13 @@ function Connected({state:s}) {
             plex.tracks((e.audioTracks||[]).map(trackName),(e.textTracks||[]).map(trackName));
             if (s.seek>0) video.current?.seek(s.seek);
           }}
+          onBuffer={e=>{
+            cacheWait.current=e.isBuffering;
+            frames.sample({position:clock.current.time,paused:s.paused,buffering:e.isBuffering});
+          }}
           onProgress={e=>{
+            setDrops(frames.sample({position:e.currentTime,paused:s.paused,buffering:cacheWait.current,
+              dropped:s.rendererDrops,switching:s.displaySwitching}));
             const sample=clock.current;
             if(e.currentTime!==sample.time){
               sample.advanced=sample.advanced||e.currentTime>sample.time;
@@ -237,12 +260,12 @@ function Connected({state:s}) {
           <Text style={{color:'white',fontSize:18}}>Audio Only</Text>
         </View>}
         <PlayerOverlay mobile={mobile} listen={mobile&&(s.progressing||s.listening)?()=>send('listen'):null}
-          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,diagnostics:s.mpv?diagnostics:{
+          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,dropSummary,diagnostics:s.mpv?diagnostics:{
             width:videoWidth.current,height:videoHeight.current,'current-vo':'AVPlayer',
             'video-format':s.sourceDiagnostics?.videoCodec,'audio-codec-name':s.sourceDiagnostics?.audioCodec,
             'current-tracks/audio/demux-channel-count':s.sourceDiagnostics?.audioChannels
           },supportsDiagnostics:!!s.mpv,playMethod:s.mode?.split('   ')[0],provider:s.service,ready:s.progressing||s.paused,ended,
-          info:[s.castService||s.service,s.mode,s.mpv?'mpv':'AVPlayer',s.mpv?s.outputInfo:videoWidth.current&&videoWidth.current+' × '+videoHeight.current,...(s.playbackStats||[]),...(s.fileInfo||[]).filter(line=>!s.playbackStats?.some(stat=>stat.split(" · ")[0]===line.split(" · ")[0]))],qualities:s.canChangeQuality===false?[]:['Automatic','Direct stream','Transcode'],
+          info:[s.castService||s.service,s.mode,s.mpv?'mpv':'AVPlayer',s.mpv?s.outputInfo:videoWidth.current&&videoWidth.current+' × '+videoHeight.current,...(s.playbackStats||[]).map(line=>dropSummary&&line.startsWith('Dropped Frames ·')?'Dropped Frames · '+dropSummary:line),...(s.fileInfo||[]).filter(line=>!s.playbackStats?.some(stat=>stat.split(" · ")[0]===line.split(" · ")[0]))],qualities:s.canChangeQuality===false?[]:['Automatic','Direct stream','Transcode'],
           audio:(s.soundNames||[]).map((name,id)=>({name,id,selected:id===(s.audioIndex??0)})),
           subs:['Off',...(s.captionNames||[])].map((name,i)=>({name,id:i-1,selected:i-1===(s.captionIndex??-1)}))}}
           command={(k,v)=>{

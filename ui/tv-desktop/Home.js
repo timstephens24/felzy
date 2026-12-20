@@ -1,8 +1,10 @@
+import {frames} from './frame-report';
+import {LinkQR} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
 import {validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
 
 const ink='#000000',tile='#1d1d1e',white='#ffffff',muted='#bcbcbc';
@@ -941,7 +943,31 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         again();
       },{anchor:'profile',back:()=>again()});
       if(go==='favorites') return loadGuide(0,0,again);
-      if(go==='frames') { again(); return dispatch('frameReport'); }
+      if(go==='frames'){
+        if(Platform.OS==='android'){again();return dispatch('frameReport');}
+        const [text]=frames.pages();
+        if(!text)return information('Playback diagnostics',['Play a video first.'],{back:()=>again()});
+        const codes=frames.pages(450);
+        const show=n=>information('Scan report '+(n+1)+' of '+codes.length,[],{
+          qr:codes[n],back:menu,step:delta=>show((n+codes.length+delta)%codes.length)
+        });
+        function menu(){
+          choose('Playback Diagnostics',['View report',web?'Save CSV':mobile?'Save or share':'Share by QR code',
+            ...(web?['Share by QR code']:[])],0,index=>{
+            if(!index)return information('Playback report',text.split('\n'),{back:menu});
+            if(index===2||(!web&&!mobile))return show(0);
+            menu();
+            if(web){
+              const a=document.createElement('a');
+              a.href=URL.createObjectURL(new Blob([text.slice(text.indexOf('\n')+1)],{type:'text/csv'}));
+              a.download='felzy-frames.csv';
+              a.click();
+              setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+            }else Share.share({message:text}).catch(()=>information('Sharing unavailable',['Try again.'],{back:menu}));
+          },{anchor:'profile',back:()=>again()});
+        }
+        return menu();
+      }
       if(go==='logs') return info('Session log',memory.current.get('events')||['No events recorded']);
       if(go==='device') return info('Device information',['Display · '+Math.round(width)+' × '+Math.round(height),
         'Platform · '+(web?'Windows':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):mobile?'Android':'Android TV'),
@@ -1240,6 +1266,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(key==='back'||key==='left'){setPicker(null);return;}
       if(key!=='up'&&key!=='down')return;
     }else if(picker) {
+      if(picker.qr&&['up','down','right'].includes(key))return picker.step(key==='up'?-1:1);
       if(picker.readOnly){
         if(['back','left','select'].includes(key))dismiss();
         if(key==='up'||key==='down')infoScroll.current?.(key==='up'?-1:1);
@@ -1951,7 +1978,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         {(picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
           <InfoPanel key={picker.title} title={picker.title} back={dismiss} unit={mobile?1:scale}
             scrollBy={mobile?undefined:infoScroll} media={picker.media} program={picker.program}
-            actions={picker.program&&!picker.readOnly&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6*scale,
+            actions={picker.qr?<View style={{alignItems:'center',paddingBottom:12*scale}}>
+              <LinkQR text={picker.qr} size={Math.min(height*.55,width*.36)}/>
+              <Pressable onPress={()=>picker.step(1)}><Text style={{color:white,fontSize:15*scale,padding:8*scale}}>Next page · ↑ ↓</Text></Pressable>
+            </View>:picker.program&&!picker.readOnly&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6*scale,
               padding:12*scale,borderTopWidth:1,borderTopColor:'#ffffff18'}}>
               {picker.items.map((name,i)=>{
                 const active=mobile?i===0:option===i;

@@ -397,6 +397,11 @@ private final class MpvSession: @unchecked Sendable {
         let now=ProcessInfo.processInfo.systemUptime
         if now >= nextStats {
             nextStats=now+1
+            var measurement:[String:Any]=["position":time,"paused":read("pause")=="yes",
+                "buffering":event["buffering"] as? Bool ?? false]
+            measurement["dropped"]=Int(read("frame-drop-count"))
+            measurement["refresh"]=Double(read("display-fps"))
+            event["measurement"]=measurement
             let fields=[
                 ("Video","video-format"),("Frame Rate","container-fps"),("Decoder","hwdec-current"),
                 ("Renderer","current-vo"),("Audio","audio-codec-name"),("Channels","audio-params/hr-channels"),
@@ -491,6 +496,9 @@ private final class MpvSession: @unchecked Sendable {
                 else if let audio=event["audio"] as? [String],let subs=event["subs"] as? [String] {
                     FelzyPlex.tracks(audio,captions:subs)
                 } else if let time=event["time"] as? Double,let width=event["width"] as? Int {
+                    if let measurement=event["measurement"] as? [String:Any] {
+                        self.onDiagnostics?(["token":key,"measurement":measurement])
+                    }
                     if var data=event["diagnostics"] as? [String:Any],let screen=self.window?.screen {
                         let size=screen.nativeBounds.size
                         data["display"]=String(Int(size.width))+" × "+String(Int(size.height))
@@ -512,12 +520,14 @@ private final class MpvSession: @unchecked Sendable {
                         for _ in 0..<75 {
                             guard self?.token==key else { return }
                             if self?.window?.avDisplayManager.isDisplayModeSwitchInProgress != true { break }
+                            if !switching { self?.onDiagnostics?(["token":key,"switching":true]) }
                             switching=true
                             try? await Task.sleep(nanoseconds:100_000_000)
                         }
                         let delay=(s["preferences"] as? [String:Any])?["switchDelay"] as? Int ?? 0
                         let extra=switching ? UInt64(min(10,max(0,delay))) : 0
                         try? await Task.sleep(nanoseconds:200_000_000 + extra*1_000_000_000)
+                        if switching && self?.token==key { self?.onDiagnostics?(["token":key,"switching":false]) }
                         #endif
                         if self?.token==key { self?.session?.displayReady() }
                     }

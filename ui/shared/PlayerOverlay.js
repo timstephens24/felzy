@@ -71,7 +71,8 @@ function playbackDashboard(s,d){
   if(waiting&&!system.length)system.push('CPU · —','Memory · —','System RAM · —');
   const seconds=d['demuxer-cache-duration'],bytes=+d['demuxer-cache-state/fw-bytes'];
   row(system,'Buffered',join(seconds!=null&&Number(seconds).toFixed(1)+' s',bytes>0&&(bytes/1048576).toFixed(1)+' MiB')||d.buffer?.replace(/^Buffer · /,''));
-  row(system,'Dropped Frames',d['frame-drop-count']!=null?d['frame-drop-count']+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
+  const renderer=s.dropSummary??d['frame-drop-count'];
+  row(system,'Dropped Frames',renderer!=null?renderer+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
   row(system,'Last Transfer Rate',rate(d.rate*8));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];

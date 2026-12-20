@@ -423,6 +423,7 @@ class ClientHost(private val host: Activity) {
                 val stats=org.json.JSONObject(json)
                 stats.put("system",org.json.JSONArray(systemStats()))
                 stats.put("buffer",clip.cacheStats())
+                clip.dropStats().takeIf { it.isNotEmpty() }?.let { data.put("dropSummary",it.substringAfter(" · ")) }
                 data.put("diagnostics",stats)
             }
             data.put("awaitContext",!data.has("gpu")).put("previewKey",source.previewKey).put("picture",providers?.still(source) ?: 0)

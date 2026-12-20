@@ -122,6 +122,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   function restoreDisplay(){
     if(!displayJob||restoring)return;
     const job=displayJob;
+    state.displayChanged=false;
     // A helper can already have exited when no compatible mode was found.
     if(job.exitCode!=null||job.signalCode!=null||!job.pid){
       displayJob=null;
@@ -138,6 +139,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
     else if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)){
       const job=displayJob=match(init,state);
       job.stdout.once('data',()=>{
+        if(!finished&&!restoring&&displayJob===job)state.displayChanged=true;
         if(!finished&&!restoring&&displayJob===job&&init.delay>0&&!state.paused){
           set('pause',true);
           resume=setTimeout(()=>set('pause',false),init.delay*1000);
