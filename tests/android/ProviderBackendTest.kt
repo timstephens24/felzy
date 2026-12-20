@@ -51,6 +51,19 @@ class ProviderBackendTest {
         assertEquals(merged,PreviousSettings.merge(old,merged))
     }
 
+    @Test fun upgradePreservesOnlySupportedRelayAddresses() {
+        val key = "watch_party_relay_url"
+        assertTrue(key in PreviousSettings.keys)
+        fun rows(url:String) = mapOf(key to kotlinx.serialization.json.JsonPrimitive(url).toString())
+        for (bad in listOf("http://relay.example", "https://user@relay.example", "https://relay.example/?key=x",
+            "https://relay.example:65536", "https://relay.example/#secret", "https://relay.example/" + "x".repeat(240)))
+            assertFalse("relayUrl" in PreviousSettings.convert(rows(bad)))
+        val saved = rows("https://relay.example:9443/party")
+        assertEquals(saved[key],PreviousSettings.convert(saved)["relayUrl"].toString())
+        val current = kotlinx.serialization.json.Json.parseToJsonElement("""{"relayUrl":""}""") as kotlinx.serialization.json.JsonObject
+        assertEquals(current,PreviousSettings.merge(saved,current))
+    }
+
     @Test fun upgradeRequiresTheOriginalProfilePin() {
         val profile=UpgradeProfile("local-test","Fixture",com.timstephens24.felzy.profiles.computePinHash("2468"))
         assertFalse(profile.unlocks(""))

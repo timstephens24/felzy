@@ -56,7 +56,7 @@ internal object PreviousSettings {
         "default_box_fit_mode" to ("fit" to mapOf("0" to "Contain", "1" to "Cover")),
     )
     val keys = flags.keys + numbers.keys + choices.keys + setOf(
-        "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
+        "watch_party_relay_url", "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
         "home_density", "default_playback_speed", "audio_passthrough_formats", "skip_intro_mode",
         "skip_credits_mode", "subtitle_text_color", "subtitle_border_color", "subtitle_background_color",
         "audio_sync_offset", "subtitle_sync_offset", "intro_pattern", "credits_pattern",
@@ -68,6 +68,10 @@ internal object PreviousSettings {
 
     fun convert(rows: Map<String, String>): JsonObject = buildJsonObject {
         fun value(key: String) = parse(rows[key]) as? JsonPrimitive
+        value("watch_party_relay_url")?.takeIf { it.isString }?.content?.takeIf {
+            it.length <= 240 && it.startsWith("https://") && mediaEndpoint(it) &&
+                Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/-]*)?").matches(it)
+        }?.let { put("relayUrl", it) }
         value("volume")?.doubleOrNull?.takeIf { it.isFinite() }?.let { put("volume", it.coerceIn(0.0,100.0)) }
         value("deinterlace")?.booleanOrNull?.let { put("deinterlace", it) }
         if ("audio_channel_limit" !in rows) value("audio_downmix")?.booleanOrNull?.let { put("channels", if(it) "Stereo" else "Auto") }
