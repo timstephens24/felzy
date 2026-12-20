@@ -9,6 +9,8 @@ const {accounts}=require('./accounts.cjs');
 // Keep GPU rendering and timer throttling, but allow Chromium to paint it.
 const windows=process.platform==='win32';
 if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+// mpv embeds into the X11 client window. Wayland sessions use XWayland.
+if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
 // Preserve the original data directory and taskbar identity on in-place updates.
 app.setName('Felzy Beta');
 const dataDir=path.join(app.getPath('appData'),'Felzy Home Lab');

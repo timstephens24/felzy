@@ -21,6 +21,22 @@ test('native output follows platform, user settings and transport constraints',(
   assert.equal(options(init,true,false).hwdec,'no');
   assert.deepEqual(tracks([{type:'sub',title:'https://private/',id:1,codec:'ass'}],'sub'),[{id:1,name:'ass',selected:false}]);
 });
+test('embedded video leaves controls, screen and fullscreen to Electron',()=>{
+  const init={...config(settings({hardware:true}),{},false,false),fullscreen:true,screen:2};
+  const linux=options({...init,surface:0x1234},false,false);
+  assert.equal(linux.wid,'4660');
+  assert.equal(linux['gpu-context'],'x11egl');
+  assert.equal(options({...init,surface:7},false,true).vo,'x11');
+  const mac=options({...init,surface:Buffer.alloc(8)},true,false);
+  assert.equal(mac.vo,'libmpv');
+  assert.equal(mac.wid,undefined);
+  for(const o of [linux,mac]){
+    assert.equal(o.screen,undefined);
+    assert.equal(o.fullscreen,undefined);
+    assert.equal(o.osc,'no');
+    assert.equal(o['input-default-bindings'],'no');
+  }
+});
 test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:45000},async t=>{
   const host=controller(()=>({isFullScreen:()=>false}),null);
   const art=host.authorizeFile(path.resolve(process.env.FELZY_TEST_MEDIA));

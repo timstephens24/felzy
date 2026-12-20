@@ -30,7 +30,7 @@
 
 Felzy uses React so most changes can be made once and reach every device. Two layouts share the same underlying code. TVs and desktop computers use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
 
-React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web powers the desktop interface. Desktop builds use native mpv. Windows embeds the video surface. Linux and macOS open a separate mpv window.
+React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web powers the desktop interface. Desktop builds use native mpv. Video plays inside Felzy on Windows, macOS and Linux. macOS bundles libmpv. Linux uses X11 or XWayland.
 
 [See how the shared UI works](CONTRIBUTING.md#shared-ui)
 
@@ -86,10 +86,11 @@ node build-watch.cjs
 node web.cjs
 node test-desktop-host.cjs
 node test-unix-mpv.cjs
-npx --yes electron@45.7.0 desktop.cjs
+# Linux
+npx --yes electron@45.7.0 --ozone-platform=x11 --disable-gpu-compositing desktop.cjs
 ```
 
-Use mpv's transport controls or switch back to Felzy for the full controls, track and shader settings, and Watch Together. Closing the video early saves a checkpoint. Use a packaged build for shaders, casting and automatic macOS display matching. Casting requires Java 21. Direct, transcoded and Live TV playback share the authenticated loopback host. Hardware decoding, HDR and bitstream audio depend on the installed mpv, display and audio path.
+On macOS, use the [packaged build](scripts/release/macos.md) for the native video view. Use the Felzy overlay for transport, tracks, shaders and Watch Together. Closing the video early saves a checkpoint. Use a packaged build for shaders, casting and automatic macOS display matching. Casting requires Java 21. Direct, transcoded and Live TV playback share the authenticated loopback host. Hardware decoding, HDR and bitstream audio depend on the installed mpv, display and audio path.
 
 See the [Linux build and playback checks](scripts/release/linux.md) and [macOS app and DMG build](scripts/release/macos.md).
 

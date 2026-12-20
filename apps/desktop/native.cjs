@@ -153,7 +153,13 @@ function controller(getWindow,screen) {
       }else{
         const displays=screen?.getAllDisplays()||[];
         init.screen=displays.findIndex(d=>String(d.id)===p.playbackMonitor);
-        init.fullscreen=getWindow().isFullScreen();
+        const win=getWindow();
+        init.fullscreen=win.isFullScreen();
+        if(win.getNativeWindowHandle){
+          const handle=win.getNativeWindowHandle();
+          init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
+          if(!init.surface)throw Error('Missing playback surface');
+        }
         child=require('./unix-mpv.cjs').launch(init);
       }
     }
@@ -218,7 +224,7 @@ function controller(getWindow,screen) {
         if(data.op==='start') return start(data,media,account,origin,saved);
         const s=active;
         if(!s||s.id!==data.id) return {status:'closed'};
-        if(data.op==='fullscreen'){if(process.platform==='win32'){const w=getWindow();w.setFullScreen(!w.isFullScreen());}else s.child.control('fullscreen');return {status:'ok'};}
+        if(data.op==='fullscreen'){if(process.platform==='win32'||s.child.embedded){const w=getWindow();w.setFullScreen(!w.isFullScreen());}else s.child.control('fullscreen');return {status:'ok'};}
         if(data.op==='stop') return {status:'closed',checkpoint:await stop()};
         if(['diagnostics','pause','seek','jump','footer','shader','aid','sid','speed','fit','zoom','audioDelay','subtitleDelay'].includes(data.op)&&Number.isFinite(data.value))
           s.child.control(data.op,Math.trunc(Math.min(1e7,Math.max(-3600,data.value))));

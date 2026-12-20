@@ -23,8 +23,9 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     const app=new EventEmitter();
     let ready,cookie,error,opened,server,receiverOrigin,appId;
+    const switches=new Map();
+    app.commandLine={appendSwitch:(key,value)=>switches.set(key,value)};
     if(platform==='win32'){
-      app.commandLine={appendSwitch(){}};
       app.setAppUserModelId=id=>{appId=id;};
     }
     Object.assign(app,{setName:name=>assert.equal(name,'Felzy Beta'),
@@ -89,6 +90,7 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
       return;
     }
     await ready;
+    if(platform==='linux')assert.equal(switches.get('ozone-platform'),'x11');
     assert.equal(appId,platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
     assert.equal(native.receiver,receiver);
     assert.equal(receiverOrigin,cookie.url);

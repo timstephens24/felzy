@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {ActivityIndicator,Image,Pressable,Text,View} from 'react-native';
 
 import NativePlayback from './NativePlayback';
+import DesktopLogin from './DesktopLogin';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
 import {defaults,colors} from './preferences';
@@ -114,11 +115,6 @@ function Live() {
       if(!response.ok) throw Error();
       const data=await response.json();
       if(attempt!==linkRun.current) return;
-      if(data.quick||data.quickWaiting){
-        setAdding(v=>({...v,quick:data.quick||v.quick,quickAttempt:data.attempt,busy:false}));
-        setTimeout(()=>{if(attempt===linkRun.current)connect({action:'quickPoll',attempt:data.attempt});},2000);return;
-      }
-      if(data.emby)return setAdding({service:'Emby',cloud:true,emby:data.emby});
       if(data.ready) return location.reload();
       if(data.servers?.length) return setAdding({servers:data.servers});
       if(!data.code&&!data.waiting) throw Error();
@@ -215,7 +211,7 @@ function Live() {
     }
     if(key==='addserver') {
       const service=['Plex','Jellyfin','Emby'][Number(id)];
-      setAdding({service,cloud:service==='Emby'});
+      setAdding({service});
       if(service==='Plex') connect({action:'link'});
       return;
     }
@@ -410,10 +406,8 @@ function Live() {
     <button>Continue</button><button type="button" onClick={()=>setPinFor(null)}>Cancel</button></form>;
   const cancel=()=>{
     linkRun.current++;
-    if(adding?.quickAttempt)fetch('/accounts/quick-cancel',{method:'POST',headers:{'X-Quick-Attempt':adding.quickAttempt}}).catch(()=>{});
     setAdding(null);
   };
-  if(adding?.quick&&!adding.error)return <PlexAccess model={{kind:'choices',title:'Jellyfin Quick Connect',code:adding.quick,items:['Cancel']}} pick={cancel} cancel={cancel}/>;
   if(adding&&(!adding.service||adding.service==='Plex')){
     const model=adding.error?{kind:'error',title:'Could Not Link Plex',detail:'Check your connection and try again.'}:
       adding.servers&&!adding.busy?{kind:'servers',items:adding.servers}:
@@ -425,44 +419,7 @@ function Live() {
   }
   return <>{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
     Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
-    {adding&&<div data-server-form="" style={{position:'absolute',inset:0,background:'#0008',zIndex:10}}
-      onMouseDown={e=>{if(e.target===e.currentTarget) cancel();}} onKeyDown={e=>{if(e.key==='Escape')cancel();}}>
-      <form style={{position:'absolute',top:'4%',left:'22%',maxHeight:'90%',overflowY:'auto',width:'min(480px,70%)',background:'#171719',
-        borderRadius:22,padding:24,color:'white',display:'grid',gap:12,font:'18px system-ui'}}
-        onInput={e=>!adding.cloud&&require('./serverAddress').updateForm(e.currentTarget)}
-        onSubmit={e=>{e.preventDefault();
-          const form=e.currentTarget,result=adding.cloud?{}:require('./serverAddress').updateForm(form,true);
-          if(!adding.cloud&&result.error)return setAdding({...adding,message:result.error});
-          if(adding.service==='Jellyfin'&&!adding.manual)return setAdding({...adding,manual:true,message:''});
-          const password=form.elements.password.value;
-          form.elements.password.value='';
-          connect({action:adding.cloud?'embyLogin':'login',service:adding.service,server:adding.cloud?'':result.url,username:form.elements.username.value,password});
-        }}>
-        <strong>{adding.cloud?'Emby Connect':'Add '+adding.service}</strong>
-          {adding.service==='Emby'?<button type="button" disabled={adding.busy} onClick={e=>{
-            e.target.form.reset();setAdding({service:'Emby',cloud:!adding.cloud});
-          }}>{adding.cloud?'Use Server':'Emby Connect'}</button>:null}
-          {adding.emby?.map((label,index)=><button type="button" key={index} onClick={()=>connect({action:'embySelect',index})}>{label}</button>)}
-          {adding.cloud?<small>Use your Emby Connect email and password at connect.emby.media.</small>:<>
-          <select aria-label="Protocol"  name="protocol" style={{padding:12,font:'inherit',borderRadius:10}}><option value="https">HTTPS</option><option value="http">HTTP</option></select>
-          <small data-insecure hidden/>
-          <input autoFocus required name="server" placeholder="IP address or hostname" onBlur={e=>require('./serverAddress').updateForm(e.target.form,true)} style={{padding:12,font:'inherit',borderRadius:10}}/>
-          <label>Port <input name="port" inputMode="numeric" placeholder="Auto" style={{padding:12,font:'inherit',borderRadius:10}}/></label>
-          </>}
-          {adding.service==='Jellyfin'&&<button type="button" disabled={adding.busy} onClick={e=>{
-            const result=require('./serverAddress').updateForm(e.target.form,true);
-            if(result.error)return setAdding({...adding,message:result.error});
-            connect({action:'quick',server:result.url});
-          }}>Quick Connect</button>}
-          {adding.message&&<small>{adding.message}</small>}
-          {(adding.service!=='Jellyfin'||adding.manual)&&['username','password'].map((name,i)=><input key={name} autoFocus={(!!adding.cloud||!!adding.manual)&&!i} name={name} type={['text','password'][i]}
-            required autoComplete="off" placeholder={[adding.cloud?'Email or Username':'Username','Password'][i]} style={{padding:12,font:'inherit',borderRadius:10}}/>)}
-          <button style={{marginTop:12}} disabled={adding.busy}>Sign In</button>
-
-        {adding.error&&<span>Unable to connect. Check the server and sign-in details.</span>}
-        <button type="button" onClick={cancel}>Cancel</button>
-      </form>
-    </div>}
+    {adding&&<DesktopLogin service={adding.service} onCancel={cancel} onReady={()=>location.reload()}/>}
   </>;
 }
 const root=createRoot(document.getElementById('root'));

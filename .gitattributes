@@ -4,3 +4,4 @@ native/fel/*.sh text eol=lf
 # Preserve upstream license bytes, including their original line endings.
 # Automatic text normalization can dirty a fresh Linux checkout of CRLF notices.
 licenses/** -text
+scripts/release/iina-notices/** -text

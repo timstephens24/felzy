@@ -14,9 +14,10 @@ From the repository root use a new directory on a Unix filesystem.
 ```bash
 bash scripts/release/desktop-payload.sh ~/felzy-app
 ```
-Transfer that directory as `app` together with `package-macos.sh`, `FelzyDisplay.swift` and
+Transfer that directory as `app` together with `package-macos.sh`, `bundle-libmpv.sh`, `sign-macos-beta.sh`,
+the `iina-notices/` directory, `FelzyVideo.m`, `FelzyDisplay.swift` and
 `assets/branding/felzy-beta-app-icon.png` to a fresh writable directory
-on the Mac. From that directory run
+on the Mac. Install Xcode tools and put `7zz` on PATH for read-only library extraction. From that directory run
 
 ```bash
 bash package-macos.sh app felzy-beta-app-icon.png arm64 out-arm64
@@ -27,29 +28,38 @@ The scripts use Xcode command-line tools and the verified Electron 45.7.0 archit
 archives cached in the working directory. Each fresh output includes
 `image/Felzy Beta.app` and a verified compressed DMG. Both targets can be
 packaged on Apple Silicon. Test each on the matching CPU and a connected
-display. The ad hoc signature is for local tests only. There is no Developer
-ID, notarization, installation or publishing step. Disk image metadata and
+display. Run in the logged-in account with an unlocked signing Keychain. The
+desktop beta uses the existing Apple Development identity. If multiple
+identities are available, set FELZY_MAC_IDENTITY to the selected SHA-1
+fingerprint locally. Keep it outside Git. Signing errors stop the build.
+Use FELZY_MAC_SIGNING=adhoc only for disposable test builds without
+saved accounts. There is no Developer ID, notarization or publishing step. Disk image metadata and
 timestamps vary across runs.
 
-Install a compatible [mpv](https://mpv.io/installation/) separately
-(e.g. Homebrew mpv) and use a system Java 21 runtime for casting.
-These dependencies are external and retain their own licenses. The app
-includes Electron and Chromium notices and the shared payload's notices.
-Use a logged-in graphical session with an unlocked login Keychain. Test
-local video with controls and audio before testing authenticated playback.
-An offscreen decode with null outputs cannot verify presentation or audio.
+The packaged macOS 15+ host loads a Node-API addon and libmpv from its
+own bundle. The addon attaches an OpenGL view to Electron's content view.
+The host owns fullscreen, transport and the transparent controls overlay.
+Keep the entire app intact. No system mpv is needed. Casting uses Java 21.
+The pinned IINA 1.5.2 dependency set supplies libmpv and its libraries.
+The script checks hashes, thins libraries to the target CPU and signs them
+before the final development signature. Review all dependency notices and corresponding sources before
+distribution. These builds are for local development only.
 
-For a local smoke test with FFmpeg (libx264), copy `test-macos.sh` too.
-Pass the native architecture app and an absolute mpv executable path.
+Copy `test-macos.sh`, `test-macos-embed.cjs` and `TestMacPicture.m` together.
+Set `NODE_INCLUDE_DIR` to the folder containing `node_api.h` if needed. Use a logged-in,
+unlocked graphical session, matching CPU and FFmpeg with libx264.
 
 ```bash
-bash test-macos.sh "out-arm64/image/Felzy Beta.app" /Applications/mpv.app/Contents/MacOS/mpv
+bash test-macos.sh "out-arm64/image/Felzy Beta.app"
 ```
 
-The test runs the packaged controller with Electron in Node mode. It
-generates a silent 720p H.264/AAC clip, requests VideoToolbox copy-back,
-reports the actual decoder and checks pause, seek, resume and EOF. It
-also checks display mode scoring without changing the screen. For a
+The test launches a disposable app copy with an empty profile and mocked
+credential availability and Chromium's mock Keychain. It refuses credential operations.
+The test-only addon samples the test window using ScreenCaptureKit and returns
+the fraction of saturated pixels, without saving any screenshots. An eight-second
+silent test clip checks frame submissions, the controls window, resize,
+fullscreen, pause, seek, resume, stop, restart and EOF. Verify audible
+output, HDR and real accounts separately. For a
 physical display trial enable fullscreen and matching, then use a single connected screen and compare the
 selected mode before playback, during playback and after stop. Rate
 matching accepts integer multiples of source fps. The helper skips

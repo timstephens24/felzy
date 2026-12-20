@@ -16,6 +16,13 @@ function options(init,apple,wsl){
   if(wsl){o.vo='x11';o.hwdec='no';}
   if(o['sub-font']==='Segoe UI')o['sub-font']=apple?'Helvetica Neue':'sans-serif';
   if(init.formats.length)o['audio-spdif']=init.formats.join(',');
+  if(init.surface){
+    // The host owns input, placement, fullscreen and the controls overlay.
+    const output=apple?{vo:'libmpv'}:{wid:String(init.surface),border:'no',
+      ...(wsl?{}:{'gpu-context':'x11egl'})};
+    return {...o,...output,osc:'no','input-default-bindings':'no','input-media-keys':'no',
+      'input-vo-keyboard':'no','drag-and-drop':'no','osd-level':0};
+  }
   if(init.screen>=0)o.screen=init.screen;
   if(init.fullscreen)o.fullscreen='yes';
   return {...o,'input-default-bindings':'yes','input-vo-keyboard':'yes','input-media-keys':'yes',
@@ -31,7 +38,7 @@ const fields={
 };
 function tracks(list,type){
   return list.filter(t=>t.type===type).slice(0,256).map(t=>({
-    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' · ')||type+' '+t.id
+    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' Â· ')||type+' '+t.id
   }));
 }
 function shaders(index){
@@ -46,14 +53,36 @@ function shaders(index){
   return files.map(name=>{const file=path.join(dir,name+'.glsl');fs.accessSync(file);return file;});
 }
 
+// Keep the same private JSON channel as the Linux child. On macOS the
+// other end belongs to libmpv, drawing into Electron's content NSView.
+function embeddedMac(surface,opts){
+  const addon=require('./player/FelzyVideo.node');
+  const child=new (require('node:events').EventEmitter)();
+  const fd=addon.start(surface,Object.entries(opts).flatMap(([k,v])=>[k,String(v)]));
+  let ipc;
+  try{ipc=new (require('node:net').Socket)({fd,readable:true,writable:true});}
+  catch(err){addon.stop();throw err;}
+  child.stdio=[null,null,null,ipc];
+  child.exitCode=null;
+  child.kill=()=>ipc.destroy();
+  ipc.once('close',()=>{
+    addon.stop();
+    child.exitCode=0;
+    child.emit('close',0);
+  });
+  return child;
+}
+
 // libuv creates a private, duplex socketpair for fd 3 on Unix. Keep paths,
 // playback grants and stream URLs off the command line and filesystem.
 function launch(init){
-  const binary=executable('mpv',process.env.FELZY_MPV,path.join(__dirname,'player/mpv'),
+  const binary=executable('mpv',process.env.FELZY_MPV,
+    path.join(__dirname,'player/mpv'),
     mac&&'/Applications/mpv.app/Contents/MacOS/mpv',mac&&'/opt/homebrew/bin/mpv',mac&&'/usr/local/bin/mpv');
   const opts=options(init,mac,!!process.env.WSL_DISTRO_NAME);
-  const child=spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
+  const child=mac&&init.surface?embeddedMac(init.surface,opts):spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
+  child.embedded=!!init.surface;
   const ipc=child.stdio[3];
   const state={position:0,duration:0,tracks:[],chapters:[],effect:0,effectError:''};
   let loaded=false,finished=false,sampling=false,displayJob,resume;
@@ -61,7 +90,7 @@ function launch(init){
     if(ipc.writable)ipc.write(JSON.stringify({command})+'\n');
   }
   const set=(k,v)=>send('set_property',k,v);
-  child.stop=()=>send('quit');
+  child.stop=()=>{if(mac&&init.surface)ipc.destroy();else send('quit');};
   child.control=(op,n)=>{
     switch(op){
       case 'fullscreen':return send('cycle','fullscreen');
@@ -100,7 +129,7 @@ function launch(init){
     const {width,height}=data;
     child.emit('sample',{...data,status:'playing',audio:tracks(list,'audio'),subs,animeSingle:true,animeTier:3,
       animeWidth:width,animeHeight:height,shaderScale:display&&width&&height?Math.min(display.w/width,display.h/height):0,
-      diagnostics:sampling?{display:display?.w?display.w+" × "+display.h:data.vo,refresh:data.refresh,
+      diagnostics:sampling?{display:display?.w?display.w+" Ã— "+display.h:data.vo,refresh:data.refresh,
         ...Object.fromEntries(Object.entries(fields).filter(([k])=>typeof data[k]!=='object').map(([k,v])=>[v,data[k]]))}:undefined});
   }
   const timer=setInterval(sample,250);

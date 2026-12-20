@@ -15,6 +15,9 @@ for arch in amd64 arm64; do
     [[ $(dpkg-deb -f "$deb" Version) == 1.0.0~beta.6.1 ]]
     dpkg-deb -x "$deb" "$work/$arch"
     player="$work/$arch/opt/felzy-beta"
+    test -x "$player/launch"
+    test "$(readlink "$work/$arch/usr/bin/felzy-beta")" = /opt/felzy-beta/launch
+    grep -q -- '--ozone-platform=x11 --disable-gpu-compositing' "$player/launch"
     readelf -h "$player/felzy-beta" | grep -F "$machine"
     readelf -h "$image" | grep -F "$machine"
     for f in package.json serverAddress.js accounts.cjs web/account.js web/app.js desktop.cjs unix-mpv.cjs player/shaders/ambient.glsl cast/shared-jvm.jar openwatchparty-license.txt; do

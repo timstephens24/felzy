@@ -238,9 +238,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   };
   const shortcuts=libraries.map((title,i)=>({title,action:'library:'+i})).filter((_,i)=>!hidden.includes(i)).sort((a,b)=>libraryRank(a.title)-libraryRank(b.title));
   const profile=source.profileName||source.name||'Profile';
+  // Desktop also uses the server picker to add a second account.
+  const showServerPicker=web||(source.serverLabels?.length??source.serverCount??0)>1;
   const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title,action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
-    ...((source.serverLabels?.length??source.serverCount??0)>1?[{title:'Switch Server',action:'libraryServer'}]:[])
+    ...(showServerPicker?[{title:'Switch Server',action:'libraryServer'}]:[])
   ]:shortcuts)];
   const homeIndex=nav.findIndex(v=>v.action==='home');
   if(source.name==='Plex'||source.hasLiveTV) nav.push({title:'Live TV',action:'guide'});
@@ -1013,10 +1015,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(!peek)setDetailTab(null);
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
-      const multiple=(source.serverLabels?.length??source.serverCount??0)>1;
-      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(multiple?['Switch Server']:[]),'My Lists','Home Artwork'];
+      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(showServerPicker?['Switch Server']:[]),'My Lists','Home Artwork'];
       const selectProfileOption=index=>{
-      const i=!multiple&&index>=5?index+1:index;
+      const i=!showServerPicker&&index>=5?index+1:index;
       if(i===6) return lists();
       if(i===7) return artwork();
       if(i===0) return editHome(sections,0,undefined,0,()=>run('account'));
@@ -1936,8 +1937,13 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       {!mobile&&epg&&guideScreen()}
       {web&&expanded&&(epg||rows.length>0)&&press('Close sidebar',frame(194,0,W-194,H),closeSidebar,null,'closeSidebar')}
       {(!epg||(!mobile&&(!narrow||web)))&&sidebar()}
-      {web&&!epg&&!panel&&press('Toggle fullscreen',{...frame(W-48,8,38,36),backgroundColor:'rgba(0,0,0,.42)',borderRadius:18*scale},
-        toggleScreen,label('⛶',8,1,28,24),'fullscreen')}
+      {web&&!epg&&!panel&&press('Toggle fullscreen',{...frame(W-47,8,36,36),backgroundColor:'rgba(0,0,0,.42)',
+        borderRadius:18*scale,alignItems:'center',justifyContent:'center'},toggleScreen,
+        <View pointerEvents="none" style={{width:14*scale,height:14*scale}}>
+          {[0,1,2,3].map(i=><View key={i} style={{...frame(i%2*9,i<2?0:9,5,5),borderColor:white,
+            [i%2?'borderRightWidth':'borderLeftWidth']:2*scale,
+            [i<2?'borderTopWidth':'borderBottomWidth']:2*scale}}/>)}
+        </View>,'fullscreen')}
       </>}
       {picker&&<View pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
         {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}

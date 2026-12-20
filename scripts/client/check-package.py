@@ -23,7 +23,7 @@ def inspect_files(names, read, required, bundle):
     if bundle == "resources/app/web/app.js":
         notice = "resources/app/react-license.txt"
     if notice not in names or hashlib.sha256(read(notice).replace(b"\r\n", b"\n")).hexdigest() != (
-        "061e42a0a8ec688403e09ec64f0876b272dc38b29a8c9a77f1cff45c61cc2d40"
+        "ab72637072e8753c8722fdef9fd4195483b32970914482890f049c7b41c2c9d6"
     ):
         errors.append("Missing or altered React license: " + notice)
     for name in names:

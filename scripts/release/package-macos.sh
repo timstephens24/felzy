@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local beta only. No keychain identity, provisioning profile or notarization.
+# Local desktop beta. No distribution, provisioning profile or notarization.
 set -euo pipefail
 payload=${1:?provide the staged desktop app directory}
 icon=${2:?provide assets/branding/felzy-beta-app-icon.png}
@@ -33,6 +33,21 @@ rm "$r/default_app.asar"
 ditto "$payload" "$r/app"
 cpu=$arch
 if [[ $arch == x64 ]]; then cpu=x86_64; fi
+lib="$app/Contents/Frameworks/FelzyMPV"
+bash "$(dirname "$0")/bundle-libmpv.sh" "$lib" "$cpu"
+headers=node-v24.11.0-headers.tar.gz
+if [[ ! -f "$headers" ]]; then
+  curl -fsSL --retry 3 "https://nodejs.org/dist/v24.11.0/$headers" -o "$headers"
+fi
+echo "2ff9a57553fabfa0498ed7ecb853760006c795d544179c00bce329bb736d4530  $headers" | shasum -a 256 -c -
+tar xzf "$headers" -C "$out" node-v24.11.0/include/node
+addon="$r/app/player/FelzyVideo.node"
+xcrun clang -target "$cpu-apple-macos15.0" -fobjc-arc -bundle -undefined dynamic_lookup \
+  -I"$out/node-v24.11.0/include/node" -I"mpv-headers-$cpu" -framework Cocoa -framework OpenGL \
+  "$(dirname "$0")/FelzyVideo.m" "$lib/libmpv.2.dylib" \
+  -Wl,-rpath,@loader_path/../../../Frameworks/FelzyMPV -o "$addon"
+codesign --force --sign - --timestamp=none "$addon"
+codesign --verify --strict "$addon"
 helper="$r/app/player/FelzyDisplay"
 xcrun swiftc -target "$cpu-apple-macos13.0" -O "$(dirname "$0")/FelzyDisplay.swift" -o "$helper"
 codesign --force --sign - --timestamp=none "$helper"
@@ -56,8 +71,7 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$r/Felzy.icns"
 plutil -replace CFBundleIconFile -string Felzy.icns "$plist"
-codesign --deep --force --sign - --timestamp=none "$app"
-codesign --verify --strict --deep "$app"
+bash "$(dirname "$0")/sign-macos-beta.sh" "$app"
 test -x "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
 test -s "$r/app/web/app.js"
 ln -s /Applications "$out/image/Applications"

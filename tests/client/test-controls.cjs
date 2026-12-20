@@ -127,6 +127,21 @@ async function test(browser) {
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=name=>button(name).click();
   await page.goto('http://localhost/jellyfin');
+  const fullscreen=button('Toggle fullscreen');
+  await fullscreen.waitFor();
+  const originalSize=page.viewportSize();
+  for(const size of [{width:1380,height:840},{width:2560,height:1440},originalSize]){
+    await page.setViewportSize(size);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const box=await fullscreen.boundingBox();
+    const corners=await fullscreen.locator(':scope > div > div').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+    assert.equal(corners.length,4);
+    for(const [lo,hi] of [['left','right'],['top','bottom']]){
+      const center=(Math.min(...corners.map(c=>c[lo]))+Math.max(...corners.map(c=>c[hi])))/2;
+      const target=lo==='left'?box.x+box.width/2:box.y+box.height/2;
+      assert(Math.abs(center-target)<1,'Fullscreen icon must be centered');
+    }
+  }
   assert.equal(await button('View details').count(),0);
   await page.mouse.click(540,140);
   assert.equal(await page.getByTestId('stream-details').count(),0);
@@ -344,7 +359,7 @@ async function test(browser) {
   await first.waitFor();
   await click('Menu');
   await click('Viewer');
-  assert.equal(await button('Switch Server').count(),0);
+  assert.equal(await button('Switch Server').count(),1);
   await click('Home Artwork');
   const artwork=page.waitForRequest(r=>r.url().endsWith('/layout'));
   await click('Background Artwork · On');
@@ -588,6 +603,15 @@ async function test(browser) {
   await click('Open One');
   await button('Season 1').waitFor();
   assert.equal(await button('Open Two').getByText('1',{exact:true}).count(),0);
+  // A new Plex installation needs the same route to add its second server.
+  await page.route('**/library',route=>route.fulfill({json:{name:'Plex',scope:'single',view:'home',
+    profileName:'Viewer',sectionKeys:['1'],serverLabels:['Plex · Server'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
+  await page.reload();
+  await click('Menu');
+  await click('Viewer');
+  await click('Switch Server');
+  await click('Add Server');
+  for(const service of ['Plex','Jellyfin','Emby'])await button(service).waitFor();
   await page.route('**/library',route=>route.fulfill({json:{name:'Emby',scope:'shared',view:'home',
     profileName:'Viewer',sectionKeys:['1'],serverLabels:['Emby · Server','Plex · Server'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
   await page.reload();

@@ -116,10 +116,10 @@ def combined_notices(root: Path) -> bytes:
     """Combine the checked-in notice inputs without rewriting their contents."""
     sources = {}
     client = {"ui/shared/react-license.txt", "ui/shared/openwatchparty-license.txt",
-              "apps/desktop/hls-license.txt"}
+              "apps/desktop/hls-license.txt", "scripts/release/appimage-runtime-license.txt"}
     for path in tracked(root):
         name = path.relative_to(root).as_posix()
-        if name in client or name.startswith(("licenses/", "native/fel/licenses/")):
+        if name in client or name.startswith(("licenses/", "native/fel/licenses/", "scripts/release/iina-notices/")):
             if name in {"licenses/README.md", "licenses/apps.json", "licenses/sources.json"}:
                 continue
             sources.setdefault(path.read_bytes(), []).append(name)

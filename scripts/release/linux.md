@@ -82,3 +82,34 @@ On a UFW host, check kernel logs during an incoming pairing attempt for
 blocked TCP traffic on the advertised port. If approved, scope any inbound
 rule to the trusted interface, LAN subnet and receiver port. No firewall
 changes are made by the package. Verify both cast directions separately.
+
+## Embedded Linux video
+
+Run the installed `felzy-beta` launcher or AppImage to select X11 before
+Electron initializes. On a Wayland desktop enable XWayland and verify that
+DISPLAY is set. When launching a development build manually pass
+`--ozone-platform=x11 --disable-gpu-compositing` to Electron. The Linux launcher and mpv share an X
+display so the video surface becomes a child of the Electron window.
+Chromium composites the interface in software to prevent a replacement
+GPU surface from covering mpv during resize. Native mpv still uses GPU
+rendering and hardware decoding when available. Fullscreen belongs to the parent. Native Wayland embedding is unavailable.
+
+To test on a logged-in, unlocked Linux desktop, use the package matching the host CPU.
+The smoke test needs Python 3, libX11, FFmpeg with libx264, mpv and an
+unlocked desktop keyring. Use a fresh extraction directory, for example
+from the repository root with the amd64 Debian package.
+
+```sh
+work=$(mktemp -d)
+dpkg-deb -x ~/felzy-packages/felzy-beta_1.0.0~beta.6.1_amd64.deb "$work"
+bash scripts/release/test-linux-embed.sh "$work/opt/felzy-beta"
+```
+
+For an AppImage run `--appimage-extract` and supply
+`squashfs-root/opt/felzy-beta` instead. The test copies the extracted app,
+loads its desktop host from a test entry point with isolated config and
+generates a silent 640×360 H.264 video. It verifies a full-size child X
+window, visible test pattern after resizing and fullscreen changes, pause and seek, overlay creation, resize, parent fullscreen and
+restore, resume and child teardown. It logs mpv's output and decoder.
+Verify control visibility and input manually. Audio, HDR, server playback,
+profile progress and physical display changes require separate tests.

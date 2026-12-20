@@ -62,7 +62,15 @@ Depends: mpv (>= 0.37), libgtk-3-0, libnss3, libasound2, libsecret-1-0, libgbm1,
 Recommends: gnome-keyring, openjdk-21-jre-headless
 Description: Felzy Beta desktop media client
 CONTROL
-    ln -s /opt/felzy-beta/felzy-beta tree/usr/bin/felzy-beta
+    # Chromium selects Ozone before Electron loads desktop.cjs.
+    # Chromium recreates its X11 GPU child above mpv when resized. Composite
+    # the UI in software while leaving native mpv rendering and decoding on GPU.
+    cat > "$root/launch" <<'LAUNCH'
+#!/bin/sh
+exec "$(dirname "$(readlink -f "$0")")/felzy-beta" --ozone-platform=x11 --disable-gpu-compositing "$@"
+LAUNCH
+    chmod 755 "$root/launch"
+    ln -s /opt/felzy-beta/launch tree/usr/bin/felzy-beta
     find tree -type f ! -perm /111 -exec chmod 644 {} +
     find tree -type d -exec chmod 755 {} +
     find tree -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
@@ -72,7 +80,7 @@ CONTROL
     cp tree/usr/share/{applications/felzy-beta.desktop,pixmaps/felzy-beta.png} tree/
     cp tree/felzy-beta.png tree/.DirIcon
     cp "$here/appimage-runtime-license.txt" tree/
-    printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/opt/felzy-beta/felzy-beta" "$@"' > tree/AppRun
+    printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/opt/felzy-beta/launch" "$@"' > tree/AppRun
     chmod 755 tree/AppRun
     image="$out/Felzy-$version-$3.AppImage"
     cat "$cache/$runtime" > "$image"
