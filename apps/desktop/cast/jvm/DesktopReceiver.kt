@@ -42,7 +42,7 @@ object DesktopReceiver {
                 })
             }
         }
-        val receiver = CastReceiver(session, { CastPeerInfo(id, "Felzy Desktop", "Windows", CastDeviceKind.DESKTOP) },
+        val receiver = CastReceiver(session, { CastPeerInfo(id, "Felzy Desktop", System.getProperty("os.name").substringBefore(" ").let { if (it == "Mac") "macOS" else it }, CastDeviceKind.DESKTOP) },
             session.desktopPeers(CastPeers.SENDERS), flowOf(true), player,
             endpoint = CastServer(selector, session), discovery = JmdnsCastDiscovery())
         session.launch {

@@ -1,0 +1,120 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {EventEmitter}=require('node:events');
+const {test}=require('node:test');
+
+function run(file,platform,overrides={},globals={}){
+  const source=fs.readFileSync(path.join(__dirname,file),'utf8');
+  const module={exports:{}};
+  vm.runInNewContext(source,{module,__dirname,process:{platform},setTimeout,clearTimeout,
+    URL,URLSearchParams,AbortController,...globals,require:name=>{
+      if(Object.hasOwn(overrides,name))return overrides[name];
+      assert.ok(!['./native.cjs','./cast.cjs','./receiver.cjs'].includes(name),name);
+      return require(name);
+    }},{filename:file});
+  return module.exports;
+}
+
+for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['linux','basic_text'],['linux','unknown']]){
+  test(platform+' '+backend,async t=>{
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-test-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const app=new EventEmitter();
+    let ready,cookie,error,opened,server,receiverOrigin,appId;
+    const switches=new Map();
+    app.commandLine={appendSwitch:(key,value)=>switches.set(key,value)};
+    if(platform==='win32'){
+      app.setAppUserModelId=id=>{appId=id;};
+    }
+    Object.assign(app,{setName:name=>assert.equal(name,'Felzy Beta'),
+      setPath:(key,value)=>{
+        assert.equal(key,'userData');
+        assert.equal(value,path.join(dir,'Felzy Home Lab'));
+      },getPath:()=>dir,requestSingleInstanceLock:()=>true,
+      whenReady:()=>({then(fn){return ready=fn();}}),quit(){}});
+    const isolated={setPermissionCheckHandler(){},setPermissionRequestHandler(){},
+      cookies:{set:async options=>{cookie=options;}}};
+    class BrowserWindow extends EventEmitter {
+      constructor(options){
+        super();
+        assert.equal(options.webPreferences.sandbox,true);
+        this.webContents=new EventEmitter();
+        this.webContents.setWindowOpenHandler=fn=>this.open=fn;
+      }
+      setMenu(){}
+      getContentBounds(){return {};}
+      async loadURL(url){
+        opened=url;
+        this.webContents.emit('did-start-navigation',{},url,false,true);
+        const overlay=this.open({url:'about:blank',frameName:'felzy-controls'});
+        assert.equal(overlay.action,'allow');
+        assert.equal(overlay.overrideBrowserWindowOptions.webPreferences.sandbox,true);
+        assert.equal(this.open({url,frameName:'felzy-controls'}).action,'deny');
+      }
+    }
+    const electron={app,BrowserWindow,session:{fromPartition:()=>isolated},
+      dialog:{showOpenDialog:async()=>({filePaths:[platform==='win32'?'C:/test.mp4':'/tmp/test.mp4']}),showErrorBox:()=>{error=true;}},safeStorage:{isEncryptionAvailable:()=>true,
+        getSelectedStorageBackend:()=>backend}};
+    const native={authorizeFile:()=> 'local-test',access:()=>false,close(){}};
+    const sender={close(){}};
+    const receiver={close(){}};
+    // The Windows package places web assets directly beside desktop.cjs.
+    const web=path.join(__dirname,'build','web');
+    const fixture=file=>file===path.join(__dirname,'web','app.js')?path.join(web,'app.js'):file;
+    run('desktop.cjs',platform,{electron,
+      'node:fs':{...fs,promises:{...fs.promises,stat:async()=>({isFile:()=>true}),access:file=>fs.promises.access(fixture(file))}},
+      './native.cjs':{controller:()=>native},
+      './cast.cjs':{sender:()=>sender},
+      './receiver.cjs':{listen:(controller,origin)=>{
+        assert.equal(controller,native);
+        receiverOrigin=origin;
+        return receiver;
+      }},
+      './live.cjs':{serve:async(...args)=>{
+        assert.equal(args[3],native);
+        assert.equal(native.cast,sender);
+        assert.equal(typeof native.download,'function');
+        assert.equal((await native.pickVideo({})).art,'local-test');
+        assert.equal((await native.downloads({device:'fixture'})).length,0);
+        assert.equal(args[1],platform==='win32'?path.join(__dirname,'web'):web);
+        args[1]=web;
+        server=await require('./live.cjs').serve(...args);
+        t.after(()=>server.close());
+        return server;
+      }}});
+    if(['basic_text','unknown'].includes(backend)){
+      await assert.rejects(ready,/No protected storage/);
+      assert.ok(error&&!opened&&!server);
+      return;
+    }
+    await ready;
+    if(platform==='linux')assert.equal(switches.get('ozone-platform'),'x11');
+    assert.equal(appId,platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
+    assert.equal(native.receiver,receiver);
+    assert.equal(receiverOrigin,cookie.url);
+    assert.equal(opened,cookie.url+'/account');
+    assert.equal(cookie.httpOnly,true);
+    assert.equal((await fetch(opened)).status,403);
+    const blocked=await fetch(cookie.url+'/app.js',{headers:{Cookie:'lab='+cookie.value}});
+    assert.equal(blocked.status,403,'Home requires a signed-in account');
+    for(const route of ['/account','/account.js','/felzy-mark.png']){
+      const res=await fetch(cookie.url+route,{headers:{Cookie:'lab='+cookie.value}});
+      assert.equal(res.status,200,route);
+      await res.arrayBuffer();
+    }
+  });
+}
+
+for(const [platform,label] of [['linux','Linux'],['darwin','macOS'],['win32','Windows']]){
+  test('Plex reports '+label,async()=>{
+    const {request}=run('accounts.cjs',platform,{},{
+      fetch:async(_,options)=>{
+        assert.equal(options.headers['X-Plex-Platform'],label);
+        return {ok:true};
+      }
+    });
+    await request({service:'Plex',base:'https://fixture.invalid',device:'test'},'/identity');
+  });
+}

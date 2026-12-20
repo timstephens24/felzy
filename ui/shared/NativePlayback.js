@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react
 import {createPortal} from 'react-dom';
 import PlayerOverlay from './PlayerOverlay';
 
-// mpv owns a native child HWND. A transparent owned window keeps React above it.
+// Windows embeds mpv. On Unix the owned window hosts controls beside native video.
 import {roomFor} from './watch';
 export default function NativePlayback({room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
   const party=useRef(null);
@@ -83,7 +83,7 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
       try {
         const next=await post('status');
         if(disconnected||leaving.current)return;
-        if(next.status==='closed')return fail();
+        if(next.status==='closed')return exit();
         update(next);
         if(!['failed','ended'].includes(next.status))poll=setTimeout(refresh,300);
       } catch {fail();}

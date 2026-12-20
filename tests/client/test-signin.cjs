@@ -49,6 +49,7 @@ async function run() {
       assert.equal(await page.getByLabel('Server address').isVisible(),false);
       await page.getByRole('button',{name:'Use Server'}).click();
       await page.getByLabel('Server address').waitFor();
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
       const server=page.getByLabel('Server address');
       const submit=page.getByRole('button',{name:'Sign in'});
@@ -86,15 +87,17 @@ async function run() {
       await page.getByTestId('shelf-0').getByLabel(/^Open Local video/).waitFor();
       assert.equal(page.url(),origin+'/jellyfin');
       assert.equal(attempts,2);
-      async function manageServers(){
+      async function manageServers(shortcut=false){
         await page.getByRole('button',{name:'Menu',exact:true}).click();
         await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
         assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
-        assert.equal(await page.getByLabel('Switch Server',{exact:true}).count(),0);
+        const switcher=page.getByLabel('Switch Server',{exact:true});
+        await switcher.waitFor();
+        if(shortcut)return switcher.click();
         await page.getByLabel('Settings',{exact:true}).click();
         await page.getByLabel('Manage Servers',{exact:true}).click();
       }
-      await manageServers();
+      await manageServers(true);
       await page.getByRole('button',{name:'Add Server',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
       await page.locator('select[name=protocol]').selectOption('http');

@@ -1,4 +1,5 @@
 const {version:appVersion}=require('./package.json');
+const plexPlatform={win32:'Windows',linux:'Linux',darwin:'macOS'}[process.platform]||process.platform;
 const {randomUUID}=require('node:crypto');
 
 function endpoint(address,allowLocal=false) {
@@ -41,7 +42,7 @@ function request(account,path,body,range,method=body?'POST':'GET',signal) {
   const {base,token,device,service}=account;
   const headers={Accept:'application/json'};
   if(service==='Plex') {
-    Object.assign(headers,{'X-Plex-Product':'Felzy Beta','X-Plex-Version':appVersion,'X-Plex-Platform':'Windows',
+    Object.assign(headers,{'X-Plex-Product':'Felzy Beta','X-Plex-Version':appVersion,'X-Plex-Platform':plexPlatform,
       'X-Plex-Client-Identifier':device,'X-Plex-Device-Name':'Felzy Beta'});
     if(token) headers['X-Plex-Token']=token;
   } else {
@@ -221,7 +222,7 @@ function accounts(state,save) {
           return {ready:true};
         }
         const q=new URLSearchParams({'X-Plex-Product':'Felzy Beta','X-Plex-Client-Identifier':state.device,
-          'X-Plex-Platform':'Windows','X-Plex-Version':appVersion,'X-Plex-Token':state.plex,...(code?{pin:code}:{})});
+          'X-Plex-Platform':plexPlatform,'X-Plex-Version':appVersion,'X-Plex-Token':state.plex,...(code?{pin:code}:{})});
         const {authToken}=await (await send('https://clients.plex.tv','/api/v2/home/users/'+member.id+'/switch?'+q,
           {Accept:'application/json'},'POST')).json();
         if(!authToken) throw Error();

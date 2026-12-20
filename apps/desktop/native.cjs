@@ -98,7 +98,7 @@ function controller(getWindow,screen) {
     active=null;clearTimeout(s.timeout);
     const checkpoint=s.tracker?.finish();
     if(s.child.exitCode===null&&!s.child.killed&&!s.child.signalCode) {
-      s.child.stdin.end('stop\n');
+      s.child.stop();
       const kill=setTimeout(()=>s.child.kill(),4500);
       await s.done;clearTimeout(kill);
     }
@@ -136,15 +136,34 @@ function controller(getWindow,screen) {
     }
     if(sidecar&&!vod)init.options['sub-files-append']=origin+'/selected-subtitle';
     init.options['http-header-fields']='X-Felzy-Playback: '+secret;
-    const h=getWindow().getNativeWindowHandle();
-    init.handle=h.length===8?Number(h.readBigUInt64LE()):h.readUInt32LE();
     init.bottom=clamp(data.bottom,1600);
     init.url=offline||origin+resource;
     if(offline)delete init.options['http-header-fields'];
     const dir=path.join(__dirname,'player');
     const restore=playbackWindow(getWindow(),screen,p);
     let child;
-    try {child=spawn(path.join(dir,'FelzyPlayer.exe'),[],{cwd:dir,windowsHide:true,stdio:['pipe','pipe','ignore']});}
+    try {
+      if(process.platform==='win32'){
+        const h=getWindow().getNativeWindowHandle();
+        init.handle=h.length===8?Number(h.readBigUInt64LE()):h.readUInt32LE();
+        child=spawn(path.join(dir,'FelzyPlayer.exe'),[],{cwd:dir,windowsHide:true,stdio:['pipe','pipe','ignore']});
+        child.stdin.on('error',()=>{});
+        child.stop=()=>child.stdin.end('stop\n');
+        child.control=(op,n)=>{if(child.stdin.writable)child.stdin.write(op+' '+n+'\n');};
+      }else{
+        const displays=screen?.getAllDisplays()||[];
+        init.screen=displays.findIndex(d=>String(d.id)===p.playbackMonitor);
+        const win=getWindow();
+        // On macOS the transition can finish after mpv has started.
+        init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
+        if(win.getNativeWindowHandle){
+          const handle=win.getNativeWindowHandle();
+          init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
+          if(!init.surface)throw Error('Missing playback surface');
+        }
+        child=require('./unix-mpv.cjs').launch(init);
+      }
+    }
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
     if(offline)s.context={};
@@ -161,25 +180,26 @@ function controller(getWindow,screen) {
       resolve();
     }));
     child.on('error',()=>{s.state={status:'failed'};});
-    child.stdin.on('error',()=>{});
-    s.timeout=setTimeout(()=>{if(s.state.status==='loading'){s.state={status:'failed'};child.stdin.end('stop\n');}},60000);
-    createInterface({input:child.stdout}).on('line',line=>{
+    s.timeout=setTimeout(()=>{if(s.state.status==='loading'){s.state={status:'failed'};child.stop();}},60000);
+    function receive(m) {
       try {
-        const m=JSON.parse(line);
         if(m.status==='failed'&&s.vod) s.vod.stop().catch(()=>{});
-        if(m.status==='playing'&&!m.paused&&child.stdin.writable) {
+        if(m.status==='playing'&&!m.paused) {
           const skip=markers.find(v=>m.position>=v.startTimeOffset/1000+p.skipDelay&&m.position<v.endTimeOffset/1000&&v.endTimeOffset<=m.duration*1000);
           if(skip) {
             markers=markers.filter(v=>v!==skip);
-            child.stdin.write('jump '+Math.ceil(skip.endTimeOffset/1000)+'\n');
+            child.control('jump',Math.ceil(skip.endTimeOffset/1000));
           }
         }
         if(active===s) s.tracker?.sample(m);
         if(m.unsupported) s.unsupported.push(m.unsupported);
         else if(m.status) s.state=m;
       } catch {}
-    });
-    child.stdin.write(JSON.stringify(init)+'\n');
+    }
+    if(process.platform==='win32'){
+      createInterface({input:child.stdout}).on('line',line=>{try{receive(JSON.parse(line));}catch{}});
+      child.stdin.write(JSON.stringify(init)+'\n');
+    }else child.on('sample',receive);
     return s.state;
   }
   return {
@@ -205,10 +225,10 @@ function controller(getWindow,screen) {
         if(data.op==='start') return start(data,media,account,origin,saved);
         const s=active;
         if(!s||s.id!==data.id) return {status:'closed'};
-        if(data.op==='fullscreen'){const w=getWindow();w.setFullScreen(!w.isFullScreen());return {status:'ok'};}
+        if(data.op==='fullscreen'){if(process.platform==='win32'||s.child.embedded){const w=getWindow();w.setFullScreen(!w.isFullScreen());}else s.child.control('fullscreen');return {status:'ok'};}
         if(data.op==='stop') return {status:'closed',checkpoint:await stop()};
-        if(['diagnostics','pause','seek','jump','footer','shader','aid','sid','speed','fit','zoom','audioDelay','subtitleDelay'].includes(data.op)&&Number.isFinite(data.value)&&s.child.stdin.writable)
-          s.child.stdin.write(data.op+' '+Math.trunc(Math.min(1e7,Math.max(-3600,data.value)))+'\n');
+        if(['diagnostics','pause','seek','jump','footer','shader','aid','sid','speed','fit','zoom','audioDelay','subtitleDelay'].includes(data.op)&&Number.isFinite(data.value))
+          s.child.control(data.op,Math.trunc(Math.min(1e7,Math.max(-3600,data.value))));
         return {...s.state,playMethod:s.vod?'Transcoding':s.resource.startsWith('/live/')?'Live TV':'Direct Play',context:s.context,unsupported:s.unsupported};
       });
     }

@@ -7,11 +7,16 @@ const {accounts}=require('./accounts.cjs');
 
 // A covered maximized window can start with a blank surface on Windows.
 // Keep GPU rendering and timer throttling, but allow Chromium to paint it.
-if(process.platform==='win32')app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+const windows=process.platform==='win32';
+if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+// mpv embeds into the X11 client window. Wayland sessions use XWayland.
+if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
 // Preserve the original data directory and taskbar identity on in-place updates.
 app.setName('Felzy Beta');
-app.setPath('userData',path.join(app.getPath('appData'),'Felzy Home Lab'));
-app.setAppUserModelId('com.timstephens24.felzy.desktoplab');
+const dataDir=path.join(app.getPath('appData'),'Felzy Home Lab');
+fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
+app.setPath('userData',dataDir);
+if(windows)app.setAppUserModelId('com.timstephens24.felzy.desktoplab');
 let window,host;
 if(!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -20,7 +25,7 @@ else {
     window?.focus();
   });
   app.whenReady().then(start).catch(()=>{
-    dialog.showErrorBox('Felzy Beta','Could not start the desktop app. Check Windows encryption and the installed files.');
+    dialog.showErrorBox('Felzy Beta','Could not start the desktop app. Check the system keyring or keychain and the installed files.');
     app.quit();
   });
 }
@@ -92,17 +97,8 @@ async function castMenu(message,buttons,transport) {
   }
 }
 
-async function start() {
-  if(!safeStorage.isEncryptionAvailable()) throw Error('No protected storage');
-  const file=path.join(app.getPath('userData'),'servers.bin');
-  const state=fs.existsSync(file)?JSON.parse(safeStorage.decryptString(fs.readFileSync(file))):
-    {device:randomUUID(),list:[]};
-  const vault=accounts(state,next=>{
-    fs.writeFileSync(file+'.new',safeStorage.encryptString(JSON.stringify(next)));
-    fs.renameSync(file+'.new',file);
-  });
-  const secret=randomBytes(24).toString('hex');
-  const native=require('./native.cjs').controller(()=>window,process.platform==='win32'?require('electron').screen:null);
+function desktopServices(vault,state) {
+  const native=require('./native.cjs').controller(()=>window,require('electron').screen);
   const catalog=require('./downloads.cjs').catalog(app.getPath('userData'),safeStorage);
   native.downloads=async(account,action,key)=>{
     if(action==='play'){
@@ -122,7 +118,7 @@ async function start() {
     if(result.canceled)return null;
     const file=result.filePaths[0];
     if(!extensions.includes(path.extname(file).slice(1).toLowerCase())||
-       !/^[a-z]:/i.test(file)||!(await fs.promises.stat(file)).isFile())throw Error('Choose a local video');
+       !(windows?/^[a-z]:[\\/]/i.test(file):path.posix.isAbsolute(file))||!(await fs.promises.stat(file)).isFile())throw Error('Choose a local video');
     return {title:path.parse(file).name,art:native.authorizeFile(file),offline:true};
   };
   const transfers=require('./downloads.cjs').queue(app.getPath('userData'),safeStorage,catalog,
@@ -169,18 +165,35 @@ async function start() {
   });
   native.receive=origin=>require('./receiver.cjs').listen(native,origin,()=>vault.active,()=>vault.preferences,
     async message=>window?.isVisible()&&!window.isMinimized()&&await castMenu(message,['Refuse','Allow & Remember'])===1,castID,incoming);
-  host=await serve(secret,path.join(__dirname,'web'),vault,native,app.getVersion());
+  return native;
+}
+
+async function start() {
+  const backend=process.platform==='linux'?safeStorage.getSelectedStorageBackend():null;
+  if(backend==='basic_text'||backend==='unknown'||!safeStorage.isEncryptionAvailable()) throw Error('No protected storage');
+  const file=path.join(app.getPath('userData'),'servers.bin');
+  const state=fs.existsSync(file)?JSON.parse(safeStorage.decryptString(fs.readFileSync(file))):
+    {device:randomUUID(),list:[]};
+  const vault=accounts(state,next=>{
+    fs.writeFileSync(file+'.new',safeStorage.encryptString(JSON.stringify(next)));
+    fs.renameSync(file+'.new',file);
+  });
+  const secret=randomBytes(24).toString('hex');
+  const native=desktopServices(vault,state);
+  const web=windows||app.isPackaged?path.join(__dirname,'web'):path.join(__dirname,'build','web');
+  await fs.promises.access(path.join(web,'app.js'));
+  host=await serve(secret,web,vault,native,require('./package.json').version);
   const url='http://127.0.0.1:'+host.port;
   const isolated=session.fromPartition('felzy-home',{cache:false});
   isolated.setPermissionRequestHandler((_wc,permission,reply)=>reply(permission==='fullscreen'&&_wc?.getURL().startsWith(url+'/')));
   isolated.setPermissionCheckHandler((wc,permission)=>permission==='fullscreen'&&wc?.getURL().startsWith(url+'/'));
   await isolated.cookies.set({url,name:'lab',value:secret,httpOnly:true,sameSite:'strict'});
   window=new BrowserWindow({width:1380,height:840,minWidth:600,minHeight:520,
-    backgroundColor:'#09090a',icon:path.join(__dirname,'icon.ico'),autoHideMenuBar:true,
+    backgroundColor:'#09090a',icon:windows?path.join(__dirname,'icon.ico'):path.join(web,'felzy-mark.png'),autoHideMenuBar:true,
     webPreferences:{session:isolated,sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}});
   window.setMenu(null);
-  window.webContents.on('did-start-navigation',(_e,_url,inPlace,main)=>{if(main&&!inPlace) native.close();});
-  window.webContents.on('render-process-gone',()=>native.close());
+  window.webContents.on('did-start-navigation',(_e,_url,inPlace,main)=>{if(main&&!inPlace) native?.close();});
+  window.webContents.on('render-process-gone',()=>native?.close());
   if(vault.preferences.fullscreen===true) window.setFullScreen(true);
   window.on('app-command',(event,cmd)=>{
     if(cmd==='browser-backward') {
@@ -195,7 +208,7 @@ async function start() {
   };
   for(const event of ['move','resize','restore','enter-full-screen','leave-full-screen'])window.on(event,layout);
   window.webContents.setWindowOpenHandler(({url:target,frameName})=>{
-    if(target!=='about:blank'||frameName!=='felzy-controls'||overlay)return {action:'deny'};
+    if(!native||target!=='about:blank'||frameName!=='felzy-controls'||overlay)return {action:'deny'};
     return {action:'allow',overrideBrowserWindowOptions:{...window.getContentBounds(),parent:window,
       transparent:true,backgroundColor:'#00000000',frame:false,resizable:false,skipTaskbar:true,hasShadow:false,
       webPreferences:{session:isolated,sandbox:true,nodeIntegration:false,contextIsolation:true,devTools:false}}};

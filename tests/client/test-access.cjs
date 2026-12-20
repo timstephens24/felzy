@@ -19,6 +19,15 @@ const fs=require('node:fs');
       if(url.pathname!=='/accounts')return route.abort();
       const params=new URLSearchParams(req.postData());
       const action=params.get('action');
+      if(action==='embyLogin'){
+        assert.equal(params.get('server'),'');
+        assert.equal(params.get('username'),'viewer');
+        return route.fulfill({json:{emby:['Living Room','Studio']}});
+      }
+      if(action==='embySelect'){
+        chosen=params.get('index');
+        return route.fulfill({status:401,body:'{}'});
+      }
       if(action==='connect')chosen=params.get('index');
       if(action==='link'&&!requests)return pending.then(()=>route.fulfill({json:{code:++requests===1?'AB12':'6TWW'}}));
       return route.fulfill({json:action==='list'?{list:[]}:action==='link'?{code:++requests===1?'AB12':'6TWW'}:
@@ -52,6 +61,28 @@ const fs=require('node:fs');
     await button('Cinema').waitFor();
     assert.equal(chosen,'6');
     await page.keyboard.press('Escape');
+    await button('Plex').waitFor();
+    await button('Emby').click();
+    await page.getByRole('heading',{name:'Emby Connect'}).waitFor();
+    await page.getByLabel('Email or Username').fill('viewer');
+    await page.getByLabel('Password').fill('fixture');
+    await button('Sign In').click();
+    await page.getByRole('heading',{name:'Select Server'}).waitFor();
+    await button('Studio').click();
+    await page.getByText(/Unable to connect/).waitFor();
+    assert.equal(chosen,'1');
+    await button('Use Server').click();
+    await page.getByRole('heading',{name:'Sign In to Emby'}).waitFor();
+    assert.equal(await page.getByLabel('Password').inputValue(),'');
+    await page.keyboard.press('Escape');
+    await button('Jellyfin').click();
+    await page.getByRole('heading',{name:'Sign In to Jellyfin'}).waitFor();
+    assert.equal(await page.getByLabel('Password').count(),0);
+    await page.getByLabel('Server address').fill('https://demo.local:8920');
+    await button('Sign In').click();
+    await page.getByLabel('Username').waitFor();
+    assert.equal(await page.getByLabel('Port',{exact:true}).inputValue(),'8920');
+    await button('Cancel').click();
     await button('Plex').waitFor();
     assert.deepEqual(errors,[]);
     console.log('Link refresh, server scrolling, selection and Back passed');

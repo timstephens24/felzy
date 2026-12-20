@@ -1,0 +1,50 @@
+# macOS native playback notices
+
+Felzy uses the native libraries packaged in [IINA 1.5.2](https://github.com/iina/iina/releases/tag/v1.5.2).
+This software is based in part on the work of the Independent JPEG Group.
+Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org).
+All rights reserved.
+
+The [inventory](sources.json) maps all 44 files in the [upstream universal library list](https://iina.io/dylibs/1.5.2/universal/filelist.txt)
+to 31 projects. Each entry links to its recipe, source and local notice files.
+Highway, glad and fast_float are additional submodule records. Their inclusion
+documents possible build inputs without asserting that every submodule was linked.
+
+## Binary evidence
+
+The [IINA disk image](https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg)
+has SHA-256 `59f72c0ce3d70f929ced4e4343124705db55fb2aa1acf46d7c8dd1e5b7134b17`.
+All 44 extracted libraries contained both arm64 and x86_64 slices. On arm64,
+libmpv reported version 0.41.0 and client API 2.5. Its FFmpeg version was
+9.0.1 and avcodec_license reported GPL version 2 or later. The configuration
+strings for both FFmpeg architectures included --enable-gpl. The included
+FFmpeg license files describe multiple build configurations.
+
+The local build selects the target slice, adds @loader_path to libmpv's
+runtime search paths and applies local signatures. It omits the IINA app.
+The packaging script records per-library digests in libraries.sha256.
+
+## Sources and verification limits
+
+The [1.5.2 hotfix recipe](https://github.com/iina/deps-buildscripts/tree/253bbaab26b0404a954d3caf70423c24245165e5)
+has a [successful upstream build](https://github.com/iina/deps-buildscripts/actions/runs/45926811545).
+Its [version pins](https://github.com/iina/deps-buildscripts/blob/253bbaab26b0404a954d3caf70423c24245165e5/versions.env),
+[patches for mpv and Rubber Band](https://github.com/iina/deps-buildscripts/tree/253bbaab26b0404a954d3caf70423c24245165e5/patches),
+build scripts and recursive submodules are relevant to reconstructing these libraries.
+
+For 28 projects the source archive matched the SHA-256 in the recipe before
+the license files were extracted. The JPEG XL notices come from v0.13.0.
+Its Brotli and Highway notices use the [pinned submodules](https://github.com/libjxl/libjxl/tree/5a7da83447212fe4900fc29ce97430b881caa67e/third_party).
+The libplacebo notices use the v7.360.1 GitHub mirror and its pinned glad
+and fast_float submodules. Text files use UTF-8, normalized line endings
+and trimmed trailing whitespace. A hyphen replaces the path separator
+for nested files such as lib/LICENSE in LZ4.
+
+The source inventory describes recipe inputs. Exact correspondence between
+the release binaries and that build job has not been independently established.
+The VideoLAN and GitHub mirror tags for libplacebo v7.360.1 resolve to
+cee9b076f2c63104ccfd497fa79c39a867293ec4.
+Before redistribution, confirm all linked and generated components, review
+file-specific attributions and supply the complete corresponding sources,
+including local build instructions and modifications. These notices and
+links alone do not provide that source distribution.

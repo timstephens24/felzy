@@ -28,9 +28,9 @@
 
 ## Why React
 
-Felzy uses React so most changes can be made once and reach every device. Two layouts share the same underlying code. TVs and Windows use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
+Felzy uses React so most changes can be made once and reach every device. Two layouts share the same underlying code. TVs and desktop computers use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
 
-React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web brings it to Windows. Each platform still handles video decoding, audio output and display switching through its native player.
+React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web powers the desktop interface. Desktop builds use native mpv. Video plays inside Felzy on Windows, macOS and Linux. macOS bundles libmpv. Linux uses X11 or XWayland.
 
 [See how the shared UI works](CONTRIBUTING.md#shared-ui)
 
@@ -68,6 +68,31 @@ When updating, use the same release channel and architecture. Install over your 
 1. Download the matching APK from Releases and open it from **Downloads**.
 2. If Android asks for permission, allow the browser or file manager you used to install the APK.
 3. Choose **Install** or **Update**. You can turn that permission off afterward.
+
+</details>
+
+<details>
+<summary><strong>Run from source on Linux or macOS</strong></summary>
+
+Use a graphical desktop, Node.js 22 or newer, npm, Git, Python 3 and mpv (tested with 0.41 and 0.42). Unlock the macOS login Keychain or enable a Linux secret service such as GNOME Keyring or KWallet. Felzy refuses to store accounts with Linux's basic text backend.
+
+From the repository root, run
+
+```sh
+python3 scripts/client/stage.py
+cd build/client/portable
+npm ci --legacy-peer-deps --no-audit --no-fund
+node build-watch.cjs
+node web.cjs
+node test-desktop-host.cjs
+node test-unix-mpv.cjs
+# Linux
+npx --yes electron@45.7.0 --ozone-platform=x11 --disable-gpu-compositing desktop.cjs
+```
+
+On macOS, use the [packaged build](scripts/release/macos.md) for the native video view. Use the Felzy overlay for transport, tracks, shaders and Watch Together. Closing the video early saves a checkpoint. Use a packaged build for shaders, casting and automatic macOS display matching. Casting requires Java 21. Direct, transcoded and Live TV playback share the authenticated loopback host. Hardware decoding, HDR and bitstream audio depend on the installed mpv, display and audio path.
+
+See the [Linux build and playback checks](scripts/release/linux.md) and [macOS app and DMG build](scripts/release/macos.md).
 
 </details>
 
