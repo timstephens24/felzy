@@ -627,7 +627,7 @@ function library(account,vault,services) {
     return request(account,part,null,range);
   }
   const keys=()=>[...sections.keys()];
-  function history(item,watched,manual=false) {
+  function history(item,watched,manual=false,playback,percent) {
     services?.history?.(account,async()=>{
       const kind=(item.type||item.Type||'').toLowerCase();
       if(!['episode','movie'].includes(kind))return;
@@ -637,7 +637,7 @@ function library(account,vault,services) {
       const row=plex?(await get('/library/metadata/'+key+'?includeGuids=1')).Metadata?.[0]:
         await get(user+'/Items/'+key+'?Fields=ProviderIds');
       if(!row)return;
-      const event={watched,manual,guids:row.Guid,providers:row.ProviderIds};
+      const event={watched,manual,playback,percent,server:plex?'Plex-'+userId:name+'-'+account.device,guids:row.Guid,providers:row.ProviderIds};
       if(plex)event.library=String(row.librarySectionID??item.librarySectionID??'');
       else {
         const parents=await get('/Items/'+key+'/Ancestors?userId='+encodeURIComponent(userId)).catch(()=>null);
@@ -710,13 +710,15 @@ function library(account,vault,services) {
       sample(m) {
         if(m.status==='ended') {ended=true;return;}
         if(m.status!=='playing'||!(m.duration>0)||!(m.position>0)) return;
+        if(!last||m.paused!==last.paused)history(video,false,false,m.paused?'PAUSE':'START',Math.min(100,100*m.position/m.duration));
         const send=!last||m.paused!==last.paused||Date.now()-last.sent>=10000;
         last={...m,sent:send?Date.now():last.sent};
         if(send) report(m.paused?'paused':'playing');
       },
       finish() {
         if(!last)return;
-        if(ended){last.position=last.duration;history(video,true);}
+        if(ended)last.position=last.duration;
+        history(video,ended,false,'STOP',Math.min(100,100*last.position/last.duration));
         report('stopped');
         const resume=ended||last.position>=last.duration-2?0:Math.floor(last.position);
         if(plex) video.viewOffset=resume*1000;
@@ -746,6 +748,22 @@ function library(account,vault,services) {
     },
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
+    },
+    async musicPage(request){
+      const [section,kind,id,offset]=request.split(':');
+      if(!plex||sectionTypes.get(section)!==10||!/^\d+$/.test(id)||!/^\d{1,8}$/.test(offset))throw Error('Invalid music page');
+      const base='/library/sections/'+section;
+      const path=({artists:base+'/all?type=8',albums:base+'/all?type=9',byArtist:base+'/all?type=9&sort=artist.titleSort,album.titleSort',
+        tracks:base+'/all?type=10',recent:base+'/all?type=9&sort=addedAt:desc',folders:base+'/folder?parent='+id,
+        collections:base+'/collections?',collection:'/library/collections/'+id+'/children?',playlists:'/playlists?playlistType=audio',
+        playlist:'/playlists/'+id+'/items?',children:'/library/metadata/'+id+'/children?'})[kind];
+      if(typeof path!=='string')throw Error('Invalid music category');
+      const box=await get(path+'&X-Plex-Container-Start='+offset+'&X-Plex-Container-Size=51');
+      return [...box.Directory||[],...box.Metadata||[]].flatMap(v=>{
+        const key=String(v.ratingKey||v.key?.match?.(/[?&]parent=(\d+)/)?.[1]||v.key||'');
+        const type=v.playlistType?'playlist':v.type||'directory';
+        return /^\d+$/.test(key)&&v.title?[JSON.stringify({id:key,type,title:v.title,artist:v.grandparentTitle||v.parentTitle})]:[];
+      });
     },
     async recentMusic(section){
       if(section&&(!plex||!sections.has(section)||sectionTypes.get(section)!==10))throw Error('Unknown music library');

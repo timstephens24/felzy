@@ -96,7 +96,25 @@ const GridTile=React.memo(function GridTile({paint}){
 },(a,b)=>a.item===b.item&&a.focused===b.focused&&a.prefs===b.prefs&&
   a.w===b.w&&a.h===b.h&&a.scale===b.scale&&a.gap===b.gap);
 
-export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
+function SeerrArt({item,style,logo,fallback}){
+  if(logo)return fallback||null;
+  if(!/^\/[A-Za-z0-9_-]+\.(jpg|png)$/.test(item?.poster||''))return null;
+  return <Image style={style} resizeMode="cover" source={{uri:'https://image.tmdb.org/t/p/w342'+item.poster}}/>;
+}
+export default function Home(props){
+  const [explore,setExplore]=useState(null);
+  const {model,dispatch}=props;
+  const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
+  if(!active)return <HomeScreen {...props} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
+    model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null}}
+    dispatch={(action,...args)=>{
+      if(action==='back'||action==='home')return setExplore(null);
+      if(/^(library:|search$|term:|guide$)/.test(action))setExplore(null);
+      return dispatch(action,...args);
+    }}/>;
+}
+function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
   const Art=useMemo(()=>web||Platform.OS==='ios'?React.memo(Artwork,sameArt):Artwork,[Artwork]);
   const windowSize=useWindowDimensions();
   const [bounds,setBounds]=useState(null);
@@ -260,7 +278,22 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const profile=source.profileName||source.name||'Profile';
   // Desktop also uses the server picker to add a second account.
   const showServerPicker=web||(source.serverLabels?.length??source.serverCount??0)>1;
-  const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
+  const presenceKey='seerr:'+layoutKey;
+  const [presence,setPresence]=useState(null);
+  React.useEffect(()=>{
+    if(!source.servicesAvailable||memory.current.has(presenceKey)||source.view==='explore')return;
+    const timer=setTimeout(()=>{if(!serviceRequest.current)dispatch('service:presence:presence');},100);
+    return ()=>clearTimeout(timer);
+  },[presenceKey,source.servicesAvailable]);
+  React.useEffect(()=>{
+    const view=source.serviceView;
+    if(!view||(!view.states&&view.hasSeerr==null))return;
+    const connected=view.hasSeerr??(view.states.seerr==='connected');
+    memory.current.set(presenceKey,connected);
+    setPresence({key:presenceKey,connected});
+  },[source.serviceView]);
+  const hasSeerr=presence?.key===presenceKey?presence.connected:memory.current.get(presenceKey);
+  const nav=[{title:profile,action:'account'},...(hasSeerr&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
     ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
   ]:shortcuts)];
@@ -343,6 +376,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
   const trackChoice=(tracks,pref)=>preferences.followServer||pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
+    if(item.seerr)return requestTitle(item.seerr,()=>setPicker(null));
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
     const resume=(item.resumable||item.resume)&&preferences.continueAction==='Play';
@@ -760,7 +794,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   function lists() {
     const itemsForProfile=['Watchlist · This Device','Favorites · This Device',...(source.providerTools?['Watch History',source.name==='Plex'?'Plex Watchlist':source.name+' Favorites']:source.name==='Plex'?['Watch History']:[]),'Music'];
     choose(tr('My Lists'),itemsForProfile.map(tr),0,i=>{
-      if(itemsForProfile[i]==='Music')return directory('music',lists);
+      if(itemsForProfile[i]==='Music'){
+        const sections=source.musicSections||[];
+        if(!sections.length)return directory('music',lists);
+        if(sections.length===1)return musicLibrary(sections[0],lists);
+        return choose('Music',sections.map(id=>libraries[source.sectionKeys.indexOf(id)]),0,n=>musicLibrary(sections[n],lists),{back:lists});
+      }
       if(i===3) {
         if(source.name!=='Plex') return dispatch('favorites');
         return directory('watchlist');
@@ -830,27 +869,73 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       },{checked:f.index,back:again,anchor:'profile'});
     },{page:'Account Preferences',entries:fields,back,anchor:'profile'});
   }
-  const directoryBack=useRef(null);
-  function manageServers(labels,back,initial=0) {
-      const logout='Sign Out of Server…';
-      const targets=labels.map((name,index)=>({name,index})).filter(({name,index})=>
-        !/^Plex( ·|$)/.test(name)||index===labels.findIndex(label=>/^Plex( ·|$)/.test(label)));
-      const names=targets.map(({name})=>/^Plex( ·|$)/.test(name)?'Plex (All Linked Servers)':name);
-      const signOut=()=>choose('Sign Out of Server',[...names,'Sign Out of All Servers'],0,n=>{
-        const all=n===names.length;
-        choose(all?'Sign Out of All Servers?':'Sign Out of '+names[n]+'?',['Cancel','Sign Out'],0,
-          ok=>ok?dispatch(all?'signoutall':'forgetserver:'+targets[n].index):signOut(),
-          {back:signOut,anchor:'profile'});
-      },{back:open,anchor:'profile'});
-      const open=()=>choose('Manage Servers',[...labels,'Add Server',logout],initial,i=>{
-        if(i<labels.length) return dispatch('server:'+i);
-        if(i>labels.length) return signOut();
-        choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile',profile:false});
-      },{back,anchor:'profile',server:true});
-      return open();
+  const musicColumns=W<600?1:W<900?2:3;
+  const musicRequest=useRef(null);
+  function musicLibrary(section,back){
+    const name=libraries[source.sectionKeys.indexOf(section)]||'Music';
+    const groups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
+    const tabs=['Recommended','Browse','Collections','Playlists'];
+    function open(tab=1,group=0,kind=['artists','albums','byArtist','tracks','folders'][group],id='0',offset=0,parent=back,title=name){
+      const root=id==='0';
+      const reload=()=>open(tab,group,kind,id,offset,parent,title);
+      const request='music:'+section+':'+kind+':'+id+':'+offset;
+      musicRequest.current={request,show:labels=>{
+        const rows=labels.map(raw=>{try{return JSON.parse(raw);}catch{return null;}}).filter(Boolean);
+        const controls=root?[...tabs,...(tab===1?[groups[group]]:[])]:[];
+        const actions=rows.slice(0,50).map(row=>{
+          const next=({artist:'children',album:'children',directory:'folders',collection:'collection',playlist:'playlist'})[row.type];
+          const label=[row.artist,row.title].filter(Boolean).join(' · ');
+          return [label,()=>{
+            if(row.type==='track'){
+              savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
+              return dispatch('song:'+row.id);
+            }
+            if(next)open(tab,group,next,row.id,0,reload,label);
+          }];
+        });
+        if(offset)actions.push(['Previous Page',()=>open(tab,group,kind,id,offset-50,parent,title)]);
+        if(rows.length>50)actions.push(['Next Page',()=>open(tab,group,kind,id,offset+50,parent,title)]);
+        if(!actions.length)actions.push(['No items · Retry',reload]);
+        choose(title,[...controls,...actions.map(a=>a[0])],root&&tab===1?4:root?tab:0,n=>{
+          if(n>=controls.length)return actions[n-controls.length][1]();
+          if(n===4)return choose('Grouping',groups,group,i=>open(1,i),{back:reload,checked:group});
+          open(n,group,['recent',undefined,'collections','playlists'][n]);
+        },{back:parent,checked:root?tab:-1,music:{header:controls.length,kind,tab}});
+      }};
+      directory(request,()=>{musicRequest.current=null;parent();});
     }
-  function directory(kind,back) {
-    if(kind==='servers'&&source.serverLabels) return manageServers(source.serverLabels,back);
+    open();
+  }
+  const directoryBack=useRef(null);
+  const serverFilter=useRef(null);
+  function manageServers(labels,back,initial,keys=source.serverKeys||[],active=keys.indexOf(source.currentServerKey)) {
+    if(serverFilter.current){
+      const show=serverFilter.current;
+      serverFilter.current=null;
+      return show(labels,keys);
+    }
+    const order=labels.map((_,i)=>i).sort((a,b)=>Number(b===active)-Number(a===active));
+    const open=()=>choose('Manage Servers',[...order.map(i=>labels[i]),'Add Server'],initial??0,i=>{
+      if(i===order.length)return choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile'});
+      initial=i;
+      const index=order[i],current=index===active;
+      const actions=[...current?[]:['Switch to Server'],'Refresh','Log out of Server'];
+      const options=()=>choose(labels[index],actions,0,n=>{
+        if(actions[n]==='Switch to Server')return dispatch('server:'+index);
+        if(actions[n]==='Refresh'){
+          if(current)return dispatch('server:'+index);
+          return directory('servers',back,true);
+        }
+        const target=/^Plex( ·|$)/.test(labels[index])?'Plex (All Linked Servers)':labels[index];
+        choose('Log out of '+target+'?',['Cancel','Log Out'],0,
+          ok=>ok?dispatch('forgetserver:'+index):options(),{back:options,anchor:'profile'});
+      },{back:open,anchor:'profile'});
+      options();
+    },{back,anchor:'profile',server:true,checked:active>=0?0:-1});
+    open();
+  }
+  function directory(kind,back,refresh=false) {
+    if(kind==='servers'&&!refresh&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
     information(kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
@@ -877,6 +962,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{
       if(labels[i]) dispatch('playlist:'+i);
     });
+    if(musicRequest.current?.request===data.kind){
+      const request=musicRequest.current;
+      musicRequest.current=null;
+      return request.show(labels);
+    }
     if(data.kind==='music'||data.kind.startsWith('music:')){
       const section=source.sectionKeys?.indexOf(data.kind.slice(6));
       const back=directoryBack.current||(()=>setPicker(null));
@@ -930,7 +1020,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
     if(data.kind.startsWith('accountprefs')) return accountPage(data);
     const back=directoryBack.current;
-    if(data.kind==='servers') return manageServers(labels,back);
+    if(data.kind==='servers') return manageServers(labels,back,0,data.keys,data.active);
     if(data.kind==='profiles') {
       if(!labels.length&&source.name!=='Emby')return information('Switch Profile',['No profiles available'],{back});
       const items=labels.length?labels:['Manage Servers'];
@@ -985,28 +1075,64 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     };
     information('Connect Seerr',[],{back,seerr:{initial,methods}});
   }
-  function browseSeerr(back,query='',page=1) {
-    const reload=()=>browseSeerr(back,query,page);
-    requestService('seerr:browse:'+page+':'+query,back,view=>{
+  const feeds={browse:'Trending',movies:'Popular Movies',series:'Popular Series',upcomingMovies:'Upcoming Movies',upcomingSeries:'Upcoming Series'};
+  function exploreSeerr(back,edit=false){
+    const current=memory.current.get(layoutKey)||layout;
+    const ids=[...new Set([...(current.seerrOrder||[]),...Object.keys(feeds)])].filter(k=>Object.hasOwn(feeds,k));
+    const hidden=current.seerrHidden||[];
+    if(edit)return editRows('Manage Seerr Explore Sections',ids.map(id=>({id,name:feeds[id]})),hidden,0,0,back,
+      (names,list)=>patchLayout({seerrOrder:names.map(name=>ids.find(k=>feeds[k]===name)),seerrHidden:list}));
+    const visible=ids.filter(k=>!hidden.includes(k));
+    if(showExplore&&!edit&&source.view!=='explore'){
+      const rows=[];
+      const load=i=>{
+        if(i===visible.length){
+          if(rows.length){setPicker(null);return showExplore(rows);}
+          return information('Explore',['No Seerr titles available.'],{back});
+        }
+        const feed=visible[i];
+        requestService('seerr:'+feed+':1:',back,view=>{
+          if(view.titles?.length)rows.push({title:feeds[feed],items:view.titles.map(t=>({
+            title:t.title,kind:t.type==='tv'?'show':'movie',year:t.year,summary:t.summary,poster:t.poster,
+            art:'seerr-'+t.type+'-'+t.id,action:'seerrTitle:'+t.type+':'+t.id,seerr:t
+          }))});
+          load(i+1);
+        });
+      };
+      return load(0);
+    }
+    const open=()=>choose('Explore',[...visible.map(k=>feeds[k]),'Search Seerr'],0,i=>{
+      if(i===visible.length)return promptText('Search Seerr','Movie or TV title',open,value=>browseSeerr(open,value.trim().slice(0,256)));
+      browseSeerr(open,'',1,visible[i]);
+    },{back});
+    open();
+  }
+  function requestTitle(title,reload){
+    const label=[title.title,title.year,title.type==='tv'?'TV':'Movie'].filter(Boolean).join(' · ');
+    if(!['unknown','deleted'].includes(title.status))
+      return information(label,[title.status.replace(/_/g,' ')],{back:reload});
+    choose(label,['Cancel',title.type==='tv'?'Request All Seasons':'Request Movie'],0,n=>{
+      if(!n)return reload();
+      requestService('seerr:request:'+title.id+':'+title.type,reload,result=>
+        information('Seerr',[result.requested?'Request status · '+result.requested:
+          'Could not confirm the request. Check Seerr before trying again.'],{back:reload}));
+    },{back:reload});
+  }
+  function browseSeerr(back,query='',page=1,feed='browse') {
+    const reload=()=>browseSeerr(back,query,page,feed);
+    requestService('seerr:'+feed+':'+page+':'+query,back,view=>{
       if(!view.titles)return information('Seerr',['Could not load titles.'],{back});
       const labels=view.titles.map(t=>[t.title,t.year,t.type==='tv'?'TV':'Movie',
         t.status==='unknown'?'':t.status.replace(/_/g,' ')].filter(Boolean).join(' · '));
       const items=['Search',...labels];
       if(page>1)items.push('Previous Page');
       if(view.more)items.push('Next Page');
-      choose(query||'Trending on Seerr',items,0,i=>{
+      choose(query||feeds[feed],items,0,i=>{
         if(!i)return promptText('Search Seerr','Movie or TV title',reload,
           value=>browseSeerr(back,value.trim().slice(0,256)));
         const title=view.titles[i-1];
-        if(!title)return browseSeerr(back,query,page+(items[i]==='Next Page'?1:-1));
-        if(!['unknown','deleted'].includes(title.status))
-          return information(title.title,[labels[i-1]],{back:reload});
-        choose(labels[i-1],['Cancel',title.type==='tv'?'Request All Seasons':'Request Movie'],0,n=>{
-          if(!n)return reload();
-          requestService('seerr:request:'+title.id+':'+title.type,reload,result=>
-            information('Seerr',[result.requested?'Request status · '+result.requested:
-              'Could not confirm the request. Check Seerr before trying again.'],{back:reload}));
-        },{back:reload});
+        if(!title)return browseSeerr(back,query,page+(items[i]==='Next Page'?1:-1),feed);
+        requestTitle(title,reload);
       },{back});
     });
   }
@@ -1054,17 +1180,17 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const labels={connected:'Connected',disconnected:'Disconnected',expired:'Authorization expired'};
     choose('Services',rows.map(([id,status])=>names[id]+' · '+(view.unavailable?.includes(id)?'Offline':labels[status])),0,i=>{
       const [id,status]=rows[i];
-      if(id==='seerr'&&status==='connected')return choose('Seerr',['Browse and Search','Sign Out'],0,
-        n=>n?requestService('disconnect:seerr',back):browseSeerr(again),{back:again});
+      if(id==='seerr'&&status==='connected')return choose('Seerr',['Manage Seerr Explore Sections','Browse and Search','Sign Out'],0,
+        n=>n===2?requestService('disconnect:seerr',back):n?browseSeerr(again):exploreSeerr(again,true),{back:again});
       if(status==='connected'){
-        const enabled=view.syncing?.includes(id);
+        const enabled=(view.live||view.syncing)?.includes(id);
         const filter=view.libraries?.[id];
         function libraryFilter(mode=filter?.mode||'all',ids=filter?.ids||[],at=0){
           const entries=(source.sectionKeys||[]).map((key,i)=>({key:String(key),label:source.libraries?.[i]}))
             .filter(v=>v.label&&/^[A-Za-z0-9_-]+$/.test(v.key));
           const modes=['all','only','except'];
-          const labels=['All libraries','Only selected libraries','All except selected libraries'];
-          const items=mode==='all'?[]:entries.map(({key,label})=>(ids.includes(key)?'✓ ':'')+label);
+          const labels=['All libraries','Whitelist','Blacklist'];
+          const items=mode==='all'?[]:entries.map(({key,label})=>label+' · '+(ids.includes(key)?'On':'Off'));
           choose(names[id]+' · Library Filter',['Mode · '+labels[modes.indexOf(mode)],...items,'Save'],at,n=>{
             if(!n)return choose('Library Filter',labels,modes.indexOf(mode),i=>libraryFilter(modes[i],ids),{back:()=>libraryFilter(mode,ids)});
             if(n===items.length+1)return requestService('libraries:'+id+':'+mode+':'+(mode==='all'?'':ids.join(',')),back);
@@ -1072,21 +1198,30 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             libraryFilter(mode,ids.includes(key)?ids.filter(v=>v!==key):[...ids,key],n);
           },{back:again});
         }
-        const options=['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Library Filter','Sign Out'];
-        if(id==='trakt')options.push(view.traktManual?'Stop Syncing Manual Watched Changes':'Sync Manual Watched Changes');
-        return choose(names[id],options,0,n=>{
-          if(n===4&&id==='trakt'){
-            if(view.traktManual)return requestService('manualOff:trakt',back);
-            return choose('Send manual watched and unwatched changes to Trakt?',['Cancel','Enable Sync'],0,
-              k=>k?requestService('manualOn:trakt',back):again(),{back:again});
+        const trakt=id==='trakt';
+        const state=on=>on?'On':'Off';
+        const legacy=!enabled&&view.syncing?.includes(id);
+        const options=[(trakt?'Real-time scrobbling':'Track progress automatically')+' · '+state(enabled),
+          ...trakt?['Sync watched status · '+state(view.traktManual)]:[],...legacy?['Stop Sharing Completed Plays']:[],'Library Filter','Server Filter','Sign Out'];
+        const settings=()=>choose(names[id],options,0,n=>{
+          if(n===0)return requestService((enabled?'disable:':'progressOn:')+id,back);
+          if(trakt&&n===1)return requestService(view.traktManual?'manualOff:trakt':'manualOn:trakt',back);
+          if(options[n]==='Stop Sharing Completed Plays')return requestService('disable:'+id,back);
+          if(options[n]==='Library Filter')return libraryFilter();
+          if(options[n]==='Server Filter'){
+            serverFilter.current=(labels,keys)=>{
+              if(!keys.length||keys.length!==labels.length)return information('Server Filter',['No servers available'],{back:settings});
+              const show=(blocked,at=0)=>choose('Server Filter',[...labels.map((label,i)=>label+' · '+state(!blocked.includes(keys[i]))),'Save'],at,i=>{
+                if(i===labels.length)return requestService('servers:'+id+':'+blocked.join(','),back);
+                show(blocked.includes(keys[i])?blocked.filter(k=>k!==keys[i]):[...blocked,keys[i]],i);
+              },{back:settings});
+              show(view.blocked?.[id]||[]);
+            };
+            return directory('servers',()=>{serverFilter.current=null;settings();});
           }
-          if(!n)return again();
-          if(n===2)return libraryFilter();
-          if(n===3)return requestService('disconnect:'+id,back);
-          if(enabled)return requestService('disable:'+id,back);
-          choose(id==='trakt'?'Share completed plays with Trakt?':'Share completed plays and watched changes with '+names[id]+'?',
-            ['Cancel','Share Watch History'],0,k=>k?requestService('enable:'+id,back):again(),{back:again});
+          return requestService('disconnect:'+id,back);
         },{back:again});
+        return settings();
       }
       if(id==='seerr')return connectSeerr(again,back);
       requestService('connect:'+id,back,undefined,again);
@@ -1516,7 +1651,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const selectedLibrary=/^(library|section):(\d+)$/.exec(action);
     if(selectedLibrary){
       const index=selectedLibrary[1]==='library'?Number(selectedLibrary[2]):source.sectionKeys?.indexOf(selectedLibrary[2]);
-      if(musicSection(index))return directory('music:'+source.sectionKeys[index],()=>setPicker(null));
+      if(musicSection(index))return musicLibrary(source.sectionKeys[index],()=>setPicker(null));
     }
     if(action==='libraryServer')return directory('servers');
     if(action==='libraryGroup') {
@@ -1529,7 +1664,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
     if(action==='edit') return editLibraries(hidden,0,undefined,peek);
     if(action==='guide') return loadGuide();
-    if(action==='explore') return dispatch('explore');
+    if(action.startsWith('seerrTitle:')){
+      const item=source.rows.flatMap(r=>r.items).find(t=>t.action===action);
+      if(item?.seerr)return requestTitle(item.seerr,()=>setPicker(null));
+      return;
+    }
+    if(action==='explore'&&hasSeerr)return exploreSeerr(()=>setPicker(null));
     if(action==='settings') return settingsPage();
     if(action.startsWith('item:')) {
       const item=rows.flatMap(group=>group.items).find(v=>v.action===action);
@@ -1705,6 +1845,22 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(option===-1&&picker.back) {
         if(key==='select'||key==='left'||key==='back') dismiss();
         if(key==='down') setOption(0);
+        return;
+      }
+      if(picker.music&&['left','right','up','down'].includes(key)){
+        const {header,tab}=picker.music;
+        if(option<header){
+          if(key==='up')setOption(option===4?tab:-1);
+          if(key==='down')setOption(header===5&&option!==4?4:header);
+          if(option!==4&&key==='left')setOption(Math.max(-1,option-1));
+          if(option!==4&&key==='right')setOption(Math.min(3,option+1));
+        }else{
+          const pos=option-header;
+          if(key==='up')setOption(pos>=musicColumns?option-musicColumns:header===5?4:header?tab:-1);
+          if(key==='down')setOption(Math.min(picker.items.length-1,option+musicColumns));
+          if(key==='left')setOption(pos%musicColumns?option-1:-1);
+          if(key==='right'&&pos%musicColumns<musicColumns-1)setOption(Math.min(picker.items.length-1,option+1));
+        }
         return;
       }
       if(picker.editor&&(key==='left'||key==='right')) {
@@ -2306,6 +2462,38 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const toolX=i=>i>=3&&!narrow?m+span-(web?70:30)-(5-i)*49:m+toolbarW.slice(0,i).reduce((a,b)=>a+b+6,0);
   const capacity=Math.max(1,Math.min(10,Math.floor((H-(mobile?170:100))/44)));
   const MenuScroll=mobile?ScrollView:React.Fragment;
+  function musicScreen(){
+    const {header,kind,tab}=picker.music;
+    const top=header===5?174:header?134:84;
+    const available=H-top-14,step=68,count=Math.floor(available/step);
+    const items=picker.items.slice(header),length=Math.ceil(items.length/musicColumns);
+    const first=mobile?0:windowStart(Math.max(0,Math.floor((option-header)/musicColumns)),length,count);
+    const width=(W-40)/musicColumns;
+    const tabWidth=(W-40)/4;
+    const rows=items.slice(first*musicColumns,mobile?undefined:(first+count)*musicColumns).map((name,k)=>{
+      const i=header+first*musicColumns+k,on=i===option;
+      const symbol=kind==='artists'?Array.from(name)[0]?.toUpperCase():'♫';
+      return press(name,{...frame(4+k%musicColumns*width,Math.floor(k/musicColumns)*step,width-8,60),
+        backgroundColor:on?white:tile,borderRadius:10*scale},()=>pick(i),<>
+        <View style={{...frame(10,9,42,42),borderRadius:(kind==='artists'?21:7)*scale,backgroundColor:'#41434b',alignItems:'center',justifyContent:'center'}}>
+          <Text style={{fontSize:19*scale,color:white,fontWeight:'700'}}>{symbol}</Text>
+        </View>
+        {label(name,63,11,width-82,14,on?ink:white,'600',2)}
+      </>,i,()=>setOption(i));
+    });
+    return <View style={{...frame(0,0,W,H),backgroundColor:'#101115'}}>
+      {press('Back',frame(18,21,46,46),dismiss,label('‹',10,-4,35,32,option===-1?'#ffac52':white),'music-back',()=>setOption(-1))}
+      {label(picker.title,66,25,W-98,22)}
+      {picker.items.slice(0,header).map((name,i)=>{
+        const on=option===i,group=i===4;
+        return press(name,{...frame(group?24:22+i*tabWidth,group?118:68,group?208:tabWidth-5,38),
+          borderRadius:19*scale,backgroundColor:on?white:group||i===tab?'#393b43':'transparent'},()=>pick(i),
+          label(group?name+'  ▾':name,9,9,group?184:tabWidth-16,W<600?11:15,on?ink:white),i,()=>setOption(i));
+      })}
+      {mobile?<ScrollView style={frame(20,top,W-40,available)} contentContainerStyle={{height:length*step*scale}}>{rows}</ScrollView>:
+        <View style={frame(20,top,W-40,available)}>{rows}</View>}
+    </View>;
+  }
   const menuStart=picker&&!mobile?windowStart(option,picker.items.length,capacity):0;
   const drawer=grid&&picker&&!panel&&!epg&&!narrow&&!expanded;
   const longest=picker?picker.items.reduce((n,s)=>Math.max(n,String(s).length),picker.title.length+6):0;
@@ -2433,7 +2621,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       </>}
       {picker&&<View key={JSON.stringify([picker.title,!!picker.readOnly,picker.page])} collapsable={false} pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
         {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
-        {picker.seerr?<PlexAccess mobile={mobile} input={addressInput} cancel={dismiss} signIn={picker.seerr.methods}
+        {picker.music?musicScreen():picker.seerr?<PlexAccess mobile={mobile} input={addressInput} cancel={dismiss} signIn={picker.seerr.methods}
           model={{kind:'credentials',service:'seerr',title:'Seerr',items:[picker.seerr.initial],
             detail:'Enter your Seerr IP address, hostname or full URL. Local HTTP usually uses port 5055.'}}/>:
         picker.connection?<ServiceLink {...picker.connection} cancel={dismiss} width={W*scale} height={H*scale}/>:
@@ -2477,7 +2665,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             const entry=picker.entries?.[i],value=entry?.labels?(entry.labels[preferences[entry.key]]||entry.labels.current):entry?.display??(entry?.key?preferences[entry.key]:undefined);
             const swatch=picker.swatches?.[i]||(picker.page==='Custom palette'?preferences[entry.go]:null);
             const toggle=typeof value==='boolean';
-            const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):tr(titleCase(String(value))))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
+            const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':picker.server&&picker.checked===i?'✓':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):tr(titleCase(String(value))))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
             const right=toggle?67:Math.min(210,Math.max(22,suffix.length*8+10));
             return press(name,{...frame(12,(mobile?0:60)+k*44,menuW-24,41),borderRadius:21*scale,
               backgroundColor:on?(palette?.accent||white):entry?(palette?.bg||'#232325'):'transparent'},()=>pick(i),<>

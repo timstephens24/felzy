@@ -74,6 +74,7 @@ class ClientServicesTest {
                 "/oauth/device/token" -> json("""{"access_token":"private-access","expires_in":86400,"refresh_token":"private-refresh"}""")
                 "/users/settings" -> if (valid) json("""{"user":{"username":"fixture"}}""") else Answer(401)
                 "/movies/tt1234567/ratings" -> json("""{"rating":7.5,"votes":100}""")
+                "/scrobble/start" -> json("""{"action":"start"}""")
                 "/sync/history" -> json("""{"added":{"movies":1}}""")
                 "/oauth/revoke" -> Answer(200)
                 else -> error("unexpected path")
@@ -100,6 +101,15 @@ class ClientServicesTest {
         val completed = """history:{"watched":true,"providers":{"Tmdb":"42"}}"""
         restarted.handle(completed, events::add)
         assertEquals(0, server.to("/sync/history").size)
+        restarted.handle("progressOn:trakt", events::add)
+        val start = """history:{"server":"Plex-A","playback":"START","percent":20,"watched":false,"providers":{"Tmdb":"42"}}"""
+        restarted.handle("servers:trakt:Plex-A", events::add)
+        open().handle(start, events::add)
+        assertEquals(0, server.to("/scrobble/start").size)
+        open().handle(start.replace("Plex-A", "Plex-B"), events::add)
+        assertEquals(1, server.to("/scrobble/start").size)
+        restarted.handle("servers:trakt:", events::add)
+        restarted.handle("disable:trakt", events::add)
         restarted.handle("enable:trakt", events::add)
         assertEquals("trakt", events.last().getValue("syncing").jsonArray.single().jsonPrimitive.content)
         open().handle(completed, events::add)

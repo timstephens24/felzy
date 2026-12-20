@@ -198,6 +198,42 @@ internal class Feed(
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
+    suspend fun musicPage(key:String):List<String> {
+        val (_,section,kind,id,offset)=key.split(':')
+        require(libraries.any { it.id==section && it.kind==MediaKind.ARTIST } && section.toLongOrNull()!=null)
+        require(id.toLongOrNull()!=null && offset.toIntOrNull()!=null)
+        val base="/library/sections/$section"
+        val path=when(kind){
+            "artists" -> "$base/all?type=8"
+            "albums" -> "$base/all?type=9"
+            "byArtist" -> "$base/all?type=9&sort=artist.titleSort,album.titleSort"
+            "tracks" -> "$base/all?type=10"
+            "recent" -> "$base/all?type=9&sort=addedAt:desc"
+            "folders" -> "$base/folder?parent=$id"
+            "collections" -> "$base/collections?"
+            "collection" -> "/library/collections/$id/children?"
+            "playlists" -> "/playlists?playlistType=audio"
+            "playlist" -> "/playlists/$id/items?"
+            "children" -> "/library/metadata/$id/children?"
+            else -> error("Invalid music category")
+        }
+        val query=path.substringAfter('?').split('&').filter { it.isNotEmpty() }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        val box=requireNotNull(plex).getWithFailover(path.substringBefore('?'),query+mapOf("X-Plex-Container-Start" to offset,"X-Plex-Container-Size" to 51)).data.mediaContainer() ?: return emptyList()
+        return listOf("Directory","Metadata").flatMap { (box[it] as? JsonArray).orEmpty() }.mapNotNull { raw->
+            val row=raw as? JsonObject ?: return@mapNotNull null
+            fun field(name:String)=row[name]?.jsonPrimitive?.contentOrNull
+            val item=field("ratingKey") ?: field("key")?.substringAfter("parent=")?.substringBefore('&') ?: return@mapNotNull null
+            if(item.toLongOrNull()==null)return@mapNotNull null
+            val title=field("title") ?: return@mapNotNull null
+            buildJsonObject {
+                put("id",item)
+                put("title",title)
+                put("type",if(field("playlistType")!=null)"playlist" else field("type") ?: "directory")
+                put("artist",field("grandparentTitle") ?: field("parentTitle").orEmpty())
+            }.toString()
+        }
+    }
+
     suspend fun recentSongs(section:String?=null):List<Pair<String,String>> {
         val client=requireNotNull(plex)
         require(section==null || (section.toIntOrNull()!=null && libraries.any { it.id==section && it.kind==MediaKind.ARTIST }))

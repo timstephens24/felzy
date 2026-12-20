@@ -298,7 +298,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Navigation:[
       field('Keep sidebar open','pinned'),field('Show navigation labels','labels'),
       plex&&field('Use global Home hubs','globalHubs'),
-      plex&&field('Show Explore tab','explore'),field('Show Unwatched Counts','unwatchedCounts'),
+      field('Show Explore tab','explore'),field('Show Unwatched Counts','unwatchedCounts'),
       field('Group Libraries by Server','groupServers'),field('Show service name','serverLabel')
     ],
     'Video & Audio':[

@@ -406,6 +406,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var subtitleIndex = -1
     private var audio = [String](), captions = [String]()
     private var lastReport = 0
+    private var trackerState=""
     private var reportSession = ""
     private var reportStarted = false
     private var reports:Task<Void,Never>?
@@ -1114,7 +1115,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     #endif
 
-    private func history(_ library:Library,_ row:Row,_ watched:Bool,manual:Bool=false) {
+    private func history(_ library:Library,_ row:Row,_ watched:Bool,manual:Bool=false,playback:String?=nil,percent:Double=0) {
         #if canImport(FelzyKit)
         guard let kind=row["type"] as? String, ["episode","movie"].contains(kind) else { return }
         let series=kind=="episode"
@@ -1125,7 +1126,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             guard enabled.boolValue else { return }
             Task { @MainActor in
                 guard let self, self.integrationOwner==owner else { return }
-                var event:Row=["watched":watched,"manual":manual]
+                var event:Row=["watched":watched,"manual":manual,"server":library.service == .plex ? "Plex-"+library.id : library.service.rawValue]
+                if let playback { event["playback"]=playback; event["percent"]=percent }
                 if series {
                     guard let episode=row["index"] as? Int, let season=row["parentIndex"] as? Int else { return }
                     event["episode"]=episode
@@ -1189,7 +1191,12 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         guard let library,position > 0 else { return }
         let row = current
-        if ended { history(library,row,true) }
+        let durationMs=row["duration"] as? Int ?? 0
+        if durationMs>0 && (status != trackerState || ended) {
+            trackerState=status=="stopped" ? "" : status
+            let event=status=="stopped" || ended ? "STOP" : status=="paused" ? "PAUSE" : "START"
+            history(library,row,ended,playback:event,percent:ended ? 100 : min(100,Double(position)*100000/Double(durationMs)))
+        } else if ended { history(library,row,true) }
         let at = position
         lastReport = at
         if status == "stopped" {
@@ -2667,6 +2674,31 @@ extension FelzyPlex {
             let plex=library.service == .plex
             var location="/library/all"
             if key.hasPrefix("music:") {
+                let parts=key.components(separatedBy:":")
+                if parts.count==5 {
+                    let section=parts[1],kind=parts[2],item=parts[3],offset=parts[4]
+                    guard plex,Int(item) != nil,Int(offset) != nil,Int(section) != nil,
+                        sections.contains(where: { $0["key"] as? String == section && $0["type"] as? String == "artist" }) else { return [] }
+                    let base="/library/sections/"+section
+                    let routes=["artists":base+"/all?type=8","albums":base+"/all?type=9",
+                        "byArtist":base+"/all?type=9&sort=artist.titleSort,album.titleSort","tracks":base+"/all?type=10",
+                        "recent":base+"/all?type=9&sort=addedAt:desc","folders":base+"/folder?parent="+item,
+                        "collections":base+"/collections?","collection":"/library/collections/"+item+"/children?",
+                        "playlists":"/playlists?playlistType=audio","playlist":"/playlists/"+item+"/items?",
+                        "children":"/library/metadata/"+item+"/children?"]
+                    guard let path=routes[kind] else { return [] }
+                    let box=try await library.get(path+"&X-Plex-Container-Start="+offset+"&X-Plex-Container-Size=51")
+                    let rows=(box["Directory"] as? [Row] ?? [])+(box["Metadata"] as? [Row] ?? [])
+                    return rows.compactMap { row in
+                        guard let raw=(row["ratingKey"] ?? row["key"]) as? String,
+                              let id=raw.components(separatedBy:"parent=").last?.components(separatedBy:"&").first,
+                              Int(id) != nil, let title=row["title"] as? String else { return nil }
+                        let type=row["playlistType"] != nil ? "playlist" : (row["type"] as? String ?? "directory")
+                        let artist=(row["grandparentTitle"] ?? row["parentTitle"]) as? String ?? ""
+                        guard let data=try? JSONSerialization.data(withJSONObject:["title":title,"type":type,"id":id,"artist":artist]) else { return nil }
+                        return String(data:data,encoding:.utf8)
+                    }
+                }
                 let id=String(key.dropFirst(6))
                 guard plex, Int(id) != nil, sections.contains(where: { $0["key"] as? String == id && $0["type"] as? String == "artist" }) else { return [] }
                 location="/library/sections/"+id+"/all"
@@ -3046,7 +3078,9 @@ extension FelzyPlex {
             Task { @MainActor in
                 let labels = (try? await self.options(library,key,index)) ?? []
                 guard self.shelf.scope == scope,self.page == "dashboard" else { return }
-                self.directory = ["kind":key,"labels":labels,"icons":key=="profiles" ? self.memberIcons : [],"serial":UUID().uuidString]
+                let keys=self.serverChoices.map { $0.0 == .plex ? "Plex-"+$0.1 : $0.0.rawValue }
+                let current=library.service == .plex ? "Plex-"+library.id : library.service.rawValue
+                self.directory = ["kind":key,"labels":labels,"keys":keys,"active":keys.firstIndex(of:current) ?? -1,"icons":key=="profiles" ? self.memberIcons : [],"serial":UUID().uuidString]
                 self.displayDashboard()
             }
         case _ where key.hasPrefix("member:"): switchMember(library,index)

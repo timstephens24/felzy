@@ -20,7 +20,7 @@ window.commands=[];
 window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryIndex)=>{
  const row={title:'Arrival',kind:'movie',summary:'A visitor arrives.',art:0,action:'item:0',runtime:2400,resumable:true,progress:0,
    audioTracks:['English'],subtitleTracks:['French']};
- const model={name:service,hasLiveTV:service==='Emby',canCast:true,view:libraryIndex==null?'home':'collection',libraryIndex,profileName:'Reader',libraries:['Movies','Series'],
+ const model={name:service,serviceView:{hasSeerr:service==='Plex'},hasLiveTV:service==='Emby',canCast:true,view:libraryIndex==null?'home':'collection',libraryIndex,profileName:'Reader',libraries:['Movies','Series'],
    scope:service,guide,localCopies,rows:[{title:'Featured',items:[row]}]};
  const shared={mobile:true,key:view+service+libraryIndex,input,memory};
  root.render(view==='home'?<Home {...shared} model={model} dispatch={issue} Art={({station,item})=>station?<span data-testid="channel-logo">{item.art}</span>:null}/>:
@@ -41,7 +41,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
 window.explorePage=()=>{
  const local={title:'Local Film',kind:'movie',art:0,mediaId:'17',action:'item:0',summary:'Featured locally'};
  const cloud={title:'Discover Film',kind:'movie',art:1,action:'discover:1'};
- const model={name:'Plex',scope:'discover',view:'explore',libraries:[],
+ const model={name:'Plex',serviceView:{hasSeerr:true},scope:'discover',view:'explore',libraries:[],
    rows:[{title:'Watchlist',items:[local]},{title:'Trending',items:[cloud]}]};
  root.render(<Home key="explore" mobile model={model} input={input} memory={memory} dispatch={issue}
    Art={({hero})=>hero?<span data-testid="explore-art"/>:null}/>);
@@ -344,7 +344,7 @@ window.screenFor('home');`;
      await page.evaluate(()=>window.screenFor('home'));
      const homeTop=(await button('View All').boundingBox()).y;
      await tap('Explore');
-     assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'explore');
+     assert.match(await page.evaluate(()=>window.commands.at(-1)[0]),/^service:.*:seerr:browse:1:$/);
      await page.evaluate(()=>window.explorePage());
 
      await page.getByText('Watchlist',{exact:true}).waitFor();

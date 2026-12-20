@@ -151,7 +151,7 @@ async function run() {
       async function manageServers(shortcut=false){
         await page.getByRole('button',{name:'Menu',exact:true}).click();
         await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
-        assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
+        if(!approve)assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
         const switcher=page.getByLabel('Manage Servers',{exact:true});
         await switcher.waitFor();
         if(shortcut)return switcher.click();
@@ -190,8 +190,17 @@ async function run() {
           await page.getByLabel('Scan to connect Trakt').waitFor();
           approve();
           await select('Trakt · Connected');
+          for(const label of ['Real-time scrobbling · Off','Sync watched status · Off','Library Filter','Server Filter'])
+            await page.getByLabel(label,{exact:true}).waitFor();
+          await select('Server Filter');
+          await page.getByLabel('Save',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
           await select('Sign Out');
           await page.getByLabel('Trakt · Disconnected',{exact:true}).waitFor();
+          await select('Seerr · Connected');
+          await select('Manage Seerr Explore Sections');
+          await page.getByText('Upcoming Series',{exact:true}).first().waitFor();
+          await page.keyboard.press('Escape');
           await select('Seerr · Connected');
           await select('Browse and Search');
           await select('Fixture Film · Movie');
@@ -235,10 +244,10 @@ async function run() {
       await page.getByRole('button',{name:'Cancel',exact:true}).click();
       await page.reload();
       await manageServers();
-      await page.getByRole('button',{name:/^Sign Out of Server/}).click();
-      await page.getByRole('button',{name:'Sign Out of All Servers',exact:true}).waitFor();
       await page.getByRole('button',{name:/^Jellyfin ·/}).first().click();
-      await page.getByRole('button',{name:'Sign Out',exact:true}).click();
+      assert.equal(await page.getByLabel('Switch to Server',{exact:true}).count(),0);
+      await page.getByLabel('Log out of Server',{exact:true}).click();
+      await page.getByRole('button',{name:'Log Out',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).waitFor();
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       const account=async(action,params={})=>{

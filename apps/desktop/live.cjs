@@ -93,6 +93,12 @@ async function serve(secret,dir,vault,native,appVersion) {
             return end(started?204:409);
           }catch{if(external===grant)external=null;return end(502);}
         }
+        if(req.url==='/music-page'){
+          let body='';
+          for await(const chunk of req){body+=chunk;if(body.length>128)return end(413);}
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(await media.musicPage(body)));
+        }
         if(/^\/music(?:\/[0-9]+)?$/.test(req.url)||/^\/song\/[a-f0-9-]+$/i.test(req.url)){
           const value=req.url.startsWith('/music')?await media.recentMusic(req.url.split('/')[2]):await media.song(req.url.slice(6));
           res.setHeader('Content-Type','application/json');
@@ -189,8 +195,8 @@ async function serve(secret,dir,vault,native,appVersion) {
             if(body.length+chunk.length>65536) return end(413);
             body+=chunk;
           }
-          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[]}=JSON.parse(body);
-          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork};
+          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[],seerrOrder=[],seerrHidden=[]}=JSON.parse(body);
+          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork,seerrOrder,seerrHidden};
           if(!Object.values(layout).every(a=>Array.isArray(a)&&a.every(t=>typeof t==='string'))) return end(400);
           vault.saveLayout(layout);
           account=vault.active;

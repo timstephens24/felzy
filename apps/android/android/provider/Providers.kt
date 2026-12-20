@@ -374,6 +374,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private var viewing: Viewing? = null
     private var lastSeconds=0
     private var lastLength=0
+    private var lastTrackerPause=false
     private var playbackSession=""
     private var reports: Job?=null
     private fun resumeKey(id:String)="checkpoint-$layoutScope-$id"
@@ -814,6 +815,10 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
         val session = viewing ?: return false
         if(duration>0 && position>0) {
+            if(!ended && (lastLength==0 || paused!=lastTrackerPause)) {
+                lastTrackerPause=paused
+                feed?.let { history(it,session.item,false,playback=if(paused)"PAUSE" else "START",percent=100.0*position/duration) }
+            }
             if(lastLength==0) reportBrowser(session,"",position)
             lastLength=duration
             lastSeconds=if(ended) duration else position
@@ -850,7 +855,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val offset=if(ended || lastSeconds>=lastLength-5) 0L else lastSeconds*1000L
             prefs.edit().putLong(key,offset).putLong("$key-time",System.currentTimeMillis()).apply()
             reportBrowser(session,"/Stopped",lastSeconds)
-            if (ended && !session.terminated) history(active, session.item, true)
+            if (!session.terminated) history(active, session.item, ended,playback="STOP",percent=100.0*lastSeconds/lastLength)
         }
         val advance = ended && !session.terminated && session.item.isEpisode &&
             active.plex != null && prefs.getBoolean("autoplay", true)
@@ -1275,7 +1280,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         return services!!
     }
 
-    private fun history(active: Feed, item: MediaItem, watched: Boolean, manual:Boolean=false) {
+    private fun history(active: Feed, item: MediaItem, watched: Boolean, manual:Boolean=false, playback:String?=null, percent:Double=0.0) {
         if (!item.isMovie && !item.isEpisode) return
         val owner = layoutScope
         scope.launch {
@@ -1285,7 +1290,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 if (!client.sharesHistory()) return@launch
                 val key = (if (item.isEpisode) item.grandparentId else item.id) ?: return@launch
                 if (!key.matches(Regex("[A-Za-z0-9_-]+"))) return@launch
-                val event = JSONObject().put("watched", watched).put("manual",manual)
+                val event = JSONObject().put("watched", watched).put("manual",manual).put("server",currentServerKey)
+                if(playback!=null) event.put("playback",playback).put("percent",percent.coerceIn(0.0,100.0))
                 event.put("library",item.libraryId ?: active.stampLibrary(item).libraryId)
                 if (item.isEpisode) {
                     event.put("season", item.parentIndex ?: return@launch)
@@ -1871,6 +1877,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     private data class Member(val name:String,val id:String,val locked:Boolean,val thumb:String?=null)
     @Volatile private var serverChoices=listOf<Pair<String,()->Unit>>()
+    var serverKeys=listOf<String>()
+        private set
+    val currentServerKey get()=feed?.account?.let { it.browser?.dialect?.productName ?: "Plex-"+it.server }
     val serverLabels get()=serverChoices.map { it.first }
 
     private fun prepareServers(active:Feed) {
@@ -1879,6 +1888,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val name=item.browser?.dialect?.productName ?: "Plex"
             name+" · "+item.label to { runTask("Connecting…",panel=true) { connect(item) } }
         }
+        serverKeys=saved.map { it.browser?.dialect?.productName ?: "Plex-"+it.server }
         serverChoices=base
         val plex=saved.firstOrNull { it.browser==null } ?: return
         scope.launch {
@@ -1890,6 +1900,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     connect(Account(plex.token,server.clientIdentifier,server.name),server)
                 } }
             }
+            serverKeys=serverKeys.take(base.size)+available.filter { it.clientIdentifier!=plex.server }.distinctBy { it.clientIdentifier }.map { "Plex-"+it.clientIdentifier }
             serverChoices=base+more
             if(more.isNotEmpty()) refreshProfile()
         }
@@ -2130,7 +2141,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     }
                     key=="music" || key.startsWith("music:") -> {
                         val browser=account.browser
-                        if(browser==null)active.recentSongs(key.substringAfter(":","").ifBlank { null }).map { it.first+"|"+it.second }
+                        if(browser==null && key.count { it==':' }==4)active.musicPage(key)
+                        else if(browser==null)active.recentSongs(key.substringAfter(":","").ifBlank { null }).map { it.first+"|"+it.second }
                         else {
                             val data=directoryRequest(account,"/Users/"+browser.userId+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100") as JSONObject
                             rows(data.optJSONArray("Items")).map { it.getString("Id")+"|"+it.getString("Name") }
@@ -2144,7 +2156,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                         accountRead=null
                         accountFields(account,key)
                     }
-                    key=="servers" -> serverLabels
+                    key=="servers" -> { prepareServers(active); serverLabels }
                     key=="profiles" -> {
                         members=emptyList()
                         members=when(serviceName) {

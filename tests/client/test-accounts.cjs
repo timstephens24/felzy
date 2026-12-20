@@ -140,6 +140,7 @@ async function test() {
       if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'},{key:'8',type:'artist',title:'Albums'}]}});
       if(pathname==='/library/sections/8/all'){
         const params=new URL(url).searchParams;
+        if(params.get('type')==='8')return plex([{type:'artist',title:'Ensemble',ratingKey:'93'}]);
         assert.equal(params.get('type'),'10');
         return plex(params.get('sort')==='addedAt:desc'?[{ratingKey:'91',type:'track',title:'Solo'}]:[]);
       }
@@ -346,6 +347,8 @@ async function test() {
     assert.deepEqual((await media.browse('/libraries')).musicSections,['8']);
     assert.deepEqual(await media.recentMusic('8'),['91|Solo']);
     await assert.rejects(media.recentMusic('1'));
+    assert.deepEqual((await media.musicPage('8:artists:0:0')).map(JSON.parse),[{type:'artist',title:'Ensemble',id:'93'}]);
+    await assert.rejects(media.musicPage('1:artists:0:0'));
     const music=library(vault.active,vault);
     assert.deepEqual(await music.recentMusic(),['90|Prelude']);
     assert.equal((await music.song('90')).title,'Prelude');
@@ -475,13 +478,13 @@ async function test() {
       const partial=server.track('abc2',false);
       partial.sample({status:'playing',position:4,duration:100});
       partial.finish();
-      assert.equal(history.length,0);
+      assert.deepEqual((await Promise.all(history.splice(0))).map(e=>[e.playback,e.percent,e.watched]),[['START',4,false],['STOP',4,false]]);
       const complete=server.track('abc2',false);
       complete.sample({status:'playing',position:99,duration:100});
       complete.sample({status:'ended'});
       complete.finish();
       await server.change('unseen','abc2');
-      assert.deepEqual((await Promise.all(history)).map(e=>[e.watched,e.providers.Tmdb]),[[true,'42'],[false,'42']]);
+      assert.deepEqual((await Promise.all(history)).map(e=>[e.watched,e.providers.Tmdb]),[[false,'42'],[true,'42'],[false,'42']]);
       assert.equal(detail.resolution,'2160');
       assert.equal(detail.codec,'hevc');
       assert.deepEqual(detail.audioTracks,['Atmos']);

@@ -630,14 +630,11 @@ async function test(browser) {
     await click('Manage Servers');
     await button('Add Server').waitFor();
     if(n===0){
-      // Reach the last action past both linked Plex servers and cancel safely.
-      for(const key of ['Down','Down','Up','Down','Down','Down','Down'])await page.keyboard.press('Arrow'+key);
-      await page.keyboard.press('Enter');
-      await button('Plex (All Linked Servers)').waitFor();
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('Enter');
-      await page.getByText('Sign Out of Emby?',{exact:true}).waitFor();
+      await click('Emby');
+      await button('Switch to Server').waitFor();
+      await button('Refresh').waitFor();
+      await click('Log out of Server');
+      await page.getByText('Log out of Emby?',{exact:true}).waitFor();
       await click('Cancel');
       await back();
       await button('Add Server').waitFor();
@@ -690,22 +687,42 @@ async function test(browser) {
   await page.waitForTimeout(1250);
   await page.mouse.up();
   await button('Open One').waitFor();
-  const expected=['Viewer','Explore','Search','Home','TV','Movies','Live TV','Edit Libraries'];
-  assert.deepEqual(await sidebarItems(),expected.slice(0,4));
+  const expected=['Viewer','Search','Home','TV','Movies','Live TV','Edit Libraries'];
+  assert.deepEqual(await sidebarItems(),expected.slice(0,3));
   await click('Menu');
   assert.deepEqual(await sidebarItems(),expected);
-  await page.route('**/explore',r=>r.fulfill({json:{...plex,scope:'/explore',view:'explore',
-    preferences:{explore:true},rows:[{title:'Watchlist',items:[items[0]]},
-      {title:'Trending',items:[{title:'Catalog only',kind:'movie',art:'dc-abc',action:'discover:dc-abc'}]}]}}));
+  assert.equal(await button('Explore').count(),0);
+  await page.route('**/library',r=>r.fulfill({json:{...plex,scope:'music',view:'home',profileName:'Viewer',
+    libraries:['Music'],sectionKeys:['8'],musicSections:['8'],servicesAvailable:true,rows:[{title:'Recent',items}]}}));
+  await page.route('**/music-page',r=>{
+    const kind=r.request().postData().split(':')[1];
+    const data=kind==='artists'?{id:'91',title:'Ensemble',type:'artist'}:{id:'92',title:'Concert',type:'album'};
+    return r.fulfill({json:[JSON.stringify(data)]});
+  });
+  const feeds=[];
+  await page.route('**/services',r=>{
+    const command=r.request().postData();
+    if(command==='presence')return r.fulfill({body:JSON.stringify({hasSeerr:true})+'\n'});
+    feeds.push(command);
+    return r.fulfill({body:JSON.stringify({titles:[{title:'Requestable',id:123,type:'movie',status:'unknown'}]})+'\n'});
+  });
+  await page.reload();
+  await click('Menu');
+  await click('Music');
+  await button('Ensemble').waitFor();
+  await click('Artists');
+  for(const name of ['Albums by Artist','Tracks','Folders'])await button(name).waitFor();
+  await click('Albums');
+  await button('Concert').waitFor();
+  await back();
   await click('Explore');
-  await page.getByText('Watchlist',{exact:true}).first().waitFor();
-  assert.equal(await button('Explore').getAttribute('aria-current'),'page');
-  assert.equal(await page.getByTestId('info-panel').count(),0);
-  await click('Open One');
-  await page.getByTestId('stream-details').waitFor();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('ArrowDown');
-  await Promise.all([page.waitForRequest(r=>r.url().includes('/search/Catalog%20only')),click('Open Catalog only')]);
+  await button('Open Requestable').first().waitFor();
+  assert.deepEqual(feeds,['browse','movies','series','upcomingMovies','upcomingSeries'].map(id=>'seerr:'+id+':1:'));
+  await button('Open Requestable').first().click();
+  await button('Request Movie').waitFor();
+  await click('Cancel');
+  await page.unroute('**/services');
+  await page.unroute('**/music-page');
   await page.route('**/library',r=>r.fulfill({json:{...plex,nativePlayer:true,scope:'grouped',view:'home',
     profileName:'Viewer',preferences:{groupServers:true},rows:[{title:'Recently Added',items}]}}));
   await page.goto('http://localhost/jellyfin');

@@ -53,7 +53,15 @@ function services(folder,storage,version,group=()=>[]){
   function identity(account){
     return createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
   }
-  async function history(account,resolve){
+  // Resolve metadata serially so a fast pause or stop cannot overtake start.
+  let historyQueue=Promise.resolve();
+  function history(account,resolve){
+    const generation=epoch;
+    const next=historyQueue.then(()=>generation===epoch?sendHistory(account,resolve):undefined);
+    historyQueue=next.catch(()=>{});
+    return next;
+  }
+  async function sendHistory(account,resolve){
     const scope=identity(account);
     if(pending||!fs.existsSync(path.join(folder,'services-'+scope+'.bin')))return;
     const generation=epoch;
@@ -65,7 +73,7 @@ function services(folder,storage,version,group=()=>[]){
   }
   function request(account,command,res){
     if(command.length>4096||/[\r\n]/.test(command)||
-      !/^(list|cancel|ratings:\{.*\}|manual(On|Off):trakt|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
+      !/^(list|presence|servers:(trakt|anilist|mal|simkl|mdblist):[A-Za-z0-9_,-]*|cancel|ratings:\{.*\}|manual(On|Off):trakt|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|progressOn|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:(browse|movies|series|upcomingMovies|upcomingSeries):[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
     const scope=identity(account);
     if(command==='cancel'){close();return res.end();}
     if(owner!==scope||pending)close();

@@ -210,7 +210,11 @@ function accounts(state,save) {
             });
           }).catch(()=>{});
         }
-        return {kind:'servers',labels:serverChoices.map(c=>c.label)};
+        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===state.active),
+          keys:serverChoices.map(c=>{
+            const a=state.list.find(v=>v.device===c.device);
+            return a?(a.service==='Plex'?'Plex-'+a.userId:a.service+'-'+a.device):'Plex-'+servers[c.index].clientIdentifier;
+          })};
       }
       case 'server': {
         const row=serverChoices[index];
