@@ -62,8 +62,8 @@ function createMotion(){
     const key=horizontal?(distance>0?'right':'left'):(distance>0?'down':'up');
     const speed=(horizontal?velocityX:velocityY)*Math.sign(distance);
     // A short stroke or a slow drag stays precise even with a spike at lift.
-    const flick=elapsed<=300&&length>=80;
-    const steps=!flick?1:speed>=2400&&length>=230?4:speed>=1750&&length>=150?3:speed>=1150?2:1;
+    const flick=elapsed<=260&&length>=110;
+    const steps=!flick?1:speed>=3000&&length>=280?4:speed>=2250&&length>=195?3:speed>=1550?2:1;
     lastPan={key,at:now};
     const count=(horizontal?steps:Math.min(steps,3))-(prior===key?1:0);
     if(count)return {key,steps:count,delayed:prior===key};
