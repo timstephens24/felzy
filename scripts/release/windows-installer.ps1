@@ -6,9 +6,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $sourcePath = (Resolve-Path -LiteralPath $Source).Path
 $manifest = Get-Content -LiteralPath "$sourcePath/resources/app/package.json" -Raw | ConvertFrom-Json
-if ($manifest.productName -ne 'Felzy Beta' -or $manifest.version -notmatch '^1\.0\.0-beta\.[1-9]\d*(?:\.[1-9]\d*)?$' -or
+$stable = $manifest.productName -eq 'Felzy' -and $manifest.version -match '^\d+\.\d+\.\d+$'
+$beta = $manifest.productName -eq 'Felzy Beta' -and $manifest.version -match '^1\.0\.0-beta\.[1-9]\d*(?:\.[1-9]\d*)?$'
+if (!($stable -or $beta) -or
     [string]$manifest.buildNumber -notmatch '^[1-9]\d{0,2}$') {
-    throw 'Expected a versioned Felzy Beta payload'
+    throw 'Expected a versioned Felzy payload'
 }
 $number = $manifest.buildNumber
 $compiler = @(
@@ -24,8 +26,25 @@ if (($output + '\').StartsWith($sourcePath + '\', [StringComparison]::OrdinalIgn
     throw 'Place the installer outside the payload'
 }
 $version = $manifest.version
-$options = @('/Qp', "/DPayload=$sourcePath", "/DOutput=$output", "/DVersion=$version", "/DBuild=$number")
+$numericVersion = ($version -split '-')[0]
+$options = @('/Qp', "/DNumericVersion=$numericVersion", "/DPayload=$sourcePath", "/DOutput=$output", "/DVersion=$version", "/DBuild=$number")
+$prefix = 'Felzy-Beta'
+if ($stable) { $options += '/DStable'; $prefix = 'Felzy' }
+$header = Join-Path $output 'header.bmp'
+$cleanup = Join-Path $output 'cleanup.iss'
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::new("$sourcePath/resources/app/icon.ico",256,256)
+$bitmap = $icon.ToBitmap()
+try { $bitmap.Save($header,[Drawing.Imaging.ImageFormat]::Bmp) }
+finally { $bitmap.Dispose(); $icon.Dispose() }
+# Only remove known package directories, deepest first, and only if empty.
+Get-ChildItem -LiteralPath $sourcePath -Directory -Recurse | Sort-Object FullName -Descending | ForEach-Object {
+    $path = $_.FullName.Substring($sourcePath.Length)
+    if ($path -match '[{}"*?]') { throw 'Unsafe package directory name' }
+    'Type: dirifempty; Name: "{app}' + $path + '"'
+} | Set-Content -LiteralPath $cleanup -Encoding UTF8
+$options += @("/DHeader=$header", "/DCleanup=$cleanup")
 if ($SmokeTest) { $options += '/DSmokeTest' }
 & $compiler @options "$PSScriptRoot/windows-beta.iss" | Out-Host
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-(Get-Item -LiteralPath "$output/Felzy-Beta-$version-windows-x64-Setup.exe").FullName
+(Get-Item -LiteralPath "$output/$prefix-$version-windows-x64-Setup.exe").FullName

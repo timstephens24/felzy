@@ -17,8 +17,8 @@ function run(file,platform,overrides={},globals={}){
   return module.exports;
 }
 
-for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['linux','basic_text'],['linux','unknown']]){
-  test(platform+' '+backend,async t=>{
+for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','basic_text'],['linux','unknown']]){
+  test(platform+' '+backend+(stable?' stable':''),async t=>{
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-test-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     const app=new EventEmitter();
@@ -29,10 +29,10 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
     if(platform==='win32'){
       app.setAppUserModelId=id=>{appId=id;};
     }
-    Object.assign(app,{setName:name=>assert.equal(name,'Felzy Beta'),
+    Object.assign(app,{setName:name=>assert.equal(name,stable?'Felzy':'Felzy Beta'),
       setPath:(key,value)=>{
         assert.equal(key,'userData');
-        assert.equal(value,path.join(dir,'Felzy Home Lab'));
+        assert.equal(value,path.join(dir,stable?'Felzy':'Felzy Home Lab'));
       },getPath:()=>dir,requestSingleInstanceLock:()=>true,
       whenReady:()=>({then(fn){return ready=fn();}}),quit(){}});
     const isolated={setPermissionCheckHandler(){},setPermissionRequestHandler(){},
@@ -76,7 +76,7 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
     // The Windows package places web assets directly beside desktop.cjs.
     const web=path.join(__dirname,'build','web');
     const fixture=file=>file===path.join(__dirname,'web','app.js')?path.join(web,'app.js'):file;
-    run('desktop.cjs',platform,{electron,
+    run('desktop.cjs',platform,{electron,'./package.json':{productName:stable?'Felzy':'Felzy Beta'},
       'node:fs':{...fs,promises:{...fs.promises,stat:async()=>({isFile:()=>true}),access:file=>fs.promises.access(fixture(file))}},
       './native.cjs':{controller:()=>native},
       './cast.cjs':{sender:()=>sender},
@@ -105,7 +105,7 @@ for(const [platform,backend] of [['linux','gnome_libsecret'],['darwin','Keychain
     }
     await ready;
     if(platform==='linux')assert.equal(switches.get('ozone-platform'),'x11');
-    assert.equal(appId,platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
+    assert.equal(appId,stable?'com.timstephens24.felzy.windows':platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
     assert.equal(native.receiver,receiver);
     assert.equal(receiverOrigin,cookie.url);
     assert.equal(opened,cookie.url+'/account');

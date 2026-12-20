@@ -67,15 +67,29 @@ def main():
         return
     if args.target == "windows":
         root = "resources/app/"
-        required = ["Felzy Beta.exe"] + [root + name for name in (
+        required = [root + "icon.ico"] + [root + name for name in (
             "desktop.cjs", "web/account.js", "web/index.html", "player/FelzyPlayer.exe",
             "player/libmpv-2.dll", "jre/bin/java.exe", "openwatchparty-license.txt", "hls-license.txt",
         )]
         bundle = root + "web/app.js"
         import json
         meta = json.loads((args.path / root / "package.json").read_text(encoding="utf-8-sig"))
-        if meta.get("productName") != "Felzy Beta":
+        if meta.get("productName") not in ("Felzy Beta", "Felzy"):
             raise SystemExit("Unexpected Windows product name")
+        launcher = meta["productName"] + ".exe"
+        required.append(launcher)
+        import struct
+        icon = (args.path / root / "icon.ico").read_bytes()
+        executable = (args.path / launcher).read_bytes()
+        sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+        if struct.unpack_from("<HHH", icon) != (0, 1, len(sizes)):
+            raise SystemExit("Unexpected Windows icon directory")
+        for index, size in enumerate(sizes):
+            w, h, length, offset = struct.unpack_from("<BB6xII", icon, 6 + index * 16)
+            image = icon[offset:offset + length]
+            if (w or 256) != size or w != h or not length or len(image) != length or image not in executable:
+                raise SystemExit(f"Missing {size}px Windows executable icon")
+        del executable
     else:
         import plistlib
         info = plistlib.loads((args.path / "Info.plist").read_bytes())

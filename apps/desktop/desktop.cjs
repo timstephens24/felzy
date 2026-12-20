@@ -12,11 +12,13 @@ if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
 if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
 // Preserve the original data directory and taskbar identity on in-place updates.
-app.setName('Felzy Beta');
-const dataDir=path.join(app.getPath('appData'),'Felzy Home Lab');
+const stable=windows&&require('./package.json').productName==='Felzy';
+const product=stable?'Felzy':'Felzy Beta';
+app.setName(product);
+const dataDir=path.join(app.getPath('appData'),stable?'Felzy':'Felzy Home Lab');
 fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
 app.setPath('userData',dataDir);
-if(windows)app.setAppUserModelId('com.timstephens24.felzy.desktoplab');
+if(windows)app.setAppUserModelId(stable?'com.timstephens24.felzy.windows':'com.timstephens24.felzy.desktoplab');
 let window,host;
 if(!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -25,7 +27,7 @@ else {
     window?.focus();
   });
   app.whenReady().then(start).catch(()=>{
-    dialog.showErrorBox('Felzy Beta','Could not start the desktop app. Check the system keyring or keychain and the installed files.');
+    dialog.showErrorBox(product,'Could not start the desktop app. Check the system keyring or keychain and the installed files.');
     app.quit();
   });
 }
@@ -45,7 +47,7 @@ let castPrompt;
 async function castMenu(message,buttons,transport) {
   if(castPrompt||!window||window.isDestroyed())return 0;
   const modal=castPrompt=new BrowserWindow({...window.getContentBounds(),parent:window,modal:true,
-    frame:false,transparent:true,resizable:false,skipTaskbar:true,show:false,title:'Felzy Beta · Cast',
+    frame:false,transparent:true,resizable:false,skipTaskbar:true,show:false,title:product+' · Cast',
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}});
   modal.setMenu(null);
   modal.webContents.setWindowOpenHandler(()=>({action:'deny'}));
