@@ -37,6 +37,13 @@ foreach ($name in 'index.html','account.js','felzy-mark.png','shade.png') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "build/web/$name") -Destination $web
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build/web/desktop.js') -Destination (Join-Path $web 'app.js')
+if ($StableVersion) {
+    foreach ($file in 'account.html','web/index.html','web/account.js','web/app.js') {
+        $path = Join-Path $app $file
+        $content = [IO.File]::ReadAllText($path)
+        [IO.File]::WriteAllText($path, $content.Replace('Felzy Beta', $product))
+    }
+}
 $player = Join-Path $app 'player'
 $mpv = Join-Path $PSScriptRoot '../../../desktop/mpv/build/mpv/x86_64'
 $dll = Join-Path $mpv 'libmpv-2.dll'

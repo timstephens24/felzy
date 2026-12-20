@@ -78,6 +78,10 @@ def main():
             raise SystemExit("Unexpected Windows product name")
         launcher = meta["productName"] + ".exe"
         required.append(launcher)
+        for page, suffix in (("account.html", " · Accounts"), ("web/index.html", "")):
+            html = (args.path / root / page).read_text(encoding="utf-8")
+            if "<title>" + meta["productName"] + suffix + "</title>" not in html:
+                raise SystemExit("Unexpected Windows edition in " + page)
         import struct
         icon = (args.path / root / "icon.ico").read_bytes()
         executable = (args.path / launcher).read_bytes()
