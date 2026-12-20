@@ -78,6 +78,14 @@ async function serve(secret,dir,vault,native,appVersion) {
         } finally { signingIn=false; }
       }
       if(account&&req.method==='POST'&&req.headers.origin===origin) {
+        if(req.url==='/client-error'){
+          if(vault.preferences.reportCrashes!==true)return end(403);
+          let name='';
+          for await(const part of req){name+=part;if(name.length>32)return end(413);}
+          if(vault.preferences.reportCrashes===true)void require('./preferences.js').sendError(name,
+            ({win32:'Windows',linux:'Linux',darwin:'macOS'})[process.platform],appVersion);
+          return end(204);
+        }
         if(native?.services&&req.url==='/services'){
           let body='';
           req.setEncoding('utf8');
@@ -101,6 +109,11 @@ async function serve(secret,dir,vault,native,appVersion) {
         if(native?.pickVideo&&req.url==='/offline') {
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(await native.pickVideo(vault.preferences)));
+        }
+        if(req.method==='POST'&&/^\/sub(find|save)\/[a-z]{2}:(?:\d+:)?\d+$/.test(req.url)){
+          const result=await media.subtitleAction(req.url.slice(1).replace('/',':'));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(result));
         }
         if(native?.download&&req.url==='/download') {
           let body='';

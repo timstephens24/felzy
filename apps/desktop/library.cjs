@@ -48,6 +48,7 @@ function library(account,vault,services) {
     const body=await (await request(account,path)).json();
     return plex?body.MediaContainer:body;
   };
+  let subtitleResults;
   let currentLibrary,hasLiveTV=false;
   let listings=[],playlists=[],playing,pending;
   const scheduled=new Map();
@@ -624,7 +625,7 @@ function library(account,vault,services) {
     return request(account,part,null,range);
   }
   const keys=()=>[...sections.keys()];
-  function history(item,watched) {
+  function history(item,watched,manual=false) {
     services?.history?.(account,async()=>{
       const kind=(item.type||item.Type||'').toLowerCase();
       if(!['episode','movie'].includes(kind))return;
@@ -634,7 +635,7 @@ function library(account,vault,services) {
       const row=plex?(await get('/library/metadata/'+key+'?includeGuids=1')).Metadata?.[0]:
         await get(user+'/Items/'+key+'?Fields=ProviderIds');
       if(!row)return;
-      const event={watched,guids:row.Guid,providers:row.ProviderIds};
+      const event={watched,manual,guids:row.Guid,providers:row.ProviderIds};
       if(plex)event.library=String(row.librarySectionID??item.librarySectionID??'');
       else {
         const parents=await get('/Items/'+key+'/Ancestors?userId='+encodeURIComponent(userId)).catch(()=>null);
@@ -671,7 +672,7 @@ function library(account,vault,services) {
     const response=await request(account,path,null,null,plex?'PUT':op==='seen'?'POST':'DELETE');
     await response.body?.cancel();
     const item=videos.get(id);
-    if(action)history(item,op==='seen');
+    if(action)history(item,op==='seen',true);
     if(!action) item.userRating=Number(op);
     else if(plex) {item.viewCount=op==='seen'?1:0;item.viewOffset=0;}
     else item.UserData={...item.UserData,Played:op==='seen',PlaybackPositionTicks:0};
@@ -736,6 +737,25 @@ function library(account,vault,services) {
     },
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
+    },
+    async subtitleAction(command){
+      const parts=command.split(':'),[op,language]=parts,id=parts.at(-1);
+      if(!plex||!videos.has(id)||!/^\d+$/.test(id)||!/^[a-z]{2}$/.test(language))throw Error('Invalid search');
+      const path='/library/metadata/'+id+'/subtitles';
+      if(op==='subfind'){
+        const data=await get(path+'?language='+language+'&hearingImpaired=0&forced=0');
+        const rows=(data.Stream||[]).filter(s=>s.key).slice(0,50);
+        subtitleResults={id,language,rows};
+        return ['results',...rows.map(s=>s.displayTitle||s.title||s.providerTitle||language)];
+      }
+      if(op!=='subsave'||parts.length!==4||subtitleResults?.id!==id||subtitleResults.language!==language)throw Error('Expired search');
+      const row=subtitleResults.rows[Number(parts[2])];
+      subtitleResults=null;
+      const query=new URLSearchParams({key:row.key,codec:row.codec||'',language:row.languageCode||language,
+        forced:Number(row.forced)===1?'1':'0',hearingImpaired:Number(row.hearingImpaired)===1?'1':'0',providerTitle:row.providerTitle||''});
+      const result=await request(account,path+'?'+query,null,null,'PUT');
+      if(!result.ok)throw Error('Subtitle failed');
+      return ['Saved'];
     },
     presenceTitle(id){
       const row=videos.get(id);

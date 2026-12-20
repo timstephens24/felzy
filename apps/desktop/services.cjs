@@ -59,7 +59,7 @@ function services(folder,storage,version){
   }
   function request(account,command,res){
     if(command.length>4096||/[\r\n]/.test(command)||
-      !/^(list|cancel|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
+      !/^(list|cancel|manual(On|Off):trakt|libraries:(trakt|anilist|mal|simkl|mdblist):(all|only|except):[A-Za-z0-9_,-]*|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
     const scope=identity(account);
     if(command==='cancel'){close();return res.end();}
     if(owner!==scope||pending)close();

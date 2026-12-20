@@ -101,6 +101,15 @@ async function test() {
         if(pathname==='/:/rate') assert.equal(params.get('rating'),'9');
         return new Response(null,{status:204});
       }
+      if(pathname==='/library/metadata/7/subtitles'){
+        const params=new URL(url).searchParams;
+        assert.equal(params.get('language'),'fr');
+        if(params.has('key')){
+          assert.equal(params.get('key'),'opaque&provider');
+          return json({});
+        }
+        return json({MediaContainer:{Stream:[{key:'opaque&provider',displayTitle:'French SRT',codec:'srt'}]}});
+      }
       if(pathname==='/library/metadata/2/allLeaves')return plex([
         {ratingKey:'31',type:'episode',title:'Special',parentIndex:0,index:1},
         {ratingKey:'32',type:'episode',title:'Pilot',parentIndex:1,index:1}]);
@@ -295,7 +304,11 @@ async function test() {
     assert.deepEqual(await run('find',{index:0}),{term:'Featured'});
     vault=accounts(state,save);
     const media=library(vault.active);
-    assert.equal((await library(vault.active).castVideo('7')).title,'First');
+    assert.equal((await media.castVideo('7')).title,'First');
+    assert.deepEqual(await media.subtitleAction('subfind:fr:7'),['results','French SRT']);
+    await assert.rejects(media.subtitleAction('subsave:es:0:7'));
+    assert.deepEqual(await media.subtitleAction('subsave:fr:0:7'),['Saved']);
+    await assert.rejects(media.subtitleAction('subsave:fr:0:7'));
     await assert.rejects(media.castVideo('../7'));
     assert.equal(vault.active.service,'Plex');
     const first=async path=>(await media.browse(path)).rows[0].items[0];

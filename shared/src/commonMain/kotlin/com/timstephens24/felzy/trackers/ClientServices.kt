@@ -172,12 +172,13 @@ internal class ClientServices(
     private fun historyKey(service: TrackerService) = "history." + service.id
 
     // An explicit opt-in belongs to this connection, never its replacement.
-    private suspend fun enabled(service: TrackerService): Boolean {
+    private val manualKey = "manual.trakt"
+    private suspend fun enabled(service: TrackerService, manual: Boolean = false): Boolean {
         val account = index.account(profile, service) ?: return false
-        return secrets.get(historyKey(service))?.decodeToString() == account.connectedAt.toString()
+        return secrets.get(if (manual && service == TrackerService.TRAKT) manualKey else historyKey(service))?.decodeToString() == account.connectedAt.toString()
     }
 
-    suspend fun sharesHistory(): Boolean = TrackerService.entries.any { secrets.get(historyKey(it)) != null }
+    suspend fun sharesHistory(): Boolean = secrets.get(manualKey) != null || TrackerService.entries.any { secrets.get(historyKey(it)) != null }
 
     private fun filterKey(service: TrackerService) = "libraries." + service.id
     private suspend fun filterFor(service: TrackerService): JsonObject? =
@@ -202,7 +203,7 @@ internal class ClientServices(
         val watched = data.getValue("watched").jsonPrimitive.boolean
         for (binding in accounts.bindings(profile).first()) {
             val tracker = binding.tracker
-            if (!enabled(binding.service)) continue
+            if (!enabled(binding.service, data["manual"]?.jsonPrimitive?.booleanOrNull == true)) continue
             val filter = filterFor(binding.service)
             if (filter != null) {
                 // Never share an unclassified item under a restricted policy.
@@ -287,12 +288,21 @@ internal class ClientServices(
                         secrets.put(filterKey(service), value.toString().encodeToByteArray())
                     }
                 }
+                "manualOn", "manualOff" -> {
+                    require(service == TrackerService.TRAKT)
+                    if (action == "manualOff") secrets.delete(manualKey)
+                    else {
+                        val row = checkNotNull(index.account(profile, service))
+                        secrets.put(manualKey, row.connectedAt.toString().encodeToByteArray())
+                    }
+                }
                 "enable" -> {
                     val row = checkNotNull(index.account(profile, service))
                     secrets.put(historyKey(service), row.connectedAt.toString().encodeToByteArray())
                 }
                 "disable" -> secrets.delete(historyKey(service))
                 "disconnect" -> {
+                    if (service == TrackerService.TRAKT) secrets.delete(manualKey)
                     secrets.delete(historyKey(service))
                     accounts.disconnect(profile, service)
                 }
@@ -318,6 +328,7 @@ internal class ClientServices(
             put("libraries", buildJsonObject {
                 for (service in states.keys) filterFor(service)?.let { put(service.id, it) }
             })
+            put("traktManual", enabled(TrackerService.TRAKT, manual = true))
             put("syncing", JsonArray(syncing.map { JsonPrimitive(it.id) }))
             put("unavailable", JsonArray(unavailable.map { JsonPrimitive(it) }))
         })

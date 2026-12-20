@@ -81,6 +81,20 @@ const {transcode}=require('./vod.cjs');
   assert.equal(JSON.parse(sent[2].subarray(8)).args.activity,null);
   assert(proc.stopped);
 }
+{
+  const win=new (require('node:events').EventEmitter)();
+  const original={x:10,y:20,width:900,height:600};
+  Object.assign(win,{bounds:original,isDestroyed:()=>false,isMinimized:()=>false,isFullScreen:()=>false,
+    isMaximized:()=>false,isVisible:()=>true,isAlwaysOnTop:()=>false,getBounds:()=>win.bounds,
+    getMinimumSize:()=>[600,520],setMinimumSize:(...args)=>win.minimum=args,setAlwaysOnTop:b=>win.pin=b,setBounds:r=>win.bounds=r});
+  const floating=require('./native.cjs').floatingPlayback(win,{getDisplayMatching:()=>({workArea:original})});
+  win.emit('blur');assert.equal(win.bounds,original);
+  floating.sample({status:'playing'});win.emit('blur');
+  assert.equal(win.bounds.width,400);assert(win.pin);
+  win.emit('focus');assert.deepEqual(win.minimum,[600,520]);assert(!win.pin);
+  win.emit('blur');floating.close();assert.equal(win.bounds,original);
+  assert.equal(win.listenerCount('blur'),0);
+}
 const item={art:'7',resume:90,picks:[1,2]};
 const build=(p={},live=false)=>config(settings(p),item,live,false);
 assert.equal(build({audio_output_device:'alsa/hw:1,0'}).options['audio-device'],'alsa/hw:1,0');

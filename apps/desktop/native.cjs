@@ -12,6 +12,7 @@ function settings(saved,displays) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
   p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
   p.volume=Math.min(p.volume,p.maxVolume);
@@ -60,6 +61,31 @@ function config(p,item,live,encoded) {
   }
   return {formats,delay:p.switchDelay,rate:p.matchRate&&speed===1,size:p.matchResolution,click:p.clickPause,
     options:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]))};
+}
+// Keep the existing macOS video surface alive while another app has focus.
+function floatingPlayback(win,screen){
+  let previous,playing=false;
+  function enter(){
+    if(previous||!playing||win.isDestroyed()||win.isMinimized()||win.isFullScreen()||!win.isVisible())return;
+    const bounds=win.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
+    previous={bounds,minimum:win.getMinimumSize(),pinned:win.isAlwaysOnTop(),max:win.isMaximized()};
+    if(previous.max)win.unmaximize();
+    win.setMinimumSize(320,180);
+    win.setBounds({x:area.x+area.width-424,y:area.y+area.height-249,width:400,height:225});
+    win.setAlwaysOnTop(true,'floating');
+  }
+  function leave(){
+    if(!previous||win.isDestroyed())return;
+    const old=previous;previous=null;
+    win.setAlwaysOnTop(old.pinned);
+    win.setMinimumSize(...old.minimum);
+    win.setBounds(old.bounds);
+    if(old.max)win.maximize();
+  }
+  win.on('blur',enter);
+  win.on('focus',leave);
+  return {sample(m){if(m.status)playing=m.status==='playing'&&!m.paused;},
+    close(){win.removeListener('blur',enter);win.removeListener('focus',leave);leave();}};
 }
 function playbackWindow(win,screen,p) {
   if(!screen)return ()=>{};
@@ -176,6 +202,7 @@ function controller(getWindow,screen) {
     }
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
+    if(p.autoPip&&screen)s.floating=floatingPlayback(getWindow(),screen);
     if(p.discord&&!offline&&!live){
       const title=media.presenceTitle?.(item.art);
       if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
@@ -189,6 +216,7 @@ function controller(getWindow,screen) {
     }).catch(()=>{});
     s.done=new Promise(resolve=>child.once('close',()=>{
       s.presence?.close();
+      s.floating?.close();
       try {restore();} catch {}
       clearTimeout(s.timeout);
       if(!['ended','closed'].includes(s.state.status)) s.state={status:'failed'};
@@ -207,7 +235,7 @@ function controller(getWindow,screen) {
             child.control('jump',Math.ceil(skip.endTimeOffset/1000));
           }
         }
-        if(active===s){s.tracker?.sample(m);s.presence?.sample(m);}
+        if(active===s){s.tracker?.sample(m);s.presence?.sample(m);s.floating?.sample(m);}
         if(m.unsupported) s.unsupported.push(m.unsupported);
         else if(m.status) s.state=m;
       } catch {}
@@ -251,4 +279,4 @@ function controller(getWindow,screen) {
     }
   };
 }
-module.exports={controller,config,settings,playbackWindow};
+module.exports={controller,config,settings,playbackWindow,floatingPlayback};

@@ -1,5 +1,5 @@
 import {releaseInfo,aboutItems} from './releases';
-import {validAudioDevice,exportPreferences,importPreferences} from './preferences';
+import {captureErrors,shaderPresets,searchLanguage,translator,validAudioDevice,exportPreferences,importPreferences} from './preferences';
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
@@ -116,6 +116,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     ['on','off'].includes(layout.artwork?.[i])?[[key,layout.artwork[i]==='on']]:[]))}),[globalPrefs,layoutKey,layout.artwork,artVersion]);
   const palette=themePalette(preferences);
   const {surface:tile='#1d1d1e',text:white='#ffffff',textMuted:muted='#bcbcbc'}=palette||{};
+  useLayoutEffect(()=>{
+    captureErrors(preferences.reportCrashes===true,web?'web':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):(mobile?'Android':'Android TV'),source.appVersion);
+  },[preferences.reportCrashes,mobile,source.appVersion]);
   const pinned=preferences.pinned&&!narrow;
   const showLabels=preferences.labels&&!narrow;
   const m=narrow?58:pinned?210:showLabels?164:88,span=W-m-22;
@@ -244,16 +247,17 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     return at<0?libraries.length:at;
   };
   const shortcuts=libraries.map((title,i)=>({title,action:'library:'+i})).filter((_,i)=>!hidden.includes(i)).sort((a,b)=>libraryRank(a.title)-libraryRank(b.title));
+  const tr=translator(preferences.appLocale);
   const profile=source.profileName||source.name||'Profile';
   // Desktop also uses the server picker to add a second account.
   const showServerPicker=web||(source.serverLabels?.length??source.serverCount??0)>1;
-  const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title,action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
+  const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
-    ...(showServerPicker?[{title:'Manage Servers',action:'libraryServer'}]:[])
+    ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
   ]:shortcuts)];
   const homeIndex=nav.findIndex(v=>v.action==='home');
-  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:'Live TV',action:'guide'});
-  if(libraries.length) nav.push({title:'Edit Libraries',action:'edit'});
+  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:tr('Live TV'),action:'guide'});
+  if(libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
   const rows=useMemo(()=>grid?gridRows(arrange(updated,prefs),columns,0,0):
     source.view!=='home'?updated:updated.filter(r=>!sections.includes(r.title))
       .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,sections,order]);
@@ -459,6 +463,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     actions.push(['Options',()=>{
       const cast=[...new Set([...values(record,'directors'),...values(record,'actors'),...values(subject,'directors'),...values(subject,'actors')])];
       const menu=[[listed('stars')?'Remove from Favorites':'Add to Favorites',()=>toggleList('stars')]];
+      if(source.name==='Plex'&&['episode','movie'].includes(subject.kind)&&/^item:[0-9]+$/.test(subject.action)){
+        const lang=searchLanguage(preferences.subtitleSearch);
+        menu.push(['Search Subtitles · '+preferences.subtitleSearch,()=>directory('subfind:'+lang+':'+subject.action.slice(5))]);
+      }
       if(subject.kind==='episode'&&/^item:[a-zA-Z0-9_-]+$/.test(subject.action)) {
         const parent=kind=>dispatch(subject.action.replace('item:',kind+':'));
         menu.push(['Go to Show',()=>parent('goShow')],['Go to Season',()=>parent('goSeason')]);
@@ -837,7 +845,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(kind==='servers'&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -861,6 +869,18 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{
       if(labels[i]) dispatch('playlist:'+i);
     });
+    if(data.kind.startsWith('subfind:')||data.kind.startsWith('subsave:')){
+      const [op,lang,...parts]=data.kind.split(':'),id=parts.at(-1);
+      if(!subject||subject.action!=='item:'+id)return setPicker(null);
+      if(!labels.length)return information('Subtitles',['Could not reach the subtitle provider.']);
+      if(op==='subsave')return information('Subtitles',['Download requested. Reopen this title when Plex has added the track.']);
+      if(labels[0]!=='results'||labels.length===1)return information('Subtitles',['No matching subtitles found.']);
+      const results=labels.slice(1);
+      const show=()=>choose('Subtitles · '+preferences.subtitleSearch,results,0,i=>{
+        choose('Add subtitle to Plex?',['Cancel','Add Subtitle'],0,n=>n?directory('subsave:'+lang+':'+i+':'+id):show(),{back:show,rule:results[i]});
+      });
+      return show();
+    }
     if(data.kind.startsWith('media:')) {
       if(!labels.length||!subject) return information('Change Failed',['Check the server connection and try again']);
       const op=data.kind.split(':')[1],id=mediaKey(subject);
@@ -903,7 +923,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName);
   const serviceRequest=useRef(null);
   function languagePicker(title,choices,index,select,props) {
     function show(query=''){
@@ -1030,12 +1050,19 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             libraryFilter(mode,ids.includes(key)?ids.filter(v=>v!==key):[...ids,key],n);
           },{back:again});
         }
-        return choose(names[id],['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Library Filter','Sign Out'],0,n=>{
+        const options=['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Library Filter','Sign Out'];
+        if(id==='trakt')options.push(view.traktManual?'Stop Syncing Manual Watched Changes':'Sync Manual Watched Changes');
+        return choose(names[id],options,0,n=>{
+          if(n===4&&id==='trakt'){
+            if(view.traktManual)return requestService('manualOff:trakt',back);
+            return choose('Send manual watched and unwatched changes to Trakt?',['Cancel','Enable Sync'],0,
+              k=>k?requestService('manualOn:trakt',back):again(),{back:again});
+          }
           if(!n)return again();
           if(n===2)return libraryFilter();
           if(n===3)return requestService('disconnect:'+id,back);
           if(enabled)return requestService('disable:'+id,back);
-          choose('Share completed plays and watched changes with '+names[id]+'?',
+          choose(id==='trakt'?'Share completed plays with Trakt?':'Share completed plays and watched changes with '+names[id]+'?',
             ['Cancel','Share Watch History'],0,k=>k?requestService('enable:'+id,back):again(),{back:again});
         },{back:again});
       }
@@ -1097,7 +1124,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const entries=pages[page].filter(v=>v&&!(Platform.OS==='android'&&['cache','cacheBack'].includes(v.key)&&current.androidCacheMode==='Automatic')&&!(v.key==='trackScope'&&!current.remember)&&!(v.manualFormat&&current.autoFormats)&&!(current.onlyDirect&&['quality','videoDelivery','encode','directAudio'].includes(v.key)));
     const parent=Object.keys(pages).find(name=>pages[name].some(v=>v&&v.go===page))||'Settings';
     const back=()=>page==='Settings'?run('account'):settingsPage(parent,Math.max(0,pages[parent].filter(Boolean).findIndex(v=>v.go===page)),current);
-    choose(titleCase(page),entries.map(v=>v.title),index,i=>{
+    const localize=translator(current.appLocale);
+    choose(localize(titleCase(page)),entries.map(v=>localize(v.title)),index,i=>{
       const {go,key,choices,title}=entries[i];
       const again=(values=current)=>settingsPage(page,i,values);
       const save=value=>{
@@ -1110,11 +1138,13 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         savePreferences(next);
         again(next);
       };
-      if(key==='audio'||key==='subtitle')return languagePicker(title,choices,choices.indexOf(current[key]),
+      if(key==='audio'||key==='subtitle'||key==='subtitleSearch')return languagePicker(title,choices,choices.indexOf(current[key]),
         n=>save(choices[n]),{anchor:'profile',back:()=>again()});
       if(key==='volume')return choose(title,choices.filter(v=>v<=current.maxVolume).map(v=>v+'%'),Math.max(0,choices.indexOf(current.volume)),n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:choices.indexOf(current.volume)});
-      if(choices) return choose(title,choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):titleCase(String(v))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
+      if(choices) return choose(localize(title),choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):localize(titleCase(String(v)))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
         n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:Math.max(0,choices.indexOf(current[key]))});
+      if(key==='reportCrashes'&&!current[key])return choose('Send app error reports to Felzy?',['Cancel','Enable Reports'],0,
+        n=>n?save(true):again(),{back:()=>again(),rule:'Includes error category, platform and app version. No media or account details.'});
       if(key) return save(!current[key]);
       if(go==='Account preferences') return directory('accountprefs',()=>again());
       if(pages[go]) return settingsPage(go,0,current);
@@ -1167,6 +1197,30 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         const next={...current,[go]:color,theme:'Custom'};
         savePreferences(next);again(next);
       });
+      if(go==='shaderPresets'){
+        const list=shaderPresets(current.shaderPresets),back=()=>again();
+        const store=rows=>{const next={...current,shaderPresets:JSON.stringify(rows)};savePreferences(next);again(next);};
+        return choose('Custom Shader Presets',['Save Current Video Settings',...list.map(row=>row.name)],0,i=>{
+          if(!i){
+            if(list.length>=8)return information('Eight presets saved',['Delete a preset to make space.'],{back});
+            return promptText('Save preset','Name this shader, scaler, debanding, dithering and lighting combination',back,raw=>{
+              const name=raw.trim().slice(0,40);
+              if(!name||list.some(row=>row.name===name))return information('Choose a unique preset name',[],{back});
+              const {globalShader,scaler,debBand,dither,ambient}=current;
+              store([...list,{name,globalShader,scaler,debBand,dither,ambient}]);
+            });
+          }
+          const row=list[i-1];
+          choose(row.name,['Cancel','Apply','Delete'],0,n=>{
+            if(!n)return back();
+            if(n===2)return store(list.filter(other=>other!==row));
+            const {globalShader,scaler,debBand,dither,ambient}=row;
+            const next={...current,globalShader,scaler,debBand,dither,ambient};
+            if(Platform.OS==='android'&&(debBand||dither))next.directSurface=false;
+            savePreferences(next);again(next);
+          },{back,rule:[row.ambient?'Ambient Lighting':row.globalShader,row.scaler].join(' · ')});
+        },{back});
+      }
       if(go==='mpvPresets'){
         let list=[];
         try{
@@ -1398,7 +1452,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       information(i===1?'Downloads':'Watch Together',[i===1?'No downloads on this device':'Unavailable in this build'],{back:()=>run('account')});
       };
       if(action!=='account')return selectProfileOption(action==='downloads'?1:2);
-      return choose(profile,options,0,selectProfileOption,{anchor:'profile',profile:true,peek});
+      return choose(profile,options.map(tr),0,selectProfileOption,{anchor:'profile',profile:true,peek});
     }
     if(action==='search'&&recent.length) return choose('Recent Searches',['New Search',...recent,'Clear Recent Searches'],0,i=>{
       if(!i) return dispatch('search');
@@ -2227,7 +2281,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             alignItems:'center',justifyContent:'center',flexDirection:'row'},go,
             <>{symbol&&glyph(symbol,slot===0?18:19,focus)}
               {(vertical||slot===0||focus||!symbol)&&<Text numberOfLines={1} style={{marginLeft:symbol?5*scale:0,
-                fontSize:(slot===0?14:13)*scale,fontWeight:'600',color:focus?ink:white}}>{name}</Text>}</>,i,()=>{setChoice(i);setRelated(-1);});
+                fontSize:(slot===0?14:13)*scale,fontWeight:'600',color:focus?ink:white}}>{tr(name)}</Text>}</>,i,()=>{setChoice(i);setRelated(-1);});
         })}
         {!narrow&&<>
 
@@ -2335,7 +2389,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             if(picker.editor) return editorRow(name,i,k);
             const entry=picker.entries?.[i],value=entry?.labels?(entry.labels[preferences[entry.key]]||entry.labels.current):entry?.display??(entry?.key?preferences[entry.key]:undefined);
             const toggle=typeof value==='boolean';
-            const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):titleCase(String(value)))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
+            const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):tr(titleCase(String(value))))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
             const right=toggle?67:Math.min(210,Math.max(22,suffix.length*8+10));
             return press(name,{...frame(12,(mobile?0:60)+k*44,menuW-24,41),borderRadius:21*scale,
               backgroundColor:on?(palette?.accent||white):entry?(palette?.bg||'#232325'):'transparent'},()=>pick(i),<>

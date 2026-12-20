@@ -1089,7 +1089,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     #endif
 
-    private func history(_ library:Library,_ row:Row,_ watched:Bool) {
+    private func history(_ library:Library,_ row:Row,_ watched:Bool,manual:Bool=false) {
         #if canImport(FelzyKit)
         guard let kind=row["type"] as? String, ["episode","movie"].contains(kind) else { return }
         let series=kind=="episode"
@@ -1100,7 +1100,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             guard enabled.boolValue else { return }
             Task { @MainActor in
                 guard let self, self.integrationOwner==owner else { return }
-                var event:Row=["watched":watched]
+                var event:Row=["watched":watched,"manual":manual]
                 if series {
                     guard let episode=row["index"] as? Int, let season=row["parentIndex"] as? Int else { return }
                     event["episode"]=episode
@@ -2593,7 +2593,39 @@ extension FelzyPlex {
         }
     }
 
+    private var subtitleResults:(String,[Row])?
     private func options(_ library:Library,_ key:String,_ index:Int) async throws -> [String] {
+        if key.hasPrefix("subfind:") || key.hasPrefix("subsave:") {
+            let parts=key.components(separatedBy:":")
+            guard library.service == .plex, shelf.items.indices.contains(index),
+                  let id=shelf.items[index]["ratingKey"] as? String, Int(id) != nil,
+                  parts.count>=3, parts[1].range(of:"^[a-z]{2}$",options:.regularExpression) != nil else { throw Problem.empty }
+            let lang=parts[1], token=layoutKey(library)+":"+id+":"+lang
+            let path="/library/metadata/"+id+"/subtitles"
+            if parts[0]=="subfind" {
+                let box=try await library.get(path+"?language="+lang+"&hearingImpaired=0&forced=0")
+                let rows=Array(((box["Stream"] as? [Row]) ?? []).filter { ($0["key"] as? String)?.isEmpty == false }.prefix(50))
+                subtitleResults=(token,rows)
+                return ["results"]+rows.map { row in
+                    row["displayTitle"] as? String ?? row["title"] as? String ?? row["providerTitle"] as? String ?? lang
+                }
+            }
+            guard let (owner,rows)=subtitleResults,owner==token,parts.count==4,let selected=Int(parts[2]),
+                  rows.indices.contains(selected) else { throw Problem.empty }
+            subtitleResults=nil
+            let row=rows[selected]
+            var values=["key":row["key"] as? String ?? "", "codec":row["codec"] as? String ?? "",
+                        "language":row["languageCode"] as? String ?? lang,"providerTitle":row["providerTitle"] as? String ?? ""]
+            for flag in ["forced","hearingImpaired"] { values[flag]=(row[flag] as? NSNumber)?.boolValue == true ? "1":"0" }
+            let query=values.map { $0.key+"="+Library.escape($0.value) }.joined(separator:"&")
+            guard let url=URL(string:library.base+path+"?"+query) else { throw Problem.empty }
+            var req=URLRequest(url:url)
+            req.allHTTPHeaderFields=library.headers
+            req.httpMethod="PUT"
+            let (_,response)=try await Library.http.data(for:req)
+            guard (response as? HTTPURLResponse)?.statusCode==200 else { throw Problem.offline }
+            return ["Saved"]
+        }
         if key.hasPrefix("accountprefs") { return try await accountFields(library,key) }
         if key == "servers" {
             var choices=[(Service,String)](),labels=[String]()
@@ -2818,7 +2850,7 @@ extension FelzyPlex {
                 guard self.page=="dashboard",self.library?.id==library.id else { return }
                 if !labels.isEmpty && ["seen","unseen"].contains(op) {
                     if let row=self.shelf.items.first(where:{ $0["ratingKey"] as? String == id }) {
-                        self.history(library,row,op=="seen")
+                        self.history(library,row,op=="seen",manual:true)
                     }
                     for i in self.shelf.items.indices where self.shelf.items[i]["ratingKey"] as? String == id {
                         UserDefaults.standard.removeObject(forKey:self.resumeKey(self.shelf.items[i]))
@@ -2857,7 +2889,7 @@ extension FelzyPlex {
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
             else { service=target;credentials() }
-        case _ where key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
+        case _ where key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
                 let labels = (try? await self.options(library,key,index)) ?? []

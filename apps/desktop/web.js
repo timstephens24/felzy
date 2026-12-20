@@ -204,7 +204,7 @@ function Live() {
     if(key==='favorites') return go('/favorites');
     if(key==='history') return go('/history');
     if(key==='term') return go('/search/'+encodeURIComponent(action.slice(5)));
-    if(key==='recordings'||key==='cancelrule') {
+    if(key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
       fetch('/'+action.replace(':','/'),{method:'POST'}).then(r=>r.ok?r.json():[]).catch(()=>[])
         .then(labels=>setPage(prev=>prev?.scope===page.scope?{...prev,directory:{kind:action,labels,serial:Date.now()}}:prev));
       return;

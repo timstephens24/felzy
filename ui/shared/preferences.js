@@ -24,7 +24,7 @@ const defaults={
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
-  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
+  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
   layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
@@ -74,7 +74,7 @@ function portableControls(platform,mobile){
     seen.add(page);
     for(const row of pages[page].filter(Boolean)){
       if(row.go)walk(row.go);
-      if(row.key&&!['discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
+      if(row.key&&!['reportCrashes','discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
         controls.set(row.key,row.choices||[true,false]);
     }
   }
@@ -104,12 +104,42 @@ function importPreferences(text,current,platform,mobile){
   }
   return preferencesFor(next,platform,mobile);
 }
+const shaderChoices=['Off','Sharpen','Denoise','NVScaler','ArtCNN','ArtCNN Denoise','Anime4K','Anime4K Restore',
+  ...['Fast','High Quality'].flatMap(tier=>['A','B','C','A+A','B+B','C+A'].map(mode=>'Anime4K '+tier+' · '+mode))];
+function legacyShader(id){
+  const known={none:'Off',nvscaler:'NVScaler',artcnn_c4f16_neutral:'ArtCNN',artcnn_c4f16_dn:'ArtCNN Denoise'};
+  const match=/^anime4k_(fast|hq)_mode(A|B|C|AA|BB|CA)$/.exec(id);
+  if(match)return 'Anime4K '+(match[1]==='fast'?'Fast':'High Quality')+' · '+match[2].split('').join('+');
+  return shaderChoices.includes(known[id])?known[id]:'Off';
+}
+function shaderPresets(raw){
+  try{return JSON.parse(raw).filter(row=>typeof row?.name==='string'&&row.name.length>0&&row.name.length<=40&&
+    shaderChoices.includes(row.globalShader)&&['Default','Bilinear','Bicubic','Lanczos'].includes(row.scaler)&&
+    typeof row.debBand==='boolean'&&typeof row.dither==='boolean'&&typeof row.ambient==='boolean').slice(0,8);}
+  catch{return [];}
+}
+const translations=/* shared-i18n */{};
+const locales={auto:'System Default',en:'English',az:'Azərbaycanca',bg:'Български',da:'Dansk',de:'Deutsch',es:'Español',fr:'Français',hu:'Magyar',it:'Italiano',ja:'日本語',kk:'Қазақша',ko:'한국어',nb:'Norsk bokmål',nl:'Nederlands',pl:'Polski',pt:'Português (Brasil)','pt-PT':'Português (Portugal)',ru:'Русский',sv:'Svenska',tr:'Türkçe',uz:'Oʻzbekcha',zh:'简体中文','zh-Hant':'繁體中文'};
+function translator(locale){
+  if(!locale||locale==='auto'){
+    try{locale=Intl.DateTimeFormat().resolvedOptions().locale;}catch{locale='en';}
+  }
+  const tag=/^zh-(TW|HK|MO|Hant)/i.test(locale)?'zh-Hant':locale;
+  const table=translations[tag]||translations[String(tag).split('-')[0]];
+  return label=>typeof label==='string'&&table&&Object.prototype.hasOwnProperty.call(table,label.toLowerCase())?table[label.toLowerCase()]:label;
+}
 function validAudioDevice(value){
   return typeof value==='string'&&value.length<=256&&/^[a-zA-Z0-9_-]+(?:\/[^\x00-\x1f\x7f]+)?$/.test(value);
 }
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
   if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
+  if(saved?.globalShader==null)p.globalShader=legacyShader(saved?.global_shader_preset);
+  const search=codes.findIndex(v=>v.split('|').includes(saved?.subtitle_search_language));
+  if(!saved?.subtitleSearch&&search>0)p.subtitleSearch=languages[search];
+  const tag=saved?.appLocale??saved?.app_locale;
+  const locale=tag==='ptPt'?'pt-PT':tag==='zhHant'?'zh-Hant':tag;
+  p.appLocale=Object.keys(locales).includes(locale)?locale:'auto';
   const device=saved?.audioDevice??saved?.audio_output_device;
   p.audioDevice=platform==='web'&&validAudioDevice(device)?device:'';
   const palette=saved?.custom_theme_palette;
@@ -118,14 +148,14 @@ function preferencesFor(saved,platform,mobile=false) {
     if(!saved.theme&&saved.theme_mode==='custom')p.theme='Custom';
   }
   if(!saved?.deinterlaceMode)p.deinterlaceMode=({off:'Off',video:'Video',film:'Film'})[saved?.deinterlace_mode]||(p.deinterlace?'Video':'Off');
-  if(platform==='android'&&saved?.autoPip==null)p.autoPip=false;
+  if((platform==='android'||platform==='web')&&saved?.autoPip==null)p.autoPip=false;
   if(saved?.relayUrl==null&&validRelay(saved?.watch_party_relay_url))p.relayUrl=saved.watch_party_relay_url;
   // Older builds serialized Off even when the user never chose a track.
   if(!saved?.trackDefaults&&p.subtitle==='Off')p.subtitle='Server Selected';
   if(p.audio==='Automatic')p.audio='Server Selected';
   // Imports can contain pre-React keys. Explicit current choices always win.
   const previous={
-    includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
+    ambient:'ambient_lighting',includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
     pinchZoom:'gesture_pinch_to_zoom',rememberBrightness:'remember_brightness_level',autoPip:'auto_pip',allowCasting:'allow_casting',matchRate:platform==='android'?'match_content_frame_rate':'match_refresh_rate',
     matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
     passthrough:'audio_passthrough',normalize:'audio_downmix_normalize',margins:'subtitle_use_margins',
@@ -153,7 +183,7 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
-function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false) {
+function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='') {
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
   const field=(title,key,choices,unit='')=>({title:titleCase(title),key,choices,unit});
@@ -166,12 +196,13 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       services&&action('Services'),action('Advanced'),action('About')
     ],
     General:[
+      {...field('Language','appLocale',Object.keys(locales)),labels:locales},
       field('Startup Section','startup',['Home',...libraries]),
       field('Ask for profile on app open','ask'),field('Allow casting to this device','allowCasting'),
       (desktop||android)&&field('Force TV mode after restart','forceTv'),
       mobile&&field('Lock orientation during playback','rotationLock'),
       mobile&&action('Touch controls'),(mobile||android)&&action('Offline video'),
-      mobile&&field('Automatic picture in picture','autoPip'),
+      (mobile||desktop&&platformName==='macOS')&&field('Automatic picture in picture','autoPip'),
       action('Watch Together relay','relayUrl'),desktop&&action('Keyboard shortcuts','shortcuts'),
       (platform==='ios'||(android&&canSwitchIcon))&&action('App icon','appIcon'),
       desktop&&field('Share playing titles with Discord','discord'),
@@ -284,6 +315,8 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Aspect Ratio','fit',['Contain','Cover']),field('Hardware Decoding','hardware'),
       field('Deinterlace','deinterlaceMode',['Off','Video','Film']),
       ...(android||desktop?[
+        field('Default shader','globalShader',shaderChoices),
+        field('Ambient lighting','ambient'),action('Custom shader presets','shaderPresets'),
         field('Video scaler','scaler',['Default','Bilinear','Bicubic','Lanczos']),
         field('HDR tone mapping','toneMap',['Auto','Clip','Mobius','Reinhard','Hable']),
         field('Target peak brightness','targetPeak',[0,100,200,300,400,600,800,1000],' nits'),
@@ -322,6 +355,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Subtitles:[
       field('Preferred subtitles','subtitle',['Server Selected','Off','First available',...languages.slice(1)]),
       field('Subtitle delay','subtitleDelay',lag,' s'),action('Text style'),action('Border and background'),
+      plex&&field('Subtitle search language','subtitleSearch',languages.slice(1)),
       field('Subtitle size reference','renderSize',[480,720,1080,1440,2160],'p'),
       field('ASS Override','ass',['No','Yes','Force'])
     ],
@@ -354,6 +388,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       action('Reset settings','reset')
     ],
     Diagnostics:[
+      crashEndpoint&&field('Send anonymous app error reports','reportCrashes'),
       action('Device information','device'),field('Show playback info','playInfo'),
       field('Auto-hide playback info','hideInfo'),field('Debug logging','debug'),
       action('View session log','logs'),action('Playback diagnostics','frames')
@@ -402,4 +437,45 @@ function accountFields(plex,labels) {
   }
   return fields;
 }
-module.exports={validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+// Only a fixed error category, OS and version may cross the reporting boundary.
+// Never include exception text, filenames, stack traces, device IDs or media.
+const registration=/^https:\/\/([a-z0-9]+)@([a-z0-9.-]+)\/(\d+)$/i.exec(/* crash-registration */'');
+const crashEndpoint=registration?'https://'+registration[2]+'/api/'+registration[3]+'/store/?sentry_version=7&sentry_key='+registration[1]:'';
+function reportCategory(name){
+  return ['Error','TypeError','ReferenceError','RangeError','SyntaxError','URIError'].includes(name)?name:'Error';
+}
+function sendError(name,os,version,request=fetch){
+  if(!crashEndpoint)return;
+  const platform=['Windows','Linux','macOS','iOS','tvOS','Android','Android TV'].includes(os)?os:'Other';
+  const release=/^\d+\.\d+\.\d+(?:-beta\.\d+(?:\.\d+)?)?$/.test(version)?version:'unknown';
+  const category=reportCategory(name);
+  const event={platform:'javascript',level:'error',message:'Unhandled '+category,release:'felzy@'+release,tags:{platform}};
+  return request(crashEndpoint,{method:'POST',credentials:'omit',redirect:'error',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(event)}).catch(()=>{});
+}
+let uninstallReport;
+function captureErrors(enabled,platform,version,host=globalThis){
+  uninstallReport?.();uninstallReport=null;
+  if(!enabled||!crashEndpoint)return;
+  let remaining=3;
+  const record=e=>{
+    if(remaining--<=0)return;
+    try{
+      const name=reportCategory(e?.name);
+      if(platform==='web')host.fetch('/client-error',{method:'POST',body:name}).catch(()=>{});
+      else sendError(name,platform,version,host.fetch.bind(host));
+    }catch{}
+  };
+  if(platform==='web'){
+    const listener=e=>{if(e.error)record(e.error);};
+    host.addEventListener('error',listener);
+    uninstallReport=()=>host.removeEventListener('error',listener);
+  }else if(host.ErrorUtils?.getGlobalHandler){
+    const errors=host.ErrorUtils,previous=errors.getGlobalHandler();
+    if(typeof previous!=='function')return;
+    const handler=(error,fatal)=>{if(fatal)record(error);previous(error,fatal);};
+    errors.setGlobalHandler(handler);
+    uninstallReport=()=>{if(errors.getGlobalHandler()===handler)errors.setGlobalHandler(previous);};
+  }
+}
+module.exports={captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

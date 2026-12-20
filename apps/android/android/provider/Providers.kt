@@ -37,6 +37,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.timstephens24.felzy.plex.mediaContainer
+import com.timstephens24.felzy.plex.searchSubtitles
+import com.timstephens24.felzy.plex.downloadSubtitle
+import com.timstephens24.felzy.plex.PlexSubtitleSearchResult
 import java.util.concurrent.Executor
 
 /** No secrets, URLs or raw server responses cross into a renderer. */
@@ -1214,7 +1217,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         return services!!
     }
 
-    private fun history(active: Feed, item: MediaItem, watched: Boolean) {
+    private fun history(active: Feed, item: MediaItem, watched: Boolean, manual:Boolean=false) {
         if (!item.isMovie && !item.isEpisode) return
         val owner = layoutScope
         scope.launch {
@@ -1224,7 +1227,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 if (!client.sharesHistory()) return@launch
                 val key = (if (item.isEpisode) item.grandparentId else item.id) ?: return@launch
                 if (!key.matches(Regex("[A-Za-z0-9_-]+"))) return@launch
-                val event = JSONObject().put("watched", watched)
+                val event = JSONObject().put("watched", watched).put("manual",manual)
                 event.put("library",item.libraryId ?: active.stampLibrary(item).libraryId)
                 if (item.isEpisode) {
                     event.put("season", item.parentIndex ?: return@launch)
@@ -1935,6 +1938,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
+    private var subtitleResults: Pair<String,List<PlexSubtitleSearchResult>>? = null
     fun directory(page:LivePage,key:String,refresh:()->Unit) {
         val active=feed ?: return
         val account=active.account
@@ -2040,11 +2044,30 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                         // A recent local stop takes priority over the server for five minutes.
                         // A confirmed watched-state change must supersede that position.
                         if(op=="seen" || op=="unseen") {
-                            history(active, item, op=="seen")
+                            history(active, item, op=="seen", manual=true)
                             prefs.edit().putLong(checkpointKey,0L)
                                 .putLong("$checkpointKey-time",System.currentTimeMillis()).apply()
                         }
                         listOf("Saved")
+                    }
+                    key.startsWith("subfind:") || key.startsWith("subsave:") -> {
+                        val client=requireNotNull(active.plex)
+                        val id=page.cards[key.substringAfterLast(':').toInt()].mediaId
+                        val parts=key.split(':')
+                        val lang=parts[1]
+                        require(id.toLongOrNull()!=null && lang.matches(Regex("[a-z]{2}")))
+                        val token="$layoutScope:$id:$lang"
+                        if(parts.first()=="subfind"){
+                            val results=client.searchSubtitles(id,lang).filter { it.key.isNotBlank() }.take(50)
+                            if(feed===active && page===current)subtitleResults=token to results
+                            listOf("results")+results.map { it.displayTitle ?: it.title ?: it.providerTitle ?: lang }
+                        }else{
+                            val result=requireNotNull(subtitleResults?.takeIf { it.first==token }?.second?.get(parts[2].toInt()))
+                            subtitleResults=null
+                            check(client.downloadSubtitle(id,result.key,result.codec.orEmpty(),result.languageCode ?: lang,
+                                result.hearingImpaired,result.forced,result.providerTitle.orEmpty()))
+                            listOf("Saved")
+                        }
                     }
                     key=="accountprefs" -> {
                         if(accountRead==null || android.os.SystemClock.elapsedRealtime()-readAt>60000) prefetchAccount(account)

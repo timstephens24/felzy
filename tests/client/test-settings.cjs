@@ -2,6 +2,34 @@ const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
 const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
+const {translator}=require('./preferences');
+assert.equal(translator('es')('Settings'),'Ajustes');
+assert.equal(translator('fr')('Home'),'Accueil');
+assert.equal(translator('de')('Unknown label'),'Unknown label');
+assert.equal(preferencesFor({app_locale:'zhHant'},'ios').appLocale,'zh-Hant');
+assert.equal(preferencesFor({subtitle_search_language:'fra'},'ios').subtitleSearch,'French');
+assert.equal(require('./preferences').searchLanguage('French'),'fr');
+assert.equal(preferencesFor({global_shader_preset:'anime4k_fast_modeCA'},'android').globalShader,'Anime4K Fast · C+A');
+const preset={name:'Cinema',globalShader:'Sharpen',scaler:'Lanczos',ambient:false,dither:true,debBand:false};
+assert.deepEqual(require('./preferences').shaderPresets(JSON.stringify([preset,{...preset,globalShader:'unknown'}])),[preset]);
+{
+  const {captureErrors,sendError}=require('./preferences');
+  const sent=[];
+  const request=(url,options)=>{sent.push(options.body);return Promise.resolve();};
+  sendError('secret credential','unknown host','secret version',request);
+  if(sent.length){
+    assert(!sent[0].includes('secret'));
+    let calls=0,handler=()=>calls++;
+    const host={fetch:request,ErrorUtils:{getGlobalHandler:()=>handler,setGlobalHandler:h=>handler=h}};
+    captureErrors(true,'Android','1.0.0-beta.6.2',host);
+    handler(new TypeError('secret URL'),true);
+    assert(!sent[1].includes('secret'));
+    assert(sent[1].includes('TypeError'));
+    captureErrors(false,'Android','',host);
+    handler(new Error('ignored'),true);
+    assert.equal(sent.length,2);assert.equal(calls,2);
+  }
+}
 const hasIcon=(os,allowed)=>settingsPages(os,true,[],[],false,false,allowed).General.some(v=>v?.go==='appIcon');
 assert(hasIcon('android',true));
 assert(!hasIcon('android',false));
@@ -11,9 +39,9 @@ const {exportPreferences,importPreferences,themePalette}=require('./preferences'
 for(const [platform,mobile] of [['web',false],['ios',true],['ios',false],['android',true],['android',false]]){
   const base=preferencesFor({},platform,mobile);
   const saved={...base,skipIntroMode:'Off',skipCreditsMode:'Automatic',theme:'Custom',customText:'#EECCFF',
-    discord:true,loudness:true,allowCasting:false,removeWatched:true,relayUrl:'https://secret.example',backup:'secret',trackChanges:'secret'};
+    reportCrashes:true,discord:true,loudness:true,allowCasting:false,removeWatched:true,relayUrl:'https://secret.example',backup:'secret',trackChanges:'secret'};
   const text=exportPreferences(saved,platform,mobile);
-  assert(!/secret|discord|removeWatched|allowCasting/.test(text));
+  assert(!/secret|reportCrashes|discord|removeWatched|allowCasting/.test(text));
   const loaded=importPreferences(text,base,platform,mobile);
   assert.equal(loaded.skipIntroMode,'Off');
   assert(loaded.skipCredits&&loaded.loudness);

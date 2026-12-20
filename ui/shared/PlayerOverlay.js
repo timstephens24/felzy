@@ -355,6 +355,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     applied.current=true;
     prefs.current=p;
     const v=remembered(p,s);
+    if(shaders&&v.shader==null){
+      const preset=p.ambient?'Ambient Lighting':p.globalShader;
+      if(preset&&preset!=='Off'&&settings.shader.includes(preset))v.shader=preset;
+    }
     for(const k of [...options.filter(k=>k!=='shader'),'fit',...(shaders?['shader']:[])]) if(settings[k]?.includes(v[k])){if(k!=='shader'||v.shader!=='Ambient Lighting'||(!(v.zoom??p.zoom)&&(v.fit??p.fit)!=='Cover'))apply(k,v[k]);}
     change(v);
     if(p.playInfo)setStats('auto');
