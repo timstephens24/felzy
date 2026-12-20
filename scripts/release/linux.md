@@ -109,7 +109,7 @@ bash scripts/release/test-linux-embed.sh "$work/opt/felzy-beta"
 For an AppImage run `--appimage-extract` and supply
 `squashfs-root/opt/felzy-beta` instead. The test copies the extracted app,
 loads its desktop host from a test entry point with isolated config and
-generates a silent 640Ã—360 H.264 video. It verifies a full-size child X
+generates a silent 640×360 H.264 video. It verifies a full-size child X
 window, visible test pattern after resizing and fullscreen changes, pause and seek, overlay creation, resize, parent fullscreen and
 restore, resume and child teardown. It logs mpv's output and decoder.
 Verify control visibility and input manually. Audio, HDR, server playback,

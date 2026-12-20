@@ -237,3 +237,37 @@ test('unavailable properties clear decoder diagnostics and obsolete tracks',asyn
   property('hwdec-current','videotoolbox');
   assert.equal((await sample()).hw,'videotoolbox');
 });
+
+test('windowed playback restores the display and re-entry waits for restoration',async t=>{
+  const {EventEmitter}=require('node:events');
+  let full=true,ends=0;
+  const jobs=[];
+  const {child,commands,property,event,sample}=playerFixture(t,{isFullscreen:()=>full,size:true,delay:1},()=>{
+    const job=Object.assign(new EventEmitter(),{pid:123,stdin:{end(){ends++;}},stdout:new EventEmitter()});
+    jobs.push(job);
+    return job;
+  });
+  property('width',1280);property('height',720);event({event:'file-loaded'});
+  await sample();
+  full=false;await sample();
+  assert.equal(ends,1);
+  jobs[0].stdout.emit('data','changed');
+  assert.ok(!commands.some(({command:c})=>c[1]==='pause'));
+  full=true;await sample();
+  assert.equal(jobs.length,1);
+  jobs[0].emit('close');await sample();
+  assert.equal(jobs.length,2);
+  child.emit('close');
+  assert.equal(ends,2);
+});
+
+test('desktop track and display labels use readable separators',async t=>{
+  const {child,event,property,sample}=playerFixture(t);
+  child.control('diagnostics',1);
+  property('track-list',[{type:'audio',lang:'en',codec:'aac'}]);
+  property('osd-dimensions',{w:1920,h:1080});
+  event({event:'file-loaded'});
+  const s=await sample();
+  assert.equal(s.audio[0].name,'en \u00b7 aac');
+  assert.equal(s.diagnostics.display,'1920 \u00d7 1080');
+});

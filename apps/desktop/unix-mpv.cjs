@@ -38,7 +38,7 @@ const fields={
 };
 function tracks(list,type){
   return list.filter(t=>t.type===type).slice(0,256).map(t=>({
-    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' Ã‚Â· ')||type+' '+t.id
+    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' · ')||type+' '+t.id
   }));
 }
 function shaders(index){
@@ -118,13 +118,27 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
         break;
     }
   };
+  let restoring=false;
+  function restoreDisplay(){
+    if(!displayJob||restoring)return;
+    const job=displayJob;
+    // A helper can already have exited when no compatible mode was found.
+    if(job.exitCode!=null||job.signalCode!=null||!job.pid){
+      displayJob=null;
+      return;
+    }
+    restoring=true;
+    job.once('close',()=>{displayJob=null;restoring=false;});
+    job.stdin.end();
+  }
   function sample(){
     if(!loaded||finished)return;
-    if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)&&
-        (init.isFullscreen?.()??init.fullscreen)){
-      displayJob=match(init,state);
-      displayJob.stdout.once('data',()=>{
-        if(!finished&&init.delay>0&&!state.paused){
+    const fullscreen=init.isFullscreen?.()??init.fullscreen;
+    if(!fullscreen)restoreDisplay();
+    else if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)){
+      const job=displayJob=match(init,state);
+      job.stdout.once('data',()=>{
+        if(!finished&&!restoring&&displayJob===job&&init.delay>0&&!state.paused){
           set('pause',true);
           resume=setTimeout(()=>set('pause',false),init.delay*1000);
         }
@@ -135,13 +149,14 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
     const {width,height}=data;
     child.emit('sample',{...data,status:'playing',audio:tracks(list,'audio'),subs,animeSingle:true,animeTier:3,
       animeWidth:width,animeHeight:height,shaderScale:display&&width&&height?Math.min(display.w/width,display.h/height):0,
-      diagnostics:sampling?{display:display?.w?display.w+" Ãƒâ€” "+display.h:data.vo,refresh:data.refresh,
+      diagnostics:sampling?{display:display?.w?display.w+" × "+display.h:data.vo,refresh:data.refresh,
         ...Object.fromEntries(Object.entries(fields).filter(([k])=>typeof data[k]!=='object').map(([k,v])=>[v,data[k]]))}:undefined});
   }
   const timer=setInterval(sample,250);
   child.once('close',()=>{
     clearInterval(timer);clearTimeout(resume);
-    displayJob?.stdin.end();
+    finished=true;
+    restoreDisplay();
   });
   ipc.on('error',()=>child.kill());
   createInterface({input:ipc}).on('error',()=>child.kill()).on('line',line=>{
