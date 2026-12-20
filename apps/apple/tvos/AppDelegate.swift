@@ -100,12 +100,21 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
   #endif
 
+  #if os(tvOS) && canImport(FelzyKit)
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    if let url=contexts.first?.url { FelzyPlex.openShelf(url) }
+  }
+  #endif
+
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
              options connectionOptions: UIScene.ConnectionOptions) {
     guard let scene = scene as? UIWindowScene else { return }
     #if os(tvOS)
     let window = RemoteWindow(windowScene: scene)
     window.observeSurfaceTaps()
+    #if canImport(FelzyKit)
+    if let url=connectionOptions.urlContexts.first?.url { FelzyPlex.openShelf(url) }
+    #endif
     #else
     let window = UIWindow(windowScene: scene)
     #endif

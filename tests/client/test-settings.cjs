@@ -7,8 +7,10 @@ for(const locale of 'es fr de it pt pt-PT nl sv da nb pl ru bg hu tr ja ko zh zh
     assert.equal(tr(label.toLowerCase()),tr(label));
   }
 }
-const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
+const song=config({...defaults,matchRate:true,matchResolution:true,matchRange:true,hdr:true,switchDelay:5},{},false,false,true);
+assert.deepEqual([song.rate,song.size,song.range,song.delay,song.options.vid],[false,false,false,0,'no']);
+const displays=[{id:'external',label:'External'}];
 assert.equal(preferencesFor({hdr_sdr_conversion:'device'},'android').hdrConversion,'Device');
 assert.equal(preferencesFor({hdr_sdr_conversion:'device',hdrConversion:'Player'},'android').hdrConversion,'Player');
 assert.equal(preferencesFor({hdr_tone_mapping:'player'},'web').hdrMapping,'Player');

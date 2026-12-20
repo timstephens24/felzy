@@ -426,6 +426,12 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   }
   const keyboard=useRef(false),fileScroll=useRef(null);
   function key(k){
+    if(s.music){
+      if(k==='back')return command('back');
+      if(k==='select'||k==='toggle')return command(s.failed||s.ended?'back':'toggle');
+      if(k==='left'||k==='right')return quickSeek(k==='right'?1:-1);
+      return;
+    }
     if(k==='showControls'){
       if(!s.ended&&!s.failed)wake();
       return;
@@ -567,6 +573,23 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const stacked=mobile&&width<720;
   const dashboardScale=mobile?(stacked?1.08:Math.min(1.25,Math.max(1,width/960))):u;
   const dashboardGroups=showDashboard&&!page&&!s.ended&&!s.failed&&dashboardSections(columns,dashboardScale,stacked,sampling,mobile);
+  if(s.music){
+    const status=s.failed?'Could not play this track':s.ended?'Finished':loading?'Opening track…':s.paused?'Paused':'Now playing';
+    const close=s.failed||s.ended;
+    return <View style={{...frame(0,0,w,h),backgroundColor:'#10141e',alignItems:'center',justifyContent:'center'}}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={frame(22,18,65,48)} onPress={()=>command('back')}>{text('‹',30)}</Pressable>
+      {text('♫',42,accent)}
+      {text(status,15,muted,{marginTop:12*u})}
+      {text(s.title||'Music',22,white,{maxWidth:'85%',marginVertical:12*u})}
+      <View style={{width:'70%',height:5*u,backgroundColor:'#343a44',borderRadius:3*u}}>
+        <View style={{width:(ratio*100)+'%',height:'100%',backgroundColor:accent}}/>
+      </View>
+      {text(clock(pos)+'  /  '+clock(duration),14,muted,{marginTop:9*u})}
+      <Pressable accessibilityRole="button" onPress={()=>key('select')} style={{paddingHorizontal:26*u,paddingVertical:10*u,backgroundColor:white,borderRadius:24*u,marginTop:14*u}}>
+        {text(close?'Return to Music':s.paused?'Resume':'Pause',16,'#141414')}
+      </Pressable>
+    </View>;
+  }
   if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>
     <Text style={{color:'white',fontSize:18,marginBottom:16}}>Starting Live TV…</Text>
     <Pressable accessibilityRole="button" onPress={()=>command('back')} style={{borderRadius:24,paddingHorizontal:32,paddingVertical:14,backgroundColor:'#27272b'}}>

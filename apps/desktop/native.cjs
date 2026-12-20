@@ -21,7 +21,7 @@ function settings(saved,displays) {
   p.mpvConfig=typeof saved?.mpvConfig==='string'?saved.mpvConfig.slice(0,768):'';
   return p;
 }
-function config(p,item,live,encoded) {
+function config(p,item,live,encoded,music=false) {
   const yes=b=>b?'yes':'no';
   const speed=live?1:p.speed;
   const formats=p.channels!=='Stereo'&&p.passthrough&&!p.normalize&&!p.loudness&&speed===1&&p.volume===100?
@@ -66,7 +66,8 @@ function config(p,item,live,encoded) {
     o['target-trc']='bt.1886';
     o['target-prim']='bt.709';
   }
-  return {formats,range:p.hdr&&p.matchRange,delay:p.switchDelay,rate:p.matchRate&&speed===1,size:p.matchResolution,click:p.clickPause,
+  if(music)o.vid='no';
+  return {formats,range:!music&&p.hdr&&p.matchRange,delay:music?0:p.switchDelay,rate:!music&&p.matchRate&&speed===1,size:!music&&p.matchResolution,click:p.clickPause,
     options:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]))};
 }
 // Keep the existing macOS video surface alive while another app has focus.
@@ -157,7 +158,7 @@ function controller(getWindow,screen) {
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
     const p=settings(saved,playbackDisplays?.());
     const song=!live&&!offline&&media?.isMusic?.(item.art);
-    if(song){p.volume=Number.isFinite(saved?.musicVolume)?clamp(saved.musicVolume,100):100;p.onlyDirect=true;p.passthrough=false;p.speed=1;}
+    if(song){p.matchRate=false;p.matchResolution=false;p.matchRange=false;p.volume=Number.isFinite(saved?.musicVolume)?clamp(saved.musicVolume,100):100;p.onlyDirect=true;p.passthrough=false;p.speed=1;}
     if(!p.onlyDirect&&['Automatic','Transcode'].includes(item.delivery))p.videoDelivery=item.delivery;
     if(item.restart)p.rewind=0;
     let sidecar;
@@ -173,7 +174,7 @@ function controller(getWindow,screen) {
     const vod=!offline&&!live&&!p.onlyDirect&&p.videoDelivery==='Transcode'?await transcode(account,item,p,false,sidecar?.id):null;
     const resource=live?item.stream:vod?'/vod/0':'/stream/'+item.art;
     const secret=randomBytes(24).toString('hex');
-    const init=config(p,item,live,!!vod);
+    const init=config(p,item,live,!!vod,song);
     if(live||vod) {
       init.options['access-references']='yes';
       init.options.demuxer='lavf';
@@ -185,7 +186,7 @@ function controller(getWindow,screen) {
     init.url=offline||origin+resource;
     if(offline)delete init.options['http-header-fields'];
     const dir=path.join(__dirname,'player');
-    const restore=playbackWindow(getWindow(),screen,p);
+    const restore=song?()=>{}:playbackWindow(getWindow(),screen,p);
     let child;
     try {
       if(process.platform==='win32'){
@@ -197,7 +198,7 @@ function controller(getWindow,screen) {
         child.control=(op,n)=>{if(child.stdin.writable)child.stdin.write(op+' '+n+'\n');};
       }else{
         const displays=screen?.getAllDisplays()||[];
-        init.screen=displays.findIndex(d=>String(d.id)===p.playbackMonitor);
+        init.screen=song?-1:displays.findIndex(d=>String(d.id)===p.playbackMonitor);
         const win=getWindow();
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
@@ -211,7 +212,7 @@ function controller(getWindow,screen) {
     }
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
-    if(p.autoPip&&screen)s.floating=floatingPlayback(getWindow(),screen);
+    if(!song&&p.autoPip&&screen)s.floating=floatingPlayback(getWindow(),screen);
     if(p.discord&&!offline&&!live&&!song){
       const title=media.presenceTitle?.(item.art);
       if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}

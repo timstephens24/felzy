@@ -28,6 +28,10 @@ cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOver
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
 cp tvos/{Library.swift,Plex.swift,Plex.h,PlexModule.m,MpvSurface.swift,AppDelegate.swift} "$host/ios/FelzyPortable/"
+if [[ "$sdk" == appletvos ]]; then
+  shelf="$root/apps/apple/tvos/TopShelf"
+  cat "$shelf/TopShelfContent.swift" "$shelf/Publisher.swift" >> "$host/ios/FelzyPortable/Plex.swift"
+fi
 check=$PWD/../check-package.py
 cd "$host"
 # Prepared hosts can predate the React license resource. Register it before signing.
@@ -55,4 +59,5 @@ test "$(plutil -extract CFBundleIdentifier raw "$info")" = "com.timstephens24.fe
 test "$(plutil -extract CFBundleVersion raw "$info")" = "$build"
 plutil -replace FelzyBetaVersion -string "$version" "$info"
 plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$info"
+if [[ "$sdk" == appletvos ]]; then source "$shelf/package.sh"; fi
 python3 "$check" apple "$app"

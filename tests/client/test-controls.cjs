@@ -710,7 +710,10 @@ async function test(browser) {
   await click('Menu');
   await click('Music');
   await button('Ensemble').waitFor();
+  await button('Browse').waitFor();
+  assert.equal(await button('Next Page').count(),0);
   await click('Artists');
+  await button('Ensemble').waitFor();
   for(const name of ['Albums by Artist','Tracks','Folders'])await button(name).waitFor();
   await click('Albums');
   await button('Concert').waitFor();

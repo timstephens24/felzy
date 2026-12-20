@@ -1333,8 +1333,8 @@ public final class Clip {
                                 displayResume = 0;
                                 showInfo = prefs.optBoolean("playInfo");
                                 boolean legacy = !prefs.optBoolean("displayDefaults");
-                                matchResolution = input != null && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
-                                matchRate = input != null && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
+                                matchResolution = input != null && !input.getMusic() && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
+                                matchRate = input != null && !input.getMusic() && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
                                 AtomicBoolean started = new AtomicBoolean();
@@ -1361,6 +1361,7 @@ public final class Clip {
                                     }
                                 }, 0L, config -> {
                                     MpvOptionsKt.getCOMMON_MPV_OPTIONS().forEach(config::setOption);
+                                    if(input!=null && input.getMusic())config.setOption("vid","no");
                                     config.setOption("vo", plane ? "mediacodec,gpu" : "gpu");
                                     config.setOption("gpu-context", "android");
                                     // Keep the codec from dropping an entire burst while the live clock settles.
@@ -1477,7 +1478,7 @@ public final class Clip {
                                 player.setProperty("android-surface-size", w + "x" + h);
                                 Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
                                 boolean tv = input!=null && !mutedTrial && !touchClient(host);
-                                modeHold = tv && !live && state==1 && (matchResolution || matchRate) &&
+                                modeHold = tv && !input.getMusic() && !live && state==1 && (matchResolution || matchRate) &&
                                     ("AFTGAZL".equals(android.os.Build.MODEL) || prefs.optInt("switchDelay",-1)<0);
                                 rateOnly=modeHold && !matchResolution;
                                 if (rateOnly) matchResolution=true;

@@ -869,43 +869,73 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       },{checked:f.index,back:again,anchor:'profile'});
     },{page:'Account Preferences',entries:fields,back,anchor:'profile'});
   }
-  const musicColumns=picker?.music?.trackList?1:W<600?3:W<900?5:7;
+  const musicKey='musicReturn:'+layoutKey;
   const musicRequest=useRef(null);
+  const [musicPage,setMusicPage]=useState(null);
+  const musicColumns=musicPage?.trackList?1:W<600?3:W<900?5:7;
+  const musicTabs=['Browse','Recommended','Collections','Playlists'];
+  const musicGroups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
+  const musicKinds=['artists','albums','byArtist','tracks','folders'];
   function musicLibrary(section,back){
     const name=libraries[source.sectionKeys.indexOf(section)]||'Music';
-    const groups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
-    const tabs=['Recommended','Browse','Collections','Playlists'];
-    function open(tab=1,group=0,kind=['artists','albums','byArtist','tracks','folders'][group],id='0',offset=0,parent=back,title=name,entity=null){
-      const root=id==='0';
-      const reload=()=>open(tab,group,kind,id,offset,parent,title,entity);
-      const request='music:'+section+':'+kind+':'+id+':'+offset;
-      musicRequest.current={request,show:labels=>{
-        const rows=labels.map(raw=>{try{return JSON.parse(raw);}catch{return null;}}).filter(Boolean);
-        const controls=root?[...tabs,...(tab===1?[groups[group]]:[])]:[];
-        const actions=rows.slice(0,50).map(row=>{
-          const next=({artist:'children',album:'children',directory:'folders',collection:'collection',playlist:'playlist'})[row.type];
-          const label=[row.artist,row.title].filter(Boolean).join(' · ');
-          return [label,()=>{
-            if(row.type==='track'){
-              savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
-              return dispatch('song:'+row.id);
-            }
-            if(next)open(tab,group,next,row.id,0,reload,row.title,row);
-          }];
-        });
-        if(offset)actions.push(['Previous Page',()=>open(tab,group,kind,id,offset-50,parent,title,entity)]);
-        if(rows.length>50)actions.push(['Next Page',()=>open(tab,group,kind,id,offset+50,parent,title,entity)]);
-        if(!actions.length)actions.push(['No items · Retry',reload]);
-        choose(title,[...controls,...actions.map(a=>a[0])],root&&tab===1?4:root?tab:0,n=>{
-          if(n>=controls.length)return actions[n-controls.length][1]();
-          if(n===4)return choose('Grouping',groups,group,i=>open(1,i),{back:reload,checked:group});
-          open(n,group,['recent',undefined,'collections','playlists'][n]);
-        },{back:parent,checked:root?tab:-1,music:{header:controls.length,kind,tab,entity,rows:rows.slice(0,50),trackList:rows[0]?.type==='track'}});
-      }};
-      directory(request,()=>{musicRequest.current=null;parent();});
-    }
-    open();
+    musicLoad({section,title:name,group:0,tab:0,kind:'artists',id:'0',rows:[],focus:4},back);
   }
+  function musicLoad(page,exit,append=false){
+    const offset=page.rows.length;
+    const request='music:'+page.section+':'+page.kind+':'+page.id+':'+offset;
+    musicRequest.current={request,page,exit,append};
+    memory.current.set('pendingDirectory',request);
+    if(!append)musicShow(page,exit,true);
+    dispatch(request);
+  }
+  function musicShow(page,exit,loading=false){
+    const {section,tab,group,kind,id,entity,rows,parent}=page;
+    const root=id==='0',trackList=rows[0]?.type==='track';
+    const controls=root?[...musicTabs,...(tab===0?[musicGroups[group]]:[])]:[];
+    const header=controls.length;
+    const items=rows.map(row=>[row.artist,row.title].filter(Boolean).join(' · ')||'Unknown Artist');
+    if(!items.length)items.push(loading?'Loading…':'No items · Retry');
+    const back=()=>{
+      musicRequest.current=null;
+      memory.current.delete('pendingDirectory');
+      if(parent)return musicShow(parent,exit);
+      setMusicPage(null);
+      setPicker(null);
+      exit();
+    };
+    const current={...page,header,trackList,loading,exit};
+    setMusicPage(current);
+    choose(page.title,[...controls,...items],Math.min(page.focus,header+items.length-1),n=>{
+      if(n<header){
+        const open=(tab,group)=>musicLoad({section,title:page.title,tab,group,kind:[musicKinds[group],'recent','collections','playlists'][tab],
+          id:'0',rows:[],focus:tab===0?4:tab},exit);
+        if(n===4)return choose('Grouping',musicGroups,group,i=>open(0,i),{back:()=>musicShow(page,exit),checked:group});
+        return open(n,group);
+      }
+      if(loading)return musicShow(page,exit,true);
+      const row=rows[n-header];
+      if(!row)return musicLoad(page,exit);
+      const saved={...page,focus:n};
+      if(row.type==='track'){
+        memory.current.set(musicKey,saved);
+        savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
+        musicShow(saved,exit);
+        dispatch('song:'+row.id);
+        return;
+      }
+      const next=({artist:'children',album:'children',directory:'folders',collection:'collection',playlist:'playlist'})[row.type];
+      if(!next)return musicShow(saved,exit);
+      musicLoad({section,title:row.title,tab,group,kind:next,id:row.id,rows:[],focus:0,entity:row,parent:saved},exit);
+    },{back,checked:root?tab:-1,music:current});
+  }
+  function moreMusic(){
+    if(!picker?.music||!musicPage?.more||musicRequest.current)return;
+    const {exit,header,trackList,loading,...page}=musicPage;
+    musicLoad({...page,focus:option},exit,true);
+  }
+  React.useEffect(()=>{
+    if(!mobile&&musicPage&&option>=musicPage.header+musicPage.rows.length-2*musicColumns)moreMusic();
+  },[option,musicPage]);
   const directoryBack=useRef(null);
   const serverFilter=useRef(null);
   function manageServers(labels,back,initial,keys=source.serverKeys||[],active=keys.indexOf(source.currentServerKey)) {
@@ -965,7 +995,12 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     if(musicRequest.current?.request===data.kind){
       const request=musicRequest.current;
       musicRequest.current=null;
-      return request.show(labels);
+      const {page,exit,append}=request;
+      const batch=labels.map(raw=>{try{return JSON.parse(raw);}catch{return null;}}).filter(Boolean);
+      if(append&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
+      const repeated=append&&batch[0]?.id===page.rows.at(-50)?.id;
+      const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50)];
+      return musicShow({...page,rows,more:!repeated&&batch.length>50,focus:append?option:page.focus},exit);
     }
     if(data.kind==='music'||data.kind.startsWith('music:')){
       const section=source.sectionKeys?.indexOf(data.kind.slice(6));
@@ -1599,6 +1634,11 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     },{page,entries,anchor:'profile',back});
   }
   useLayoutEffect(()=>{
+    const savedMusic=memory.current.get(musicKey);
+    if(savedMusic&&source.musicSections?.includes(savedMusic.section)){
+      memory.current.delete(musicKey);
+      return void musicShow(savedMusic,()=>setPicker(null));
+    }
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
@@ -2153,8 +2193,8 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     <Pressable key={key} {...events} accessibilityRole="button" accessibilityLabel={name}
       testID={web&&integrated&&!panel&&(key==='fullscreen'||key==='seasonBack'||String(key).endsWith('arrow')||String(key).startsWith('seasonArrow'))?'season-control':undefined}
       focusable={web} onFocus={web&&focus?e=>{if(e.currentTarget.matches(':focus-visible')) focus();}:undefined} onPress={go} style={box}>{children}</Pressable>;
-  // Wait for remote scrolling to stop before requesting the richer Plex record.
-  const focus=source.name==='Plex'&&!grid&&!panel&&row>=0?selected?.action:null;
+  // Settle focus before requesting full media streams, genres and provider IDs.
+  const focus=!grid&&!panel&&!picker&&(row>=0||source.view==='home')?selected?.action:null;
   useLayoutEffect(()=>{
     if(!focus?.startsWith('item:')) return;
     const timer=setTimeout(()=>dispatch(focus.replace('item:','metadata:')),600);
@@ -2162,7 +2202,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
   },[focus,source.scope]);
   const base=panel?record:selected;
   const header=source.full&&source.full.art===base?.art?{...base,...source.full}:base;
-  // Only resolve external scores after opening a movie or series. Late replies
+  // Resolve connected scores on settled Home focus and on details. Late replies
   // cannot follow the user into a different library, profile or title.
   const ratingIds=header?.ratingIds||panel?.ratingIds;
   const ratingKind=header?.kind||panel?.kind;
@@ -2174,15 +2214,15 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
   const ratingTicket=useRef(null);
   const [community,setCommunity]=useState(null);
   React.useEffect(()=>{
-    if(!panel||!ratingData||ratingData.includes('"providers":{}'))return;
+    if((!panel&&!(source.view==='home'&&focus))||!ratingData||ratingData.includes('"providers":{}'))return;
     const ticket='scores'+Date.now()+Math.random().toString(36).slice(2);
     const timer=setTimeout(()=>{
       if(serviceRequest.current)return;
       ratingTicket.current=ticket;
       dispatch('service:'+ticket+':ratings:'+ratingData);
-    },300);
+    },panel?300:850);
     return ()=>{clearTimeout(timer);ratingTicket.current=null;};
-  },[ratingScope,!!panel]);
+  },[ratingScope,!!panel,focus]);
   React.useEffect(()=>{
     const view=source.serviceView;
     if(view?.ratings&&view.ticket===ratingTicket.current)setCommunity({scope:ratingScope,ratings:view.ratings});
@@ -2507,14 +2547,14 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
   const capacity=Math.max(1,Math.min(10,Math.floor((H-(mobile?110:40)-menuTop)/rowHeight)));
   const MenuScroll=mobile?ScrollView:React.Fragment;
   function musicScreen(){
-    const {header,kind,tab,entity,rows,trackList}=picker.music;
+    const {header,kind,tab,entity,rows,trackList}=musicPage;
     const margin=W<600?12:24,span=W-2*margin;
     const top=entity?Math.min(234,H*.45):header===5?102:kind==='recent'?Math.min(300,H*.54):72;
     const width=span/musicColumns,cover=Math.floor(width-14);
-    const step=trackList?54:cover+54;
+    const step=trackList?54:Math.min(cover+54,Math.max(cover+36,(H-top)/2.5));
     const available=H-top,count=Math.max(1,Math.floor(available/step));
-    const items=picker.items.slice(header),length=Math.ceil(items.length/musicColumns);
-    const first=mobile?0:Math.max(0,Math.min(length-count,Math.floor((option-header)/musicColumns)-count+1));
+    const items=picker?.music?picker.items.slice(header):rows.map(row=>row.title),length=Math.ceil(items.length/musicColumns);
+    const first=mobile?0:Math.max(0,Math.min(Math.max(0,length-count),Math.floor(((picker?.music?option:musicPage.focus)-header)/musicColumns)-count+1));
     const tabWidth=Math.min(145,(span-42)/4);
     const featured=entity||(kind==='recent'?rows[Math.max(0,option-header)]:null);
     const picture=(row,x,y,size,round,on)=>(
@@ -2523,7 +2563,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
         {label('♫',size/2-10,size/2-16,26,22,muted)}
         {row&&+row.id>0&&<Art key={row.id} item={{art:-Number(row.id),version:source.version}} style={frame(0,0,size-(on?6:0),size-(on?6:0))}/>}
       </View>);
-    const cells=items.slice(first*musicColumns,mobile?undefined:(first+count)*musicColumns).map((name,k)=>{
+    const cells=items.slice(first*musicColumns,mobile?undefined:(first+count+1)*musicColumns).map((name,k)=>{
       const index=first*musicColumns+k,i=header+index,on=i===option&&!mobile,row=rows[index];
       const artist=row?.type==='artist';
       return press(name,{...frame(k%musicColumns*width,Math.floor(k/musicColumns)*step,width-2,step-3),
@@ -2547,20 +2587,22 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
         {label('Recently Added in Music',margin+6,top-30,span,15)}
       </>}
       {press('Back',frame(margin,8,38,44),dismiss,chevron(0,0,36,option===-1?'#ffac52':white,true),'music-back',()=>setOption(-1))}
-      {!header&&label(picker.title,margin+46,16,span-50,20)}
+      {!header&&label(musicPage.title,margin+46,16,span-50,20)}
       {entity&&<>
         {picture(entity,margin,62,size,entity.type==='artist',false)}
         {label(entity.title,margin+size+18,68,span-size-20,21)}
         {label([entity.artist,+entity.year||null,trackList?rows.length+' tracks':null].filter(Boolean).join(' · '),margin+size+18,102,span-size-20,14,muted)}
         {label(entity.summary||'',margin+size+18,130,span-size-20,14,muted,'400',3)}
       </>}
-      {picker.items.slice(0,header).map((name,i)=>{
+      {[...musicTabs,musicGroups[musicPage.group]].slice(0,header).map((name,i)=>{
         const on=option===i,group=i===4;
         return press(name,{...frame(group?margin+4:margin+40+i*tabWidth,group?58:9,group?180:tabWidth-4,36),
           borderRadius:18*scale,backgroundColor:on?white:group||i===tab?'#33343a':'#121318',justifyContent:'center',alignItems:'center'},()=>pick(i),
           <Text numberOfLines={1} style={{fontSize:(W<600?10:14)*scale,fontWeight:'600',color:on?ink:white}}>{group?name+'  ▾':name}</Text>,i,()=>setOption(i));
       })}
-      {mobile?<ScrollView style={frame(margin,top,span,available)} contentContainerStyle={{height:length*step*scale}}>{cells}</ScrollView>:
+      {mobile?<ScrollView key={kind+musicPage.id} scrollEventThrottle={120} onScroll={({nativeEvent:e})=>{
+        if(e.contentOffset.y+e.layoutMeasurement.height>=e.contentSize.height-step*scale*3)moreMusic();
+      }} style={frame(margin,top,span,available)} contentContainerStyle={{height:length*step*scale}}>{cells}</ScrollView>:
         <View style={frame(margin,top,span,available)}>{cells}</View>}
     </View>;
   }
@@ -2689,8 +2731,9 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
             [i<2?'borderTopWidth':'borderBottomWidth']:2*scale}}/>)}
         </View>,'fullscreen')}
       </>}
+      {musicPage&&!picker?.music&&<View pointerEvents="none" style={frame(0,0,W,H)}>{musicScreen()}</View>}
       {picker&&<View key={JSON.stringify([picker.title,!!picker.readOnly,picker.page])} collapsable={false} pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
-        {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
+        {!picker.peek&&!musicPage&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
         {picker.music?musicScreen():picker.seerr?<PlexAccess mobile={mobile} input={addressInput} cancel={dismiss} signIn={picker.seerr.methods}
           model={{kind:'credentials',service:'seerr',title:'Seerr',items:[picker.seerr.initial],
             detail:'Enter your Seerr IP address, hostname or full URL. Local HTTP usually uses port 5055.'}}/>:

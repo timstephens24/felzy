@@ -20,6 +20,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
 
 @objc(FelzyPlex) @MainActor final class FelzyPlex: NSObject {
     private static let lab = FelzyPlex()
+    #if os(tvOS) && canImport(FelzyKit)
+    private var pendingShelf:String?
+    private var shelfSignature:String?
+    private var shelfTask:Task<Void,Never>?
+    #endif
     private let http = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
     private let client: String = {
         if let id = UserDefaults.standard.string(forKey:"plexClient") { return id }
@@ -364,6 +369,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     private var library: Library? {
         willSet {
+            #if os(tvOS) && canImport(FelzyKit)
+            if library != nil { resetShelf() }
+            #endif
             castSession.close();receiver.stop()
             #if canImport(FelzyKit)
             integrations?.close()
@@ -625,7 +633,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             show("loading","Loading library")
         }
         run {
-            let next = try await work()
+            var next = try await work()
+            while next.more, next.nextOffset == nil, !next.items.isEmpty, let active=self.library {
+                try Task.checkCancellation()
+                let chunk=try await active.page(next.title,next.path,next.start+next.items.count)
+                guard !chunk.items.isEmpty,chunk.items.first?["ratingKey"] as? String != next.items.first?["ratingKey"] as? String else { break }
+                next.items += chunk.items
+                next.more=chunk.more
+            }
             try Task.checkCancellation()
             guard next.explore || !next.items.isEmpty || next.query != nil || !next.seasons.isEmpty || ["Recommended","Collections","Watch history","Favorites"].contains(next.title) || next.title.hasPrefix("Search · ") else {
                 self.show("empty","No titles found","Try another library or search term.")
@@ -1014,6 +1029,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             }
             state["library"] = current["librarySectionTitle"] as? String ?? shelf.title
             state["queueIndex"] = queueIndex
+            state["music"] = songRow != nil
             state["artScope"] = shelf.scope
             if cachedRow == nil && songRow == nil { state["playerLogo"] = shelf.scope+":"+String(shelf.selected)+":logo" }
             if let media = Self.media(current) {
@@ -1454,7 +1470,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     static func mpvOutput(_ sample:Row) {
         let p=lab
-        guard p.state["mpv"] != nil,let w=sample["width"] as? Int,let h=sample["height"] as? Int else { return }
+        guard p.songRow == nil,p.state["mpv"] != nil,let w=sample["width"] as? Int,let h=sample["height"] as? Int else { return }
         let hw=sample["hw"] as? String ?? ""
         p.state["outputInfo"]="\(w) × \(h) · \(hw)"
         p.changed()
@@ -1496,7 +1512,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         #endif
     }
     private func matchDisplay() {
-        guard let window = TVPoster.window else { return }
+        guard songRow == nil,let window = TVPoster.window else { return }
         func player(_ layer:CALayer) -> AVPlayerItem? {
             if let active = (layer as? AVPlayerLayer)?.player?.currentItem { return active }
             for child in layer.sublayers ?? [] {
@@ -1654,7 +1670,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             if page == "retry" || page == "prepare" { task?.cancel(); stop(); browse() }
             if page == "player" {
         #if os(tvOS)
-                TVPoster.window?.avDisplayManager.preferredDisplayCriteria = nil
+                if songRow == nil && displaySet { TVPoster.window?.avDisplayManager.preferredDisplayCriteria = nil }
         #endif
                 displaySet = false
                 state["paused"] = true; report("paused"); changed()
@@ -2253,6 +2269,9 @@ extension FelzyPlex {
         // Restoring a player can leave ranges from a longer shelf.
         let end = min(shelf.items.count,max(0,shelf.extrasStart ?? shelf.items.count))
         let watching = min(end,max(0,shelf.watching))
+        #if os(tvOS) && canImport(FelzyKit)
+        if shelf.home && !listing { publishShelf(watching) }
+        #endif
         let view = listing ? "libraries" : shelf.home ? "home" : shelf.explore ? "explore" : "collection"
         var rows = [Row]()
         func add(_ title:String,_ items:[Row]) {
@@ -2261,7 +2280,7 @@ extension FelzyPlex {
         func card(_ i:Int) -> Row {
             var item = shelf.items[i]
             if let metadata = shelf.metadata, metadata.index == i {
-                for field in ["Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
+                for field in ["ratingIds","duration","Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
                     guard let value = metadata.fields[field], !(value is NSNull) else { continue }
                     if let text = value as? String, text.isEmpty { continue }
                     if let list = value as? [Any], list.isEmpty { continue }
@@ -2383,10 +2402,6 @@ extension FelzyPlex {
             add("Continue Watching",(0..<watching).map(card))
             if shelf.homeRows.isEmpty { add(shelf.title,(watching..<end).map(card)) }
             else { for group in shelf.homeRows { add(group.title,group.indices.clamped(to:shelf.items.indices).map(card)) } }
-            var pages = [Row]()
-            if shelf.start>0 { pages.append(["title":"Previous page","action":"prev"]) }
-            if shelf.more { pages.append(["title":"Next page","action":"next"]) }
-            add("Browse",pages)
         }
         let nav = [["title":"Home","action":"home"],["title":"Libraries","action":"libraries"],
                    ["title":"Options","action":"options"],["title":"Services","action":"account"]]

@@ -524,7 +524,7 @@ function library(account,vault,services) {
         user+'/Items?ParentId='+id+'&'+fields+'&StartIndex='+offset+
         (child?parent.Type==='BoxSet'?'&Recursive=false':'&Recursive=false&IncludeItemTypes=Season,Episode&SortBy=ParentIndexNumber,IndexNumber':
           '&Recursive=true&IncludeItemTypes=Movie,Series,Video'+browserParams);
-      if(!child||parent.type==='collection'||parent.Type==='BoxSet') {
+      {
         const list=[];
         let cursor=0,previous;
         for(;;) {
@@ -540,14 +540,6 @@ function library(account,vault,services) {
         }
         if(!child&&!plex) currentLibrary={id,items:list};
         add(child?(parent.Name||parent.title):sections.get(id),list);
-      } else {
-      const data=await get(endpoint),raw=items(data)||[];
-      add(child?(parent.Name||parent.title):sections.get(id),cards(raw));
-      const pages=[];
-      if(+offset>0) pages.push({title:'Previous page',action:route+':'+id+':'+Math.max(0,+offset-40)});
-      if(raw.length&&+offset+raw.length<(data.TotalRecordCount??data.totalSize))
-        pages.push({title:'Next page',action:route+':'+id+':'+(+offset+raw.length)});
-      add('Browse',pages);
       }
     }
     const sectionKeys=[...sections.keys()];

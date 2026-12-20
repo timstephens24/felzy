@@ -6,6 +6,10 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
   '../android/app/src/main/java/ClientHost.kt','../android/provider/Providers.kt','../android/Clip.java.in']){
   assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
 }
+const clip=read('../android/Clip.java.in');
+for(const flag of ['matchRate','matchResolution'])assert.ok(clip.includes(flag+' = input != null && !input.getMusic()'));
+assert.ok(clip.includes('modeHold = tv && !input.getMusic()'));
+assert.ok(read('tvos/Plex.swift').includes('guard songRow == nil,let window'));
 assert.doesNotMatch(read('../android/provider/Providers.kt'),/AlertDialog\.Builder/);
 assert.doesNotMatch(read('Home.js'),/expandShelf:|homeLimits:/);
 assert.match(read('index.js'),/from '\.\/PlexApp'/);
