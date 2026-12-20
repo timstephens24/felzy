@@ -116,6 +116,26 @@ function desktopServices(vault,state) {
     if(['pause','resume','cancel','first'].includes(action))transfers.update(account,action,key);
     return [...transfers.list(account),...catalog.list(account)];
   };
+  native.external=async(url,player)=>{
+    const mac=process.platform==='darwin';
+    let program;
+    if(player==='Choose application'){
+      const result=await dialog.showOpenDialog(window,{title:'Choose a video player',properties:['openFile'],
+        ...(windows||mac?{filters:[{name:'Application',extensions:[mac?'app':'exe']}]}:{})});
+      if(result.canceled)return false;
+      program=result.filePaths[0];
+      if(!path.isAbsolute(program)||windows&&!/^[a-z]:[\\/].*\.exe$/i.test(program)||mac&&!program.endsWith('.app'))return false;
+    }else if(['VLC','mpv'].includes(player)){
+      program=mac?'/Applications/'+player+'.app':windows?path.join(process.env.ProgramFiles,player==='VLC'?'VideoLAN/VLC/vlc.exe':'mpv/mpv.exe'):'/usr/bin/'+player.toLowerCase();
+    }else return false;
+    return new Promise((resolve,reject)=>{
+      const proc=require('node:child_process').spawn(mac?'/usr/bin/open':program,mac?['-a',program,url]:[url],
+        {stdio:'ignore',shell:false,windowsHide:true});
+      proc.on('error',reject);
+      if(mac)proc.once('exit',code=>resolve(code===0));
+      else proc.once('spawn',()=>{proc.unref();resolve(true);});
+    });
+  };
   native.pickVideo=async prefs=>{
     const extensions=['mp4','mkv','webm','m4v','avi','ts','mov'];
     const result=await dialog.showOpenDialog(window,{title:'Play Download',properties:['openFile'],

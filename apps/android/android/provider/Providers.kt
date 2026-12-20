@@ -1092,6 +1092,24 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         return JSONObject().put("entries",entries).put("busy",transfer?.isActive==true)
             .put("status",if(transferScope==layoutScope) transferStatus else "")
     }
+    var revokeExternal:()->Unit = {}
+    fun externalVideo(page:LivePage,index:Int,open:(String,String)->Unit){
+        val active=feed ?: return
+        val card=page.card(index) ?: return
+        if(page!==current || card.kind !in listOf("movie","episode"))return
+        scope.launch {
+            try {
+                val choice=JSONObject(prefs.getString("preferences","{}") ?: "{}").optString("externalPlayer")
+                val url=requireNotNull(active.resolve(card.item).url)
+                if(active===feed && page===current && foreground)open(url,choice)
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                revokeExternal()
+                if(foreground)android.widget.Toast.makeText(host,"External video player unavailable",android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun localAction(page:LivePage, action:String, refresh:()->Unit) {
         val active=feed ?: return
         if(page!==current)return
@@ -1295,6 +1313,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun close() {
+        revokeExternal()
         downloadNetwork?.let { connectivity.unregisterNetworkCallback(it) }
         approval?.dismiss()
         resetCast()
@@ -2263,6 +2282,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             serviceJob?.cancel()
             serviceView=null
             services=null
+            revokeExternal()
             feed = null
             selections = emptyList()
             current = null
@@ -2355,6 +2375,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         serverChoices=emptyList();members=emptyList();titles=emptyList()
         homePage = null
         applyLibraryOrder(next)
+        revokeExternal()
         feed = next
         resetCast()
         profile = account.browser?.userName

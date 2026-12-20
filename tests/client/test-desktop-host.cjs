@@ -132,3 +132,28 @@ for(const [platform,label] of [['linux','Linux'],['darwin','macOS'],['win32','Wi
     await request({service:'Plex',base:'https://fixture.invalid',device:'test'},'/identity');
   });
 }
+
+test('external playback grants one short-lived original file without credentials',async t=>{
+  const secret='a'.repeat(48),payload=Buffer.from('test');
+  let link;
+  const account={token:'private-token'},vault={active:account,preferences:{externalPlayer:'VLC'},
+    savePreferences(next){this.preferences=next;}};
+  const media={hasVideo:id=>id==='123',stop:async()=>{},asset:async(kind,id)=>{
+    assert.equal(kind,'stream');assert.equal(id,'123');
+    return new Response(payload,{headers:{'content-type':'video/mp4'}});
+  }};
+  const native={access:()=>false,external:async url=>{link=url;return true;},close:async()=>{}};
+  const {serve}=run('live.cjs',process.platform,{'./library.cjs':{library:()=>media}},{Buffer});
+  const server=await serve(secret,__dirname,vault,native);
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.port;
+  const post=(route,body)=>fetch(origin+route,{method:'POST',headers:{origin,cookie:'lab='+secret},body});
+  assert.equal((await post('/external/345')).status,404);
+  assert.equal((await post('/external/123')).status,204);
+  assert(!link.includes(secret)&&!link.includes(account.token));
+  assert.equal((await fetch(link,{headers:{origin:'https://other.invalid'}})).status,403);
+  assert.equal((await fetch(link,{method:'HEAD'})).status,200);
+  assert.equal(await (await fetch(link)).text(),'test');
+  await post('/preferences',JSON.stringify({externalPlayer:'Felzy'}));
+  assert.equal((await fetch(link)).status,403);
+});

@@ -136,6 +136,10 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
+                    source.revokeExternal={ ExternalVideo.clear() }
+                    ExternalVideo.open(host,url,choice)
+                }
                 action=="castPicker" -> source.castVideo(page)
                 action.startsWith("cast:") && index!=null -> source.castVideo(page,index)
                 action.startsWith("local:") -> source.localAction(page,action) {

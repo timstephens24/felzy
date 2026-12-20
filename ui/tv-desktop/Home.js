@@ -304,6 +304,14 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const partial=item=>!!(item?.resumable||item?.resume>0);
   const restart=preferences.resumeBehavior==='Always Start from the Beginning'||(prefs.sort==='Random'&&preferences.shuffleBeginning);
   function startMode(item,start) {
+    if(preferences.externalPlayer!=='Felzy'&&['movie','episode'].includes(item.kind)&&
+       /^item:[a-zA-Z0-9_-]+$/.test(item.action)&&!memory.current.get('roomIntent')){
+      const external=item.action.replace('item:','external:');
+      return choose('Open in another player?',[preferences.externalPlayer,'Play in Felzy','Cancel'],0,i=>{
+        if(i===0)return dispatch(external);
+        if(i===1)start(partial(item)&&!restart?'resume':'play');
+      },{rule:Platform.OS==='ios'?'Requires an existing download.':'Plays the original file. Felzy cannot track progress.'});
+    }
     if(source.view==='home'&&item.mediaId!=null){
       const here=pos.current;
       const row=rows[here.row]?.items.includes(item)?here.row:rows.findIndex(r=>r.items.some(v=>v.mediaId===item.mediaId));

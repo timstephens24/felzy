@@ -9,7 +9,7 @@ const {library}=require('./library.cjs');
 
 async function serve(secret,dir,vault,native,appVersion) {
   if(!/^[a-f0-9]{48}$/.test(secret)) throw Error('Invalid session configuration');
-  let account=vault.active,signingIn=false;
+  let account=vault.active,signingIn=false,external;
   let media=account&&library(account,vault,native?.services);
   const server=http.createServer(async(req,res)=>{
     const end=code=>{res.writeHead(code);res.end();};
@@ -20,7 +20,9 @@ async function serve(secret,dir,vault,native,appVersion) {
     const origin='http://'+host;
     const castMedia=native?.receiver?.media;
     const castRequest=castMedia&&native.access(req,castMedia);
-    const playback=castRequest||native?.access(req,media);
+    const handed=external&&req.url===external.path&&external.media===media&&account===vault.active&&
+      !req.headers.origin&&['GET','HEAD'].includes(req.method)&&external.until>Date.now();
+    const playback=handed||castRequest||native?.access(req,media);
     if(req.headers.host!==host||(!playback&&req.headers.cookie!=='lab='+secret)||
        (req.headers.origin && req.headers.origin!==origin)) return end(403);
     try {
@@ -63,6 +65,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           const form=new URLSearchParams(body);
           const result=await vault.run(form);
           if(account!==vault.active) {
+            external=null;
             native?.receiver?.reset();
             native?.cast?.close();
             await native?.close();
@@ -78,6 +81,18 @@ async function serve(secret,dir,vault,native,appVersion) {
         } finally { signingIn=false; }
       }
       if(account&&req.method==='POST'&&req.headers.origin===origin) {
+        if(native?.external&&/^\/external\/[a-f0-9-]+$/i.test(req.url)){
+          const id=req.url.split('/')[2];
+          if(!media.hasVideo(id))return end(404);
+          const grant={id,media,path:'/handoff/'+require('node:crypto').randomBytes(32).toString('hex'),
+            until:Date.now()+6*3600000};
+          external=grant;
+          try{
+            const started=await native.external(origin+grant.path,vault.preferences.externalPlayer);
+            if(!started&&external===grant)external=null;
+            return end(started?204:409);
+          }catch{if(external===grant)external=null;return end(502);}
+        }
         if(req.url==='/client-error'){
           if(vault.preferences.reportCrashes!==true)return end(403);
           let name='';
@@ -147,6 +162,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           if(!values||Array.isArray(values)||typeof values!=='object'||
             Object.values(values).some(v=>!['string','number','boolean'].includes(typeof v))) return end(400);
           const changed=(vault.preferences?.allowCasting===false)!==(values.allowCasting===false);
+          if(values.externalPlayer!==vault.preferences.externalPlayer)external=null;
           vault.savePreferences(values);
           if(!values.discord)native?.stopPresence?.();
           if(changed)native?.receiver?.reset();
@@ -189,7 +205,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           return res.end(JSON.stringify(result));
         }
       }
-      if(req.method!=='GET') return end(403);
+      if(!handed&&req.method!=='GET') return end(403);
       if(req.url==='/shade.png'||req.url==='/felzy-mark.png') {
         res.setHeader('Content-Type','image/png');
         return res.end(fs.readFileSync(path.join(dir,req.url.slice(1))));
@@ -226,9 +242,9 @@ async function serve(secret,dir,vault,native,appVersion) {
         res.setHeader('Content-Type','application/json');
         return res.end(JSON.stringify(model));
       }
-      const asset=/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
+      const asset=handed?[null,'stream',external.id]:/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
       if(asset) {
-        const response=await (castRequest?castMedia:media).asset(asset[1],asset[2],req.headers.range,playback?native.version:undefined);
+        const response=await (castRequest?castMedia:media).asset(asset[1],asset[2],req.headers.range,playback&&!handed?native.version:undefined);
         if(!response) return end(404);
         if(asset[1]!=='stream') {
           const art=response;
@@ -249,6 +265,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           if(value) res.setHeader(header,value);
         }
         res.writeHead(stream.status);
+        if(req.method==='HEAD'){await stream.body?.cancel();return res.end();}
         return await pipeline(Readable.fromWeb(stream.body),res);
       }
       const file={'/jellyfin':'index.html','/app.js':'app.js'}[req.url];

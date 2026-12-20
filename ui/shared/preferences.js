@@ -24,7 +24,7 @@ const defaults={
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
-  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
+  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
   layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
@@ -74,7 +74,7 @@ function portableControls(platform,mobile){
     seen.add(page);
     for(const row of pages[page].filter(Boolean)){
       if(row.go)walk(row.go);
-      if(row.key&&!['reportCrashes','discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
+      if(row.key&&!['externalPlayer','reportCrashes','discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
         controls.set(row.key,row.choices||[true,false]);
     }
   }
@@ -263,6 +263,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Continue Watching action','continueAction',['Details','Play']),
       field('Episode action','episodeAction',['Details','Play']),
       field('Specials ordering','specialsOrder',['Server order','Air date','Specials last']),
+      (android||desktop||mobile)&&field('Video player','externalPlayer',desktop?['Felzy','VLC','mpv','Choose application']:android?['Felzy','VLC','mpv','System chooser']:['Felzy','Open downloaded file in…']),
       field('Open Shows At','showStart',['First Unwatched Episode','Show Overview']),
       field('Start shuffled titles from the beginning','shuffleBeginning'),field('Default Version','versionChoice',['Highest Bitrate','Server Default']),
       action('Remember Player Changes'),

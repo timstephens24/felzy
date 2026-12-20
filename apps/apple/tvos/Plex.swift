@@ -2131,7 +2131,7 @@ extension FelzyPlex {
                         guard let active=self.library,layoutKey(active)==scope,
                               (response as? HTTPURLResponse)?.statusCode==200,
                               try tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize==size else { throw Problem.empty }
-                        let record:Row=["ratingKey":id,"key":name,"title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
+                        let record:Row=["ratingKey":id,"key":name,"container":media["container"] ?? "mkv","title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
                         try JSONSerialization.data(withJSONObject:record).write(to:dir.appendingPathComponent(name+".json"),options:.atomic)
                         try fm.moveItem(at:tmp,to:file)
                         #if os(iOS)
@@ -2724,6 +2724,30 @@ extension FelzyPlex {
         guard let library else { return }
         let index = Int(key.split(separator:":").last ?? "") ?? -1
         #if os(iOS)
+        if key.hasPrefix("external:"), shelf.items.indices.contains(index),
+           let id=shelf.items[index]["ratingKey"] as? String, let root=TVPoster.window?.rootViewController {
+            let file=originalDirectory(library).appendingPathComponent(cacheKey(id)+".media")
+            let fm=FileManager.default
+            let temp=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                guard fm.fileExists(atPath:file.path) else { throw Problem.empty }
+                let details=try? Data(contentsOf:file.deletingPathExtension().appendingPathExtension("json"))
+                let stored=details.flatMap { try? JSONSerialization.jsonObject(with:$0) as? Row }
+                let ext=stored?["container"] as? String ?? "mkv"
+                let shared=temp.appendingPathExtension(["mp4","mkv","mov","m4v","avi","webm"].contains(ext) ? ext:"mkv")
+                try fm.linkItem(at:file,to:shared)
+                let sheet=UIActivityViewController(activityItems:[shared],applicationActivities:nil)
+                sheet.popoverPresentationController?.sourceView=root.view
+                sheet.popoverPresentationController?.sourceRect=CGRect(x:root.view.bounds.midX,y:root.view.bounds.midY,width:1,height:1)
+                sheet.completionWithItemsHandler={ _,_,_,_ in try? fm.removeItem(at:shared) }
+                root.present(sheet,animated:true)
+            }catch{
+                let alert=UIAlertController(title:"Download this title first",message:"Open a downloaded file in another player without sharing your server address.",preferredStyle:.alert)
+                alert.addAction(UIAlertAction(title:"OK",style:.default))
+                root.present(alert,animated:true)
+            }
+            return
+        }
         if key=="castPicker",let root=TVPoster.window?.rootViewController {
             castSession.show(root,library,"")
             return

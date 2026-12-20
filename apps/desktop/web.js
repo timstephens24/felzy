@@ -195,6 +195,9 @@ function Live() {
     if(action==='offline')return playDownload();
     const parts=action.split(':');
     const [key,id,start]=parts.length===5?[parts[0],parts[4]]:parts.length===4?[parts[0],parts[3]]:parts;
+    if(key==='external')return fetch('/external/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
+      if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
+    }).catch(()=>window.alert('External player unavailable.'));
     if(key==='cast')return fetch('/cast/'+encodeURIComponent(id),{method:'POST'});
     if(key==='lookup') return go('/lookup/'+encodeURIComponent(id));
     if(key==='goShow'||key==='goSeason')return go('/series/'+id+'/'+(key==='goSeason'?'season':preferences.showStart==='Show Overview'?'overview':'show'));
