@@ -1,6 +1,8 @@
 package com.timstephens24.felzy.seerr
 
+import com.timstephens24.felzy.ServiceConnection
 import com.timstephens24.felzy.log.Log
+import kotlinx.coroutines.withTimeoutOrNull
 import com.timstephens24.felzy.profiles.profileUserScope
 import com.timstephens24.felzy.secrets.SecretStore
 import io.ktor.client.HttpClient
@@ -54,6 +56,9 @@ class SeerrAccounts(
     private val store = SeerrSessionStore(secrets)
     private val serial = dispatcher.limitedParallelism(1)
     private val userRefresh = SerialCoalescer<Unit>()
+
+    private val status = MutableStateFlow(ServiceConnection.DISCONNECTED)
+    val connection: StateFlow<ServiceConnection> = status.asStateFlow()
 
     private val sessionState = MutableStateFlow<SeerrSession?>(null)
     private val clientState = MutableStateFlow<SeerrClient?>(null)
@@ -117,7 +122,7 @@ class SeerrAccounts(
                 val client = clientState.value
                 if (!closed && client != null) {
                     try {
-                        client.refreshUser()
+                        withTimeoutOrNull(10_000) { client.refreshUser() }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -134,16 +139,23 @@ class SeerrAccounts(
      * changes can't be saved after this one.
      *
      * @throws IllegalStateException when no profile is active.
-     * @throws Exception the secret store's failure to keep the session; nothing is bound then.
+     * @throws Exception the secret store's failure to keep the session; the previous connection survives.
      */
     suspend fun adoptSession(session: SeerrSession) {
         withContext(serial) {
             if (closed) return@withContext
             val profileId = checkNotNull(activeProfileId) { "No active profile to keep a Seerr session for" }
+            // The sign-in flow has already verified the cookie with /auth/me.
+            require(session.cookie.isNotBlank() && session.userId > 0)
+            val previous = sessionState.value
             val generation = ++binding
-            rebind(profileId, generation, null)
-            store.save(profileId, session)
-            rebind(profileId, generation, session)
+            try {
+                store.save(profileId, session)
+            } catch (failure: Exception) {
+                if (isCurrent(profileId, generation)) rebind(profileId, generation, previous)
+                throw failure
+            }
+            if (isCurrent(profileId, generation)) rebind(profileId, generation, session)
         }
     }
 
@@ -159,7 +171,7 @@ class SeerrAccounts(
             val generation = ++binding
             rebind(profileId, generation, null)
             store.clear(profileId)
-            if (session != null) auth.signOut(session)
+            if (session != null) withTimeoutOrNull(10_000) { auth.signOut(session) }
         }
     }
 
@@ -190,6 +202,7 @@ class SeerrAccounts(
         userRefresh.reset()
         clientState.value?.dispose()
         clientState.value = session?.let { bind(checkNotNull(profileId), generation, it) }
+        status.value = if (session == null) ServiceConnection.DISCONNECTED else ServiceConnection.CONNECTED
         sessionState.value = session
     }
 
@@ -219,6 +232,7 @@ class SeerrAccounts(
         val next = ++binding
         persist("clear") { store.clear(profileId) }
         rebind(profileId, next, null)
+        status.value = ServiceConnection.EXPIRED
     }
 
     /** Runs [operation] in the background, starting here so it takes its place in the store's queue now. */

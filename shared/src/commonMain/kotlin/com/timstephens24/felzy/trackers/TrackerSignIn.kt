@@ -108,8 +108,7 @@ sealed interface TrackerSignIn {
         suspend fun session(token: JsonObject): TrackerSession
 
         /**
-         * Who [session] signs in as, looked up at the service. Best effort: `null` when the lookup failed, so the
-         * sign-in goes on without a name.
+         * Who [session] signs in as. A failed lookup returns `null` and the candidate is not saved.
          */
         suspend fun account(session: TrackerSession): SignedInAccount?
     }

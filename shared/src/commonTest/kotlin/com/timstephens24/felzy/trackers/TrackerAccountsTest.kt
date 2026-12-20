@@ -4,6 +4,7 @@ import com.timstephens24.felzy.trackers.TrackerService.ANILIST
 import com.timstephens24.felzy.trackers.TrackerService.MYANIMELIST
 import com.timstephens24.felzy.trackers.TrackerService.SIMKL
 import com.timstephens24.felzy.trackers.TrackerService.TRAKT
+import com.timstephens24.felzy.ServiceConnection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -128,6 +129,42 @@ class TrackerAccountsTest {
         assertEquals("trakt-access-1", credentials.refreshAfterUnauthorized("a0"))
         assertEquals("trakt-access-1", credentials.accessToken())
         assertEquals(1, refresher.refreshes)
+    }
+
+    @Test
+    fun aTimeoutOrBadReplacementPreservesTheAccountAndRetryRecovers() = runTest {
+        val f = fixture()
+        val refresh = f.refresher(TRAKT)
+        f.connect(TRAKT)
+        val original = f.stored(TRAKT)
+        assertFailsWith<TrackerException.SignIn> { f.connect(TRAKT, original!!.copy(accessToken = "")) }
+        refresh.latency = 60.seconds
+        val credentials = f.tracker(TRAKT).credentials
+        val attempt = async { assertFailsWith<TrackerException.Auth> { credentials.refreshAfterUnauthorized("a0") } }
+        f.advance(1.seconds)
+        assertFalse(attempt.isCompleted)
+        assertEquals(ServiceConnection.CONNECTED, f.hub.accounts.connections(f.profileId).first()[TRAKT])
+        f.advance(15.seconds)
+        assertFalse(attempt.await().permanent)
+        assertEquals(original, f.stored(TRAKT))
+        refresh.latency = 0.seconds
+        assertEquals("trakt-access-1", credentials.refreshAfterUnauthorized("a0"))
+    }
+
+    @Test
+    fun revokedAndSignedOutConnectionsHaveDifferentStates() = runTest {
+        val f = fixture()
+        val states = f.hub.accounts.connections(f.profileId)
+        f.connect(TRAKT)
+        f.connect(SIMKL)
+        f.tracker(TRAKT).credentials.invalidate("a0")
+        assertEquals(ServiceConnection.EXPIRED, states.first()[TRAKT])
+        assertEquals(ServiceConnection.CONNECTED, states.first()[SIMKL])
+        f.connect(TRAKT)
+        assertEquals(ServiceConnection.CONNECTED, states.first()[TRAKT])
+        f.hub.accounts.disconnect(f.profileId, SIMKL)
+        assertEquals(ServiceConnection.DISCONNECTED, states.first()[SIMKL])
+        assertEquals(ServiceConnection.CONNECTED, states.first()[TRAKT])
     }
 
     @Test
@@ -281,7 +318,9 @@ class TrackerAccountsTest {
     fun aKeptSessionThatCanNeverRenewIsASignInAgain() = runTest {
         val f = fixture()
         // A Trakt session without a refresh token: it would die at its expiry with no way back.
-        f.connect(TRAKT, TrackerSession("a0", refreshToken = null, expiresAt = FAR_FUTURE, username = "alex", createdAt = 1))
+        assertFailsWith<TrackerException.SignIn> {
+            f.connect(TRAKT, TrackerSession("a0", refreshToken = null, expiresAt = FAR_FUTURE, username = "alex", createdAt = 1))
+        }
         assertNull(f.tokens.load(f.profileId, TRAKT))
         assertEquals(emptyList(), f.hub.accounts.bindings(f.profileId).first(), "never bound")
         f.settle()
@@ -324,14 +363,29 @@ class TrackerAccountsTest {
     }
 
     @Test
-    fun aFailedAccountLookupStillConnectsWithoutAName() = runTest {
+    fun aHungLookupTimesOutWithoutBlockingOtherServices() = runTest {
+        val f = fixture()
+        f.heldSignIn(TRAKT)
+        val pending = async { f.hub.accounts.signIn(f.profileId, TRAKT) {} }
+        f.advance(6.seconds)
+        assertFalse(pending.isCompleted)
+        f.connect(SIMKL)
+        assertEquals(ServiceConnection.CONNECTED, f.hub.accounts.connections(f.profileId).first()[SIMKL])
+        f.advance(10.seconds)
+        assertNull(pending.await())
+        assertNull(f.stored(TRAKT))
+        assertNull(f.hub.accounts.connecting.value)
+    }
+
+    @Test
+    fun aFailedAccountLookupKeepsNoCredentials() = runTest {
         val f = fixture()
         val signIn = FakeDeviceCode(this, listOf(approved), grant).also { it.accounts.clear() }
         f.providers.getValue(TRAKT).deviceCode = signIn
         val account = async { f.hub.accounts.signIn(f.profileId, TRAKT) {} }
         f.advance(10.seconds)
-        assertNull(assertNotNull(account.await()).username)
-        assertEquals(listOf("granted", "r0"), f.stored(TRAKT)?.let { listOf(it.accessToken, it.refreshToken) }, "the tokens unchanged")
+        assertNull(account.await())
+        assertNull(f.stored(TRAKT))
     }
 
     @Test
