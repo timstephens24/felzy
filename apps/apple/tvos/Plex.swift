@@ -951,6 +951,13 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         state = ["page":"player","title":liveTimeline == nil ? (current["title"] as? String ?? service.rawValue) : "Live TV","paused":paused,
                  "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta"] : library?.headers ?? [:]),
                  "preferences":preferences,"muted":false,"mode":mode,"direct":direct,"seek":seeking,"serial":seekSerial]
+        if songPositionKey != nil {
+            var audio=preferences
+            audio["volume"]=preferences["musicVolume"] ?? 100
+            audio["speed"]=1
+            audio["passthrough"]=false
+            state["preferences"]=audio
+        }
         if let guest { state["castService"]=guest.service.rawValue }
         if direct && liveTimeline == nil {
             state["mpv"]=UUID().uuidString
@@ -1126,7 +1133,15 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         #endif
     }
 
+    private var songPositionKey:String?
     private func report(_ status:String,ended:Bool=false) {
+        if let key=songPositionKey {
+            lastReport=position
+            if preferences["resumeMusic"] as? Bool != false {
+                UserDefaults.standard.set(ended ? 0:max(0,position),forKey:key)
+            }
+            return
+        }
         #if os(iOS)
         if let file=downloadFile,var row=cachedRow,progressSeen,position>0,issuedSeek<0 {
             lastReport=position
@@ -1522,6 +1537,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
     }
     private func stop() {
+        songPositionKey=nil
         retryChannel=nil
         received=false
         #if os(iOS)
@@ -2595,6 +2611,17 @@ extension FelzyPlex {
 
     private var subtitleResults:(String,[Row])?
     private func options(_ library:Library,_ key:String,_ index:Int) async throws -> [String] {
+        if key=="music" {
+            let plex=library.service == .plex
+            let path=plex ? "/library/all?type=10&sort=addedAt:desc&X-Plex-Container-Size=100" :
+                "/Users/"+Library.escape(library.user)+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100"
+            let page=try await library.get(path)
+            return (page[plex ? "Metadata":"Items"] as? [Row] ?? []).compactMap { row in
+                guard let id=row[plex ? "ratingKey":"Id"] as? String, Library.safe(id),
+                      let name=row[plex ? "title":"Name"] as? String else { return nil }
+                return id+"|"+name
+            }
+        }
         if key.hasPrefix("subfind:") || key.hasPrefix("subsave:") {
             let parts=key.components(separatedBy:":")
             guard library.service == .plex, shelf.items.indices.contains(index),
@@ -2720,9 +2747,52 @@ extension FelzyPlex {
         if locked { prompt("Profile PIN",secret:true,submit:change) } else { change("") }
     }
 
+    private func openSong(_ id:String,_ library:Library) {
+        guard Library.safe(id) else { return }
+        let rate=["128 kbps":128,"192 kbps":192,"320 kbps":320][preferences["musicQuality"] as? String ?? ""] ?? 0
+        show("prepare","Opening music")
+        run {
+            let plex=library.service == .plex
+            let detail=try await library.get(plex ? "/library/metadata/"+id:"/Users/"+Library.escape(library.user)+"/Items/"+id)
+            let row=plex ? (detail["Metadata"] as? [Row])?.first ?? [:] : detail
+            guard row[plex ? "type":"Type"] as? String == (plex ? "track":"Audio") else { throw Problem.empty }
+            let path:String
+            if plex && rate>0 {
+                let profile=Library.escape("add-transcode-target(type=musicProfile&context=streaming&protocol=http&container=mp3&audioCodec=mp3)")
+                path="/music/:/transcode/universal/start.mp3?hasMDE=1&protocol=http&mediaIndex=0&partIndex=0&directPlay=0&directStream=0&path="+Library.escape("/library/metadata/"+id)+"&musicBitrate="+String(rate)+"&session="+UUID().uuidString+"&X-Plex-Client-Profile-Extra="+profile
+            } else if plex {
+                guard let media=Self.media(row), let part=(media["Part"] as? [Row])?.first,
+                      let key=part["key"] as? String,key.hasPrefix("/library/parts/"),!key.contains("..") else { throw Problem.empty }
+                path=key
+            } else {
+                path="/Audio/"+id+(rate==0 ? "/stream?Static=true":"/stream.mp3?AudioCodec=mp3&AudioBitRate="+String(rate*1000))
+            }
+            let resume="song-"+self.cacheKey(self.layoutKey(library)+":"+id)
+            self.songPositionKey=resume
+            self.current=["title":row[plex ? "title":"Name"] ?? "Music","type":"track","ratingKey":id]
+            self.position=0
+            self.pendingPosition=self.preferences["resumeMusic"] as? Bool == false ? 0:UserDefaults.standard.integer(forKey:resume)
+            self.seeking=self.pendingPosition
+            self.seekSerial+=1
+            self.lastReport=self.pendingPosition
+            self.previousSecond = -1
+            self.issuedSeek = -1
+            self.sourceTracks=[]
+            self.episodeQueue=[]
+            self.queueIndex = -1
+            self.progressSeen=false
+            self.videoReady=false
+            self.retried=true
+            self.mode="Music"
+            self.started=ProcessInfo.processInfo.systemUptime
+            self.present(library.base+path,direct:true)
+        }
+    }
+
     private func dashboardAction(_ key:String) {
         guard let library else { return }
         let index = Int(key.split(separator:":").last ?? "") ?? -1
+        if key.hasPrefix("song:"){openSong(String(key.dropFirst(5)),library);return}
         #if os(iOS)
         if key.hasPrefix("external:"), shelf.items.indices.contains(index),
            let id=shelf.items[index]["ratingKey"] as? String, let root=TVPoster.window?.rootViewController {
@@ -2913,7 +2983,7 @@ extension FelzyPlex {
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
             else { service=target;credentials() }
-        case _ where key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
+        case _ where key=="music" || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
                 let labels = (try? await self.options(library,key,index)) ?? []

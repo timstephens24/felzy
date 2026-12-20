@@ -49,6 +49,7 @@ function library(account,vault,services) {
     return plex?body.MediaContainer:body;
   };
   let subtitleResults;
+  const music=new Map();
   let currentLibrary,hasLiveTV=false;
   let listings=[],playlists=[],playing,pending;
   const scheduled=new Map();
@@ -583,6 +584,7 @@ function library(account,vault,services) {
         !(url.hostname.endsWith('.plex.tv')||url.hostname==='image.tmdb.org'))return null;
       return vault.discoverImage(account,url);
     }
+    if(type==='stream'&&music.has(id))return request(account,music.get(id),null,range);
     const v=videos.get(id);
     if(!v) return null;
     if(type!=='stream') {
@@ -678,6 +680,13 @@ function library(account,vault,services) {
     else item.UserData={...item.UserData,Played:op==='seen',PlaybackPositionTicks:0};
   }
   function track(id,transcoding) {
+    if(music.has(id)){
+      let position=0;
+      return {sample(m){
+        if(m.status==='ended')position=0;
+        else if(Number.isFinite(m.position))position=Math.floor(m.position);
+      },finish(){if(vault?.preferences?.resumeMusic!==false)vault?.saveSong?.(account,id,position);}};
+    }
     const video=videos.get(id);
     if(!video||!['episode','movie'].includes((video.type||video.Type||'').toLowerCase())) return;
     const session=require('node:crypto').randomUUID().replaceAll('-','');
@@ -738,6 +747,32 @@ function library(account,vault,services) {
     canceledRule(id) {
       for(const [guid,key] of scheduled)if(key===id)scheduled.delete(guid);
     },
+    async recentMusic(){
+      const data=await get(plex?'/library/all?type=10&sort=addedAt:desc&X-Plex-Container-Size=100':
+        user+'/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100');
+      return (plex?data.Metadata||[]:data.Items||[]).filter(row=>safe(row.ratingKey||row.Id)&&['track','Audio'].includes(row.type||row.Type)).map(row=>
+        (row.ratingKey||row.Id)+'|'+[row.grandparentTitle||row.AlbumArtist,row.title||row.Name].filter(Boolean).join(' · '));
+    },
+    async song(id){
+      if(!safe(id))throw Error('Invalid track');
+      const detail=await get(plex?'/library/metadata/'+id:user+'/Items/'+id);
+      const row=plex?detail.Metadata?.[0]:detail;
+      if(!row||!['track','Audio'].includes(row.type||row.Type))throw Error('Invalid track');
+      const prefs=require('./preferences.js').preferencesFor(vault?.preferences,'web');
+      const rate=parseInt(prefs.musicQuality,10),quality=[320,192,128].includes(rate)?rate:0;
+      let path=plex?row.Media?.[0]?.Part?.[0]?.key:'/Audio/'+id+'/stream?Static=true';
+      if(plex&&!quality&&(!mediaPath(path)||!path.startsWith('/library/parts/')))throw Error('Missing track');
+      if(quality)path=plex?'/music/:/transcode/universal/start.mp3?'+new URLSearchParams({
+        path:'/library/metadata/'+id,hasMDE:1,mediaIndex:0,partIndex:0,protocol:'http',directPlay:0,directStream:0,
+        musicBitrate:quality,session:require('node:crypto').randomUUID(),'X-Plex-Session-Identifier':require('node:crypto').randomUUID(),
+        'X-Plex-Client-Profile-Extra':'add-transcode-target(type=musicProfile&context=streaming&protocol=http&container=mp3&audioCodec=mp3)'}):
+        '/Audio/'+id+'/stream.mp3?AudioCodec=mp3&AudioBitRate='+quality*1000;
+      music.set(id,path);
+      videos.set(id,row);
+      const resume=prefs.resumeMusic?vault?.songPosition?.(account,id)||0:0;
+      return {title:row.title||row.Name,art:id,kind:'track',resume,picks:[0,0]};
+    },
+    isMusic:id=>music.has(id),
     async subtitleAction(command){
       const parts=command.split(':'),[op,language]=parts,id=parts.at(-1);
       if(!plex||!videos.has(id)||!/^\d+$/.test(id)||!/^[a-z]{2}$/.test(language))throw Error('Invalid search');

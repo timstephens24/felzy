@@ -779,7 +779,26 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     /** Returns true only for a natural episode end or a server-terminated session. */
+    private var songKey:String?=null
+    private var songSeconds=0
+    fun song(id:String){
+        val active=feed ?: return
+        val owner=layoutScope
+        scope.launch {
+            try {
+                val config=JSONObject(prefs.getString("preferences","{}") ?: "{}")
+                val song=active.song(id,config.optString("musicQuality").substringBefore(" ").toIntOrNull() ?: 0)
+                if(active!==feed || owner!=layoutScope || !playerIdle() || !foreground)return@launch
+                songKey=if(config.optBoolean("resumeMusic",true)) "song-$owner-$id" else null
+                songSeconds=songKey?.let { prefs.getInt(it,0) } ?: 0
+                song.resumeMs=songSeconds*1000L
+                play(song,songSeconds>0)
+            }catch(e:CancellationException){ throw e }
+            catch(_:Exception){android.widget.Toast.makeText(host,"Track unavailable",android.widget.Toast.LENGTH_SHORT).show()}
+        }
+    }
     fun progress(position: Int, duration: Int, paused: Boolean, ended: Boolean): Boolean {
+        if(songKey!=null){ songSeconds=if(ended)0 else position.coerceAtLeast(0);return false }
         incoming.value?.let {
             incoming.value = it.copy(positionMs=position*1000L,durationMs=duration*1000L,paused=paused,canSeek=duration>0)
             return false
@@ -810,6 +829,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun stopped(ended: Boolean) {
+        songKey?.let { prefs.edit().putInt(it,if(ended)0 else songSeconds).apply();songKey=null;return }
         localPlayback?.let { local ->
             localPlayback = null
             if (ended) local.seconds = 0
@@ -2086,6 +2106,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             check(client.downloadSubtitle(id,result.key,result.codec.orEmpty(),result.languageCode ?: lang,
                                 result.hearingImpaired,result.forced,result.providerTitle.orEmpty()))
                             listOf("Saved")
+                        }
+                    }
+                    key=="music" -> {
+                        val browser=account.browser
+                        if(browser==null)active.recentSongs().map { it.first+"|"+it.second }
+                        else {
+                            val data=directoryRequest(account,"/Users/"+browser.userId+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100") as JSONObject
+                            rows(data.optJSONArray("Items")).map { it.getString("Id")+"|"+it.getString("Name") }
                         }
                     }
                     key=="accountprefs" -> {

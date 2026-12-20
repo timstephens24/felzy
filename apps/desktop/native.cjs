@@ -149,6 +149,8 @@ function controller(getWindow,screen) {
     const live=!offline&&typeof item.stream==='string';
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
     const p=settings(saved,playbackDisplays?.());
+    const song=!live&&!offline&&media?.isMusic?.(item.art);
+    if(song){p.volume=Number.isFinite(saved?.musicVolume)?clamp(saved.musicVolume,100):100;p.onlyDirect=true;p.passthrough=false;p.speed=1;}
     if(!p.onlyDirect&&['Automatic','Transcode'].includes(item.delivery))p.videoDelivery=item.delivery;
     if(item.restart)p.rewind=0;
     let sidecar;
@@ -203,15 +205,15 @@ function controller(getWindow,screen) {
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
     if(p.autoPip&&screen)s.floating=floatingPlayback(getWindow(),screen);
-    if(p.discord&&!offline&&!live){
+    if(p.discord&&!offline&&!live&&!song){
       const title=media.presenceTitle?.(item.art);
       if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
     }
-    if(offline)s.context={};
-    else if(!live)s.tracker=media.track(item.art,!!vod);
-    if(!offline&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
+    if(offline||song)s.context={};
+    if(!offline&&!live)s.tracker=media.track(item.art,!!vod);
+    if(!offline&&!song&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
     let markers=[];
-    if(!offline&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
+    if(!offline&&!song&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
       markers=rows.filter(m=>m.type==='intro'?p.skipIntro:m.type==='credits'&&p.skipCredits);
     }).catch(()=>{});
     s.done=new Promise(resolve=>child.once('close',()=>{

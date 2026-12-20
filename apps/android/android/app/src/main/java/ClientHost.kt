@@ -136,6 +136,7 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action.startsWith("song:") -> source.song(action.substringAfter(':'))
                 action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
                     source.revokeExternal={ ExternalVideo.clear() }
                     ExternalVideo.open(host,url,choice)
@@ -198,7 +199,7 @@ class ClientHost(private val host: Activity) {
                 action.startsWith("playlist:") && index!=null -> source.selectPlaylist(page,index)
                 action=="explore" -> source.explore(page)
                 action=="recordings" || action.startsWith("cancelrule:") || action.startsWith("media:") || action=="servers" || action.startsWith("server:") || action.startsWith("addserver:") ||
-                action.startsWith("subfind:") || action.startsWith("subsave:") || action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
+                action=="music" || action.startsWith("subfind:") || action.startsWith("subsave:") || action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
                     action.startsWith("find:") || action.startsWith("member:") -> source.directory(page,action) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()

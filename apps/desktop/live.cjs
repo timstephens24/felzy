@@ -93,6 +93,11 @@ async function serve(secret,dir,vault,native,appVersion) {
             return end(started?204:409);
           }catch{if(external===grant)external=null;return end(502);}
         }
+        if(req.url==='/music'||/^\/song\/[a-f0-9-]+$/i.test(req.url)){
+          const value=req.url==='/music'?await media.recentMusic():await media.song(req.url.slice(6));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(value));
+        }
         if(req.url==='/client-error'){
           if(vault.preferences.reportCrashes!==true)return end(403);
           let name='';
@@ -256,7 +261,7 @@ async function serve(secret,dir,vault,native,appVersion) {
         }
         const stream=response;
         const mime=stream.headers.get('content-type')||'';
-        if(!/^(video\/|application\/octet-stream)/i.test(mime)) {
+        if(!/^(video\/|audio\/|application\/octet-stream)/i.test(mime)) {
           await stream.body?.cancel();
           return end(415);
         }

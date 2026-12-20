@@ -30,6 +30,8 @@ assert.deepEqual(require('./preferences').shaderPresets(JSON.stringify([preset,{
     assert.equal(sent.length,2);assert.equal(calls,2);
   }
 }
+const music=preferencesFor({music_quality_preset:'medium',music_volume:55,resume_music_on_launch:false},'ios');
+assert.equal(music.musicQuality,'192 kbps');assert.equal(music.musicVolume,55);assert.equal(music.resumeMusic,false);
 const hasIcon=(os,allowed)=>settingsPages(os,true,[],[],false,false,allowed).General.some(v=>v?.go==='appIcon');
 assert(hasIcon('android',true));
 assert(!hasIcon('android',false));

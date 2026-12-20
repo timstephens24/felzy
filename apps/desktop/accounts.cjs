@@ -410,6 +410,14 @@ function accounts(state,save) {
       const reply=await request(catalog(),'/actions/'+(add?'addToWatchlist':'removeFromWatchlist')+'?ratingKey='+id,null,null,'PUT');
       await reply.body?.cancel();
     },
+    saveSong(owner,id,position){
+      if(this.active?.device!==owner.device||this.active?.profileId!==owner.profileId)return;
+      update({music:{device:owner.device,profileId:owner.profileId,id,position}});
+    },
+    songPosition(owner,id){
+      const last=state.music;
+      return last?.device===owner.device&&last.profileId===owner.profileId&&last.id===id?last.position:0;
+    },
     saveLayout(layout){
       const active=this.active;
       update({list:state.list.map(a=>a===active?{...a,layout}:a)});

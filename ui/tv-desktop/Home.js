@@ -853,7 +853,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(kind==='servers'&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind==='music'?'Music':kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -877,6 +877,19 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{
       if(labels[i]) dispatch('playlist:'+i);
     });
+    if(data.kind==='music'){
+      const back=()=>run('account');
+      if(!labels.length)return information('Music',['No recent tracks available.'],{back});
+      const tracks=labels.map(raw=>{const split=raw.indexOf('|');return {id:raw.slice(0,split),name:raw.slice(split+1)};});
+      const last=tracks.findIndex(t=>preferences.musicSession===JSON.stringify([source.layoutScope,t.id]));
+      const playSong=i=>{
+        const id=tracks[i].id;
+        if(!/^[a-zA-Z0-9_-]+$/.test(id))return;
+        savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,id]):''});
+        dispatch('song:'+id);
+      };
+      return choose('Recently Added Music',tracks.map(t=>t.name),Math.max(0,last),playSong,{back});
+    }
     if(data.kind.startsWith('subfind:')||data.kind.startsWith('subsave:')){
       const [op,lang,...parts]=data.kind.split(':'),id=parts.at(-1);
       if(!subject||subject.action!=='item:'+id)return setPicker(null);
@@ -1139,6 +1152,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       const save=value=>{
         const next={...current,[key]:value};
         if(key==='skipIntroMode'||key==='skipCreditsMode')next[key.slice(0,-4)]=value==='Automatic';
+        if(key==='resumeMusic'&&!value)next.musicSession='';
         if(key==='maxVolume')next.volume=Math.min(next.volume,value);
         if(Platform.OS==='android'&&['debBand','interpolation','dither','toneMap','targetPeak'].includes(key)&&value!==defaults[key])next.directSurface=false;
         if(key==='hdr'&&!value&&Platform.OS==='android') next.directSurface=false;
@@ -1393,6 +1407,13 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(source.view!=='home'||memory.current.has('started')) return;
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');
+    if(preferences.resumeMusic&&source.layoutScope&&preferences.musicSession){
+      try{
+        const [scope,id]=JSON.parse(preferences.musicSession);
+        if(scope===source.layoutScope&&/^[a-zA-Z0-9_-]+$/.test(id))return choose('Resume Music?',['Continue Listening','Dismiss'],1,
+          i=>{if(!i)dispatch('song:'+id);},{back:()=>setPicker(null)});
+      }catch{}
+    }
     const index=libraries.indexOf(preferences.startup);
     if(index>=0&&preferences.startup!=='Home') dispatch('library:'+index);
   },[source.scope]);
@@ -1420,9 +1441,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(!peek)setDetailTab(null);
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
-      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile','Manage Servers','My Lists','Home Artwork'];
+      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile','Manage Servers','My Lists','Home Artwork','Music'];
       const selectProfileOption=i=>{
       if(i===6) return lists();
+      if(i===8)return directory('music',()=>run('account'));
       if(i===7) return artwork();
       if(i===0) return editHome(sections,0,undefined,0,()=>run('account'));
       if(i===3) return run('settings');

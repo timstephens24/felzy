@@ -198,6 +198,24 @@ internal class Feed(
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
+    suspend fun recentSongs():List<Pair<String,String>> {
+        val client=requireNotNull(plex)
+        val box=client.getWithFailover("/library/all",mapOf("type" to 10,"sort" to "addedAt:desc","X-Plex-Container-Size" to 100))
+        return (box.data.mediaContainer()?.get("Metadata") as? JsonArray).orEmpty().mapNotNull { raw ->
+            val song=client.mediaItemFromJson(raw as? JsonObject ?: return@mapNotNull null)
+            if(song.kind!=MediaKind.TRACK)null else song.id to song.displayTitle
+        }
+    }
+    suspend fun song(id:String,kbps:Int):PlaySource {
+        require(id.matches(Regex("[a-zA-Z0-9_-]+")))
+        val item=requireNotNull(lookup(id))
+        require(item.kind==MediaKind.TRACK)
+        val quality=com.timstephens24.felzy.backend.AudioQualityPreset.entries.firstOrNull { it.bitrateKbps==kbps }
+            ?: com.timstephens24.felzy.backend.AudioQualityPreset.ORIGINAL
+        val options=PlaybackInitializationOptions(item,0,audioQualityPreset=quality)
+        val init=plex?.getPlaybackInitialization(options) ?: requireNotNull(browserPlayback).getPlaybackInitialization(options)
+        return PlaySource(item.displayTitle,requireNotNull(init.videoUrl),emptyList(),0).also { it.music=true }
+    }
     suspend fun rewatching(value:Boolean?):Boolean? {
         val prefs=userPreferences ?: return null
         val key=AccountPreferenceKey.REWATCHING_IN_NEXT_UP
@@ -622,6 +640,7 @@ class PlaySource internal constructor(
     val subtitles: List<SubtitleSidecar>,
     var resumeMs: Long,
 ) {
+    var music = false
     var library = ""
     var series = ""
     val episodeLabel: String? get() = original?.takeIf { it.isEpisode }?.let { item ->

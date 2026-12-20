@@ -13,6 +13,7 @@ internal object PreviousSettings {
         "remember_brightness_level" to "rememberBrightness",
         "require_profile_selection_on_open" to "ask", "enable_debug_logging" to "debug",
         "visual_effects" to "effects", "tv_full_card_layout" to "fullCards",
+        "resume_music_on_launch" to "resumeMusic",
         "ambient_lighting" to "ambient",
         "use_global_hubs" to "globalHubs",
         "show_server_name_on_hubs" to "serverLabel", "group_libraries_by_server" to "groupServers",
@@ -61,7 +62,7 @@ internal object PreviousSettings {
         "default_box_fit_mode" to ("fit" to mapOf("0" to "Contain", "1" to "Cover")),
     )
     val keys = flags.keys + numbers.keys + choices.keys + setOf(
-        "global_shader_preset", "subtitle_search_language", "app_locale", "custom_theme_palette", "remembered_brightness_level", "watch_party_relay_url", "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
+        "music_quality_preset", "music_volume", "global_shader_preset", "subtitle_search_language", "app_locale", "custom_theme_palette", "remembered_brightness_level", "watch_party_relay_url", "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
         "home_density", "default_playback_speed", "audio_passthrough_formats", "skip_intro_mode",
         "skip_credits_mode", "subtitle_text_color", "subtitle_border_color", "subtitle_background_color",
         "audio_sync_offset", "subtitle_sync_offset", "intro_pattern", "credits_pattern",
@@ -74,6 +75,8 @@ internal object PreviousSettings {
     fun convert(rows: Map<String, String>): JsonObject = buildJsonObject {
         fun value(key: String) = parse(rows[key]) as? JsonPrimitive
         value("subtitle_search_language")?.takeIf { it.isString }?.content?.let { put("subtitle_search_language",it) }
+        value("music_quality_preset")?.takeIf { it.isString }?.content?.let { put("music_quality_preset",it) }
+        value("music_volume")?.doubleOrNull?.takeIf { it.isFinite() }?.let { put("musicVolume",it.coerceIn(0.0,100.0)) }
         value("global_shader_preset")?.takeIf { it.isString }?.content?.let { put("global_shader_preset",it) }
         value("app_locale")?.takeIf { it.isString }?.content?.let { put("appLocale",it) }
         val palette=parse(rows["custom_theme_palette"]) as? JsonObject

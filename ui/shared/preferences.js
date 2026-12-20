@@ -24,7 +24,7 @@ const defaults={
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
-  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
+  pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',musicQuality:'Original',musicVolume:100,resumeMusic:true,musicSession:'',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
   layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
@@ -135,6 +135,8 @@ function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
   if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
   if(saved?.globalShader==null)p.globalShader=legacyShader(saved?.global_shader_preset);
+  if(saved?.musicQuality==null)p.musicQuality=({high:'320 kbps',medium:'192 kbps',low:'128 kbps'})[saved?.music_quality_preset]||'Original';
+  if(saved?.musicVolume==null&&Number.isFinite(saved?.music_volume))p.musicVolume=Math.min(100,Math.max(0,saved.music_volume));
   const search=codes.findIndex(v=>v.split('|').includes(saved?.subtitle_search_language));
   if(!saved?.subtitleSearch&&search>0)p.subtitleSearch=languages[search];
   const tag=saved?.appLocale??saved?.app_locale;
@@ -155,7 +157,7 @@ function preferencesFor(saved,platform,mobile=false) {
   if(p.audio==='Automatic')p.audio='Server Selected';
   // Imports can contain pre-React keys. Explicit current choices always win.
   const previous={
-    ambient:'ambient_lighting',includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
+    resumeMusic:'resume_music_on_launch',ambient:'ambient_lighting',includeSpecials:'download_include_specials',globalHubs:'use_global_hubs',followServer:'follow_server_track_selections',shuffleBeginning:'shuffle_starts_from_beginning',loudness:'audio_normalization',playerNavigation:'video_player_navigation_enabled',alwaysOnTop:'player_always_on_top',forceTv:'force_tv_mode',rotationLock:'rotation_locked',wifiOnly:'download_on_wifi_only',swipeBrightness:'gesture_brightness_swipe',swipeVolume:'gesture_volume_swipe',
     pinchZoom:'gesture_pinch_to_zoom',rememberBrightness:'remember_brightness_level',autoPip:'auto_pip',allowCasting:'allow_casting',matchRate:platform==='android'?'match_content_frame_rate':'match_refresh_rate',
     matchResolution:'match_content_resolution',disableDolbyVision:'disable_dolby_vision',
     passthrough:'audio_passthrough',normalize:'audio_downmix_normalize',margins:'subtitle_use_margins',
@@ -193,7 +195,12 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Settings:[
       action('General'),action('Video & Audio'),action('Subtitles'),action('Appearance'),
       desktop&&action('Downloads'),action('Manage Libraries'),action('Account preferences'),
-      services&&action('Services'),action('Advanced'),action('About')
+      action('Music'),services&&action('Services'),action('Advanced'),action('About')
+    ],
+    Music:[
+      field('Music quality','musicQuality',['Original','320 kbps','192 kbps','128 kbps']),
+      field('Music volume','musicVolume',Array.from({length:21},(_,i)=>5*i),'%'),
+      field('Resume music on launch','resumeMusic')
     ],
     General:[
       {...field('Language','appLocale',Object.keys(locales)),labels:locales},

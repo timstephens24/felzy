@@ -195,6 +195,10 @@ function Live() {
     if(action==='offline')return playDownload();
     const parts=action.split(':');
     const [key,id,start]=parts.length===5?[parts[0],parts[4]]:parts.length===4?[parts[0],parts[3]]:parts;
+    if(key==='song')return fetch('/song/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
+      if(!r.ok)throw Error();
+      return r.json();
+    }).then(setSelected).catch(()=>window.alert('Track unavailable.'));
     if(key==='external')return fetch('/external/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
       if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
     }).catch(()=>window.alert('External player unavailable.'));
@@ -207,7 +211,7 @@ function Live() {
     if(key==='favorites') return go('/favorites');
     if(key==='history') return go('/history');
     if(key==='term') return go('/search/'+encodeURIComponent(action.slice(5)));
-    if(key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
+    if(key==='music'||key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
       fetch('/'+action.replace(':','/'),{method:'POST'}).then(r=>r.ok?r.json():[]).catch(()=>[])
         .then(labels=>setPage(prev=>prev?.scope===page.scope?{...prev,directory:{kind:action,labels,serial:Date.now()}}:prev));
       return;

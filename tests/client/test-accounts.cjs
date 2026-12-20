@@ -81,7 +81,7 @@ async function test() {
       pathname==='/broken'?new Response(null,{status:503}):pathname==='/trending'?
         plex([{title:'Outside',type:'show',guid:'plex://show/cloud',thumb:'https://example.invalid/no'}]):
         plex([{title:'Featured',type:'movie',guid:'plex://movie/catalog'}]);
-    if(pathname==='/library/all')return plex([{title:'Local film',type:'movie',ratingKey:'789',guid:'plex://movie/catalog'},
+    if(pathname==='/library/all'&&new URL(url).searchParams.get('type')!=='10')return plex([{title:'Local film',type:'movie',ratingKey:'789',guid:'plex://movie/catalog'},
       {title:'Outside',type:'show',ratingKey:'888',guid:'plex://show/cloud2'}]);
     if(hostname==='plex.tv') {
       if(pathname==='/api/v2/pins') return json({id:1,code:'TEST'});
@@ -101,6 +101,9 @@ async function test() {
         if(pathname==='/:/rate') assert.equal(params.get('rating'),'9');
         return new Response(null,{status:204});
       }
+      if(pathname==='/library/all'&&new URL(url).searchParams.get('type')==='10')
+        return plex([{ratingKey:'90',type:'track',title:'Prelude'}]);
+      if(pathname==='/library/metadata/90')return plex([{ratingKey:'90',type:'track',title:'Prelude',Media:[{Part:[{key:'/library/parts/90/song.flac'}]}]}]);
       if(pathname==='/library/metadata/7/subtitles'){
         const params=new URL(url).searchParams;
         assert.equal(params.get('language'),'fr');
@@ -313,6 +316,13 @@ async function test() {
     assert.equal(vault.active.service,'Plex');
     const first=async path=>(await media.browse(path)).rows[0].items[0];
     assert.equal((await first('/libraries')).action,'section:1');
+    const music=library(vault.active,vault);
+    assert.deepEqual(await music.recentMusic(),['90|Prelude']);
+    assert.equal((await music.song('90')).title,'Prelude');
+    const playing=music.track('90');
+    playing.sample({status:'playing',position:19});playing.finish();
+    assert.equal((await music.song('90')).resume,19);
+    await assert.rejects(music.song('7'));
     const showPrefs={use_global_hubs:false,download_include_specials:false};
     const sectioned=library(vault.active,{preferences:showPrefs});
     assert.equal((await sectioned.browse('/library')).rows[0].title,'Television · Recommended');
