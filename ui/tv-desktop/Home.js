@@ -903,7 +903,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon);
   const serviceRequest=useRef(null);
   function languagePicker(title,choices,index,select,props) {
     function show(query=''){
@@ -1209,7 +1209,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         editConfig(draft);
         return;
       }
-      if(go==='appIcon') return choose('App Icon',['Default','Felzy Classic'],0,n=>{
+      if(go==='appIcon') return choose('App Icon',['Default',Platform.OS==='android'?'Felzy Framed':'Felzy Classic'],source.framedIcon?1:0,n=>{
         dispatch('appIcon:'+n);
         again();
       },{anchor:'profile',back:()=>again()});

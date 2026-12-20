@@ -5,6 +5,32 @@ import android.view.KeyEvent
 import com.timstephens24.felzy.rnlab.touchClient
 
 class ClientHost(private val host: Activity) {
+    private val canSwitchIcon by lazy {
+        !host.packageManager.hasSystemFeature("amazon.hardware.fire_tv") &&
+            !host.packageManager.hasSystemFeature("android.hardware.type.automotive")
+    }
+    private fun icon(framed:Boolean)=android.content.ComponentName(host.packageName,
+        "com.timstephens24.felzy.rnlab." + if(framed) "appicon.framed" else "FelzyHome")
+    private fun framedIcon()=host.packageManager.getComponentEnabledSetting(icon(true)) ==
+        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    private fun setIcon(framed:Boolean) {
+        if(!canSwitchIcon)return
+        val pm=host.packageManager
+        // Enable the destination first so a launcher remains available on older Android versions.
+        try {
+            for(alternate in listOf(framed,!framed)){
+                val state=when {
+                    !framed -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                    alternate -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                pm.setComponentEnabledSetting(icon(alternate),state,android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+        } catch (_:RuntimeException) {
+            android.widget.Toast.makeText(host,"Could not switch app icon",android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private var sampleTime=0L
     private var sampleCpu=0L
     private var systemLines=emptyList<String>()
@@ -122,6 +148,11 @@ class ClientHost(private val host: Activity) {
                     repaint()
                 }
                 action == "frameReport" -> Diagnostics.show(host)
+                action=="appIcon:0" || action=="appIcon:1" -> {
+                    setIcon(action=="appIcon:1")
+                    synchronized(this@ClientHost) { homeJson=null }
+                    repaint()
+                }
                 action == "clearImages" -> source.clearImages()
                 action.startsWith("preferences:") -> {
                     val data=org.json.JSONObject(action.removePrefix("preferences:"))
@@ -237,6 +268,7 @@ class ClientHost(private val host: Activity) {
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
                 .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
+                .put("canSwitchIcon",canSwitchIcon).put("framedIcon",canSwitchIcon && framedIcon())
                 .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("sectionKeys",org.json.JSONArray(source.sectionKeys)).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
                 .put("empty",when { page.tab==4 -> "No Explore titles available. Select Explore to retry."; page.tab==0 -> "No titles loaded. Select Home to retry or open a library."; page.heading=="Favorites" -> "No favorites"; page.heading.equals("Watch history",true) -> "No recent plays"; else -> "No titles available" })
                 .toString().also { homeJson = it }

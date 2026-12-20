@@ -1,5 +1,10 @@
 const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
+const hasIcon=(os,allowed)=>settingsPages(os,true,[],[],false,false,allowed).General.some(v=>v?.go==='appIcon');
+assert(hasIcon('android',true));
+assert(!hasIcon('android',false));
+assert(hasIcon('ios',false));
+assert(!hasIcon('web',true));
 const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
 const {exportPreferences,importPreferences,themePalette}=require('./preferences');

@@ -23,5 +23,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <activity-alias android:name=".appicon.framed" android:enabled="false" android:targetActivity=".MainActivity"
+                android:exported="true" android:icon="@drawable/framed_icon" android:banner="@drawable/framed_banner">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

@@ -153,7 +153,7 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
-function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false) {
+function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false) {
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
   const field=(title,key,choices,unit='')=>({title:titleCase(title),key,choices,unit});
@@ -173,7 +173,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       mobile&&action('Touch controls'),(mobile||android)&&action('Offline video'),
       mobile&&field('Automatic picture in picture','autoPip'),
       action('Watch Together relay','relayUrl'),desktop&&action('Keyboard shortcuts','shortcuts'),
-      platform==='ios'&&action('App icon','appIcon'),
+      (platform==='ios'||(android&&canSwitchIcon))&&action('App icon','appIcon'),
       desktop&&field('Start in fullscreen','fullscreen'),
     ],
     'Touch controls':[
