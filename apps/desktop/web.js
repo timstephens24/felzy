@@ -7,6 +7,7 @@ import DesktopLogin from './DesktopLogin';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
 import {defaults,colors} from './preferences';
+import {releaseInfo} from './releases';
 import {Player,useInput} from './host';
 
 function Art({item,style,hero,logo,fallback,station,posterMode}) {
@@ -136,6 +137,18 @@ function Live() {
   }
   const writes=useRef(Promise.resolve());
   const preferences={...defaults,...page?.preferences,...memory.current.get('preferences')};
+  const checkedRelease=useRef(false);
+  const [newRelease,setNewRelease]=useState('');
+  useEffect(()=>{
+    if(checkedRelease.current||!page?.appVersion)return;
+    checkedRelease.current=true;
+    if(preferences.checkAtStartup!==true)return;
+    fetch('/releases').then(async response=>{
+      if(!response.ok)return;
+      const {available,newer}=releaseInfo(await response.json(),page.appVersion);
+      if(newer)setNewRelease(available[0].version);
+    }).catch(()=>{});
+  },[page?.appVersion]);
   const [downloads,setDownloads]=useState(null);
   const downloadRun=useRef(0),pollBusy=useRef(false);
   const polling=downloads?.some(d=>['Queued','Downloading','Saving'].includes(d.status));
@@ -446,7 +459,8 @@ function Live() {
       setAdding({service:'Plex'});connect({action:'link'});
     }}/>;
   }
-  return <>{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
+  return <>{newRelease&&<button onClick={()=>setNewRelease('')} title="Dismiss" style={{position:'fixed',bottom:20,right:24,zIndex:80,borderRadius:16,padding:'12px 18px',background:'#202431',color:'#fff',border:'1px solid #6d7182'}}>
+    Felzy {newRelease} available · See About for release notes ×</button>}{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
     Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
     {adding&&<DesktopLogin service={adding.service} onCancel={cancel} onReady={()=>location.reload()}/>}
   </>;

@@ -10,6 +10,12 @@ assert.equal(config({...defaults,matchRange:true,hdr:false},{},false,false).rang
 assert.equal(config({...defaults,hdrMapping:'Player'},{},false,false).options['target-trc'],'bt.1886');
 assert.deepEqual(require('./preferences').previousDevice({match_content_frame_rate:false,enable_hdr:true,
   music_quality_preset:'high',device_token:'never',enable_debug_logging:true},'ios'),{match:false,hdr:true,musicQuality:'320 kbps'});
+for(const platform of ['web','android','ios']){
+  const rows=settingsPages(platform,true,[]).General;
+  assert.equal(rows.some(row=>row.key==='checkAtStartup'),platform==='web');
+}
+assert.equal(defaults.checkAtStartup,false);
+assert.equal(require('./preferences').previousDevice({auto_check_updates_on_startup:true},'web').checkAtStartup,true);
 const {translator}=require('./preferences');
 assert.equal(translator('es')('Settings'),'Ajustes');
 assert.equal(translator('fr')('Home'),'Accueil');

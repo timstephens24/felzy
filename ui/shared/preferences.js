@@ -27,7 +27,7 @@ const defaults={
   pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',musicQuality:'Original',musicVolume:100,resumeMusic:true,musicSession:'',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
-  layout:'Grid',sleep:0,startup:'Home',fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
+  layout:'Grid',sleep:0,startup:'Home',checkAtStartup:false,fullscreen:false,ask:false,autoplay:true,countdown:8,match:true,theme:'OLED',effects:true,focus:'White',density:2,spacing:'Normal',
   summaries:true,scores:true,progress:true,watched:true,episode:true,spoilers:false,explore:true,
   continueAction:'Details',episodeAction:'Details',letterDelay:'1 second',view:'Browse',buffer:6,
   versionChoice:'Server Default',showStart:'First Unwatched Episode',resumeBehavior:'Resume from Current Position',rewind:0,seek:10,speed:1,fit:'Contain',volume:100,audio:'Server Selected',subtitle:'Server Selected',trackDefaults:1,followServer:false,remember:false,
@@ -74,7 +74,7 @@ function portableControls(platform,mobile){
     seen.add(page);
     for(const row of pages[page].filter(Boolean)){
       if(row.go)walk(row.go);
-      if(row.key&&!['externalPlayer','reportCrashes','discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
+      if(row.key&&!['checkAtStartup','externalPlayer','reportCrashes','discord','offlineStorage','removeWatched','allowCasting','debug','playbackMonitor','startup','maxVolume','volume'].includes(row.key))
         controls.set(row.key,row.choices||[true,false]);
     }
   }
@@ -132,7 +132,7 @@ function validAudioDevice(value){
   return typeof value==='string'&&value.length<=256&&/^[a-zA-Z0-9_-]+(?:\/[^\x00-\x1f\x7f]+)?$/.test(value);
 }
 const deviceRules={.../* device-rules */{},match_refresh_rate:['matchRate'],match_dynamic_range:['matchRange'],
-  start_in_fullscreen:['fullscreen'],exit_fullscreen_on_player_close:['closeFullscreen'],
+  auto_check_updates_on_startup:['checkAtStartup'],start_in_fullscreen:['fullscreen'],exit_fullscreen_on_player_close:['closeFullscreen'],
   player_always_on_top:['alwaysOnTop'],hdr_tone_mapping:['hdrMapping',{player:'Player',compositor:'Compositor'}],
   audio_output_device:[]};
 function previousDevice(rows,platform){
@@ -255,6 +255,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       (platform==='ios'||(android&&canSwitchIcon))&&action('App icon','appIcon'),
       desktop&&field('Share playing titles with Discord','discord'),
       desktop&&field('Start in fullscreen','fullscreen'),
+      desktop&&field('Check for updates on startup','checkAtStartup'),
     ],
     'Touch controls':[
       field('Swipe left side for brightness','swipeBrightness'),field('Remember brightness','rememberBrightness'),
