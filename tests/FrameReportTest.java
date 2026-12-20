@@ -7,7 +7,9 @@ public class FrameReportTest {
         r.update(0,240,2,false,false,true);
         r.update(7000,240,2,false,false,false);
         r.update(9000,242,3,false,true,false);
-        r.display(10000,500);
+        r.display(10000,500,"timeout");
+        r.display(10001,0,"https://user:secret@server/private/movie?token=123");
+        assert !r.report().contains("secret") && r.report().contains("outcome=unknown");
         r.update(14000,10,3,false,false,false);
         assert r.update(16999,13,4,false,false,false).equals("4 startup / 0 ongoing");
         assert r.update(17000,13,5,true,false,false).equals("4 startup / 1 ongoing");

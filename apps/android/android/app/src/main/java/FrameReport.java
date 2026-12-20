@@ -21,8 +21,14 @@ public final class FrameReport {
         playing=waiting=held=false;
         add(now,"load");
     }
-    public synchronized void display(long now, long delay) {
-        add(now,"display release delayMs="+delay);
+    public synchronized void display(long now, long delay, String reason) {
+        // Accept only internal mode outcomes, even if the caller later passes arbitrary text.
+        switch (reason) {
+            case "confirmed": case "auto-stable": case "mode-and-audio": case "timeout":
+            case "unsupported": case "unchanged": case "shader": case "safety-timeout": break;
+            default: reason="unknown";
+        }
+        add(now,"display release delayMs="+delay+" outcome="+reason);
     }
     public synchronized String update(long now, int position, int count, boolean paused, boolean buffering, boolean hold) {
         if (playing) running+=Math.max(0,now-last);

@@ -414,7 +414,7 @@ public final class Clip {
     private void releaseMode(int token, String reason, int delay) {
         worker.execute(() -> {
             if (token!=generation || !modeHold || player==null || awaitingAudio) return;
-            Diagnostics.frames.display(android.os.SystemClock.elapsedRealtime(),delay);
+            Diagnostics.frames.display(android.os.SystemClock.elapsedRealtime(),delay,reason);
             android.util.Log.i("FelzyFrames","display="+reason+" delay="+delay);
             if (pendingLoad!=null) {
                 Runnable load=pendingLoad;
@@ -530,7 +530,6 @@ public final class Clip {
     private void loadMedia(Activity host,int token,PlaySource input,String url,String roots) {
         if (mutedTrial && roots != null) player.setProperty("mute", true);
         if (input != null && style(host) != 0) applyStyle(style(host));
-        Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
         player.command("loadfile", url);
         reportedFormat = false;
         if (mutedTrial) report("load");
@@ -1459,6 +1458,7 @@ public final class Clip {
                                     plane ? overlay.getHolder().getSurface() : null, token,
                                     plane ? token : 0L, null);
                                 player.setProperty("android-surface-size", w + "x" + h);
+                                Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
                                 boolean tv = input!=null && !mutedTrial && !touchClient(host);
                                 modeHold = tv && !live && state==1 && (matchResolution || matchRate) &&
                                     ("AFTGAZL".equals(android.os.Build.MODEL) || prefs.optInt("switchDelay",-1)<0);
