@@ -28,6 +28,17 @@ class AppleServices(owner: String, version: String) {
         }
     }
 
+    fun historyEnabled(reply: (Boolean) -> Unit) {
+        scope.launch {
+            val enabled = runCatching { client.sharesHistory() }.getOrDefault(false)
+            if (isActive) reply(enabled)
+        }
+    }
+
+    fun record(event: String) {
+        scope.launch { runCatching { client.handle("history:$event") {} } }
+    }
+
     fun close() {
         scope.cancel()
         http.close()

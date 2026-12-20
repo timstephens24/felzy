@@ -813,6 +813,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val offset=if(ended || lastSeconds>=lastLength-5) 0L else lastSeconds*1000L
             prefs.edit().putLong(key,offset).putLong("$key-time",System.currentTimeMillis()).apply()
             reportBrowser(session,"/Stopped",lastSeconds)
+            if (ended && !session.terminated) history(active, session.item, true)
         }
         val advance = ended && !session.terminated && session.item.isEpisode &&
             active.plex != null && prefs.getBoolean("autoplay", true)
@@ -1150,6 +1151,53 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     @Volatile var serviceView: JSONObject? = null
         private set
 
+    private fun serviceClient(owner: String): com.timstephens24.felzy.trackers.ClientServices {
+        if (services == null || serviceOwner != owner) {
+            val store = AndroidSecretStore(host)
+            val prefix = "integrations.$owner."
+            val secrets = object : com.timstephens24.felzy.secrets.SecretStore {
+                override suspend fun get(key: String) = store.get(prefix + key)
+                override suspend fun put(key: String, value: ByteArray) = store.put(prefix + key, value)
+                override suspend fun delete(key: String) = store.delete(prefix + key)
+                override suspend fun deleteAll(prefix: String) = store.deleteAll("integrations.$owner.$prefix")
+            }
+            services = com.timstephens24.felzy.trackers.ClientServices(backend.http, appVersion, secrets)
+            serviceOwner = owner
+        }
+        return services!!
+    }
+
+    private fun history(active: Feed, item: MediaItem, watched: Boolean) {
+        if (!item.isMovie && !item.isEpisode) return
+        val owner = layoutScope
+        scope.launch {
+            try {
+                if (active !== feed || owner != layoutScope) return@launch
+                val client = serviceClient(owner)
+                if (!client.sharesHistory()) return@launch
+                val key = (if (item.isEpisode) item.grandparentId else item.id) ?: return@launch
+                if (!key.matches(Regex("[A-Za-z0-9_-]+"))) return@launch
+                val event = JSONObject().put("watched", watched)
+                if (item.isEpisode) {
+                    event.put("season", item.parentIndex ?: return@launch)
+                    event.put("episode", item.index ?: return@launch)
+                }
+                val plex = active.plex
+                if (plex != null) {
+                    val ids = plex.fetchExternalIds(key)
+                    event.put("providers", JSONObject().put("Imdb", ids.imdb)
+                        .put("Tmdb", ids.tmdb?.toString()).put("Tvdb", ids.tvdb?.toString()))
+                } else {
+                    val user = active.account.browser?.userId ?: return@launch
+                    val row = directoryRequest(active.account, "/Users/$user/Items/$key?Fields=ProviderIds") as JSONObject
+                    event.put("providers", row.optJSONObject("ProviderIds") ?: return@launch)
+                }
+                if (active === feed && owner == layoutScope) client.handle("history:$event") {}
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* History is independent of playback. */ }
+        }
+    }
+
     fun serviceAction(request: String, refresh: () -> Unit) {
         val owner = layoutScope
         val ticket = request.substringBefore(':')
@@ -1165,19 +1213,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 refresh()
             }
             try {
-                if (services == null || serviceOwner != owner) {
-                    val store = AndroidSecretStore(host)
-                    val prefix = "integrations.$owner."
-                    val secrets = object : com.timstephens24.felzy.secrets.SecretStore {
-                        override suspend fun get(key: String) = store.get(prefix + key)
-                        override suspend fun put(key: String, value: ByteArray) = store.put(prefix + key, value)
-                        override suspend fun delete(key: String) = store.delete(prefix + key)
-                        override suspend fun deleteAll(prefix: String) = store.deleteAll("integrations.$owner.$prefix")
-                    }
-                    services = com.timstephens24.felzy.trackers.ClientServices(backend.http, appVersion, secrets)
-                    serviceOwner = owner
-                }
-                services!!.handle(command) { publishService(JSONObject(it.toString())) }
+                serviceClient(owner).handle(command) { publishService(JSONObject(it.toString())) }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { publishService(JSONObject().put("failed",true)) }
         }
@@ -1919,6 +1955,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                         // A recent local stop takes priority over the server for five minutes.
                         // A confirmed watched-state change must supersede that position.
                         if(op=="seen" || op=="unseen") {
+                            history(active, item, op=="seen")
                             prefs.edit().putLong(checkpointKey,0L)
                                 .putLong("$checkpointKey-time",System.currentTimeMillis()).apply()
                         }

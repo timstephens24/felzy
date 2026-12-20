@@ -1,10 +1,17 @@
 package com.timstephens24.felzy.trackers
 
 import com.timstephens24.felzy.ServiceConnection
+import com.timstephens24.felzy.model.ExternalIds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import com.timstephens24.felzy.data.tracker.TrackerAccount
 import com.timstephens24.felzy.data.tracker.TrackerAccountIndex
 import com.timstephens24.felzy.secrets.SecretStore
 import com.timstephens24.felzy.seerr.SeerrAccounts
+import com.timstephens24.felzy.seerr.SeerrRequestPayload
+import com.timstephens24.felzy.seerr.SeerrMediaStatus
 import com.timstephens24.felzy.seerr.SeerrReachableInstance
 import com.timstephens24.felzy.seerr.SeerrSessionStore
 import com.timstephens24.felzy.trackers.relay.OAuthRelayClient
@@ -20,7 +27,7 @@ import kotlinx.serialization.json.*
 /** One instance per authenticated host profile. No database migration or playback dependency. */
 internal class ClientServices(
     private val http: HttpClient,
-    version: String,
+    private val version: String,
     private val secrets: SecretStore,
     config: TrackerConfig = BuildTrackerConfig.config,
     clock: Clock = Clock.System,
@@ -63,6 +70,38 @@ internal class ClientServices(
                 val account = SeerrAccounts(http, secrets, this, { null }, { "en" })
                 current = account
                 account.onActiveProfileChanged(profile)
+                if (command.startsWith("seerr:")) {
+                    val api = checkNotNull(account.client.value)
+                    val args = command.split(':', limit = 4)
+                    val id = args[2].toInt().also { require(it > 0) }
+                    if (args[1] == "request") {
+                        val type = args[3].also { require(it == "movie" || it == "tv") }
+                        val result = api.createRequest(SeerrRequestPayload(type, id))
+                        emit(buildJsonObject { put("requested", result.status.name.lowercase()) })
+                    } else {
+                        require(args[1] == "browse")
+                        val query = args[3].trim()
+                        val result = if (query.isEmpty()) api.getTrending(id) else api.search(query, id)
+                        val product = checkNotNull(account.session.value).product
+                        emit(buildJsonObject {
+                            put("more", result.hasMore)
+                            putJsonArray("titles") {
+                                for (item in result.items) {
+                                    if (item.mediaType !in listOf("tv", "movie") || item.displayTitle.isBlank()) continue
+                                    val state = SeerrMediaStatus.resolve(item.mediaInfo?.statusCode, product)
+                                    addJsonObject {
+                                        put("title", item.displayTitle)
+                                        put("year", item.year)
+                                        put("id", item.id)
+                                        put("type", item.mediaType)
+                                        put("status", state.name.lowercase())
+                                    }
+                                }
+                            }
+                        })
+                    }
+                    return@coroutineScope
+                }
                 when (command) {
                     "list" -> account.refreshUser()
                     "disconnect:seerr" -> account.disconnect()
@@ -75,6 +114,20 @@ internal class ClientServices(
                             parsed.password == null && parsed.parameters.isEmpty() && parsed.fragment.isEmpty())
                         val instance = SeerrReachableInstance(url, account.auth.probe(url))
                         val signedIn = when (val method = field("method")) {
+                            "plex" -> {
+                                // A fresh grant for this instance keeps the host media account private.
+                                val plex = com.timstephens24.felzy.plex.tv.PlexAuthService(
+                                    http, kotlin.uuid.Uuid.random().toString(), version, "", "Felzy", product = "Felzy Seerr",
+                                )
+                                val pin = plex.createPin(false)
+                                emit(buildJsonObject {
+                                    put("id", "plex")
+                                    put("url", "plex.tv/link")
+                                    put("qr", plex.linkUrl(pin.code))
+                                    put("code", pin.code)
+                                })
+                                account.auth.signInWithPlex(url, checkNotNull(plex.pollPinUntilClaimed(pin.id)))
+                            }
                             "quick" -> {
                                 val grant = account.auth.initiateQuickConnect(url)
                                 emit(buildJsonObject { put("id", "seerr"); put("code", grant.code) })
@@ -94,7 +147,53 @@ internal class ClientServices(
         }
     }
 
-    suspend fun handle(command: String, emit: (JsonObject) -> Unit) {
+    private val operations = Mutex()
+    private fun historyKey(service: TrackerService) = "history." + service.id
+
+    // An explicit opt-in belongs to this connection, never its replacement.
+    private suspend fun enabled(service: TrackerService): Boolean {
+        val account = index.account(profile, service) ?: return false
+        return secrets.get(historyKey(service))?.decodeToString() == account.connectedAt.toString()
+    }
+
+    suspend fun sharesHistory(): Boolean = TrackerService.entries.any { secrets.get(historyKey(it)) != null }
+
+    private suspend fun record(data: JsonObject) {
+        fun number(key: String) = data[key]?.jsonPrimitive?.intOrNull
+        val episode = number("episode")
+        val season = number("season")
+        if ((episode == null) != (season == null)) return
+        if (episode != null && (episode <= 0 || season == null || season < 0)) return
+        val providers = data["providers"]?.jsonObject
+        val ids = ExternalIds.fromJellyfinProviderIds(providers)
+            .fillFrom(ExternalIds.fromGuids(data["guids"]?.jsonArray))
+        fun animeId(key: String) = providers?.entries?.firstOrNull { it.key.equals(key, true) }
+            ?.value?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+        val anime = AnimeIds(mal = animeId("MyAnimeList") ?: animeId("Mal"), anilist = animeId("AniList"))
+        val context = TrackerContext(
+            if (episode == null) TrackerMediaKind.MOVIE else TrackerMediaKind.EPISODE,
+            ids, anime.takeUnless { it.isEmpty }, season, episode, animeProgress = episode,
+        )
+        val watched = data.getValue("watched").jsonPrimitive.boolean
+        for (binding in accounts.bindings(profile).first()) {
+            val tracker = binding.tracker
+            if (!enabled(binding.service)) continue
+            if (tracker.needsAnimeIds && (anime.isEmpty || (season ?: 1) != 1)) continue
+            if (!tracker.needsAnimeIds && !ids.hasCatalogIds) continue
+            try {
+                withTimeoutOrNull(12_000) {
+                    if (watched) tracker.markWatched(context) else tracker.markUnwatched(context)
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* A provider failure must not block the next account. */ }
+        }
+    }
+
+    suspend fun handle(command: String, emit: (JsonObject) -> Unit) = operations.withLock {
+        execute(command, emit)
+    }
+
+    private suspend fun execute(command: String, emit: (JsonObject) -> Unit) {
         if (!loaded) {
             index.rows.value = accounts.services.mapNotNull { service ->
                 tokens.load(profile, service)?.let { TrackerAccount(service, it.session.username, it.connectedAt) }
@@ -102,6 +201,12 @@ internal class ClientServices(
             loaded = true
         }
         val action = command.substringBefore(':')
+        if (action == "history") {
+            record(Json.parseToJsonElement(command.substringAfter(':')).jsonObject)
+            emit(buildJsonObject { put("finished", true) })
+            return
+        }
+        if (action == "seerr") return seerr(command, emit)
         if (action == "list" || command == "disconnect:seerr" || command.startsWith("connect:seerr:")) {
             seerr(command, emit)
         } else {
@@ -120,7 +225,15 @@ internal class ClientServices(
                         }
                     })
                 })
-                "disconnect" -> accounts.disconnect(profile, service)
+                "enable" -> {
+                    val row = checkNotNull(index.account(profile, service))
+                    secrets.put(historyKey(service), row.connectedAt.toString().encodeToByteArray())
+                }
+                "disable" -> secrets.delete(historyKey(service))
+                "disconnect" -> {
+                    secrets.delete(historyKey(service))
+                    accounts.disconnect(profile, service)
+                }
                 else -> error("Unknown service action")
             }
         }
@@ -134,11 +247,13 @@ internal class ClientServices(
             }
         }
         val states = accounts.connections(profile).first()
+        val syncing = states.keys.filter { enabled(it) }
         emit(buildJsonObject {
             put("states", buildJsonObject {
                 states.forEach { (key, state) -> put(key.id, state.id) }
                 put("seerr", seerrState.id)
             })
+            put("syncing", JsonArray(syncing.map { JsonPrimitive(it.id) }))
             put("unavailable", JsonArray(unavailable.map { JsonPrimitive(it) }))
         })
     }

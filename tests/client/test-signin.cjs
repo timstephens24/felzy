@@ -36,15 +36,20 @@ async function run() {
   });
   await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve));
   try {
-    let approve;
+    let approve,stalled,cancelled=false;
     const {page,closed}=await openHome(process.argv[2],true,{
       close(){},
       request(account,command,res){
-        const status=value=>res.end(JSON.stringify({states:{trakt:value}})+'\n');
+        if(command==='list'&&!stalled){stalled=res;return;}
+        if(command==='cancel'){cancelled=true;stalled.end();return res.end();}
+        const status=value=>res.end(JSON.stringify({states:{trakt:value,seerr:'connected'}})+'\n');
         if(command==='connect:trakt'){
           res.write(JSON.stringify({id:'trakt',qr:'https://trakt.tv/activate/TEST',url:'https://trakt.tv/activate',code:'TEST'})+'\n');
           approve=()=>status('connected');
-        }else status('disconnected');
+        }else if(command==='seerr:browse:1:')res.end(JSON.stringify({titles:[
+          {id:42,title:'Fixture Film',type:'movie',status:'unknown'}]})+'\n');
+        else if(command==='seerr:request:42:movie')res.end(JSON.stringify({requested:'pending'})+'\n');
+        else status('disconnected');
       }
     });
     try {
@@ -141,15 +146,33 @@ async function run() {
         await page.getByLabel('Settings',{exact:true}).click();
         if(!approve){
           const select=name=>page.getByLabel(name,{exact:true}).click();
+          const pending=page.waitForRequest(r=>r.url()===origin+'/services'&&r.postData()==='list');
           await select('Services');
+          await pending;
+          // A hung provider must not serialize the Home route or trap the user.
+          const home=await page.request.get(origin+'/library',{timeout:3000});
+          assert.equal(home.status(),200);
+          await page.keyboard.press('Escape');
+          await select('Services');
+          assert.equal(cancelled,true);
           await select('Trakt · Disconnected');
           await page.getByText('TEST',{exact:true}).waitFor();
           approve();
           await select('Trakt · Connected');
           await select('Sign Out');
           await page.getByLabel('Trakt · Disconnected',{exact:true}).waitFor();
+          await select('Seerr · Connected');
+          await select('Browse and Search');
+          await select('Fixture Film · Movie');
+          await select('Request Movie');
+          await page.getByText('Request status',{exact:true}).waitFor();
+          await page.getByText('pending',{exact:true}).waitFor();
           await page.keyboard.press('Escape');
-          console.log('PASS shared Trakt authorization prompt, automatic approval and sign out');
+          await page.getByLabel('Search',{exact:true}).last().waitFor();
+          await page.keyboard.press('Escape');
+          await page.getByLabel('Seerr · Connected',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          console.log('PASS stalled provider cancellation, Home, Trakt approval, sign-out and Seerr request confirmation');
         }
         await page.getByLabel('Manage Servers',{exact:true}).click();
       }

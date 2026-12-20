@@ -35,6 +35,7 @@ async function test() {
     assert.ok(serverAddress(host,'http','').error);
   let state={device:'test',list:[]};
   const save=v=>{state=JSON.parse(JSON.stringify(v));};
+  let limited=true;
   let vault=accounts(state,save);
   const run=(action,params={})=>vault.run(new URLSearchParams({action,...params}));
   const login=service=>run('login',{server:'https://media.invalid',service,username:'test',password:'form-only'});
@@ -72,6 +73,7 @@ async function test() {
       {title:'Outside',type:'show',ratingKey:'888',guid:'plex://show/cloud2'}]);
     if(hostname==='plex.tv') {
       if(pathname==='/api/v2/pins') return json({id:1,code:'TEST'});
+      if(pathname==='/api/v2/pins/1'&&limited)return new Response(null,{status:429,headers:{'Retry-After':'12'}});
       if(pathname==='/api/v2/pins/1') return json({authToken:'link'});
       assert.equal(headers['X-Plex-Token'],'link');
       return json([{name:'Movies',clientIdentifier:'machine',provides:'server',accessToken:'server',
@@ -139,10 +141,11 @@ async function test() {
       return json({User:{Id:'abc',Name:'Viewer'},AccessToken:'saved'});
     }
     if(/^\/Users\/(a|abc)\/Items\/abc2$/.test(pathname)) return json({Id:'abc2',Type:'Movie',Name:'Member',
-      Genres:['Family'],CommunityRating:7.448,People:[{Type:'Actor',Name:'Actor A'}],
+      ProviderIds:{Tmdb:'42'},Genres:['Family'],CommunityRating:7.448,People:[{Type:'Actor',Name:'Actor A'}],
       MediaSources:[{Id:'edition:1',MediaStreams:[{Type:'Video',Height:2160,Codec:'hevc'},
         {Type:'Audio',Index:2,DisplayTitle:'Atmos'},{Type:'Subtitle',Index:3,IsExternal:true,Language:'External'},
         {Type:'Subtitle',Index:5,Language:'English'}]},{Id:'alternate',MediaStreams:[{Type:'Audio',Language:'Other'}]}]});
+    if(pathname.startsWith('/Sessions/Playing')||pathname.endsWith('/PlayedItems/abc2'))return json({});
     if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
     if(pathname==='/Users/abc/Configuration') {
       assert.equal(method,'POST');
@@ -241,6 +244,10 @@ async function test() {
     assert.equal(JSON.stringify(state).includes('form-only'),false);
     assert.equal((await run('link')).code,'TEST');
     assert.equal(vault.pendingLink,'https://www.plex.tv/link/?pin=TEST');
+    assert.deepEqual(await run('poll'),{waiting:true,retryAfter:12000});
+    limited=false;
+    assert.equal((await run('poll')).waiting,true);
+    await run('link');
     assert.deepEqual(await run('poll'),{servers:['Movies']});
     assert.equal(vault.pendingLink,null);
     await run('connect',{index:0});
@@ -329,7 +336,11 @@ async function test() {
     for(const [index,name] of [[1,'Jellyfin'],[2,'Emby']]) {
       await run('switch',{index});
       assert.deepEqual(vault.active.layout,index===1?childLayout:embyLayout);
-      const server=library(vault.active);
+      const history=[];
+      const server=library(vault.active,null,{history:async(account,lookup)=>{
+        assert.equal(account,vault.active);
+        history.push(lookup());
+      }});
       await assert.rejects(server.browse('/explore'));
       assert.equal((await library(vault.active).castVideo('abc2')).art,'abc2');
       await assert.rejects(server.castVideo('../abc2'));
@@ -375,7 +386,17 @@ async function test() {
       const detail=(await server.browse('/metadata/abc2')).full;
       assert.deepEqual(detail.genres,['Family']);
       assert.deepEqual(detail.facets.actors,['Actor A']);
-      assert.equal(detail.ratings.rating,7.448);
+      assert.equal(detail.ratings.community,7.448);
+      const partial=server.track('abc2',false);
+      partial.sample({status:'playing',position:4,duration:100});
+      partial.finish();
+      assert.equal(history.length,0);
+      const complete=server.track('abc2',false);
+      complete.sample({status:'playing',position:99,duration:100});
+      complete.sample({status:'ended'});
+      complete.finish();
+      await server.change('unseen','abc2');
+      assert.deepEqual((await Promise.all(history)).map(e=>[e.watched,e.providers.Tmdb]),[[true,'42'],[false,'42']]);
       assert.equal(detail.resolution,'2160');
       assert.equal(detail.codec,'hevc');
       assert.deepEqual(detail.audioTracks,['Atmos']);

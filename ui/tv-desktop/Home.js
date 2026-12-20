@@ -922,23 +922,50 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       const server=value.trim();
       if(!/^https:\/\/[^\s@?#]+$/i.test(server))
         return information('Invalid address',['Use an HTTPS server address without credentials.'],{back});
-      choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect'],0,i=>{
-        const method=['local','jellyfin','emby','quick'][i];
+      choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect','Plex'],0,i=>{
+        const method=['local','jellyfin','emby','quick','plex'][i];
         const connect=(user,password)=>requestService('connect:seerr:'+JSON.stringify({server,method,user,password}),back);
+        if(method==='plex')return choose('Share a new Plex grant with '+server+'?',
+          ['Cancel','Continue with Plex'],0,n=>n?connect():back(),{back});
         if(method==='quick')return connect();
         promptText(method==='local'?'Email':'Username',server,back,user=>
           promptText('Password',server,back,password=>connect(user.trim(),password),true));
       },{back});
     });
   }
-  function requestService(command,back) {
+  function browseSeerr(back,query='',page=1) {
+    const reload=()=>browseSeerr(back,query,page);
+    requestService('seerr:browse:'+page+':'+query,back,view=>{
+      if(!view.titles)return information('Seerr',['Could not load titles.'],{back});
+      const labels=view.titles.map(t=>[t.title,t.year,t.type==='tv'?'TV':'Movie',
+        t.status==='unknown'?'':t.status.replace(/_/g,' ')].filter(Boolean).join(' · '));
+      const items=['Search',...labels];
+      if(page>1)items.push('Previous Page');
+      if(view.more)items.push('Next Page');
+      choose(query||'Trending on Seerr',items,0,i=>{
+        if(!i)return promptText('Search Seerr','Movie or TV title',reload,
+          value=>browseSeerr(back,value.trim().slice(0,256)));
+        const title=view.titles[i-1];
+        if(!title)return browseSeerr(back,query,page+(items[i]==='Next Page'?1:-1));
+        if(!['unknown','deleted'].includes(title.status))
+          return information(title.title,[labels[i-1]],{back:reload});
+        choose(labels[i-1],['Cancel',title.type==='tv'?'Request All Seasons':'Request Movie'],0,n=>{
+          if(!n)return reload();
+          requestService('seerr:request:'+title.id+':'+title.type,reload,result=>
+            information('Seerr',[result.requested?'Request status · '+result.requested:
+              'Could not confirm the request. Check Seerr before trying again.'],{back:reload}));
+        },{back:reload});
+      },{back});
+    });
+  }
+  function requestService(command,back,complete) {
     const ticket=String(Date.now())+Math.random().toString(36).slice(2);
     const cancel=()=>{
       serviceRequest.current=null;
       dispatch('service:'+ticket+':cancel');
       back();
     };
-    serviceRequest.current={ticket,back,cancel};
+    serviceRequest.current={ticket,back,cancel,complete};
     information('Services',['Connecting…'],{back:cancel});
     dispatch('service:'+ticket+':'+command);
   }
@@ -946,18 +973,30 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const view=source.serviceView,request=serviceRequest.current;
     if(!request||view?.ticket!==request.ticket)return;
     const {back,cancel}=request;
-    const names={trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
+    const names={plex:'Plex',trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
     const again=()=>requestService('list',back);
     if(view.id==='seerr'&&view.code)return information('Jellyfin Quick Connect',['Approve this code in Jellyfin',view.code],{back:cancel});
     if(view.qr) return information('Connect '+names[view.id],
       view.code?[view.url,view.code]:['Scan to sign in'],{qr:view.qr,back:cancel});
     serviceRequest.current=null;
+    if(request.complete)return request.complete(view);
     if(!view.states)return choose('Service unavailable',['Try Again','Back'],0,i=>i?back():again(),{back});
     const rows=Object.entries(view.states).filter(([id])=>names[id]);
     const labels={connected:'Connected',disconnected:'Disconnected',expired:'Authorization expired'};
     choose('Services',rows.map(([id,status])=>names[id]+' · '+(view.unavailable?.includes(id)?'Offline':labels[status])),0,i=>{
       const [id,status]=rows[i];
-      if(status==='connected')return choose(names[id],['Cancel','Sign Out'],0,n=>n?requestService('disconnect:'+id,back):again(),{back:again});
+      if(id==='seerr'&&status==='connected')return choose('Seerr',['Browse and Search','Sign Out'],0,
+        n=>n?requestService('disconnect:seerr',back):browseSeerr(again),{back:again});
+      if(status==='connected'){
+        const enabled=view.syncing?.includes(id);
+        return choose(names[id],['Cancel',enabled?'Stop Sharing Watch History':'Share Watch History','Sign Out'],0,n=>{
+          if(!n)return again();
+          if(n===2)return requestService('disconnect:'+id,back);
+          if(enabled)return requestService('disable:'+id,back);
+          choose('Share completed plays and watched changes with '+names[id]+'?',
+            ['Cancel','Share Watch History'],0,k=>k?requestService('enable:'+id,back):again(),{back:again});
+        },{back:again});
+      }
       if(id==='seerr')return connectSeerr(again);
       requestService('connect:'+id,back);
     },{back});

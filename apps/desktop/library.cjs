@@ -21,7 +21,7 @@ function serverTracks(plex,item,version) {
       .findIndex(t=>preferred==null?t.IsDefault===true:preferred>=0&&t.Index===preferred)+1;
   });
 }
-function library(account,vault) {
+function library(account,vault,services) {
   const catalogArt=new Map();
   const {service:name,userId}=account;
   const plex=name==='Plex',videos=new Map(),sourceIds=new Map(),sections=new Map(),sectionTypes=new Map();
@@ -575,6 +575,25 @@ function library(account,vault) {
     return request(account,part,null,range);
   }
   const keys=()=>[...sections.keys()];
+  function history(item,watched) {
+    services?.history?.(account,async()=>{
+      const kind=(item.type||item.Type||'').toLowerCase();
+      if(!['episode','movie'].includes(kind))return;
+      const series=kind==='episode';
+      const key=series?(item.grandparentRatingKey||item.SeriesId):(item.ratingKey||item.Id);
+      if(!key||!safe(key))return;
+      const row=plex?(await get('/library/metadata/'+key+'?includeGuids=1')).Metadata?.[0]:
+        await get(user+'/Items/'+key+'?Fields=ProviderIds');
+      if(!row)return;
+      const event={watched,guids:row.Guid,providers:row.ProviderIds};
+      if(series){
+        event.season=item.parentIndex??item.ParentIndexNumber;
+        event.episode=item.index??item.IndexNumber;
+        if(!Number.isInteger(event.episode)||!Number.isInteger(event.season))return;
+      }
+      return event;
+    }).catch(()=>{});
+  }
   async function change(op,id,vault) {
     if(!safe(id)||!videos.has(id)) throw Error('Unknown item');
     if(plex&&(op==='watch'||op==='unwatch')) {
@@ -598,6 +617,7 @@ function library(account,vault) {
     const response=await request(account,path,null,null,plex?'PUT':op==='seen'?'POST':'DELETE');
     await response.body?.cancel();
     const item=videos.get(id);
+    if(action)history(item,op==='seen');
     if(!action) item.userRating=Number(op);
     else if(plex) {item.viewCount=op==='seen'?1:0;item.viewOffset=0;}
     else item.UserData={...item.UserData,Played:op==='seen',PlaybackPositionTicks:0};
@@ -632,7 +652,7 @@ function library(account,vault) {
       },
       finish() {
         if(!last)return;
-        if(ended) last.position=last.duration;
+        if(ended){last.position=last.duration;history(video,true);}
         report('stopped');
         const resume=ended||last.position>=last.duration-2?0:Math.floor(last.position);
         if(plex) video.viewOffset=resume*1000;

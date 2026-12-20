@@ -7,7 +7,9 @@ const path=require('node:path');
 // Scope the worker and encrypted file to the current media account and profile.
 function services(folder,storage,version){
   let worker,owner,pending;
+  let epoch=0;
   function close(){
+    epoch++;
     const proc=worker;
     worker=owner=null;
     pending?.end();
@@ -34,7 +36,7 @@ function services(folder,storage,version){
           fs.writeFileSync(file+'.new',storage.encryptString(JSON.stringify(save)),{mode:0o600});
           fs.renameSync(file+'.new',file);
           proc.stdin.write('saved\n');
-        }else if(view&&pending){
+        }else if(view&&!view.finished&&pending){
           pending.write(JSON.stringify(view)+'\n');
           if(!view.qr&&!view.code){pending.end();pending=null;}
         }
@@ -42,10 +44,23 @@ function services(folder,storage,version){
     });
     proc.stdin.write(JSON.stringify({records,version})+'\n');
   }
+  function identity(account){
+    return createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
+  }
+  async function history(account,resolve){
+    const scope=identity(account);
+    if(pending||!fs.existsSync(path.join(folder,'services-'+scope+'.bin')))return;
+    const generation=epoch;
+    const event=await resolve();
+    if(!event||generation!==epoch||pending)return;
+    if(owner!==scope)close();
+    if(!worker)start(scope);
+    worker.stdin.write('history:'+JSON.stringify(event)+'\n');
+  }
   function request(account,command,res){
     if(command.length>4096||/[\r\n]/.test(command)||
-      !/^(list|cancel|(connect|disconnect):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|connect:seerr:\{.*\})$/.test(command))throw Error();
-    const scope=createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
+      !/^(list|cancel|(connect|disconnect|enable|disable):(trakt|anilist|mal|simkl|mdblist)|disconnect:seerr|seerr:browse:[1-9]\d*:.{0,256}|seerr:request:[1-9]\d*:(movie|tv)|connect:seerr:\{.*\})$/.test(command))throw Error();
+    const scope=identity(account);
     if(command==='cancel'){close();return res.end();}
     if(owner!==scope||pending)close();
     if(!worker)start(scope);
@@ -54,6 +69,6 @@ function services(folder,storage,version){
     res.on('close',()=>{if(pending===res)close();});
     worker.stdin.write(command+'\n');
   }
-  return {request,close};
+  return {request,history,close};
 }
 module.exports={services};

@@ -10,7 +10,7 @@ const {library}=require('./library.cjs');
 async function serve(secret,dir,vault,native,appVersion) {
   if(!/^[a-f0-9]{48}$/.test(secret)) throw Error('Invalid session configuration');
   let account=vault.active,signingIn=false;
-  let media=account&&library(account,vault);
+  let media=account&&library(account,vault,native?.services);
   const server=http.createServer(async(req,res)=>{
     const end=code=>{res.writeHead(code);res.end();};
     res.setHeader('Cache-Control','no-store');
@@ -69,7 +69,7 @@ async function serve(secret,dir,vault,native,appVersion) {
             await media?.stop();
             native?.services?.close();
             account=vault.active;
-            media=account&&library(account,vault);
+            media=account&&library(account,vault,native?.services);
           }
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(result));

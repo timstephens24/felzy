@@ -119,7 +119,7 @@ function Live() {
       if(data.servers?.length) return setAdding({servers:data.servers});
       if(!data.code&&!data.waiting) throw Error();
       if(data.code) setAdding({code:data.code});
-      setTimeout(()=>{if(attempt===linkRun.current) connect({action:'poll'});},2000);
+      setTimeout(()=>{if(attempt===linkRun.current) connect({action:'poll'});},data.retryAfter||5000);
     } catch {
       if(attempt===linkRun.current) setAdding(v=>({...v,error:true,busy:false}));
     }

@@ -33,6 +33,11 @@ async function send(base,path,headers,method='GET',body,range,signal) {
   }
   if(!res.ok) {
     await res.body?.cancel();
+    if(res.status===429&&base==='https://plex.tv'&&path.startsWith('/api/v2/pins/')){
+      const value=res.headers.get('Retry-After')||'';
+      const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now();
+      throw Object.assign(Error('Slow down'),{retryAfter:Math.max(5000,delay||30000)});
+    }
     throw Error([401,403].includes(res.status)?'Unauthorized':'Service unavailable');
   }
   return res;
@@ -344,7 +349,14 @@ function accounts(state,save) {
         return {code:pin.code};
       case 'poll': {
         if(!pin) throw Error();
-        const {authToken}=await plex('pins/'+pin.id);
+        if(pin.retryAt>Date.now())return {waiting:true,retryAfter:pin.retryAt-Date.now()};
+        let authToken;
+        try {({authToken}=await plex('pins/'+pin.id));}
+        catch(error){
+          if(!error.retryAfter||error.retryAfter>300000)throw error;
+          pin.retryAt=Date.now()+error.retryAfter;
+          return {waiting:true,retryAfter:error.retryAfter};
+        }
         if(!authToken) return {waiting:true};
         pin=null;
         update({plex:authToken});

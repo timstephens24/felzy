@@ -1143,6 +1143,51 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         mark("seek-\(seeking)")
         changed()
     }
+    #if canImport(FelzyKit)
+    private func prepareServices(_ library:Library) -> String {
+        let owner=Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
+        if integrations == nil || integrationOwner != owner {
+            integrations?.close()
+            integrations=AppleServices(owner:owner,version:Library.appVersion)
+            integrationOwner=owner
+            serviceView=nil
+        }
+        return owner
+    }
+    #endif
+
+    private func history(_ library:Library,_ row:Row,_ watched:Bool) {
+        #if canImport(FelzyKit)
+        guard let kind=row["type"] as? String, ["episode","movie"].contains(kind) else { return }
+        let series=kind=="episode"
+        guard let key=(series ? (row["grandparentRatingKey"] ?? row["seriesId"]):row["ratingKey"]) as? String,
+              Library.safe(key) else { return }
+        let owner=prepareServices(library)
+        integrations?.historyEnabled { [weak self] enabled in
+            guard enabled.boolValue else { return }
+            Task { @MainActor in
+                guard let self, self.integrationOwner==owner else { return }
+                var event:Row=["watched":watched]
+                if series {
+                    guard let episode=row["index"] as? Int, let season=row["parentIndex"] as? Int else { return }
+                    event["episode"]=episode
+                    event["season"]=season
+                }
+                if library.service == .plex {
+                    let box=try? await library.get("/library/metadata/"+key+"?includeGuids=1")
+                    event["guids"]=(box?["Metadata"] as? [Row])?.first?["Guid"]
+                } else {
+                    let box=try? await library.get("/Users/"+library.user+"/Items/"+key+"?Fields=ProviderIds")
+                    event["providers"]=box?["ProviderIds"]
+                }
+                guard self.integrationOwner==owner,let bytes=try? JSONSerialization.data(withJSONObject:event),
+                      let json=String(data:bytes,encoding:.utf8) else { return }
+                self.integrations?.record(event:json)
+            }
+        }
+        #endif
+    }
+
     private func report(_ status:String,ended:Bool=false) {
         #if os(iOS)
         if let file=downloadFile,var row=cachedRow,progressSeen,position>0,issuedSeek<0 {
@@ -1171,6 +1216,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         guard let library,position > 0 else { return }
         let row = current
+        if ended { history(library,row,true) }
         let at = position
         lastReport = at
         if status == "stopped" {
@@ -2765,6 +2811,9 @@ extension FelzyPlex {
                 } catch {}
                 guard self.page=="dashboard",self.library?.id==library.id else { return }
                 if !labels.isEmpty && ["seen","unseen"].contains(op) {
+                    if let row=self.shelf.items.first(where:{ $0["ratingKey"] as? String == id }) {
+                        self.history(library,row,op=="seen")
+                    }
                     for i in self.shelf.items.indices where self.shelf.items[i]["ratingKey"] as? String == id {
                         UserDefaults.standard.removeObject(forKey:self.resumeKey(self.shelf.items[i]))
                         self.shelf.items[i]["viewCount"] = op=="seen" ? 1 : 0
@@ -2836,13 +2885,7 @@ extension FelzyPlex {
         case _ where key.hasPrefix("service:"):
             let parts=key.split(separator:":",maxSplits:2)
             guard parts.count==3 else { return }
-            let owner=Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
-            if integrations == nil || integrationOwner != owner {
-                integrations?.close()
-                integrations=AppleServices(owner:owner,version:Library.appVersion)
-                integrationOwner=owner
-                serviceView=nil
-            }
+            let owner=prepareServices(library)
             let ticket=String(parts[1])
             integrations?.request(command:String(parts[2])) { [weak self] json in
                 guard let self, self.integrationOwner==owner, self.integrations != nil,
