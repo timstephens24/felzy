@@ -16,6 +16,17 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun laterMigrationRespectsExplicitChoices() {
+        val old = mapOf("specials_ordering" to "\"airDate\"", "hdr_sdr_conversion" to "\"player\"",
+            "video_player_navigation_enabled" to "false")
+        val merged = PreviousSettings.merge(old, kotlinx.serialization.json.buildJsonObject {
+            put("hdrConversion", kotlinx.serialization.json.JsonPrimitive("Device"))
+        })
+        assertEquals("\"Air date\"",merged["specialsOrder"].toString())
+        assertEquals("\"Device\"",merged["hdrConversion"].toString())
+        assertEquals("false",merged["playerNavigation"].toString())
+    }
+
     @Test fun importKeepsDeviceChoicesWithoutActivatingDeletion() {
         val old = mapOf("allow_casting" to "false", "auto_pip" to "true",
             "gesture_volume_swipe" to "false", "download_on_wifi_only" to "true",

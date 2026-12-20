@@ -157,6 +157,11 @@ async function serve(secret,dir,vault,native,appVersion) {
           return res.end(JSON.stringify(result));
         }
         if(req.url==='/stop') {await media.stop();return end(204);}
+        if(native?.previousDevice&&req.url==='/previous-device'){
+          const values=await native.previousDevice();
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(values));
+        }
         if(req.url==='/preferences') {
           let body='';
           for await(const chunk of req) {

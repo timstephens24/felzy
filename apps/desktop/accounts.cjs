@@ -111,6 +111,21 @@ async function profileIcon(account,m) {
   } catch {return null;}
 }
 
+function previousDevice(file){
+  const {deviceRules,previousDevice:convert}=require('./preferences.js');
+  const keys=Object.keys(deviceRules);
+  const db=new (require('node:sqlite').DatabaseSync)(file,{readOnly:true,allowExtension:false});
+  try{
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+    if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='device_setting' AND type='table'").get())throw Error('Missing settings');
+    const rows={};
+    for(const row of db.prepare('SELECT setting_key,value_json FROM device_setting WHERE setting_key IN ('+
+        keys.map(()=>'?').join(',')+') AND length(value_json)<=4096 LIMIT 256').all(...keys)){
+      try{rows[row.setting_key]=JSON.parse(row.value_json);}catch{}
+    }
+    return convert(rows,'web');
+  }finally{db.close();}
+}
 function accounts(state,save) {
   let serverChoices=[],portraitId;
   function switchLayout(active,target) {
@@ -455,4 +470,4 @@ async function nextUpPreference(account,value) {
   await request(account,path,{...row,CustomPrefs:{...row.CustomPrefs,[key]:value}});
   return value==='true';
 }
-module.exports={request,login,accounts,nextUpPreference};
+module.exports={previousDevice,request,login,accounts,nextUpPreference};

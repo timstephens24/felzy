@@ -8,6 +8,8 @@ assert.equal(preferencesFor({hdr_tone_mapping:'player'},'web').hdrMapping,'Playe
 assert.equal(preferencesFor({match_dynamic_range:true},'web').matchRange,true);
 assert.equal(config({...defaults,matchRange:true,hdr:false},{},false,false).range,false);
 assert.equal(config({...defaults,hdrMapping:'Player'},{},false,false).options['target-trc'],'bt.1886');
+assert.deepEqual(require('./preferences').previousDevice({match_content_frame_rate:false,enable_hdr:true,
+  music_quality_preset:'high',device_token:'never',enable_debug_logging:true},'ios'),{match:false,hdr:true,musicQuality:'320 kbps'});
 const {translator}=require('./preferences');
 assert.equal(translator('es')('Settings'),'Ajustes');
 assert.equal(translator('fr')('Home'),'Accueil');

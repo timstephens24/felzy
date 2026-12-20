@@ -1,4 +1,5 @@
 import UIKit
+import SQLite3
 #if canImport(FelzyKit)
 import FelzyKit
 #endif
@@ -1929,6 +1930,35 @@ extension FelzyPlex {
         UserDefaults.standard.set(service.rawValue,forKey:"lastService")
     }
 
+    private func previousDevice() -> Row? {
+        let defaults=UserDefaults.standard
+        guard !defaults.bool(forKey:"deviceSettingsImported4") else { return nil }
+        #if os(tvOS)
+        let base=FileManager.SearchPathDirectory.cachesDirectory
+        #else
+        let base=FileManager.SearchPathDirectory.applicationSupportDirectory
+        #endif
+        guard let root=FileManager.default.urls(for:base,in:.userDomainMask).first else { return nil }
+        let url=root.appendingPathComponent("databases/plezy.db")
+        guard FileManager.default.fileExists(atPath:url.path) else { return nil }
+        var db:OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(url.path,&db,SQLITE_OPEN_READONLY,nil)==SQLITE_OK else { return nil }
+        var stmt:OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql="SELECT setting_key,value_json FROM device_setting WHERE setting_key IN (/* device-keys */NULL) AND length(value_json)<=4096"
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil)==SQLITE_OK else { return nil }
+        var rows=Row()
+        var status=sqlite3_step(stmt)
+        while status==SQLITE_ROW {
+            if let key=sqlite3_column_text(stmt,0),let text=sqlite3_column_text(stmt,1),
+               let value=try? JSONSerialization.jsonObject(with:Data(String(cString:text).utf8),options:.fragmentsAllowed) {
+                rows[String(cString:key)]=value
+            }
+            status=sqlite3_step(stmt)
+        }
+        return status==SQLITE_DONE ? rows:nil
+    }
     private var preferences:Row { UserDefaults.standard.dictionary(forKey:"homePreferences") ?? [:] }
     private func layoutKey(_ library:Library) -> String {
         "layout-"+library.id+"-"+(library.service == .plex ? profileName ?? "" : library.user)
@@ -2387,6 +2417,7 @@ extension FelzyPlex {
             model["hidden"] = sections.indices.filter { hidden.contains(sections[$0]["key"] as? String ?? "") }
         }
         model["preferences"] = preferences
+        model["previousDevice"] = previousDevice()
         model["seasonWatched"] = shelf.seasons.map { season in
             let count=season["leafCount"] as? Int ?? 0
             return count>0 && count == (season["viewedLeafCount"] as? Int ?? 0)
@@ -3035,6 +3066,7 @@ extension FelzyPlex {
                PropertyListSerialization.propertyList(prefs,isValidFor:.binary) {
                 let prior=preferences["allowCasting"] as? Bool ?? true
                 UserDefaults.standard.set(prefs,forKey:"homePreferences")
+                UserDefaults.standard.set(true,forKey:"deviceSettingsImported4")
                 let allowed=prefs["allowCasting"] as? Bool ?? true
                 if prior != allowed {
                     if allowed { listenForCasts() } else { receiver.stop() }

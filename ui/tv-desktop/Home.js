@@ -1,5 +1,5 @@
 import {releaseInfo,aboutItems} from './releases';
-import {captureErrors,shaderPresets,searchLanguage,translator,validAudioDevice,exportPreferences,importPreferences} from './preferences';
+import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,validAudioDevice,exportPreferences,importPreferences} from './preferences';
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
@@ -111,7 +111,15 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const layout=memory.current.get(layoutKey)||source.layout||{};
   const artKeys=['heroArt','logos','seasonPosters','spoilers'];
   const [artVersion,refreshArt]=useState(0);
-  const [globalPrefs,setPreferences]=useState(()=>preferencesFor(memory.current.get('preferences')||source.preferences,Platform.OS,mobile));
+  const previous=useMemo(()=>source.previousDevice?previousDevice(source.previousDevice,Platform.OS):null,[]);
+  const [globalPrefs,setPreferences]=useState(()=>preferencesFor(memory.current.get('preferences')||{...previous,...source.preferences},Platform.OS,mobile));
+  React.useEffect(()=>{
+    if(previous&&!memory.current.has('preferences')){
+      const merged={...previous,...source.preferences};
+      memory.current.set('preferences',merged);
+      dispatch('preferences:'+JSON.stringify(merged));
+    }
+  },[]);
   const preferences=useMemo(()=>({...globalPrefs,...Object.fromEntries(artKeys.flatMap((key,i)=>
     ['on','off'].includes(layout.artwork?.[i])?[[key,layout.artwork[i]==='on']]:[]))}),[globalPrefs,layoutKey,layout.artwork,artVersion]);
   const palette=themePalette(preferences);
@@ -1339,6 +1347,20 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
           qr:pages[n],back:()=>again(),step:pages.length>1?delta=>show((n+pages.length+delta)%pages.length):undefined
         });
         return show(0);
+      }
+      if(web&&go==='previousDevice'){
+        return fetch('/previous-device',{method:'POST'}).then(async res=>{
+          if(!res.ok)throw Error();
+          const incoming=await res.json();
+          if(incoming===null)return again();
+          const changed=Object.keys(incoming).filter(k=>current[k]!==incoming[k]);
+          if(!changed.length)return info('Settings',['No compatible changes.']);
+          choose('Import '+changed.length+' beta 5 settings?',['Cancel','Import'],0,n=>{
+            const next=n?{...current,...incoming}:current;
+            if(n)savePreferences(next);
+            again(next);
+          },{back:()=>again()});
+        }).catch(()=>info('Import unavailable',['Choose the beta 5 plezy.db file.']));
       }
       if(go==='importSettings'){
         const load=text=>{

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.*
 internal object PreviousSettings {
     private val flags = mapOf(
         "follow_server_track_selections" to "followServer", "shuffle_starts_from_beginning" to "shuffleBeginning", "audio_normalization" to "loudness", "force_tv_mode" to "forceTv", "rotation_locked" to "rotationLock",
+        "video_player_navigation_enabled" to "playerNavigation",
         "allow_casting" to "allowCasting", "auto_pip" to "autoPip",
         "download_include_specials" to "includeSpecials",
         "download_on_wifi_only" to "wifiOnly", "gesture_brightness_swipe" to "swipeBrightness",
@@ -46,7 +47,7 @@ internal object PreviousSettings {
         "dv_conversion_mode" to ("dvProcessing" to mapOf("auto" to "Auto", "disabled" to "Original",
             "dv81" to "Profile 8.1", "hevcstrip" to "HDR fallback")),
         "grid_spacing" to ("spacing" to mapOf("tight" to "Compact", "normal" to "Normal", "spacious" to "Wide")),
-        "specials_ordering" to ("specialsOrder" to mapOf("respectServer" to "Server order","airDate" to "Air date","specialsLast" to "Specials last")),
+        "specials_ordering" to ("specialsOrder" to mapOf("respectserver" to "Server order","airdate" to "Air date","specialslast" to "Specials last")),
         "hdr_sdr_conversion" to ("hdrConversion" to mapOf("auto" to "Auto","device" to "Device","player" to "Player")),
         "deinterlace_mode" to ("deinterlaceMode" to mapOf("off" to "Off","video" to "Video","film" to "Film")),
         "theme_mode" to ("theme" to mapOf("oled" to "OLED", "forest" to "Forest", "plum" to "Plum")),

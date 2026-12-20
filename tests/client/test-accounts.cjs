@@ -3,6 +3,26 @@ const {accounts}=require('./accounts.cjs');
 const {library}=require('./library.cjs');
 
 async function test() {
+  if(Number(process.versions.node.split('.')[0])>=22){
+    const fs=require('node:fs'),path=require('node:path');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-settings-'));
+    const file=path.join(dir,'plezy.db');
+    try{
+      const db=new (require('node:sqlite').DatabaseSync)(file);
+      try{
+        db.exec('CREATE TABLE device_setting(setting_key TEXT PRIMARY KEY,value_json TEXT)');
+        const put=db.prepare('INSERT INTO device_setting VALUES (?,?)');
+        for(const [key,value] of Object.entries({match_dynamic_range:true,enable_hdr:false,specials_ordering:'airDate',
+          app_locale:'fr',subtitle_font_size:33,server_token:'fixture',auto_remove_watched_downloads:true,crash_reporting:true})){
+          put.run(key,JSON.stringify(value));
+        }
+        put.run('music_volume','malformed');
+      }finally{db.close();}
+      const before=fs.readFileSync(file);
+      assert.deepEqual(require('./accounts.cjs').previousDevice(file),{matchRange:true,hdr:false,specialsOrder:'Air date',appLocale:'fr',font:33});
+      assert.deepEqual(fs.readFileSync(file),before);
+    }finally{fs.rmSync(file,{force:true});fs.rmdirSync(dir);}
+  }
   {
     let stored={device:'test',list:[{device:'one',service:'Emby',label:'First'},
       {device:'two',service:'Jellyfin',base:'https://media.invalid',token:'fixture',label:'Second'}],active:'one'};

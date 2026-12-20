@@ -228,6 +228,12 @@ async function start() {
   });
   const secret=randomBytes(24).toString('hex');
   const native=desktopServices(vault,state);
+  if(native)native.previousDevice=async()=>{
+    const {canceled,filePaths}=await dialog.showOpenDialog(window,{title:'Choose the beta 5 plezy.db file',
+      properties:['openFile'],filters:[{name:'Beta 5 device settings',extensions:['db']}]});
+    if(canceled)return null;
+    return require('./accounts.cjs').previousDevice(filePaths[0]);
+  };
   if(native)native.services=require('./services.cjs').services(app.getPath('userData'),safeStorage,require('./package.json').version);
   const web=windows||app.isPackaged?path.join(__dirname,'web'):path.join(__dirname,'build','web');
   await fs.promises.access(path.join(web,'app.js'));

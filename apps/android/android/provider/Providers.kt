@@ -1437,7 +1437,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     // Only use the previous installation's preferences, never any other app's data.
     private fun restoreDeviceSettings(db: android.database.sqlite.SQLiteDatabase) {
-        if (prefs.getBoolean("device-settings-v3", false)) return
+        if (prefs.getBoolean("device-settings-v4", false)) return
         val keys = PreviousSettings.keys.toTypedArray()
         val rows = mutableMapOf<String, String>()
         db.rawQuery("SELECT setting_key,value_json FROM device_setting WHERE setting_key IN (" +
@@ -1447,7 +1447,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val current = kotlinx.serialization.json.Json.parseToJsonElement(prefs.getString("preferences","{}") ?: "{}")
             as? kotlinx.serialization.json.JsonObject ?: return
         val data = JSONObject(PreviousSettings.merge(rows,current).toString())
-        val edit = prefs.edit().putBoolean("device-settings-v3",true).putBoolean("device-settings-v2",true)
+        val edit = prefs.edit().putBoolean("device-settings-v4",true).putBoolean("device-settings-v3",true).putBoolean("device-settings-v2",true)
         if (data.length() > 0) edit.putString("preferences",data.toString())
         if (data.has("autoplay") && !prefs.contains("autoplay")) edit.putBoolean("autoplay",data.getBoolean("autoplay"))
         if (data.has("countdown") && !prefs.contains("countdown")) edit.putInt("countdown",data.getInt("countdown"))
@@ -1622,7 +1622,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             downloadNetwork = callback
             scheduleDownloadSync()
         }
-        if (importable && !prefs.getBoolean("device-settings-v3",false)) {
+        if (importable && !prefs.getBoolean("device-settings-v4",false)) {
             val file=host.getDatabasePath(com.timstephens24.felzy.data.DATABASE_FILE_NAME)
             if(file.isFile) runCatching {
                 android.database.sqlite.SQLiteDatabase.openDatabase(file.path,null,

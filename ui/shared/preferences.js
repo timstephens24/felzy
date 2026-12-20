@@ -131,6 +131,45 @@ function translator(locale){
 function validAudioDevice(value){
   return typeof value==='string'&&value.length<=256&&/^[a-zA-Z0-9_-]+(?:\/[^\x00-\x1f\x7f]+)?$/.test(value);
 }
+const deviceRules={.../* device-rules */{},match_refresh_rate:['matchRate'],match_dynamic_range:['matchRange'],
+  start_in_fullscreen:['fullscreen'],exit_fullscreen_on_player_close:['closeFullscreen'],
+  player_always_on_top:['alwaysOnTop'],hdr_tone_mapping:['hdrMapping',{player:'Player',compositor:'Compositor'}],
+  audio_output_device:[]};
+function previousDevice(rows,platform){
+  const values={};
+  for(const [old,rule] of Object.entries(deviceRules)){
+    const value=rows?.[old];
+    if(value==null)continue;
+    const [key,choices,high]=rule;
+    if(!key){
+      if(old==='default_playback_speed'){
+        if(Number.isFinite(value)&&value>=0.25&&value<=3)values.speed=value;
+      }else if(old==='custom_theme_palette'){
+        if(value&&typeof value==='object'&&!Array.isArray(value))values[old]=value;
+      }else if(typeof value==='boolean'||Number.isFinite(value)||typeof value==='string'&&value.length<=64)values[old]=value;
+    }else if(rule.length===1){
+      if(typeof value==='boolean')values[platform==='ios'&&key==='matchRate'?'match':key]=value;
+      else if(key==='effects'&&['full','reduced'].includes(value))values.effects=value==='full';
+    }else if(rule.length===3){
+      if(Number.isInteger(value))values[key]=Math.min(high,Math.max(choices,value));
+    }else{
+      const token=String(value).toLowerCase().replace(/_/g,'');
+      if(Object.prototype.hasOwnProperty.call(choices,token))values[key]=choices[token];
+    }
+  }
+  const converted=preferencesFor(values,platform);
+  const targets={audio_output_device:['audioDevice'],app_locale:['appLocale'],music_quality_preset:['musicQuality'],music_volume:['musicVolume'],
+    subtitle_search_language:['subtitleSearch'],global_shader_preset:['globalShader'],disable_dolby_vision:['disableDolbyVision'],
+    custom_theme_palette:Object.keys(defaults).filter(k=>k.startsWith('custom')),auto_skip_intro:['skipIntro','skipIntroMode'],
+    auto_skip_credits:['skipCredits','skipCreditsMode'],skip_intro_mode:['skipIntro','skipIntroMode'],skip_credits_mode:['skipCredits','skipCreditsMode']};
+  const result={};
+  for(const name of Object.keys(values)){
+    for(const key of targets[name]||[name]){
+      if(Object.prototype.hasOwnProperty.call(defaults,key)&&typeof converted[key]===typeof defaults[key])result[key]=converted[key];
+    }
+  }
+  return result;
+}
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
   if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
@@ -407,7 +446,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       action('View session log','logs'),action('Playback diagnostics','frames')
     ],
     'Settings backup':[action('Save on this device','backup'),action('Restore from device','restore'),action('Delete saved copy','deleteBackup'),
-      action('Export changed settings','exportSettings'),action('Import settings','importSettings')],
+      action('Export changed settings','exportSettings'),action('Import settings','importSettings'),desktop&&action('Import beta 5 device settings','previousDevice')],
     Performance:[
       android&&field('Video Buffer','androidCacheMode',['Automatic','Manual']),
       platform==='ios'&&field('Forward Buffer','bufferSeconds',[0,5,10,15,30,60],' s'),
@@ -491,4 +530,4 @@ function captureErrors(enabled,platform,version,host=globalThis){
     uninstallReport=()=>{if(errors.getGlobalHandler()===handler)errors.setGlobalHandler(previous);};
   }
 }
-module.exports={captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

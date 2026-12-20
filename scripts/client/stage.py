@@ -63,6 +63,29 @@ def client_strings():
     return json.dumps(tables, ensure_ascii=False, separators=(",", ":"))
 
 
+def device_rules():
+    # Reuse the typed Android importer for the portable device-setting allowlist.
+    source = (ROOT / "apps/android/android/backend/PreviousSettings.kt").read_text(encoding="utf8")
+    flags, numbers, scopes, choices = (
+        source.split("val " + name + " = mapOf(", 1)[1].split("\n    private val", 1)[0].split("\n    val keys", 1)[0]
+        for name in ("flags", "numbers", "scopeNames", "choices"))
+    pair = r'"([^"]+)" to "([^"]+)"'
+    rules = {key: [target] for key, target in re.findall(pair, flags)}
+    for key, target, low, high in re.findall(r'"(\w+)" to \("(\w+)" to (\d+)\.\.(\d+)\)', numbers):
+        rules[key] = [target, int(low), int(high)]
+    for key, target, values in re.findall(r'"(\w+)" to \("(\w+)" to (scopeNames|mapOf\([^)]*\))\)', choices):
+        rules[key] = [target, dict(re.findall(pair, scopes if values == "scopeNames" else values))]
+    if len(rules) < 65 or not rules["specials_ordering"][1].get("airdate"):
+        raise ValueError("Incomplete device migration rules")
+    for key in ("dv_conversion_mode", "allow_casting", "enable_debug_logging", "force_tv_mode"):
+        rules.pop(key, None)
+    for key in ("app_locale", "subtitle_search_language", "music_quality_preset", "music_volume",
+                "disable_dolby_vision", "global_shader_preset", "custom_theme_palette", "auto_skip_intro",
+                "auto_skip_credits", "skip_intro_mode", "skip_credits_mode", "default_playback_speed"):
+        rules[key] = []
+    return rules
+
+
 def stage():
     files = subprocess.check_output(
         ["git", "ls-files", "-z", "--", *SOURCES], cwd=ROOT
@@ -86,6 +109,11 @@ def stage():
             shutil.copyfile(src, dest)
     preferences = OUTPUT / "portable/preferences.js"
     template = preferences.read_text(encoding="utf8")
+    rules = device_rules()
+    template = template.replace("/* device-rules */{}", json.dumps(rules, separators=(",", ":")))
+    swift = OUTPUT / "portable/tvos/Plex.swift"
+    sql = ",".join("'" + key + "'" for key in rules)
+    swift.write_text(swift.read_text(encoding="utf8").replace("/* device-keys */NULL", sql), encoding="utf8", newline="\n")
     marker = "/* shared-i18n */{}"
     if template.count(marker) != 1:
         raise ValueError("Missing shared language catalog insertion point")
