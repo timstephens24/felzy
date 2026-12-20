@@ -154,7 +154,8 @@ function controller(getWindow,screen) {
         const displays=screen?.getAllDisplays()||[];
         init.screen=displays.findIndex(d=>String(d.id)===p.playbackMonitor);
         const win=getWindow();
-        init.fullscreen=win.isFullScreen();
+        // On macOS the transition can finish after mpv has started.
+        init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
         if(win.getNativeWindowHandle){
           const handle=win.getNativeWindowHandle();
           init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();

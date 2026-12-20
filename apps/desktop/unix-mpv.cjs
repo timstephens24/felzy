@@ -38,7 +38,7 @@ const fields={
 };
 function tracks(list,type){
   return list.filter(t=>t.type===type).slice(0,256).map(t=>({
-    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' Â· ')||type+' '+t.id
+    id:t.id,selected:!!t.selected,name:[t.lang,t.title?.length<=120&&!t.title.includes('://')&&t.title,t.codec].filter(Boolean).join(' Ã‚Â· ')||type+' '+t.id
   }));
 }
 function shaders(index){
@@ -82,10 +82,15 @@ function launch(init){
   const opts=options(init,mac,!!process.env.WSL_DISTRO_NAME);
   const child=mac&&init.surface?embeddedMac(init.surface,opts):spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
+  return bindPlayer(child,init);
+}
+function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   child.embedded=!!init.surface;
   const ipc=child.stdio[3];
   const state={position:0,duration:0,tracks:[],chapters:[],effect:0,effectError:''};
   let loaded=false,finished=false,sampling=false,displayJob,resume;
+  let nextRequest=1,lastReply=1;
+  const shaderRequests=new Map();
   function send(...command){
     if(ipc.writable)ipc.write(JSON.stringify({command})+'\n');
   }
@@ -103,20 +108,21 @@ function launch(init){
       case 'audioDelay':case 'subtitleDelay':return set(op==='audioDelay'?'audio-delay':'sub-delay',n/1000);
       case 'diagnostics':sampling=!!n;break;
       case 'shader':
-        state.effect=0;state.effectError='';
-        set('glsl-shaders',[]);set('keepaspect',true);
-        if(n&&(['pq','hlg'].includes(state.gamma)||state.dv>0)){state.effectError='Shaders require SDR video';break;}
-        try{
-          set('glsl-shaders',shaders(n));
-          if(n===5)set('keepaspect',false);
-          state.effect=n;
-        }catch{state.effectError='Shader preset unavailable';}
+        // Only the latest acknowledged command may change the displayed preset.
+        let files=[],error='';
+        if(n&&(['pq','hlg'].includes(state.gamma)||state.dv>0))error='Shaders require SDR video';
+        else try{files=resolveShaders(n);}catch{error='Shader preset unavailable';}
+        if(!ipc.writable)return;
+        shaderRequests.set(++nextRequest,{effect:error?0:n,error});
+        ipc.write(JSON.stringify({command:['set_property','glsl-shaders',files],request_id:nextRequest})+'\n');
+        break;
     }
   };
   function sample(){
     if(!loaded||finished)return;
-    if(!displayJob&&init.fullscreen&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)){
-      displayJob=matchDisplay(init,state);
+    if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)&&
+        (init.isFullscreen?.()??init.fullscreen)){
+      displayJob=match(init,state);
       displayJob.stdout.once('data',()=>{
         if(!finished&&init.delay>0&&!state.paused){
           set('pause',true);
@@ -129,7 +135,7 @@ function launch(init){
     const {width,height}=data;
     child.emit('sample',{...data,status:'playing',audio:tracks(list,'audio'),subs,animeSingle:true,animeTier:3,
       animeWidth:width,animeHeight:height,shaderScale:display&&width&&height?Math.min(display.w/width,display.h/height):0,
-      diagnostics:sampling?{display:display?.w?display.w+" Ã— "+display.h:data.vo,refresh:data.refresh,
+      diagnostics:sampling?{display:display?.w?display.w+" Ãƒâ€” "+display.h:data.vo,refresh:data.refresh,
         ...Object.fromEntries(Object.entries(fields).filter(([k])=>typeof data[k]!=='object').map(([k,v])=>[v,data[k]]))}:undefined});
   }
   const timer=setInterval(sample,250);
@@ -141,7 +147,25 @@ function launch(init){
   createInterface({input:ipc}).on('error',()=>child.kill()).on('line',line=>{
     let m;
     try{m=JSON.parse(line);}catch{return;}
-    if(m.event==='property-change'&&m.data!=null)state[Object.keys(fields)[m.id-1]]=m.data;
+    if(shaderRequests.has(m.request_id)){
+      const pendingShader=shaderRequests.get(m.request_id);
+      shaderRequests.delete(m.request_id);
+      if(m.request_id<=lastReply)return;
+      lastReply=m.request_id;
+      if(m.error==='success'){
+        state.effect=pendingShader.effect;
+        state.effectError=pendingShader.error;
+        set('keepaspect',state.effect!==5);
+      }else state.effectError='Player rejected shader change';
+      return;
+    }
+    if(m.event==='property-change'){
+      const key=Object.keys(fields)[m.id-1];
+      if(!key)return;
+      if(m.data!=null)state[key]=m.data;
+      else if(key==='tracks'||key==='chapters')state[key]=[];
+      else delete state[key];
+    }
     if(m.event==='file-loaded'){loaded=true;sample();}
     if(m.event==='end-file'||m.event==='shutdown'||(m.request_id===1&&m.error!=='success')){
       if(finished)return;
@@ -197,4 +221,4 @@ function kdeDisplay(fps,w,h){
 if(require.main===module&&process.platform==='linux'&&process.env.XDG_CURRENT_DESKTOP?.includes('KDE')){
   kdeDisplay(...process.argv.slice(2).map(Number));
 }
-module.exports={launch,options,java,tracks,shaders,selectMode};
+module.exports={launch,bindPlayer,options,java,tracks,shaders,selectMode};

@@ -168,3 +168,72 @@ for(const service of ['Plex','Jellyfin','Emby']){
     assert.equal(events.at(-1)[1],60000);
   });
 }
+
+// Exercise the real IPC parser without a display, media file or installed mpv.
+function playerFixture(t,init={},match){
+  const {EventEmitter,once}=require('node:events');
+  const {Duplex}=require('node:stream');
+  const commands=[];
+  const ipc=new Duplex({read(){},write(bytes,encoding,done){commands.push(JSON.parse(bytes));done();}});
+  const child=Object.assign(new EventEmitter(),{stdio:[,,,ipc]});
+  require('./unix-mpv.cjs').bindPlayer(child,{options:{},url:'fixture',...init},match,n=>n?['preset.glsl']:[]);
+  t.after(()=>{child.emit('close');ipc.destroy();});
+  const event=m=>ipc.push(JSON.stringify(m)+'\n');
+  const property=(name,data)=>{
+    const {command}=commands.find(({command:c})=>c[0]==='observe_property'&&c[2]===name);
+    event({event:'property-change',id:command[1],data});
+  };
+  const sample=async()=> (await once(child,'sample'))[0];
+  return {child,commands,event,property,sample};
+}
+
+test('display matching waits for fullscreen to complete and starts once',async t=>{
+  let full=false,calls=0;
+  const {property,event,sample}=playerFixture(t,{isFullscreen:()=>full,rate:true},()=>{
+    calls++;
+    return {stdin:{end(){}},stdout:new (require('node:events').EventEmitter)()};
+  });
+  property('width',1920);property('height',1080);property('container-fps',24);
+  event({event:'file-loaded'});await sample();
+  assert.equal(calls,0);
+  full=true;
+  await sample();await sample();
+  assert.equal(calls,1);
+});
+
+test('shader selection requires acknowledgement and rejects stale replies',async t=>{
+  const {child,event,commands,sample}=playerFixture(t);
+  const choose=n=>{child.control('shader',n);return commands.at(-1).request_id;};
+  event({event:'file-loaded'});await sample();
+  const first=choose(6);
+  assert.equal((await sample()).effect,0);
+  event({request_id:first,error:'error setting option'});
+  const failed=await sample();
+  assert.equal(failed.effect,0);assert.match(failed.effectError,/rejected/);
+  const old=choose(5),latest=choose(7);
+  event({request_id:latest,error:'success'});
+  event({request_id:old,error:'success'});
+  const applied=await sample();
+  assert.equal(applied.effect,7);assert.equal(applied.effectError,'');
+  assert.deepEqual(commands.at(-1).command,['set_property','keepaspect',true]);
+  const valid=choose(6),invalid=choose(7);
+  event({request_id:valid,error:'success'});
+  event({request_id:invalid,error:'error setting option'});
+  assert.equal((await sample()).effect,6);
+  event({request_id:choose(0),error:'success'});
+  assert.equal((await sample()).effect,0);
+});
+
+test('unavailable properties clear decoder diagnostics and obsolete tracks',async t=>{
+  const {child,property,event,sample}=playerFixture(t);
+  child.control('diagnostics',1);
+  property('hwdec-current','vaapi');property('track-list',[{type:'audio',id:1}]);
+  event({event:'file-loaded'});
+  assert.equal((await sample()).diagnostics['hwdec-current'],'vaapi');
+  property('hwdec-current',null);property('track-list',undefined);
+  const next=await sample();
+  assert.equal(next.hw,undefined);assert.equal(next.diagnostics['hwdec-current'],undefined);
+  assert.deepEqual(next.audio,[]);
+  property('hwdec-current','videotoolbox');
+  assert.equal((await sample()).hw,'videotoolbox');
+});
