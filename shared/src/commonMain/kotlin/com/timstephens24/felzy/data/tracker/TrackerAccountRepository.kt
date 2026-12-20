@@ -19,15 +19,24 @@ data class TrackerAccount(
     val connectedAt: Long,
 )
 
+/** Account metadata only. The React hosts keep this index in their protected session store. */
+interface TrackerAccountIndex {
+    fun observeAccounts(profileId: String): Flow<List<TrackerAccount>>
+    suspend fun accounts(profileId: String): List<TrackerAccount>
+    suspend fun account(profileId: String, service: TrackerService): TrackerAccount?
+    suspend fun connect(profileId: String, service: TrackerService, username: String?, connectedAt: Long, keepQueuedWrites: Boolean = false): TrackerAccount
+    suspend fun disconnect(profileId: String, service: TrackerService, connectedAt: Long? = null): Boolean
+}
+
 /**
  * A profile's connected trackers on this device, one per service. They are kept per profile scope
  * ([profileUserScope]): a Plex Home user's profiles on every account share theirs. Every call takes a profile id.
  */
-class TrackerAccountRepository internal constructor(private val db: Db) {
-    fun observeAccounts(profileId: String): Flow<List<TrackerAccount>> =
+class TrackerAccountRepository internal constructor(private val db: Db) : TrackerAccountIndex {
+    override fun observeAccounts(profileId: String): Flow<List<TrackerAccount>> =
         db.observeList(db.database.trackerQueries.selectAccounts(profileUserScope(profileId))).map { rows -> rows.mapNotNull { it.toModel() } }
 
-    suspend fun accounts(profileId: String): List<TrackerAccount> =
+    override suspend fun accounts(profileId: String): List<TrackerAccount> =
         db.read { trackerQueries.selectAccounts(profileUserScope(profileId)).executeAsList().mapNotNull { it.toModel() } }
 
     /**
@@ -40,7 +49,7 @@ class TrackerAccountRepository internal constructor(private val db: Db) {
     suspend fun connections(): Set<Pair<String, TrackerService>> =
         db.read { trackerQueries.selectConnections().executeAsList().toConnections() }
 
-    suspend fun account(profileId: String, service: TrackerService): TrackerAccount? =
+    override suspend fun account(profileId: String, service: TrackerService): TrackerAccount? =
         db.read { trackerQueries.selectAccount(profileUserScope(profileId), service.id).executeAsOneOrNull()?.toModel() }
 
     /**
@@ -49,12 +58,12 @@ class TrackerAccountRepository internal constructor(private val db: Db) {
      * previous sign-in are dropped, since a queued row carries no account identity and would otherwise replay through
      * the new one, unless [keepQueuedWrites] (the new sign-in is verifiably the same account).
      */
-    suspend fun connect(
+    override suspend fun connect(
         profileId: String,
         service: TrackerService,
         username: String?,
         connectedAt: Long,
-        keepQueuedWrites: Boolean = false,
+        keepQueuedWrites: Boolean,
     ): TrackerAccount = db.write {
         val scope = profileUserScope(profileId)
         val stored = q.trackerQueries.selectAccount(scope, service.id).executeAsOneOrNull()
@@ -71,7 +80,7 @@ class TrackerAccountRepository internal constructor(private val db: Db) {
      * With [connectedAt], only that binding is forgotten (a session found dead must not sign out the account that
      * replaced it). Returns whether a connection was forgotten.
      */
-    suspend fun disconnect(profileId: String, service: TrackerService, connectedAt: Long? = null): Boolean = db.write {
+    override suspend fun disconnect(profileId: String, service: TrackerService, connectedAt: Long?): Boolean = db.write {
         val scope = profileUserScope(profileId)
         val stored = q.trackerQueries.selectAccount(scope, service.id).executeAsOneOrNull()
         if (connectedAt != null && stored?.connected_at != connectedAt) return@write false

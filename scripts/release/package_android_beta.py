@@ -112,7 +112,7 @@ def tracked(root: Path) -> list[Path]:
     return [root / n for n in names if n and (root / n).is_file()]
 
 
-def combined_notices(root: Path) -> bytes:
+def notice_sources(root: Path) -> dict[bytes, list[str]]:
     """Combine the checked-in notice inputs without rewriting their contents."""
     sources = {}
     client = {"ui/shared/react-license.txt", "ui/shared/openwatchparty-license.txt",
@@ -130,6 +130,11 @@ def combined_notices(root: Path) -> bytes:
     missing = required.difference(name for names in sources.values() for name in names)
     if missing:
         raise ValueError(f"Missing notice inputs: {sorted(missing)}")
+    return sources
+
+
+def combined_notices(root: Path) -> bytes:
+    sources = notice_sources(root)
     sections = [b"Felzy | Third-party licenses and notices",
                 b"Includes components from different platforms. Each build uses a subset.\n"
                 b"Additional notices may accompany the native libraries in your package."]

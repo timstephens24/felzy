@@ -1,6 +1,11 @@
 // Shared option definitions. Only advertise values that the current host consumes.
 const languages=['Automatic','English','Spanish','French','German','Italian','Portuguese','Japanese','Korean','Chinese','Dutch','Arabic','Danish','Finnish','Hindi','Norwegian','Polish','Russian','Swedish','Turkish','Ukrainian'];
 const codes=['','en|eng','es|spa','fr|fra|fre','de|deu|ger','it|ita','pt|por','ja|jpn','ko|kor','zh|zho|chi','nl|nld|dut','ar|ara','da|dan','fi|fin','hi|hin','no|nor','pl|pol','ru|rus','sv|swe','tr|tur','uk|ukr'];
+function languageMatches(options,query) {
+  const q=query.trim().toLowerCase();
+  return options.map((label,index)=>({label,index})).filter(({label})=>
+    label.toLowerCase().includes(q)||codes[languages.indexOf(label)]?.split('|').includes(q));
+}
 function trackIndex(tracks,preference) {
   if(preference==='First available') return tracks.length?1:0;
   const n=languages.indexOf(preference);
@@ -49,7 +54,7 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
-function settingsPages(platform,plex,libraries,displays=[],mobile=false) {
+function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false) {
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
   const field=(title,key,choices,unit='')=>({title:titleCase(title),key,choices,unit});
@@ -59,7 +64,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false) {
     Settings:[
       action('General'),action('Video & Audio'),action('Subtitles'),action('Appearance'),
       desktop&&action('Downloads'),action('Manage Libraries'),action('Account preferences'),
-      action('Manage Servers','servers'),action('Advanced'),action('About')
+      action('Manage Servers','servers'),services&&action('Services'),action('Advanced'),action('About')
     ],
     General:[
       field('Startup Section','startup',['Home',...libraries]),
@@ -270,4 +275,4 @@ function accountFields(plex,labels) {
   }
   return fields;
 }
-module.exports={validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

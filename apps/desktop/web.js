@@ -168,6 +168,28 @@ function Live() {
     } catch {window.alert('Could not open download. Choose a local video file.');}
   }
   function dispatch(action) {
+    if(action.startsWith('service:')){
+      const [,ticket,...args]=action.split(':');
+      const send=view=>setPage(prev=>prev?.layoutScope===page.layoutScope?{...prev,serviceView:{...view,ticket}}:prev);
+      return fetch('/services',{method:'POST',body:args.join(':')}).then(async response=>{
+        if(!response.ok)throw Error();
+        const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer='',finished=false;
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done)break;
+          buffer+=value;
+          const lines=buffer.split('\n');
+          buffer=lines.pop();
+          for(const line of lines){
+            const view=JSON.parse(line);
+            send(view);
+            finished=!view.qr&&!view.code;
+          }
+        }
+        if(!finished)send({failed:true});
+      }).catch(()=>send({failed:true}));
+    }
     if(action==='downloads')return savedVideos();
     if(action==='watchRoom')return setRoom({editing:true});
     if(action==='offline')return playDownload();

@@ -1,7 +1,8 @@
+import {releaseInfo} from './releases';
 import {frames} from './frame-report';
 import {LinkQR} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
@@ -244,7 +245,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const showServerPicker=web||(source.serverLabels?.length??source.serverCount??0)>1;
   const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title,action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
-    ...(showServerPicker?[{title:'Switch Server',action:'libraryServer'}]:[])
+    ...(showServerPicker?[{title:'Manage Servers',action:'libraryServer'}]:[])
   ]:shortcuts)];
   const homeIndex=nav.findIndex(v=>v.action==='home');
   if(source.name==='Plex'||source.hasLiveTV) nav.push({title:'Live TV',action:'guide'});
@@ -792,7 +793,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     choose('Account Preferences',fields.map(v=>v.title),at,i=>{
       const f=fields[i];
       const again=()=>accountPage(data);
-      choose(f.title,f.choices,Math.max(f.index,0),n=>{
+      const open=/language/i.test(f.key)?languagePicker:choose;
+      open(f.title,f.choices,Math.max(f.index,0),n=>{
         if(n===f.index) return again();
         const note=f.key==='autoSelectAudio'&&!n?'Turn off automatic audio and subtitles?':'Save to '+source.name+' account?';
         choose(note,['Cancel','Save '+f.choices[n]],0,ok=>{
@@ -879,7 +881,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(data.kind==='servers') return manageServers(labels,back);
     if(data.kind==='profiles') {
       if(!labels.length&&source.name!=='Emby')return information('Switch Profile',['No profiles available'],{back});
-      const items=labels.length?labels:['Switch Server'];
+      const items=labels.length?labels:['Manage Servers'];
       const activeProfile=labels.findIndex(v=>(mobile?v.replace(/ · PIN$/,''):v).trim().toLowerCase()===profile.trim().toLowerCase());
       choose('Switch Profile',items,Math.max(0,activeProfile),i=>{
         if(!labels.length) return directory('servers',back);
@@ -891,10 +893,125 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable);
+  const serviceRequest=useRef(null);
+  function languagePicker(title,choices,index,select,props) {
+    function show(query=''){
+      const matches=languageMatches(choices,query);
+      const search=()=>promptText('Search languages','Enter a language or language code',()=>show(),show);
+      const active=matches.findIndex(v=>v.index===index);
+      choose(title,[matches.length?'Search languages':'No matches · Search again',...matches.map(v=>v.label)],
+        Math.max(0,active+1),i=>i?select(matches[i-1].index):search(),
+        {...props,checked:active<0?-1:active+1,back:query?()=>show():props.back});
+    }
+    show();
+  }
+  function promptText(title,hint,back,submit,secure=false) {
+    const draft={title,hint,secure,search:true,value:'',back:()=>{editConfig(null);back();}};
+    draft.change=v=>{draft.value=v;};
+    draft.save=()=>{
+      const value=draft.value;
+      draft.value='';
+      editConfig(null);
+      submit(value);
+    };
+    editConfig(draft);
+  }
+  function connectSeerr(back) {
+    promptText('Seerr server','Enter the HTTPS address of your Seerr instance',back,value=>{
+      const server=value.trim();
+      if(!/^https:\/\/[^\s@?#]+$/i.test(server))
+        return information('Invalid address',['Use an HTTPS server address without credentials.'],{back});
+      choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect'],0,i=>{
+        const method=['local','jellyfin','emby','quick'][i];
+        const connect=(user,password)=>requestService('connect:seerr:'+JSON.stringify({server,method,user,password}),back);
+        if(method==='quick')return connect();
+        promptText(method==='local'?'Email':'Username',server,back,user=>
+          promptText('Password',server,back,password=>connect(user.trim(),password),true));
+      },{back});
+    });
+  }
+  function requestService(command,back) {
+    const ticket=String(Date.now())+Math.random().toString(36).slice(2);
+    const cancel=()=>{
+      serviceRequest.current=null;
+      dispatch('service:'+ticket+':cancel');
+      back();
+    };
+    serviceRequest.current={ticket,back,cancel};
+    information('Services',['Connecting…'],{back:cancel});
+    dispatch('service:'+ticket+':'+command);
+  }
+  useLayoutEffect(()=>{
+    const view=source.serviceView,request=serviceRequest.current;
+    if(!request||view?.ticket!==request.ticket)return;
+    const {back,cancel}=request;
+    const names={trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
+    const again=()=>requestService('list',back);
+    if(view.id==='seerr'&&view.code)return information('Jellyfin Quick Connect',['Approve this code in Jellyfin',view.code],{back:cancel});
+    if(view.qr) return information('Connect '+names[view.id],
+      view.code?[view.url,view.code]:['Scan to sign in'],{qr:view.qr,back:cancel});
+    serviceRequest.current=null;
+    if(!view.states)return choose('Service unavailable',['Try Again','Back'],0,i=>i?back():again(),{back});
+    const rows=Object.entries(view.states).filter(([id])=>names[id]);
+    const labels={connected:'Connected',disconnected:'Disconnected',expired:'Authorization expired'};
+    choose('Services',rows.map(([id,status])=>names[id]+' · '+(view.unavailable?.includes(id)?'Offline':labels[status])),0,i=>{
+      const [id,status]=rows[i];
+      if(status==='connected')return choose(names[id],['Cancel','Sign Out'],0,n=>n?requestService('disconnect:'+id,back):again(),{back:again});
+      if(id==='seerr')return connectSeerr(again);
+      requestService('connect:'+id,back);
+    },{back});
+  },[source.serviceView]);
+  const updateRequest=useRef(null);
+  useLayoutEffect(()=>()=>updateRequest.current?.abort(),[]);
+  function aboutPage(index,back){
+    const platform=source.platformName||(Platform.OS==='ios'?(mobile?'iOS':'Apple TV'):(mobile?'Android':'Android TV'));
+    const installed=[source.appVersion,platform].filter(Boolean).join(' · ');
+    const again=i=>aboutPage(i,back);
+    const title=source.appVersion?.includes('-beta.')?'About Felzy Beta':'About Felzy';
+    choose(title,[installed,'Check for Updates','Release Notes','Third-Party Licenses'],index,async i=>{
+      const returnToAbout=()=>again(i);
+      if(i===0)return information(title,[installed,'Your movies, shows and live TV from Plex, Jellyfin and Emby, together in one place.'],{back:returnToAbout});
+      if(i===3){
+        const records=require('./third-party.json');
+        const sorted=[...records].sort((a,b)=>a[0].localeCompare(b[0]));
+        const list=at=>choose('Third-Party Licenses',sorted.map(([name,paths])=>name+' · '+paths.split('\n')[0].split('/').pop()),at,n=>{
+          const [name,paths,text]=sorted[n];
+          information(name,[paths,text],{back:()=>list(n)});
+        },{back:returnToAbout});
+        return list(0);
+      }
+      const controller=new AbortController();
+      updateRequest.current=controller;
+      const timer=setTimeout(()=>controller.abort(),12000);
+      information('Checking for Updates',['Contacting GitHub…'],{back:()=>{
+        updateRequest.current=null;
+        controller.abort();
+        returnToAbout();
+      }});
+      try{
+        const response=await fetch(web?'/releases':'https://api.github.com/repos/timstephens24/felzy/releases?per_page=30',
+          {signal:controller.signal,headers:web?{}:{'User-Agent':'Felzy'}});
+        if(!response.ok)throw Error();
+        const {available,newer}=releaseInfo(await response.json(),source.appVersion);
+        if(updateRequest.current!==controller)return;
+        if(i===1)return information(newer?'Update Available':'Up to Date',
+          [installed,'Latest release · '+available[0].version,available[0].notes||'No release notes.'],{back:returnToAbout});
+        const list=at=>choose('Release Notes',available.map(v=>v.version),at,n=>
+          information(available[n].version,[available[n].notes||'No release notes.'],{back:()=>list(n)}),{back:returnToAbout});
+        list(0);
+      }catch{
+        if(updateRequest.current===controller)information('Could Not Check Releases',
+          [installed,'Check your connection and try again later.'],{back:returnToAbout});
+      }finally{
+        clearTimeout(timer);
+        if(updateRequest.current===controller)updateRequest.current=null;
+      }
+    },{anchor:'profile',back});
+  }
   function settingsPage(page='Settings',index=0,current=preferences) {
     trace(page);
-    if(page==='About') return choose('About Felzy Beta',[],-1,()=>{},{about:true,anchor:'profile',back:()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='About'),current)});
+    if(page==='About')return aboutPage(0,()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='About'),current));
     const entries=pages[page].filter(v=>v&&!(Platform.OS==='android'&&['cache','cacheBack'].includes(v.key)&&current.androidCacheMode==='Automatic')&&!(v.key==='trackScope'&&!current.remember)&&!(v.manualFormat&&current.autoFormats)&&!(current.onlyDirect&&['quality','videoDelivery','encode','directAudio'].includes(v.key)));
     const parent=Object.keys(pages).find(name=>pages[name].some(v=>v&&v.go===page))||'Settings';
     const back=()=>page==='Settings'?run('account'):settingsPage(parent,Math.max(0,pages[parent].filter(Boolean).findIndex(v=>v.go===page)),current);
@@ -909,6 +1026,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         savePreferences(next);
         again(next);
       };
+      if(key==='audio'||key==='subtitle')return languagePicker(title,choices,choices.indexOf(current[key]),
+        n=>save(choices[n]),{anchor:'profile',back:()=>again()});
       if(choices) return choose(title,choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):titleCase(String(v))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
         n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:Math.max(0,choices.indexOf(current[key]))});
       if(key) return save(!current[key]);
@@ -999,6 +1118,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(go==='edit') return editLibraries(hidden,0,()=>again());
       if(go==='offline') return dispatch('offline');
       if(go==='downloadFolder') return download();
+      if(go==='Services') return requestService('list',()=>again());
       if(go==='servers') return directory('servers',()=>again());
       if(go==='profiles') return directory('profiles',()=>again());
       if(go==='refresh') {
@@ -1042,7 +1162,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(!peek)setDetailTab(null);
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
-      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(showServerPicker?['Switch Server']:[]),'My Lists','Home Artwork'];
+      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(showServerPicker?['Manage Servers']:[]),'My Lists','Home Artwork'];
       const selectProfileOption=index=>{
       const i=!showServerPicker&&index>=5?index+1:index;
       if(i===6) return lists();
@@ -1266,7 +1386,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(key==='back'||key==='left'){setPicker(null);return;}
       if(key!=='up'&&key!=='down')return;
     }else if(picker) {
-      if(picker.qr&&['up','down','right'].includes(key))return picker.step(key==='up'?-1:1);
+      if(picker.qr&&picker.step&&['up','down','right'].includes(key))return picker.step(key==='up'?-1:1);
       if(picker.readOnly){
         if(['back','left','select'].includes(key))dismiss();
         if(key==='up'||key==='down')infoScroll.current?.(key==='up'?-1:1);
@@ -1773,7 +1893,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   function scores(item,y) {
     const badges=new Map();
     for(const [raw,value] of Object.entries(item.ratings||{})) {
-      if(!(value>0)) continue;
+      if(!Number.isFinite(value)||value<0||value>10||(source.name==='Plex'&&value===0))continue;
       const key=raw.toLowerCase();
       const name=source.name!=='Plex'&&['audience','rating','community','communityrating'].includes(key)?'★':key.includes('imdb')?'IMDb':key.includes('tmdb')||key.includes('themovie')?'TMDB':
         key.includes('spilled')?'Spilled':/audience|popcorn|upright/.test(key)?'Fans':/rotten|critic|fresh/.test(key)?'Critics':'★';
@@ -1980,7 +2100,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             scrollBy={mobile?undefined:infoScroll} media={picker.media} program={picker.program}
             actions={picker.qr?<View style={{alignItems:'center',paddingBottom:12*scale}}>
               <LinkQR text={picker.qr} size={Math.min(height*.55,width*.36)}/>
-              <Pressable onPress={()=>picker.step(1)}><Text style={{color:white,fontSize:15*scale,padding:8*scale}}>Next page · ↑ ↓</Text></Pressable>
+              {picker.step&&<Pressable onPress={()=>picker.step(1)}><Text style={{color:white,fontSize:15*scale,padding:8*scale}}>Next page · ↑ ↓</Text></Pressable>}
             </View>:picker.program&&!picker.readOnly&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6*scale,
               padding:12*scale,borderTopWidth:1,borderTopColor:'#ffffff18'}}>
               {picker.items.map((name,i)=>{
@@ -2035,12 +2155,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       {configEditor&&<View style={{...frame(0,0,W,H),backgroundColor:ink,alignItems:'center',justifyContent:'center'}}>
         <Text style={{color:white,fontSize:22*scale}}>{configEditor.title||(configEditor.search?'Search Guide':'Edit mpv.conf')}</Text>
         <Text style={{color:configEditor.error?'#ff9060':muted,fontSize:14*scale,margin:12}}>
-          {configEditor.room?(configEditor.error?'Invalid room code':'Enter the six characters shown by the host'):configEditor.title?(configEditor.error?'Invalid Rule · Use Names or a Simple Pattern Without Groups':'Comma-separated names or a pattern such as /^Intro$|^OP[0-9]*$/'):configEditor.search?'Search loaded channels, titles and descriptions':(configEditor.error?'Unsupported Option or Value':'One Option per Line')+' · deband=yes · sharpness=5 · demuxer-readahead-secs=20'}
+          {configEditor.hint??(configEditor.room?(configEditor.error?'Invalid room code':'Enter the six characters shown by the host'):configEditor.title?(configEditor.error?'Invalid Rule · Use Names or a Simple Pattern Without Groups':'Comma-separated names or a pattern such as /^Intro$|^OP[0-9]*$/'):configEditor.search?'Search loaded channels, titles and descriptions':(configEditor.error?'Unsupported Option or Value':'One Option per Line')+' · deband=yes · sharpness=5 · demuxer-readahead-secs=20')}
         </Text>
-        <TextInput ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title?240:768}
+        <TextInput key={configEditor.title} accessibilityLabel={configEditor.title} secureTextEntry={!!configEditor.secure} ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title?240:768}
           defaultValue={configEditor.value} onChangeText={v=>configEditor.change(v)}
           style={{width:'75%',height:configEditor.search?52*scale:'45%',backgroundColor:tile,color:white,fontSize:17*scale,padding:12,textAlignVertical:'top'}}/>
-        <View style={{flexDirection:'row'}}>{['Cancel',configEditor.room?'Join':configEditor.search?'Search':'Save'].map((v,i)=>
+        <View style={{flexDirection:'row'}}>{['Cancel',configEditor.room?'Join':configEditor.hint?'Continue':configEditor.search?'Search':'Save'].map((v,i)=>
           <Pressable key={v} accessibilityRole="button" accessibilityLabel={v}
             onFocus={()=>editConfig(old=>old&&({...old,focus:i}))}
             onPress={i?configEditor.save:configEditor.back} style={{padding:16,borderRadius:12,backgroundColor:configEditor.focus===i?'#333':'transparent'}}>

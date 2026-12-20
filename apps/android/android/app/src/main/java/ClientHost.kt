@@ -106,6 +106,10 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action.startsWith("service:") -> source.serviceAction(action.removePrefix("service:")) {
+                    synchronized(this@ClientHost) { homeJson = null }
+                    repaint()
+                }
                 action=="castPicker" -> source.castVideo(page)
                 action.startsWith("cast:") && index!=null -> source.castVideo(page,index)
                 action.startsWith("local:") -> source.localAction(page,action) {
@@ -231,7 +235,7 @@ class ClientHost(private val host: Activity) {
             org.json.JSONObject().put("extras",clips).put("owner",page.extras?.first).put("scope","$name/$view/${page.heading}/${page.query}/${page.seasons.getOrNull(page.seasonIndex)?.first}")
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
-                .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
+                .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
                 .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
                 .put("empty",when { page.tab==4 -> "No Explore titles available. Select Explore to retry."; page.tab==0 -> "No titles loaded. Select Home to retry or open a library."; page.heading=="Favorites" -> "No favorites"; page.heading.equals("Watch history",true) -> "No recent plays"; else -> "No titles available" })
                 .toString().also { homeJson = it }

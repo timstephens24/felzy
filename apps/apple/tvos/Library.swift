@@ -369,17 +369,18 @@ struct Library {
                 "grandparentTitle":item["SeriesName"] as? String as Any,
                 "originallyAvailableAt":item["PremiereDate"] ?? "","year":item["ProductionYear"] ?? 0,"contentRating":item["OfficialRating"] ?? "",
                 "seriesId":item["SeriesId"] ?? "", "seasonId":item["SeasonId"] ?? "", "genres":item["Genres"] ?? [],
-                "rating":item["CommunityRating"] ?? 0, "unwatchedCount":data?["UnplayedItemCount"] ?? NSNull(), "viewCount":(data?["Played"] as? Bool == true ? 1 : 0),
+                "rating":item["CommunityRating"] ?? NSNull(), "criticPercent":item["CriticRating"] ?? NSNull(), "unwatchedCount":data?["UnplayedItemCount"] ?? NSNull(), "viewCount":(data?["Played"] as? Bool == true ? 1 : 0),
                 "parentIndex":item["ParentIndexNumber"] ?? 0,"index":item["IndexNumber"] ?? 0,
                 "summary":item["Overview"] as? String ?? "","Media":[media],"versions":versions,"source":source,
                 "duration":(item["RunTimeTicks"] as? Int ?? 0)/10000,
                 "lastPlayedDate":data?["LastPlayedDate"] ?? "",
                 "viewOffset":(data?["PlaybackPositionTicks"] as? Int ?? 0)/10000]
     }
+    private var ratingFields:String { service == .emby ? ",CommunityRating,CriticRating" : "" }
     func page(_ title:String,_ path:String,_ start:Int = 0) async throws -> Shelf {
         let plex = service == .plex
         let paging = plex ? "X-Plex-Container-Start=\(start)&X-Plex-Container-Size=40" :
-            "StartIndex=\(start)&Limit=40&Fields=Overview,Genres,MediaSources,MediaStreams,UserData,PremiereDate"
+            "StartIndex=\(start)&Limit=40&Fields=Overview,Genres,MediaSources,MediaStreams,UserData,PremiereDate" + ratingFields
         let body = try await get(path + (path.contains("?") ? "&" : "?") + paging)
         let raw = body[plex ? "Metadata" : "Items"] as? [Row] ?? []
         let count = body[plex ? "totalSize" : "TotalRecordCount"] as? Int
@@ -409,7 +410,7 @@ struct Library {
         while true {
             try Task.checkCancellation()
             let paging = service == .plex ? "&X-Plex-Container-Start=\(offset)&X-Plex-Container-Size=\(limit)" :
-                "&StartIndex=\(offset)&Limit=\(limit)&Fields=SortName,Genres,UserData"
+                "&StartIndex=\(offset)&Limit=\(limit)&Fields=SortName,Genres,UserData" + ratingFields
             let extra = streams ? (service == .plex ? "&includeStreams=1" : ",MediaStreams") : ""
             let body = try await get(path+paging+extra)
             let raw = body[service == .plex ? "Metadata":"Items"] as? [Row] ?? []

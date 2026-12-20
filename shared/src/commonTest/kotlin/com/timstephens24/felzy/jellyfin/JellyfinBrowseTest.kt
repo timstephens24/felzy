@@ -191,7 +191,7 @@ class JellyfinBrowseTest {
         browse(MediaBrowserDialect.JELLYFIN).first.fetchLibraryPagedContent("lib-1", LibraryQuery(limit = 5))
 
         val (emby, jellyfin) = server.requests.map(::fields)
-        assertTrue(emby.containsAll(listOf("ProductionYear", "OfficialRating", "PremiereDate", "DateCreated", "UserDataLastPlayedDate")))
+        assertTrue(emby.containsAll(listOf("ProductionYear", "OfficialRating", "PremiereDate", "DateCreated", "UserDataLastPlayedDate", "CommunityRating", "CriticRating")))
         assertTrue(emby.containsAll(jellyfin))
         assertEquals(emby.size, emby.toSet().size)
         assertFalse("AlternateMediaSources" in emby)

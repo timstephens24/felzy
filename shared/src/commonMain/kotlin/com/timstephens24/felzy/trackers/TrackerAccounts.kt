@@ -2,6 +2,7 @@ package com.timstephens24.felzy.trackers
 
 import com.timstephens24.felzy.data.tracker.TrackerAccount
 import com.timstephens24.felzy.data.tracker.TrackerAccountRepository
+import com.timstephens24.felzy.data.tracker.TrackerAccountIndex
 import com.timstephens24.felzy.log.Log
 import com.timstephens24.felzy.profiles.profileUserScope
 import com.timstephens24.felzy.trackers.ratings.TrackerRatingsProvider
@@ -90,7 +91,7 @@ class TrackerBinding internal constructor(
  * service keeps nothing.
  */
 class TrackerAccounts internal constructor(
-    private val repository: TrackerAccountRepository,
+    private val repository: TrackerAccountIndex,
     private val tokens: TrackerTokenStore,
     providers: List<TrackerProvider>,
     private val relay: OAuthRelay?,
@@ -234,6 +235,7 @@ class TrackerAccounts internal constructor(
 
     /** Clears the sessions no connection uses any more: a connection gone takes its session with it. */
     internal suspend fun clearUnusedTokens() {
+        if (repository !is TrackerAccountRepository) return
         mutations.withLock {
             val connected = repository.connections()
             for ((scope, service) in tokens.stored() - connected) {
@@ -252,6 +254,7 @@ class TrackerAccounts internal constructor(
      * use and before clearing unused sessions.
      */
     internal suspend fun adoptLegacyScopes() {
+        if (repository !is TrackerAccountRepository) return
         mutations.withLock {
             val legacy = repository.legacyConnections().groupBy { (profileId, account) -> profileUserScope(profileId) to account.service }
             for ((key, connections) in legacy) {

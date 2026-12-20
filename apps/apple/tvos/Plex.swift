@@ -1,4 +1,7 @@
 import UIKit
+#if canImport(FelzyKit)
+import FelzyKit
+#endif
 import Network
 import AVKit
 import AVFoundation
@@ -149,6 +152,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
     }
     private var playlistIDs = [String]()
+    #if canImport(FelzyKit)
+    private var integrations:AppleServices?
+    private var serviceView:Row?
+    private var integrationOwner=""
+    #endif
     private var directory:Row?
     private var members = [(String,String,Bool)]()
     private var memberIcons = [String]()
@@ -344,7 +352,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         receiver.start()
     }
     private var library: Library? {
-        willSet { castSession.close();receiver.stop() }
+        willSet {
+            castSession.close();receiver.stop()
+            #if canImport(FelzyKit)
+            integrations?.close()
+            integrations=nil
+            serviceView=nil
+            #endif
+        }
     }
     private var sections = [Row]()
     private var service = Service.plex
@@ -2154,6 +2169,7 @@ extension FelzyPlex {
                 scores[source.isEmpty ? (score["type"] as? String ?? "rating") : source] = value
             }
             if let value = item["rating"] as? Double { scores[item["ratingImage"] as? String ?? "rating"] = value }
+            if let value = item["criticPercent"] as? Double, (0...100).contains(value) { scores["critic"] = value / 10 }
             if let value = item["audienceRating"] as? Double { scores[item["audienceRatingImage"] as? String ?? "audience"] = value }
             let genres = (item["Genre"] as? [Row] ?? []).compactMap { $0["tag"] as? String }
             var data:Row = [:]
@@ -2289,6 +2305,10 @@ extension FelzyPlex {
             model["localCopies"] = ["entries":localEntries(library),"busy":saving != nil,
                 "status":savingScope==layoutKey(library) ? saveResult:""] as Row
             model["layoutScope"] = Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
+            #if canImport(FelzyKit)
+            model["servicesAvailable"]=true
+            if model["layoutScope"] as? String == integrationOwner { model["serviceView"]=serviceView }
+            #endif
             model["layout"] = UserDefaults.standard.dictionary(forKey:layoutKey(library))
             let defaults=UserDefaults.standard
             let legacy="sidebar-"+library.id
@@ -2812,6 +2832,26 @@ extension FelzyPlex {
             let id=playlistIDs[index]
             let title=(directory?["labels"] as? [String])?[index] ?? "Playlist"
             fetch { try await library.page(title,"/playlists/"+id+"/items") }
+        #if canImport(FelzyKit)
+        case _ where key.hasPrefix("service:"):
+            let parts=key.split(separator:":",maxSplits:2)
+            guard parts.count==3 else { return }
+            let owner=Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
+            if integrations == nil || integrationOwner != owner {
+                integrations?.close()
+                integrations=AppleServices(owner:owner,version:Library.appVersion)
+                integrationOwner=owner
+                serviceView=nil
+            }
+            let ticket=String(parts[1])
+            integrations?.request(command:String(parts[2])) { [weak self] json in
+                guard let self, self.integrationOwner==owner, self.integrations != nil,
+                      var result=try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? Row else { return }
+                result["ticket"]=ticket
+                self.serviceView=result
+                if self.page=="dashboard" { self.displayDashboard() }
+            }
+        #endif
         case _ where key.hasPrefix("preferences:"):
             if let prefs = try? JSONSerialization.jsonObject(with:Data(key.dropFirst(12).utf8)) as? Row,
                PropertyListSerialization.propertyList(prefs,isValidFor:.binary) {

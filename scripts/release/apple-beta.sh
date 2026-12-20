@@ -14,9 +14,17 @@ build=$4
 test -d "$host/ios/FelzyPortable.xcworkspace"
 grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = com.timstephens24.felzy.$suffix;" "$host/ios/FelzyPortable.xcodeproj/project.pbxproj"
 test -f "$host/node_modules/react-native/package.json"
-version=1.0.0-beta.6
+version=1.0.0-beta.6.2
+root=$(cd ../../.. && pwd)
+arch=IosArm64
+if [[ "$sdk" == appletvos ]]; then arch=TvosArm64; fi
+(cd "$root" && bash gradlew -Pfelzy.android=false ":shared:linkReleaseFramework$arch")
+folder=iosArm64
+if [[ "$sdk" == appletvos ]]; then folder=tvosArm64; fi
+kit="$root/shared/build/bin/$folder/releaseFramework"
+test -f "$kit/FelzyKit.framework/FelzyKit"
 mkdir -p "$host/generated" "$out"
-cp react-license.txt Home.js Mobile.js PlexAccess.js PlayerOverlay.js PlayerIcons.js player-state.js frame-report.js preferences.js home-state.js remote.js index.js tvos/PlexApp.js "$host/"
+cp react-license.txt Home.js Mobile.js PlexAccess.js PlayerOverlay.js PlayerIcons.js player-state.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
 cp tvos/{Library.swift,Plex.swift,Plex.h,PlexModule.m,MpvSurface.swift,AppDelegate.swift} "$host/ios/FelzyPortable/"
@@ -37,6 +45,7 @@ derived="$host/device-output"
 if [[ "$sdk" == appletvos ]]; then derived="$host/check"; fi
 xcodebuild -workspace ios/FelzyPortable.xcworkspace -scheme FelzyPortable -configuration Release \
   -sdk "$sdk" -destination "generic/platform=$platform" -derivedDataPath "$derived" \
+  "FRAMEWORK_SEARCH_PATHS=\$(inherited) $kit" "OTHER_LDFLAGS=\$(inherited) -framework FelzyKit -lsqlite3" \
   CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION="$build" build
 app="$out/FelzyPortable.app"
 test ! -e "$app"

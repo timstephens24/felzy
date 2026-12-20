@@ -252,7 +252,7 @@ class JellyfinCore(
         const val QUEUE_FIELDS = "UserData,PremiereDate"
         const val DETAIL_FIELDS = "Overview,Genres,People,Studios,ProductionLocations,Tags,Taglines,DateCreated,DateLastSaved," +
             "PremiereDate,RecursiveItemCount,ChildCount,UserData,MediaSources,OriginalTitle,SortName,Chapters,Trickplay,ProviderIds,CanDelete"
-        val EMBY_WITHHELD_ROW_FIELDS = listOf("ProductionYear", "OfficialRating", "PremiereDate", "DateCreated", "UserDataLastPlayedDate")
+        val EMBY_WITHHELD_ROW_FIELDS = listOf("ProductionYear", "OfficialRating", "PremiereDate", "DateCreated", "UserDataLastPlayedDate", "CommunityRating", "CriticRating")
 
         /** Image params on list requests. */
         val IMAGE_PARAMS = listOf("EnableImageTypes" to "Primary,Backdrop,Logo", "ImageTypeLimit" to "3")

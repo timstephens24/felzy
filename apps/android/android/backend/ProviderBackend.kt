@@ -248,7 +248,7 @@ internal class ProviderBackend(
     private val scope: CoroutineScope,
     platformVersion: String,
     private val appVersion: String,
-    private val http: io.ktor.client.HttpClient = FelzyHttpClient.create(appVersion) { followRedirects = false },
+    internal val http: io.ktor.client.HttpClient = FelzyHttpClient.create(appVersion) { followRedirects = false },
 ) {
     var preferQuality:()->Boolean={ false }
 

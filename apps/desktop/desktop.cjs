@@ -182,6 +182,7 @@ async function start() {
   });
   const secret=randomBytes(24).toString('hex');
   const native=desktopServices(vault,state);
+  if(native)native.services=require('./services.cjs').services(app.getPath('userData'),safeStorage,require('./package.json').version);
   const web=windows||app.isPackaged?path.join(__dirname,'web'):path.join(__dirname,'build','web');
   await fs.promises.access(path.join(web,'app.js'));
   host=await serve(secret,web,vault,native,require('./package.json').version);

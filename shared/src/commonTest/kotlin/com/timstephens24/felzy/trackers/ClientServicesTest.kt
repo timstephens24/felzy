@@ -1,0 +1,39 @@
+package com.timstephens24.felzy.trackers
+
+import com.timstephens24.felzy.secrets.MemorySecretStore
+import com.timstephens24.felzy.trackers.client.*
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+import kotlinx.serialization.json.*
+
+class ClientServicesTest {
+    @Test
+    fun traktChecksIdentityBeforeSavingAndRestoresOnlyItsOwnSession() = runTest {
+        val secrets = MemorySecretStore()
+        var valid = false
+        val server = ScriptedService(this) { request ->
+            when (request.path) {
+                "/oauth/device/code" -> json("""{"device_code":"private-code","user_code":"TEST","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":1}""")
+                "/oauth/device/token" -> json("""{"access_token":"private-access","expires_in":86400,"refresh_token":"private-refresh"}""")
+                "/users/settings" -> if (valid) json("""{"user":{"username":"fixture"}}""") else Answer(401)
+                "/oauth/revoke" -> Answer(200)
+                else -> error("unexpected path")
+            }
+        }
+        fun open() = ClientServices(server.client, "1", secrets, TrackerConfig(traktClientId = "fixture"), timeSource = testScheduler.timeSource)
+        val events = mutableListOf<JsonObject>()
+        val client = open()
+        assertFailsWith<IllegalStateException> { client.handle("connect:trakt", events::add) }
+        assertTrue(secrets.entries.isEmpty())
+        valid = true
+        client.handle("connect:trakt", events::add)
+        assertEquals("TEST", events.first()["code"]?.jsonPrimitive?.content)
+        val restarted = open()
+        restarted.handle("list", events::add)
+        assertEquals("connected", events.last()["states"]?.jsonObject?.get("trakt")?.jsonPrimitive?.content)
+        restarted.handle("disconnect:trakt", events::add)
+        assertEquals("disconnected", events.last()["states"]?.jsonObject?.get("trakt")?.jsonPrimitive?.content)
+        assertFalse(events.toString().contains("private-"))
+        assertEquals(1, server.to("/oauth/revoke").size)
+    }
+}

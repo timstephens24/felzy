@@ -69,7 +69,9 @@ function library(account,vault) {
     } finally { pending=null; }
   }
   const user='/Users/'+userId;
-  const fields='Fields=Overview,UserData,Genres,MediaSources,PremiereDate&EnableUserData=true&Limit=40';
+  // Emby withholds both scores on list endpoints unless requested explicitly.
+  const fields='Fields=Overview,UserData,Genres,MediaSources,PremiereDate'+
+    (name==='Emby'?',CommunityRating,CriticRating':'')+'&EnableUserData=true&Limit=40';
   const recent='/Items?Recursive=true&IncludeItemTypes=Movie,Video,Episode&SortBy=DateCreated&SortOrder=Descending&UserId='+userId+'&'+fields;
   function cards(items) {
     return (items||[]).flatMap(v=>{
@@ -84,7 +86,11 @@ function library(account,vault) {
         v.leafCount>0&&v.viewedLeafCount!=null?Math.max(0,v.leafCount-Math.max(0,v.viewedLeafCount)):undefined;
       const ratings={};
       for(const r of v.Rating||[]) if(r.image&&r.value) ratings[r.image]=Number(r.value);
-      if(v.rating||v.CommunityRating) ratings[v.ratingImage||'rating']=v.rating||v.CommunityRating;
+      if(plex&&v.rating)ratings[v.ratingImage||'rating']=v.rating;
+      if(!plex&&v.Type!=='Photo'){
+        if(Number.isFinite(v.CommunityRating)&&v.CommunityRating>=0&&v.CommunityRating<=10)ratings.community=v.CommunityRating;
+        if(Number.isFinite(v.CriticRating)&&v.CriticRating>=0&&v.CriticRating<=100)ratings.critic=v.CriticRating/10;
+      }
       if(v.audienceRating) ratings[v.audienceRatingImage||'audience']=v.audienceRating;
       const copies=(plex?v.Media:v.MediaSources)||[];
       const versions=copies.length>1?copies.flatMap((copy,i)=>{
@@ -121,7 +127,7 @@ function library(account,vault) {
         dovi:streams.some(s=>s.DOVIProfile),audience:v.audienceRating,
         languages:streams.filter(s=>s.streamType===2).map(s=>s.language),
         captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt,played:v.lastViewedAt,plays:v.viewCount,release:v.originallyAvailableAt||v.PremiereDate,
-        score:v.rating,userRating:v.userRating,studio:v.studio,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country'),
+        score:plex?v.rating:ratings.community,userRating:v.userRating,studio:v.studio,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country'),
         actors:tags('Role')||v.People?.filter(p=>p.Type==='Actor').map(p=>p.Name),collections:tags('Collection'),bitrate:media.bitrate||video?.BitRate/1000||undefined};
       return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,
         runtime:duration,edition:v.editionTitle,certificate:v.contentRating||v.OfficialRating,

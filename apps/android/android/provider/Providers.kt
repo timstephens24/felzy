@@ -1144,6 +1144,45 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         refresh()
     }
 
+    private var serviceJob: Job? = null
+    private var serviceOwner = ""
+    private var services: com.timstephens24.felzy.trackers.ClientServices? = null
+    @Volatile var serviceView: JSONObject? = null
+        private set
+
+    fun serviceAction(request: String, refresh: () -> Unit) {
+        val owner = layoutScope
+        val ticket = request.substringBefore(':')
+        val command = request.substringAfter(':')
+        val previous = serviceJob
+        previous?.cancel()
+        serviceJob = scope.launch {
+            previous?.join()
+            if (command == "cancel" || layoutScope != owner) return@launch
+            fun publishService(view: JSONObject) {
+                if (layoutScope != owner || !isActive) return
+                serviceView = view.put("ticket",ticket)
+                refresh()
+            }
+            try {
+                if (services == null || serviceOwner != owner) {
+                    val store = AndroidSecretStore(host)
+                    val prefix = "integrations.$owner."
+                    val secrets = object : com.timstephens24.felzy.secrets.SecretStore {
+                        override suspend fun get(key: String) = store.get(prefix + key)
+                        override suspend fun put(key: String, value: ByteArray) = store.put(prefix + key, value)
+                        override suspend fun delete(key: String) = store.delete(prefix + key)
+                        override suspend fun deleteAll(prefix: String) = store.deleteAll("integrations.$owner.$prefix")
+                    }
+                    services = com.timstephens24.felzy.trackers.ClientServices(backend.http, appVersion, secrets)
+                    serviceOwner = owner
+                }
+                services!!.handle(command) { publishService(JSONObject(it.toString())) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { publishService(JSONObject().put("failed",true)) }
+        }
+    }
+
     fun close() {
         downloadNetwork?.let { connectivity.unregisterNetworkCallback(it) }
         approval?.dismiss()
@@ -2076,6 +2115,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             artwork.reset(null)
             parents.clear()
             homePage = null
+            serviceJob?.cancel()
+            serviceView=null
+            services=null
             feed = null
             selections = emptyList()
             current = null
@@ -2155,6 +2197,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         try {
             currentCoroutineContext().ensureActive()
             vault.save(account)
+            serviceJob?.cancel()
+            serviceView=null
+            services=null
         } catch (e: Exception) {
             next.close()
             throw e

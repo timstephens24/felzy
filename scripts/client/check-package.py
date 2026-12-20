@@ -68,7 +68,7 @@ def main():
     if args.target == "windows":
         root = "resources/app/"
         required = [root + "icon.ico"] + [root + name for name in (
-            "desktop.cjs", "web/account.js", "web/index.html", "player/FelzyPlayer.exe",
+            "desktop.cjs", "services.cjs", "cast/shared-jvm.jar", "web/account.js", "web/index.html", "player/FelzyPlayer.exe",
             "player/libmpv-2.dll", "jre/bin/java.exe", "openwatchparty-license.txt", "hls-license.txt",
         )]
         bundle = root + "web/app.js"

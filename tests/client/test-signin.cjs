@@ -36,7 +36,17 @@ async function run() {
   });
   await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve));
   try {
-    const {page,closed}=await openHome(process.argv[2],true);
+    let approve;
+    const {page,closed}=await openHome(process.argv[2],true,{
+      close(){},
+      request(account,command,res){
+        const status=value=>res.end(JSON.stringify({states:{trakt:value}})+'\n');
+        if(command==='connect:trakt'){
+          res.write(JSON.stringify({id:'trakt',qr:'https://trakt.tv/activate/TEST',url:'https://trakt.tv/activate',code:'TEST'})+'\n');
+          approve=()=>status('connected');
+        }else status('disconnected');
+      }
+    });
     try {
       page.setDefaultTimeout(8000);
       const url=page.url();
@@ -125,10 +135,22 @@ async function run() {
         await page.getByRole('button',{name:'Menu',exact:true}).click();
         await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
         assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
-        const switcher=page.getByLabel('Switch Server',{exact:true});
+        const switcher=page.getByLabel('Manage Servers',{exact:true});
         await switcher.waitFor();
         if(shortcut)return switcher.click();
         await page.getByLabel('Settings',{exact:true}).click();
+        if(!approve){
+          const select=name=>page.getByLabel(name,{exact:true}).click();
+          await select('Services');
+          await select('Trakt · Disconnected');
+          await page.getByText('TEST',{exact:true}).waitFor();
+          approve();
+          await select('Trakt · Connected');
+          await select('Sign Out');
+          await page.getByLabel('Trakt · Disconnected',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          console.log('PASS shared Trakt authorization prompt, automatic approval and sign out');
+        }
         await page.getByLabel('Manage Servers',{exact:true}).click();
       }
       await manageServers();

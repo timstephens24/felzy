@@ -359,7 +359,7 @@ async function test(browser) {
   await first.waitFor();
   await click('Menu');
   await click('Viewer');
-  assert.equal(await button('Switch Server').count(),1);
+  assert.equal(await button('Manage Servers').count(),1);
   await click('Home Artwork');
   const artwork=page.waitForRequest(r=>r.url().endsWith('/layout'));
   await click('Background Artwork · On');
@@ -609,7 +609,7 @@ async function test(browser) {
   await page.reload();
   await click('Menu');
   await click('Viewer');
-  await click('Switch Server');
+  await click('Manage Servers');
   await click('Add Server');
   for(const service of ['Plex','Jellyfin','Emby'])await button(service).waitFor();
   await page.route('**/library',route=>route.fulfill({json:{name:'Emby',scope:'shared',view:'home',
@@ -617,7 +617,7 @@ async function test(browser) {
   await page.reload();
   for(let n=0;n<3;n++) {
     await click('Viewer');
-    await click('Switch Server');
+    await click('Manage Servers');
     await button('Add Server').waitFor();
     assert.equal(await page.getByText('Loading…').count(),0);
     await click('Dismiss');

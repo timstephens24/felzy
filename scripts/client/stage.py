@@ -1,6 +1,8 @@
 """Assemble the Android and portable toolchain inputs from tracked client sources."""
 from pathlib import Path
+import json
 import shutil
+import sys
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +50,16 @@ def stage():
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists() or dest.read_bytes() != src.read_bytes():
             shutil.copyfile(src, dest)
+    # Use the release packager's exact attribution set, including native notices.
+    sys.path.insert(0, str(ROOT / "scripts/release"))
+    from package_android_beta import notice_sources
+    catalog = []
+    for text, names in notice_sources(ROOT).items():
+        title = names[0]
+        if title.startswith("licenses/"):
+            title = title.split("/")[2]
+        catalog.append([title, "\n".join(names), text.decode("utf-8")])
+    (OUTPUT / "portable/third-party.json").write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf8")
     print(f"Staged {len(inputs)} inputs in {OUTPUT}")
 
 
