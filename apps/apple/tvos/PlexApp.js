@@ -4,17 +4,18 @@ import {ActivityIndicator,AppState,StyleSheet,Image,NativeEventEmitter,NativeMod
 import {TVEventControl,Platform} from 'react-native';
 import Video from 'react-native-video';
 import {useTVEventHandler} from 'react-native';
-import {createRemote,panMotion} from './remote';
+import {createRemote,createMotion} from './remote';
 
 const mobile=!Platform.isTV;
-function useInput(send,screen) {
-  const momentum=useRef(null),recent=useRef(null);
+function useInput(send,screen,playing) {
+  const momentum=useRef(null),motion=useRef(null);
   useEffect(()=>{
     if(!screen||mobile)return;
+    motion.current=createMotion();
     TVEventControl.enableTVPanGesture();
     return ()=>{
       clearTimeout(momentum.current);
-      recent.current=null;
+      motion.current=null;
       TVEventControl.disableTVPanGesture();
     };
   },[screen]);
@@ -22,10 +23,14 @@ function useInput(send,screen) {
     if(mobile)return;
     const sub=emitter.addListener('FelzyRemoteSelection',key=>{
       clearTimeout(momentum.current);
+      if(key==='touchTap'){
+        if(playing)send('showControls');
+        return;
+      }
       send(key==='context'&&!screen?'select':key);
     });
     return ()=>sub.remove();
-  },[send,screen]);
+  },[send,screen,playing]);
   const remoteAction=useMemo(createRemote,[]);
   const held=useRef(null);
   useEffect(()=>{
@@ -39,23 +44,7 @@ function useInput(send,screen) {
     return ()=>TVEventControl.disableTVMenuKey();
   },[]);
   useTVEventHandler(useCallback(event=>{
-    const now=Date.now();
-    if(screen&&event.eventType==='pan'){
-      clearTimeout(momentum.current);
-      const motion=panMotion(event.body);
-      if(!motion)return;
-      const {key,steps}=motion;
-      const matched=recent.current?.key===key&&recent.current.native&&now-recent.current.at<100;
-      recent.current={key,at:now};
-      let remaining=steps-(matched?1:0);
-      const tick=()=>{
-        if(remaining<=0)return;
-        send(key);
-        if(--remaining)momentum.current=setTimeout(tick,85);
-      };
-      if(matched)momentum.current=setTimeout(tick,85);else tick();
-      return;
-    }
+    if(event.eventType==='pan'&&event.body?.state==='Began')clearTimeout(momentum.current);
     const direction={longLeft:'left',longRight:'right',longUp:'up',longDown:'down'}[event.eventType];
     if(direction){
       clearTimeout(momentum.current);
@@ -66,13 +55,23 @@ function useInput(send,screen) {
       }
       return;
     }
-    const action=remoteAction(event,1);
-    if(!action)return;
-    if(action&&recent.current?.key===action&&!recent.current.native&&now-recent.current.at<100)return;
+    const pan=event.eventType==='pan';
+    const action=pan?null:remoteAction(event,1);
+    if(!pan&&!action)return;
+    if(!motion.current||(!pan&&!['left','right','up','down'].includes(action))){
+      if(action){clearTimeout(momentum.current);send(action);}
+      return;
+    }
+    const move=motion.current(event);
+    if(!move)return;
     clearTimeout(momentum.current);
-    recent.current={key:action,native:true,at:now};
-    send(action);
-  },[send,remoteAction,screen]));
+    let remaining=move.steps;
+    const tick=()=>{
+      send(move.key);
+      if(--remaining)momentum.current=setTimeout(tick,95);
+    };
+    if(move.delayed)momentum.current=setTimeout(tick,95);else tick();
+  },[send,remoteAction]));
 }
 
 import {frames} from './frame-report';
@@ -173,7 +172,7 @@ function Connected({state:s}) {
     if(waitRef.current){if(key==='back')send('back');return;}
     (input.current||send)(key);
   },[]);
-  useInput(route,s.page==='dashboard'&&!s.loadingShelf?s.model?.scope||'dashboard':null);
+  useInput(route,s.page==='dashboard'&&!s.loadingShelf?s.model?.scope||'dashboard':null,playing);
   useEffect(()=>{
     const sub=AppState.addEventListener('change',v=>{if(!mobile&&v==='background') send('background');});
     return ()=>sub.remove();

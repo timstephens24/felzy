@@ -12,6 +12,19 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {}
 private final class RemoteWindow: UIWindow {
   private var pending: DispatchWorkItem?
 
+  func observeSurfaceTaps() {
+    let tap = UITapGestureRecognizer(target: self, action: #selector(surfaceTapped))
+    tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+    tap.allowedPressTypes = []
+    tap.cancelsTouchesInView = false
+    addGestureRecognizer(tap)
+  }
+
+  @objc private func surfaceTapped() {
+    guard isKeyWindow, pending == nil, rootViewController?.presentedViewController == nil else { return }
+    deliver("touchTap")
+  }
+
   func cancelSelection() {
     pending?.cancel()
     pending = nil
@@ -74,6 +87,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let scene = scene as? UIWindowScene else { return }
     #if os(tvOS)
     let window = RemoteWindow(windowScene: scene)
+    window.observeSurfaceTaps()
     #else
     let window = UIWindow(windowScene: scene)
     #endif

@@ -1,13 +1,29 @@
 const assert=require('node:assert/strict');
-const {remoteAction,createRemote,panMotion}=require('./remote');
+const {remoteAction,createRemote,createMotion}=require('./remote');
 const {initial,move,describe}=require('../model');
 const journey=require('../journey.json');
-assert.equal(panMotion({state:'Changed',x:30}),undefined);
-assert.equal(panMotion({state:'Ended',x:8,velocityX:2400}),undefined);
-for(const [velocityX,steps] of [[100,1],[750,1],[850,2],[1400,2],[1500,3],[2199,3],[2200,4]]){
-  assert.deepEqual(panMotion({state:'Ended',x:-100,y:4,velocityX:-velocityX}),{key:'left',steps});
+const pan=(state,x=0,velocityX=0)=>({eventType:'pan',body:{state,x,velocityX}});
+for(const [distance,speed,ms,expected] of [[8,2500,60,0],[60,2500,70,1],[250,2600,420,1],[110,800,90,1],[110,1400,90,2],[155,1850,90,3],[250,2600,90,4]]){
+  const motion=createMotion();
+  motion(pan('Began'),0);
+  assert.equal(motion(pan('Ended',distance,speed),ms)?.steps||0,expected);
 }
-assert.deepEqual(panMotion({state:'Ended',y:45,velocityY:3100}),{key:'down',steps:2});
+for(const ms of [65,470]){
+  const motion=createMotion();
+  motion(pan('Began'),0);
+  assert.equal(motion({eventType:'swipeRight'},25).steps,1);
+  assert.equal(motion(pan('Ended',100,750),ms),undefined);
+  assert.equal(motion({eventType:'swipeRight'},ms+10),undefined);
+}
+const early=createMotion();
+assert.equal(early({eventType:'swipeLeft'},0).steps,1);
+early(pan('Began'),10);
+assert.equal(early(pan('Ended',-100,-600),400),undefined);
+const flick=createMotion();
+flick(pan('Began'),0);
+flick({eventType:'swipeRight'},20);
+assert.deepEqual(flick(pan('Ended',175,2000),120),{key:'right',steps:2,delayed:true});
+assert.equal(createMotion()({eventType:'pan',body:{state:'Ended',y:250,velocityY:3000}}).steps,3);
 for(const swipes of [false,true]) {
   let state=initial;
   for(const [key,expected] of journey) {

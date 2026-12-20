@@ -419,6 +419,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   }
   const keyboard=useRef(false),fileScroll=useRef(null);
   function key(k){
+    if(k==='showControls'){
+      if(!s.ended&&!s.failed)wake();
+      return;
+    }
     keyboard.current=true;
     if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
     if(!s.ended&&!s.failed){
