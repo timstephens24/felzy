@@ -45,7 +45,7 @@ def pattern_fraction():
     return colorful / (15 * 31)
 
 
-print(json.dumps(dict(size=geometry(wid), pattern=pattern_fraction(), children={
+print(json.dumps(dict(size=geometry(wid), pattern=pattern_fraction() if 'picture' in sys.argv else None, children={
     child: geometry(c_ulong(child)) for child in children[:count.value]
 })))
 x.XCloseDisplay(display)

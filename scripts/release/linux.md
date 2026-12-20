@@ -1,6 +1,6 @@
 # Linux desktop beta
 
-The shared payload targets `1.0.0-beta.6.1`, build 1. Stage from the same
+The shared payload targets `1.0.0-beta.6.2`, build 1. Stage from the same
 revision as the renderer and cast runtime. Include serverAddress.js for
 local sign-in, Jellyfin Quick Connect and Emby Connect. Run the account
 tests in the staged portable directory with `node test-accounts.cjs` and
@@ -41,7 +41,7 @@ both extracted payloads without installing.
 
 The target needs system mpv, a running unlocked Secret Service or KWallet,
 desktop GTK libraries and unprivileged user namespaces for Chromium sandboxing.
-Use Java 21 for casting. Launch the AppImage directly or pass
+Use Java 21 for casting and service connections. Launch the AppImage directly or pass
 `--appimage-extract-and-run` when FUSE is unavailable. The Debian package
 provides `felzy-beta`. Test account storage, actual video and audio output,
 controls, and server reporting separately from packaging.
@@ -102,7 +102,7 @@ from the repository root with the amd64 Debian package.
 
 ```sh
 work=$(mktemp -d)
-dpkg-deb -x ~/felzy-packages/felzy-beta_1.0.0~beta.6.1_amd64.deb "$work"
+dpkg-deb -x ~/felzy-packages/felzy-beta_1.0.0~beta.6.2_amd64.deb "$work"
 bash scripts/release/test-linux-embed.sh "$work/opt/felzy-beta"
 ```
 
@@ -134,7 +134,7 @@ a relink on the matching architecture with Docker and GNU tools as follows.
 cd ~/felzy-packages
 tar xzf Felzy-AppImage-sources.tar.gz
 cd Felzy-AppImage-sources
-bash appimage-relink.sh x86_64 ../Felzy-1.0.0-beta.6.1-x86_64.AppImage
+bash appimage-relink.sh x86_64 ../Felzy-1.0.0-beta.6.2-x86_64.AppImage
 ./relinked-x86_64.AppImage --appimage-extract
 ```
 

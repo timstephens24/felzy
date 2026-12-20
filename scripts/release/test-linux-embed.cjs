@@ -1,5 +1,5 @@
 // Test-only entry point in a disposable, isolated copy of an extracted app.
-const {app} = require('electron');
+const {app, safeStorage} = require('electron');
 const {execFileSync} = require('node:child_process');
 const {setTimeout: sleep} = require('node:timers/promises');
 const assert = require('node:assert/strict');
@@ -18,13 +18,20 @@ async function waitFor(label, check) {
 }
 
 async function exercise(win) {
+  const backend = safeStorage.getSelectedStorageBackend();
+  assert.ok(!['basic_text', 'unknown'].includes(backend) && safeStorage.isEncryptionAvailable());
+  const sample = JSON.stringify({device:'local-test', list:[]});
+  const encrypted = safeStorage.encryptString(sample);
+  assert.ok(!encrypted.includes('local-test'));
+  assert.equal(safeStorage.decryptString(encrypted), sample);
+  console.log('PASS protected storage round trip', backend);
   const id = win.getNativeWindowHandle().readUInt32LE();
-  const tree = () => JSON.parse(execFileSync('python3', [__dirname + '/test-linux-x11.py', String(id)]));
+  const tree = (sample = false) => JSON.parse(execFileSync('python3', [__dirname + '/test-linux-x11.py', String(id), ...(sample ? ['picture'] : [])]));
   const before = tree();
   async function picture(label) {
     // Allow the compositor to replace its surface, then check for testsrc2 colors.
     await sleep(500);
-    const visible = tree().pattern;
+    const visible = tree(true).pattern;
     console.log(label, 'visible color fraction', visible);
     assert(visible > 0.4, 'Video obscured after ' + label);
   }
