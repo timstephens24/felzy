@@ -30,6 +30,8 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='loginError'?<PlexAccess {...shared} mobile={false} model={{kind:'loginError'}} pick={i=>issue('retry',i)} cancel={()=>issue('cancel')}/>:
    view==='retryForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service,items:['http://media.local:8097','viewer']}}/>:
    view==='tvForm'?<PlexAccess {...shared} mobile={false} model={{kind:'credentials',title:service}}/>:
+   view==='seerr'?<PlexAccess {...shared} model={{kind:'credentials',service:'seerr',title:'Seerr'}}
+     cancel={()=>issue('cancel')} signIn={url=>issue('seerr',url)}/>:
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
@@ -262,6 +264,14 @@ window.screenFor('home');`;
          assert(submit.y+submit.height<viewport.height);
        }
      }
+     await page.evaluate(()=>window.screenFor('seerr'));
+     await tap('HTTP');
+     await page.getByPlaceholder('IP address or hostname').fill('192.168.1.4');
+     await tap('Continue');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['seerr','http://192.168.1.4:5055']);
+     await page.getByPlaceholder('IP address or hostname').fill('https://media.example.org:444/seerr/');
+     await tap('Continue');
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['seerr','https://media.example.org:444/seerr']);
      await page.evaluate(()=>window.screenFor('form','Emby'));
      await page.getByPlaceholder('Email or Username').fill('sample');
      await tap('Use Server');

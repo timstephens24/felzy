@@ -6,7 +6,7 @@ for(const platform of ['web','android','ios']) for(const plex of [true,false]) {
   assert.ok(pages['Video & Audio'].some(v=>v.go==='Auto-Play & Skip'));
   const fields=pages['Auto-Play & Skip'].filter(Boolean).map(v=>v.key);
   assert.ok(fields.includes('autoplay')&&fields.includes('countdown'));
-  assert.ok(fields.includes('skipIntro')&&fields.includes('chapterFallback'));
+  assert.ok(fields.includes('skipIntroMode')&&fields.includes('chapterFallback'));
   for(const key of ['seek','largeSeek','chapterMarkers'])
     assert.ok(pages['Playback controls'].some(v=>v.key===key));
 }

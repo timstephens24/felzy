@@ -4,7 +4,25 @@ import React_RCTAppDelegate
 import ReactAppDependencyProvider
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+  #if os(iOS)
+  private var playbackMask:UIInterfaceOrientationMask?
+  func application(_ application:UIApplication, supportedInterfaceOrientationsFor window:UIWindow?) -> UIInterfaceOrientationMask {
+    playbackMask ?? (UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown)
+  }
+  func lockPlaybackOrientation(_ lock:Bool) {
+    let scene=UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    playbackMask=nil
+    if lock, let orientation=scene?.interfaceOrientation, orientation != .unknown {
+      playbackMask=UIInterfaceOrientationMask(rawValue:1 << orientation.rawValue)
+    }
+    if #available(iOS 16.0, *) {
+      scene?.windows.first(where:{ $0.isKeyWindow })?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+  }
+  #endif
+}
 
 #if os(tvOS)
 // Keep Select independent of the React focus target as screens mount and dismiss.

@@ -2,6 +2,21 @@ const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
 const displays=[{id:'external',label:'External'}];
 const {settingsPages,defaults,preferencesFor}=require('./preferences');
+const {exportPreferences,importPreferences,themePalette}=require('./preferences');
+for(const [platform,mobile] of [['web',false],['ios',true],['ios',false],['android',true],['android',false]]){
+  const base=preferencesFor({},platform,mobile);
+  const saved={...base,skipIntroMode:'Off',skipCreditsMode:'Automatic',theme:'Custom',customText:'#EECCFF',
+    loudness:true,allowCasting:false,removeWatched:true,relayUrl:'https://secret.example',backup:'secret',trackChanges:'secret'};
+  const text=exportPreferences(saved,platform,mobile);
+  assert(!/secret|removeWatched|allowCasting/.test(text));
+  const loaded=importPreferences(text,base,platform,mobile);
+  assert.equal(loaded.skipIntroMode,'Off');
+  assert(loaded.skipCredits&&loaded.loudness);
+  assert.equal(themePalette(loaded).text,'#EECCFF');
+  assert.equal(loaded.removeWatched,false);
+  assert.throws(()=>importPreferences('{"felzy":1,"values":{"loudness":"true"}}',base,platform,mobile));
+  assert.throws(()=>importPreferences('{"felzy":9,"values":{}}',base,platform,mobile));
+}
 for(const platform of ['android','ios','web']){
   assert.equal(preferencesFor({},platform).audio,'Server Selected');
   assert.equal(preferencesFor({subtitle:'Off'},platform).subtitle,'Server Selected');
@@ -40,7 +55,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
       assert(Object.hasOwn(defaults,row.key),row.key);
       keys.add(row.key);
       for(const value of row.choices||[false,true]){
-        const saved=JSON.parse(JSON.stringify({displayDefaults:true,trackDefaults:1,[row.key]:value}));
+        const saved=JSON.parse(JSON.stringify({displayDefaults:true,trackDefaults:1,maxVolume:300,[row.key]:value}));
         const label=[platform,name,row.key,value].join(' ');
         assert.equal(preferencesFor(saved,platform,mobile)[row.key],value,label);
         if(platform==='web'){
@@ -61,17 +76,17 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   for(const key of ['matchRate','matchResolution']) {
     if(keys.has(key))assert.equal(preferencesFor({},platform,mobile)[key],true,key);
   }
-  for(const key of ['showEndTime','showChapterTitle','showPlaybackPercent','groupServers','unwatchedCounts','chapterFallback','skipIntro','skipCredits','audioDelay','subtitleDelay','syncScope','hardware'])
+  for(const key of ['showEndTime','showChapterTitle','showPlaybackPercent','groupServers','unwatchedCounts','chapterFallback','skipIntroMode','skipCreditsMode','audioDelay','subtitleDelay','syncScope','hardware'])
     assert(keys.has(key),platform+' '+key);
-  assert.equal(keys.has('switchDelay'),!mobile);
+  assert.equal(keys.has('switchDelay'),!mobile||platform==='android');
   if(mobile){
     assert.equal(keys.has('matchResolution'),false);
     assert.equal(keys.has('matchRate'),platform==='android');
     assert.equal(keys.has('match'),false);
   }
-  for(const key of ['centerBoost','autoFormats'])
+  for(const key of ['autoFormats'])
     assert.equal(keys.has(key),platform!=='ios',platform+' '+key);
-  for(const key of ['subtitleSpacing','subtitleShadow','subtitlePos','border','outline','ass','channels','normalize'])assert(keys.has(key),key);
+  for(const key of ['subtitleSpacing','subtitleShadow','subtitlePos','border','outline','ass','channels','normalize','centerBoost','loudness','maxVolume','deinterlaceMode'])assert(keys.has(key),key);
   assert.equal(keys.has('passthrough'),platform!=='ios'||!mobile);
   assert.equal(keys.has('disableDolbyVision'),platform==='ios'&&!mobile);
   assert.equal(seen.has('Downloads'),platform==='web');
@@ -90,6 +105,13 @@ assert.equal(preferencesFor({...legacy,matchRate:true},'android').matchRate,true
 assert.deepEqual(preferencesFor(JSON.parse(JSON.stringify(migrated)),'android'),migrated);
 assert(defaults.autoFormats&&defaults.passthrough&&defaults.matchResolution&&defaults.matchRate);
 assert(!preferencesFor({displayDefaults:true,matchRate:false}).matchRate);
+for(const kind of ['Intro','Credits']){
+  const key='skip'+kind,mode=key+'Mode',old='skip_'+kind.toLowerCase()+'_mode';
+  assert.equal(preferencesFor({[old]:'off'},'ios')[mode],'Off');
+  assert.equal(preferencesFor({[key]:true},'android')[mode],'Automatic');
+  for(const value of ['Automatic','Off','Button'])
+    assert.equal(settings({[mode]:value,[key]:true},displays)[key],value==='Automatic');
+}
 assert.equal(preferencesFor({unwatchedCounts:false}).unwatchedCounts,false);
 
 for(const [platform,mobile] of [['web',false],['android',false],['android',true],['ios',false],['ios',true]]){

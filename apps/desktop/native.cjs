@@ -12,13 +12,15 @@ function settings(saved,displays) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
+  p.volume=Math.min(p.volume,p.maxVolume);
   p.mpvConfig=typeof saved?.mpvConfig==='string'?saved.mpvConfig.slice(0,768):'';
   return p;
 }
 function config(p,item,live,encoded) {
   const yes=b=>b?'yes':'no';
   const speed=live?1:p.speed;
-  const formats=p.channels!=='Stereo'&&p.passthrough&&!p.normalize&&speed===1&&p.volume===100?
+  const formats=p.channels!=='Stereo'&&p.passthrough&&!p.normalize&&!p.loudness&&speed===1&&p.volume===100?
     ['ac3','eac3','truehd','dts','dts-hd'].filter(k=>p.autoFormats||p[k]):[];
   const o={
     config:'no','load-scripts':'no','input-default-bindings':'no','input-media-keys':'no',
@@ -27,7 +29,7 @@ function config(p,item,live,encoded) {
     hwdec:p.hardware?(p.directSurface?'d3d11va,d3d11va-copy':'d3d11va-copy'):'no',
     'hwdec-codecs':['h264','hevc','vp9','av1','mpeg2video','vc1'].filter(k=>p[k]).join(',')||'none',
     'target-colorspace-hint':p.hdr?'auto':'no','target-contrast':'inf',
-    'tone-mapping':p.toneMap.toLowerCase(),deband:yes(p.debBand),deinterlace:yes(p.deinterlace),
+    'tone-mapping':p.toneMap.toLowerCase(),deband:yes(p.debBand),deinterlace:p.deinterlaceMode==='Film'&&!live?'ivtc':p.deinterlaceMode==='Off'?'no':'auto',
     'temporal-dither':yes(p.dither),interpolation:yes(p.interpolation),
     'video-sync':p.interpolation&&!formats.length?'display-resample':'audio',
     panscan:p.fit==='Cover'?1:0,speed,volume:p.volume,'audio-delay':p.audioDelay,
@@ -46,6 +48,8 @@ function config(p,item,live,encoded) {
   if(p.targetPeak) o['target-peak']=p.targetPeak;
   if(p.scaler!=='Default') o.scale=({Bicubic:'bicubic',Bilinear:'bilinear',Lanczos:'lanczos'})[p.scaler];
   if(p.channels==='Stereo'&&p.centerBoost) o['audio-swresample-o']='center_mix_level='+Math.pow(10,(p.centerBoost-3)/20).toFixed(4);
+  o['volume-max']=p.maxVolume;
+  if(p.loudness)o.af='loudnorm=I=-14:TP=-3:LRA=4,format=srate=48000:format=floatp';
   if(p.channels!=='Auto') o['audio-channels']=p.channels.toLowerCase();
   if(!encoded&&clamp(item.picks?.[0],256)) o.aid=clamp(item.picks[0],256);
   if(!live&&item.resume>0) o.start=Math.max(0,clamp(item.resume,1e7)-p.rewind);
@@ -57,6 +61,8 @@ function config(p,item,live,encoded) {
 }
 function playbackWindow(win,screen,p) {
   if(!screen)return ()=>{};
+  const pin=p.alwaysOnTop&&!win.isAlwaysOnTop();
+  if(pin)win.setAlwaysOnTop(true);
   const target=screen.getAllDisplays().find(d=>String(d.id)===p.playbackMonitor);
   const original=screen.getDisplayMatching(win.getBounds()).id;
   const move=target&&target.id!==original;
@@ -78,6 +84,7 @@ function playbackWindow(win,screen,p) {
   } else if(!full&&p.playbackFullscreen)win.setFullScreen(true);
   return ()=>{
     if(win.isDestroyed())return;
+    if(pin)win.setAlwaysOnTop(false);
     if(move) {
       const area=screen.getDisplayMatching(bounds).workArea;
       const rect=screen.getAllDisplays().some(d=>d.id===original)?bounds:area;

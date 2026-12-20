@@ -118,14 +118,14 @@ export function InfoPanel({title,items,back,about=false,media,program,unit=1,scr
 
 export function Access({brand,model,pick,cancel,signIn,qr}){
   const {kind,items=[],title,detail,code}=model;
-  const {serverAddress,addressFields,splitAddress,warning}=require('./serverAddress');
-  const [server,change]=useState(()=>addressFields(kind==='credentials'?items[0]||'':''));
+  const {serverAddress,addressFields,splitAddress,defaultPort,warning}=require('./serverAddress');
+  const [server,change]=useState(()=>addressFields(kind==='credentials'?items[0]||'':'','https','',model.service));
   const username=kind==='credentials'?items[1]||'':'';
   const [fields,update]=useState([username,'']);
   const [issue,notice]=useState('');
   const [manual,setManual]=useState(!!username&&!!title?.includes('Jellyfin'));
   const [cloud,setCloud]=useState(kind==='credentials'&&!!title?.includes('Emby')&&(!items[0]||items[0]==='https://'));
-  const form=kind==='credentials',link=kind==='link';
+  const form=kind==='credentials',link=kind==='link',seerr=model.service==='seerr';
   return <SafeAreaView style={{flex:1,backgroundColor:ink}}>
       <BackArrow go={cancel}/>
       <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:form?'flex-start':'center',padding:24}}>
@@ -140,13 +140,14 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
               {['https','http'].map(s=><Button key={s} title={s.toUpperCase()} active={server.scheme===s}
                 go={()=>{notice('');change({...server,scheme:s});}}/>)}
             </View>
-            {server.scheme==='http'&&<Text style={{color:soft,marginBottom:10}}>{warning}</Text>}
+            {(splitAddress(server.address,server.scheme)?.scheme||server.scheme)==='http'&&
+              <Text style={{color:soft,marginBottom:10}}>{warning}</Text>}
             <TextInput accessibilityLabel="Server address" placeholder="IP address or hostname" placeholderTextColor={soft}
               autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server.address}
-              onChangeText={address=>change(old=>({...old,address}))} onBlur={()=>change(old=>addressFields(old.address,old.scheme,old.port))} style={field}/>
-            <TextInput accessibilityLabel="Port" placeholder={'Port · '+(splitAddress(server.address,server.scheme)?.defaultPort||'Auto')}
+              onChangeText={address=>change(old=>({...old,address}))} onBlur={()=>change(old=>addressFields(old.address,old.scheme,old.port,model.service))} style={field}/>
+            <TextInput accessibilityLabel="Port" placeholder={'Port · '+(defaultPort(splitAddress(server.address,server.scheme),model.service))}
               placeholderTextColor={soft} keyboardType="number-pad" value={server.port} onChangeText={port=>change(old=>({...old,port}))} style={field}/>
-            {!title?.includes('Emby')&&<Button title="Quick Connect" go={()=>{
+            {!seerr&&!title?.includes('Emby')&&<Button title="Quick Connect" go={()=>{
               const result=serverAddress(server.address,server.scheme,server.port);
               if(result.error)return notice(result.error);
               signIn(result.url,'','');
@@ -157,8 +158,9 @@ export function Access({brand,model,pick,cancel,signIn,qr}){
               autoCorrect={false} value={fields[i]} keyboardType='default' secureTextEntry={i===1}
               onChangeText={value=>update(old=>old.map((v,j)=>i===j?value:v))} style={field}/>)}
             <View style={{height:14}}/>
-            <Button title="Sign In" active go={()=>{
-              const result=serverAddress(server.address,server.scheme,server.port);
+            <Button title={seerr?'Continue':'Sign In'} active go={()=>{
+              const result=serverAddress(server.address,server.scheme,server.port,model.service);
+              if(seerr)return result.error?notice(result.error):signIn(result.url);
               if(!manual&&!title?.includes('Emby')){
                 if(result.error)return notice(result.error);
                 notice('');setManual(true);return;
@@ -206,9 +208,10 @@ function DetailActions({actions,detailIcons,trackLabels}) {
 }
 
 const chrome={backgroundColor:'rgba(28,28,30,.96)',borderRadius:40,borderWidth:1,borderColor:'#ffffff24'};
-export function MobileHome({model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded,setExpanded,tools,guideView,leaveGuide,
+export function MobileHome({palette,model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded,setExpanded,tools,guideView,leaveGuide,
   panel,record,actions,detailIcons,trackLabels,peers,openPeer,back,episodeIndex,posterTitle,wideCard,concealed,facts,seasons,season,selectSeason,grid,headingText}){
   const {width,height}=useWindowDimensions();
+  const {accent:amber='#ffa124',textMuted:soft='#b6b6c1',text:foreground='white'}=palette||{};
   const inset=width>=600?24:16;
   const wideLandscape=height>=500&&width>=700&&width>height;
   const shelfRow=expanded?.scope===model.scope&&!panel?model.rows[expanded.index]:null;
@@ -235,7 +238,7 @@ export function MobileHome({model,Art,run,activate,contextEvents,profile,posterC
   }
   const avatar=model.avatar?<Image source={{uri:model.avatar}} style={{width:30,height:30,borderRadius:15}}/>:
     <View style={{width:30,height:30,borderRadius:15,backgroundColor:'#5b447b',alignItems:'center',justifyContent:'center'}}>
-      <Text style={{color:'white',fontWeight:'700'}}>{Array.from(profile||'?')[0]}</Text>
+      <Text style={{color:foreground,fontWeight:'700'}}>{Array.from(profile||'?')[0]}</Text>
     </View>;
   const card=(v,w,go)=>{
     const wide=wideCard(v),h=Math.round(w*(wide ? .5625 : 1.5));
@@ -243,10 +246,10 @@ export function MobileHome({model,Art,run,activate,contextEvents,profile,posterC
     const title=wide&&v.kind==='episode'?(concealed(v)?'Episode':v.caption||posterTitle(v)):v.title;
     return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={()=>go(v)}
       {...contextEvents(v)} style={({pressed})=>({width:w,marginRight:12,marginBottom:18,opacity:pressed ? .65 : 1})}>
-      <View style={{width:w,height:h,backgroundColor:'#242429',borderRadius:12,overflow:'hidden'}}>
+      <View style={{width:w,height:h,backgroundColor:palette?.surface||'#242429',borderRadius:12,overflow:'hidden'}}>
         {posterContent(v,w,h)}
       </View>
-      <Text numberOfLines={1} style={{color:'white',fontSize:14,fontWeight:'600',marginTop:7}}>{title}</Text>
+      <Text numberOfLines={1} style={{color:foreground,fontSize:14,fontWeight:'600',marginTop:7}}>{title}</Text>
       {!!subtitle&&<Text numberOfLines={1} style={{color:soft,fontSize:12,marginTop:2}}>{subtitle}</Text>}
     </Pressable>;
   };
@@ -275,7 +278,7 @@ export function MobileHome({model,Art,run,activate,contextEvents,profile,posterC
     style={({pressed})=>({height:52,alignItems:'center',borderRadius:28,gap:3,
       backgroundColor:pressed||selected===action?'#ffffff29':'transparent',
       flex:1,justifyContent:'center'})}>
-    <Glyph name={icon}/><Text numberOfLines={1} style={{fontSize:width>=600?13:11,fontWeight:'600',color:'white'}}>{title}</Text>
+    <Glyph name={icon}/><Text numberOfLines={1} style={{fontSize:width>=600?13:11,fontWeight:'600',color:foreground}}>{title}</Text>
   </Pressable>;
   const nav=<View pointerEvents="box-none" style={{...line,position:'absolute',bottom:wideLandscape?12:20,height:62,left:12,right:12,justifyContent:'center',gap:10}}>
     <View style={{...line,...chrome,padding:4,flex:width>=600?undefined:1,maxWidth:112*tabs.length,...(width>=600?{width:Math.min(width-144,112*tabs.length)}:{})}}>{tabs.map(tab)}</View>
@@ -288,7 +291,7 @@ export function MobileHome({model,Art,run,activate,contextEvents,profile,posterC
   const heroW=Math.floor(area),heroH=Math.round(Math.min(heroW*.56,height*.42));
   const asGrid=grid||!!shelfRow;
   const gridItems=shelfRow?shelfRow.items:grid?model.rows.flatMap(v=>v.items):[];
-  return <SafeAreaView style={{flex:1,backgroundColor:'#0e0f11'}}>
+  return <SafeAreaView style={{flex:1,backgroundColor:palette?.bg||'#0e0f11'}}>
     <View style={{flex:1}}>
       <View accessibilityElementsHidden={!!guideView} importantForAccessibility={guideView?'no-hide-descendants':'auto'} style={{flex:1,paddingHorizontal:inset}} onLayout={e=>{const available=e.nativeEvent.layout.width-inset*2;
         if(available>0&&available!==area)setInner({width,available});}}>

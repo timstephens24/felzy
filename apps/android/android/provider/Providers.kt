@@ -555,7 +555,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     fun foreground(value: Boolean) {
         foreground = value
-        if (value && mobile) scheduleDownloadSync()
+        if (value) scheduleDownloadSync()
         refreshCasting()
         if(!value) { castWatch?.cancel();castDialog?.dismiss();castSender?.closePicker() }
         if (!value && countdown?.isActive == true) {
@@ -647,7 +647,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             stopping?.join()
             val options=JSONObject(prefs.getString("preferences","{}") ?: "{}")
             val versions=item.mediaVersions.orEmpty()
-            val automatic=quality.isBlank() && options.optString("videoDelivery","Automatic")=="Automatic"
+            val cellular=options.optInt("cellularLimit").takeIf { rate ->
+                mobile && quality.isBlank() && !options.optBoolean("onlyDirect") && rate in listOf(2,4,8,12,20) &&
+                    connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)==true
+            }
+            val automatic=cellular==null && quality.isBlank() && options.optString("videoDelivery","Automatic")=="Automatic"
             val negotiate=mobile && automatic && (active.plex!=null || active.account.browser!=null) && !options.optBoolean("onlyDirect")
             val preferred=when {
                 version!=null -> versions.indexOfFirst { it.id==version }.also { require(it>=0) }
@@ -661,7 +665,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val alternate=alternatives.getOrNull(if(backend.preferQuality()) bestTvVersion(alternatives) else 0)
             val selected=alternate?.id ?: version
             val serverDecision=negotiate && (retryCompatible || (unsupported && alternate==null))
-            val requested=if(serverDecision) "Automatic" else quality.ifBlank {
+            val requested=if(cellular!=null) "$cellular Mbps" else if(serverDecision) "Automatic" else quality.ifBlank {
                 if(options.optString("videoDelivery")=="Transcode") "${options.optInt("quality",8)} Mbps" else "Original"
             }
             val mbps=requested.substringBefore(" ").toIntOrNull()
@@ -1047,17 +1051,29 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private fun playDownload(file: java.io.File, title: String, onReturn: (() -> Unit)? = null) {
         if (!playerIdle()) return
         val local = LocalPlayback(file, onReturn)
-        if (mobile) localPlayback = local
-        val offset = if (mobile) local.seconds * 1000L else 0L
+        localPlayback = local
+        val offset = local.seconds * 1000L
         play(PlaySource(title, file.absolutePath, emptyList(), offset), offset > 0)
     }
 
-    private fun originals() = java.io.File(host.noBackupFilesDir,"originals/"+layoutScope)
+    // Keep previously saved titles visible when the destination changes. Never
+    // accept an arbitrary path from settings or expose another profile's folder.
+    private fun downloadDirs(owner:String=layoutScope) = listOfNotNull(
+        java.io.File(host.noBackupFilesDir,"originals/$owner"),
+        host.getExternalFilesDir(null)?.let { java.io.File(it,"originals/$owner") }
+    )
+    private fun originalFile(id:String,owner:String=layoutScope) =
+        downloadDirs(owner).map { java.io.File(it,"$id.media") }.firstOrNull { it.isFile }
+    private fun savedVideos(owner:String=layoutScope) =
+        downloadDirs(owner).flatMap { it.listFiles().orEmpty().asList() }.filter { file ->
+            file.name.matches(Regex("[0-9a-f-]{36}[.]media")) && file.isFile &&
+                java.io.File(file.parentFile,file.nameWithoutExtension+".title").isFile
+        }.distinctBy { it.name }
     private fun localKey(id:String) = java.util.UUID.nameUUIDFromBytes(id.toByteArray()).toString()
     fun localState(): JSONObject {
-        val dir=originals()
         val entries=JSONArray()
-        dir.listFiles()?.filter { it.extension=="media" }?.forEach { file ->
+        savedVideos().forEach { file ->
+            val dir=file.parentFile
             val key=file.nameWithoutExtension
             val title=runCatching { java.io.File(dir,"$key.title").readText() }.getOrNull()
             if(title!=null) entries.put(JSONObject().put("key",key).put("title",title))
@@ -1068,13 +1084,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     fun localAction(page:LivePage, action:String, refresh:()->Unit) {
         val active=feed ?: return
         if(page!==current)return
-        val dir=originals()
         val arg=action.substringAfterLast(':')
         if(action=="local:cancel" && layoutScope==transferScope) { transfer?.cancel();return }
         if(action.startsWith("local:play:") || action.startsWith("local:delete:")) {
             if(!arg.matches(Regex("[0-9a-f-]{36}")))return
-            val file=java.io.File(dir,"$arg.media")
-            val label=java.io.File(dir,"$arg.title")
+            val file=originalFile(arg) ?: return
+            val label=java.io.File(file.parentFile,"$arg.title")
             if(action.startsWith("local:delete:")) {
                 if(file.delete()) {
                     label.delete()
@@ -1091,6 +1106,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val card=page.cards.getOrNull(arg.toIntOrNull() ?: return) ?: return
         if(card.kind !in listOf("movie","episode"))return
         val key=localKey(card.mediaId)
+        val storage=JSONObject(prefs.getString("preferences","{}") ?: "{}").optString("offlineStorage")
+        val dir=originalFile(key)?.parentFile ?: downloadDirs().getOrNull(if(storage=="External app storage") 1 else 0)
+        if(dir==null) {
+            transferScope=layoutScope
+            transferStatus="External storage unavailable"
+            refresh()
+            return
+        }
         val target=java.io.File(dir,"$key.media")
         transferScope=layoutScope
         transferStatus="Downloading"
@@ -1098,7 +1121,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val part=java.io.File(dir,"$key.part")
             try {
                 if(!target.exists()) {
-                    val wifiOnly=mobile && JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("wifiOnly")
+                    val wifiOnly=JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("wifiOnly")
                     val network=if(wifiOnly)connectivity.activeNetwork?.takeIf {
                         connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
                     } ?: throw java.io.IOException("wifi") else null
@@ -1139,11 +1162,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     check(active===feed && transferScope==layoutScope)
                     java.io.File(dir,"$key.title").writeText(card.title)
                     check(part.renameTo(target))
-                    if(mobile) {
-                        prefs.edit().putString(offlineKey(active.account),transferScope).apply()
-                    }
+                    prefs.edit().putString(offlineKey(active.account),transferScope).apply()
                 }
-                if (mobile) prefs.edit().putString("item-"+localPositionKey(target), card.mediaId).apply()
+                prefs.edit().putString("item-"+localPositionKey(target), card.mediaId).apply()
                 transferStatus="Saved"
             } catch(e:CancellationException) { transferStatus="Canceled";throw e }
             catch(e:Exception) { transferStatus=if(e.message=="space") "Low Disk Space" else if(e.message=="wifi") "Wi-Fi Required" else "Download Failed" }
@@ -1217,13 +1238,37 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             if (command == "cancel" || layoutScope != owner) return@launch
             fun publishService(view: JSONObject) {
                 if (layoutScope != owner || !isActive) return
+                if (command.startsWith("connect:seerr:")) {
+                    val step = when {
+                        view.has("seerrStep") -> view.optString("seerrStep").takeIf { it in setOf(
+                            "startup","address","probe","auth","plexCode","plexApproval","plexExchange","save"
+                        ) } ?: "failed"
+                        view.has("qr") || view.has("code") -> "waiting"
+                        view.optJSONObject("states")?.optString("seerr") == "connected" -> "connected"
+                        else -> "unconfirmed"
+                    }
+                    android.util.Log.i("FelzyServices","Seerr sign-in $step")
+                }
+                if (command == "connect:mal") {
+                    val step = when {
+                        view.has("qr") -> "waiting"
+                        view.optJSONObject("states")?.optString("mal") == "connected" -> "connected"
+                        else -> "unconfirmed"
+                    }
+                    android.util.Log.i("FelzyServices","MyAnimeList approval $step")
+                }
                 serviceView = view.put("ticket",ticket)
                 refresh()
             }
             try {
                 serviceClient(owner).handle(command) { publishService(JSONObject(it.toString())) }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { publishService(JSONObject().put("failed",true)) }
+            } catch (cancel: CancellationException) {
+                if (!isActive) throw cancel
+                publishService(JSONObject().put("failed",true))
+            } catch (failure: Exception) {
+                if (command == "connect:mal") android.util.Log.i("FelzyServices","MyAnimeList failure "+failure.javaClass.simpleName)
+                publishService(JSONObject().put("failed",true))
+            }
         }
     }
 
@@ -1506,7 +1551,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun restore() {
-        if (mobile && importable) {
+        if (importable) {
             val callback = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
                     scope.launch { scheduleDownloadSync() }
@@ -1639,10 +1684,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                                 } else android.util.Log.i("FelzySync", "$provider newer server playback")
                                 if (prefs.getString(key, null) == value && vault.read(provider)?.encode() == account.encode()) {
                                     val edit = prefs.edit().remove(key).remove("completed-$positionKey")
+                                    val file=originalFile(fileId,owner)
                                     if(remote==null && localPlayback==null && prefs.getBoolean("completed-$positionKey",false) &&
                                         JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("removeWatched") &&
-                                        owner==layoutScope && java.io.File(originals(),"$fileId.media").delete()) {
-                                        java.io.File(originals(),"$fileId.title").delete()
+                                        owner==layoutScope && file!=null && file.delete()) {
+                                        java.io.File(file.parentFile,"$fileId.title").delete()
                                         edit.remove(positionKey).remove(itemKey)
                                     }
                                     if (remote != null && prefs.contains(positionKey)) edit.putInt(positionKey, remote)
@@ -1669,7 +1715,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private suspend fun recoverDownloadId(client: Feed, owner: String, fileId: String): String? {
         fun match(items: List<MediaItem>) = items.firstOrNull { localKey(it.id) == fileId }?.id
         match(client.resume())?.let { return it }
-        val title = java.io.File(host.noBackupFilesDir, "originals/$owner/$fileId.title")
+        val title = java.io.File(originalFile(fileId,owner)?.parentFile ?: return null, "$fileId.title")
         if (!title.isFile) return null
         val name = title.readText()
         // Plex excludes some personal video libraries from global search.
@@ -1701,11 +1747,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val libraries = vault.stored().mapNotNull { provider ->
             val account = vault.read(provider) ?: return@mapNotNull null
             val scope = offlineScope(account) ?: return@mapNotNull null
-            val dir = java.io.File(host.noBackupFilesDir, "originals/$scope")
-            val videos = dir.listFiles().orEmpty().filter { file ->
-                file.name.matches(Regex("[0-9a-f-]{36}[.]media")) && file.isFile &&
-                    java.io.File(dir, file.nameWithoutExtension + ".title").isFile
-            }.sortedBy { it.name }
+            val videos = savedVideos(scope).sortedBy { it.name }
             if (videos.isEmpty()) null else provider to videos
         }
         if (libraries.isEmpty()) return false

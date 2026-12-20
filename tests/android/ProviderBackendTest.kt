@@ -64,6 +64,26 @@ class ProviderBackendTest {
         assertEquals(current,PreviousSettings.merge(saved,current))
     }
 
+    @Test fun previousPlaybackAndPalettePreserveExplicitChoices() {
+        val old = mapOf("skip_intro_mode" to "\"off\"", "skip_credits_mode" to "\"auto\"",
+            "remember_brightness_level" to "true", "remembered_brightness_level" to "0.5",
+            "deinterlace_mode" to "\"film\"", "max_volume" to "175", "audio_normalization" to "true",
+            "theme_mode" to "\"custom\"", "custom_theme_palette" to
+                """{"bg":"#FF112233","surface":"123456","outline":"999999","text":"FFFFFF","textMuted":"888888","accent":"FFBB33"}""")
+        val data=PreviousSettings.convert(old)
+        assertEquals("\"Off\"",data["skipIntroMode"].toString())
+        assertEquals("true",data["skipCredits"].toString())
+        assertEquals("0.5",data["videoDim"].toString())
+        assertEquals("175",data["maxVolume"].toString())
+        assertEquals("true",data["loudness"].toString())
+        assertEquals("\"Film\"",data["deinterlaceMode"].toString())
+        assertEquals("\"#112233\"",data["customBackground"].toString())
+        assertEquals("\"Custom\"",data["theme"].toString())
+        val current=kotlinx.serialization.json.Json.parseToJsonElement("""{"skipIntro":true}""") as kotlinx.serialization.json.JsonObject
+        assertFalse("skipIntroMode" in PreviousSettings.merge(old,current))
+        assertFalse("customAccent" in PreviousSettings.convert(old + ("custom_theme_palette" to "{}")))
+    }
+
     @Test fun upgradeRequiresTheOriginalProfilePin() {
         val profile=UpgradeProfile("local-test","Fixture",com.timstephens24.felzy.profiles.computePinHash("2468"))
         assertFalse(profile.unlocks(""))

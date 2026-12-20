@@ -100,7 +100,17 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var videoReady = false
     private var retried = false
     private var previousSecond = -1
-    private var state: Row = ["page":"starting"]
+    private var state: Row = ["page":"starting"] {
+        didSet {
+            #if os(iOS)
+            let wasPlaying = oldValue["page"] as? String == "player"
+            if wasPlaying != (page == "player") {
+                (UIApplication.shared.delegate as? AppDelegate)?.lockPlaybackOrientation(
+                    !wasPlaying && preferences["rotationLock"] as? Bool == true)
+            }
+            #endif
+        }
+    }
     private var page: String { state["page"] as? String ?? "starting" }
 
     private func mark(_ value:String) {
@@ -815,9 +825,16 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             mark("source-\(width)-dv\(profile)-pq\(hdr ? 1:0)-channels\(channels)")
 
         }
-        let delivery = (deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic")
+        var delivery = (deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic")
         let copyAudio = preferences["directAudio"] as? Bool != false
-        let limit = min(40,max(2,preferences["quality"] as? Int ?? 8))
+        var limit = min(40,max(2,preferences["quality"] as? Int ?? 8))
+        #if os(iOS)
+        if deliveryOverride == nil, let cap=preferences["cellularLimit"] as? Int,
+           [2,4,8,12,20].contains(cap), monitor?.currentPath.usesInterfaceType(.cellular)==true {
+            delivery="Transcode"
+            limit=cap
+        }
+        #endif
         if preferences["onlyDirect"] as? Bool == true {
             guard !retry, !skipFile, part.hasPrefix("/") else {
                 show("failed","Direct Play Unavailable")
@@ -1673,6 +1690,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         case "player":
             if key.hasPrefix("sleep:"),let minutes=Int(key.dropFirst(6)) {
                 sleepDeadline=minutes>0 ? ProcessInfo.processInfo.systemUptime+Double(minutes)*60 : nil
+                return
+            }
+            if key.hasPrefix("videoDim:"), preferences["rememberBrightness"] as? Bool == true,
+               let dim=Double(key.dropFirst(9)), (0.0...0.85).contains(dim) {
+                var updated=preferences
+                updated["videoDim"]=dim
+                UserDefaults.standard.set(updated,forKey:"homePreferences")
+                state["preferences"]=updated
                 return
             }
             if key.hasPrefix("remember:") {

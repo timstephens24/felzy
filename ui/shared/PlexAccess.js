@@ -6,7 +6,7 @@ import qrcode from 'qrcode-generator';
 const web=Platform.OS==='web',brand=require('./felzy-wordmark.png');
 const plexLink=code=>'https://www.plex.tv/link/?pin='+encodeURIComponent(code);
 const amber='#ffa124',soft='#b7b7bf';
-export function LinkQR({code,size,text}){
+export function LinkQR({code,size,text,label}){
   const matrix=useMemo(()=>{
     const qr=qrcode(0,'M');
     qr.addData(text||plexLink(code));
@@ -21,8 +21,42 @@ export function LinkQR({code,size,text}){
     return {n:n+8,bars};
   },[code,text]);
   const unit=Math.max(1,Math.floor(size/matrix.n)),edge=unit*matrix.n;
-  return <View accessible accessibilityLabel={text?'Scan playback report':'Scan to link Plex'} style={{width:edge,height:edge,backgroundColor:'white',borderRadius:unit*1.6}}>
+  return <View accessible accessibilityLabel={label||(text?'Scan playback report':'Scan to link Plex')} style={{width:edge,height:edge,backgroundColor:'white',borderRadius:unit*1.6}}>
     {matrix.bars.map(([x,y,w],i)=><View key={i} style={{position:'absolute',left:x*unit,top:y*unit,width:w*unit,height:unit,backgroundColor:'#000'}}/>)}
+  </View>;
+}
+
+// Only device grants have a public fallback address. Never print a session URL.
+export function ServiceLink({name,qr,code,url,cancel,width,height}){
+  const compact=width<height;
+  const u=compact?Math.min(width/380,height/710):Math.min(width/960,height/540);
+  const address=code&&url?url.replace(/^https?:\/\//i,''):'';
+  const text=(value,n,color='white',weight='400',style={})=>
+    <Text style={{fontSize:n*u,color,fontWeight:weight,textAlign:compact?'center':'left',...style}}>{value}</Text>;
+  return <View style={{flex:1,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
+    <View style={{width:(compact?336:820)*u}}>
+      <Image source={web?{uri:brand}:brand} resizeMode="contain" style={{width:102*u,height:38*u,alignSelf:compact?'center':'flex-start'}}/>
+      <View style={{flexDirection:compact?'column':'row',alignItems:'center',justifyContent:'space-between',marginVertical:20*u}}>
+        <View style={{width:(compact?336:450)*u}}>
+          {text('SIGN IN',12,amber,'700',{letterSpacing:2*u})}
+          {text('Connect '+name,compact?26:34,'white','700',{marginVertical:10*u})}
+          {text('Scan the QR code with your phone and approve access for Felzy.',17,soft,'400',{lineHeight:24*u})}
+          {!!address&&text('Or visit '+address+' and enter this code.',16,soft,'400',{marginTop:12*u})}
+          {!!code&&<View style={{alignSelf:compact?'center':'flex-start',backgroundColor:'#252528',borderRadius:12*u,paddingHorizontal:17*u,paddingVertical:10*u,marginTop:12*u}}>
+            {text(code,code.length>10?19:28,'white','700',{letterSpacing:3*u})}
+          </View>}
+          {web&&/^https:\/\//i.test(qr)&&<a href={qr} target="_blank" rel="noopener noreferrer" style={{color:amber,fontSize:17*u,marginTop:14*u}}>Open {name} in browser</a>}
+          <View style={{flexDirection:'row',alignItems:'center',justifyContent:compact?'center':'flex-start',marginVertical:16*u}}>
+            <ActivityIndicator size="small" color={amber}/>{text('Waiting for approval',15,soft,'500',{marginLeft:10*u})}
+          </View>
+        </View>
+        <View style={{width:330*u,alignItems:'center'}}><LinkQR text={qr} size={(compact?230:302)*u} label={'Scan to connect '+name}/></View>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back to Services" onPress={cancel} focusable={false}
+        style={{alignSelf:compact?'center':'flex-start',paddingHorizontal:21*u,paddingVertical:11*u,borderRadius:24*u,backgroundColor:'white'}}>
+        {text('‹  Back to Services',16,'#101012','600')}
+      </Pressable>
+    </View>
   </View>;
 }
 
@@ -55,14 +89,14 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const {width,height}=useWindowDimensions();
   const {kind,code,items=[],title,detail}=model;
   const link=kind==='link',servers=kind==='servers',list=servers||kind==='providers'||kind==='choices';
-  const form=kind==='credentials';
+  const form=kind==='credentials',seerr=form&&model.service==='seerr';
   // Only a failed form submission can use Back to reopen the input screen.
   if(kind==='loginError')cancel=()=>pick(0);
   const username=form?items[1]||'':'';
   // Only the active editor can take native focus. Restoring focus to the
   // first EditText on keyboard dismissal would override D-pad navigation.
-  const {serverAddress,addressFields,splitAddress,warning}=require('./serverAddress');
-  const [server,change]=useState(()=>addressFields(form?items[0]||'':''));
+  const {serverAddress,addressFields,splitAddress,defaultPort,warning}=require('./serverAddress');
+  const [server,change]=useState(()=>addressFields(form?items[0]||'':'','https','',model.service));
   const [issue,notice]=useState('');
   const values=React.useRef([username,'']);
   const [editing,edit]=useState(-1);
@@ -70,12 +104,13 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const alternate=title?.includes('Emby')?'Emby Connect':'Quick Connect';
   const [manual,setManual]=useState(!!username&&alternate==='Quick Connect');
   const methods=form&&alternate==='Quick Connect'&&!manual;
-  const labels=methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'||kind==='loginError'?[]:[link?'Get a New Code':'Try Again'];
-  const portHint=splitAddress(server.address,server.scheme)?.defaultPort||'Auto';
+  const labels=seerr?['Protocol','Server address','Port','Continue','Cancel']:methods?['Protocol','Server address','Port','Quick Connect','Sign In']:form?['Protocol','Server address','Port','Username','Password','Sign In',alternate]:list?items:kind==='busy'||kind==='loginError'?[]:[link?'Get a New Code':'Try Again'];
+  const portHint=defaultPort(splitAddress(server.address,server.scheme),model.service);
   const choose=i=>{
     notice('');
+    if(seerr&&i===4)return cancel();
     if(methods&&i>=3){
-      const result=serverAddress(server.address,server.scheme,server.port);
+      const result=serverAddress(server.address,server.scheme,server.port,model.service);
       if(result.error){notice(result.error);set(1);return;}
       if(i===3)return signIn(result.url,'','');
       setManual(true);set(3);return;
@@ -86,7 +121,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
     if(i===0)change({...server,scheme:server.scheme==='https'?'http':'https'});
     else if(i<5)edit(i);
     else {
-      const result=cloud?{url:""}:serverAddress(server.address,server.scheme,server.port);
+      const result=cloud?{url:""}:serverAddress(server.address,server.scheme,server.port,model.service);
       if(result.error){notice(result.error);set(1);return;}
       if(i===6){signIn(result.url,'','');return;}
       if(!values.current[0].trim()){set(3);return;}
@@ -100,7 +135,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   const start=Math.max(0,Math.min(labels.length-5,index-2));
   useLayoutEffect(()=>{
     if(!form)return;
-    if(editing<0)change(old=>addressFields(old.address,old.scheme,old.port));
+    if(editing<0)change(old=>addressFields(old.address,old.scheme,old.port,model.service));
     onField?.(index,editing);
     if(editing<0)return;
     const sub=Keyboard.addListener('keyboardDidHide',()=>edit(-1));
@@ -133,6 +168,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
   useLayoutEffect(()=>{
     if(input)input.current=key;
     const handle=e=>{
+      if(editing>=0&&e.key!=='Escape')return;
       const k={ArrowDown:'down',ArrowUp:'up',ArrowRight:'right',ArrowLeft:'left',Escape:'back',Backspace:'back',Enter:'select'}[e.key];
       if(!k)return;
       e.preventDefault();e.stopImmediatePropagation();
@@ -177,7 +213,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
       fontWeight:'600',textAlign:'center',maxWidth:width*.9,includeFontPadding:false}}>{title||'Loading…'}</Text>
     <View style={{position:'absolute',bottom:36*u,alignSelf:'center'}}>{row('Back',0,true)}</View>
   </View>;
-  const heading=cloud?'Emby Connect':form?'Sign In to '+title:link?'Link Plex':servers?'Select Server':title||'Connect a Server';
+  const heading=seerr?'Connect Seerr':cloud?'Emby Connect':form?'Sign In to '+title:link?'Link Plex':servers?'Select Server':title||'Connect a Server';
   return <View {...(web?{onWheel:e=>{e.stopPropagation();key(e.deltaY>0?'down':'up');}}:{})}
     style={{position:'absolute',top:0,left:0,width,height,zIndex:1000,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
     <View style={{width:820*u,height:(form?490:450)*u}}>
@@ -194,7 +230,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
             <View style={{flexDirection:'row',marginTop:21*u}}>{Array.from(code).map((c,i)=><View key={i} style={{width:53*u,height:63*u,marginRight:8*u,borderRadius:11*u,backgroundColor:'#252528',justifyContent:'center',alignItems:'center'}}>{text(c,34,'white','700')}</View>)}</View>
             <View style={{flexDirection:'row',alignItems:'center',marginTop:15*u}}>
               <View style={{width:7*u,height:7*u,borderRadius:4*u,backgroundColor:amber,marginRight:9*u}}/>{text('Waiting for approval',14,soft)}
-            </View></>:text(form?issue||(cloud?'Sign in with your Emby Connect email and password at connect.emby.media.':server.scheme==='http'?warning:'Enter an IP address or hostname. Leave the port blank to use the default.'):detail||(kind==='choices'?'':servers?'Choose a Plex server to open its libraries.':list?'Choose the service you want to use.':''),17,soft,'400',{lineHeight:24*u})}
+            </View></>:text(form?issue||(cloud?'Sign in with your Emby Connect email and password at connect.emby.media.':server.scheme==='http'?warning:seerr?'Enter your Seerr IP address, hostname or full URL. For a local HTTP server, the usual port is 5055.':'Enter an IP address or hostname. Leave the port blank to use the default.'):detail||(kind==='choices'?'':servers?'Choose a Plex server to open its libraries.':list?'Choose the service you want to use.':''),17,soft,'400',{lineHeight:24*u})}
         </View>
         {link&&<View style={{width:338*u,alignItems:'center'}}><LinkQR size={268*u} code={code}/></View>}
         {form&&<View style={{width:405*u}}>

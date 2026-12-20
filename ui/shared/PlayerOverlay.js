@@ -193,7 +193,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
   const gesture=useRef(null);
-  const [dim,setDim]=useState(()=>mobile&&p.rememberBrightness?memory?.current?.get('videoDim')||0:0);
+  const [dim,setDim]=useState(()=>mobile&&p.rememberBrightness?Math.min(.85,Math.max(0,memory?.current?.get('videoDim')??p.videoDim)):0);
   const [values,change]=useState({}),[left,tick]=useState(p.countdown);
   const timer=useRef(),message=useRef(),applied=useRef(false),prefs=useRef(p);
   const latest=useRef(command);latest.current=command;
@@ -246,7 +246,8 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     skipped.current.add(fallback.start);
     latest.current('jump',Math.ceil(fallback.end));
   },[fallback?.start,pos,s.ready,s.paused,preview]);
-  const marker=(!live&&!s.ended&&s.markers?.find(m=>['intro','credits'].includes(m.type)&&m.start<=pos&&pos<m.end&&m.end<=duration))||fallback;
+  const candidate=(!live&&!s.ended&&s.markers?.find(m=>['intro','credits'].includes(m.type)&&m.start<=pos&&pos<m.end&&m.end<=duration))||fallback;
+  const marker=candidate&&p[candidate.type==='intro'?'skipIntroMode':'skipCreditsMode']!=='Off'?candidate:null;
   const skip=()=>{hide();command('jump',Math.ceil(marker.end));announce(marker.type==='intro'?'Intro Skipped':'Credits Skipped');};
   const interval=[5,10,30].includes(p.seek)?p.seek:'';
   const glyph={rewind:'Replay'+interval,forward:'Forward'+interval,toggle:s.paused?'PlayArrow':'Pause',
@@ -425,6 +426,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(!s.ended&&!s.failed)wake();
       return;
     }
+    if(web&&p.playerNavigation===false&&!page&&['up','down','left','right'].includes(k)){
+      if(!live&&duration>0&&(k==='left'||k==='right'))quickSeek(k==='right'?1:-1);
+      return;
+    }
     keyboard.current=true;
     if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
     if(!s.ended&&!s.failed){
@@ -530,10 +535,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     if(start.x<width/2&&p.swipeBrightness){
       const opacity=Math.max(0,Math.min(.85,start.dim-delta/height));
       setDim(opacity);
-      if(p.rememberBrightness)memory?.current?.set('videoDim',opacity);
+      if(p.rememberBrightness){start.videoDim=opacity;memory?.current?.set('videoDim',opacity);}
       announce('Brightness '+Math.round(100-opacity*100)+'%');
     }else if(start.x>=width/2&&p.swipeVolume){
-      const volume=Math.max(0,Math.min(100,Math.round(start.volume+100*delta/height)));
+      const volume=Math.max(0,Math.min(p.maxVolume,Math.round(start.volume+100*delta/height)));
       apply('volume',volume);change(v=>({...v,volume}));announce('Volume '+volume+'%');
     }else return;
     start.moved=true;
@@ -571,6 +576,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
     {mobile&&dim>0&&<View pointerEvents="none" style={{...frame(0,0,w,h),backgroundColor:'#000',opacity:dim}}/>}
     <Pressable focusable={false} accessibilityRole="button" accessibilityLabel="Show Playback Controls"
+      onTouchEnd={mobile?()=>{
+        const g=gesture.current;
+        if(g?.videoDim!=null){send('videoDim',g.videoDim);delete g.videoDim;}
+      }:undefined}
       onTouchStart={mobile?gestureStart:undefined} onTouchMove={mobile?gestureMove:undefined}
       onPress={()=>{if(mobile&&gesture.current?.moved)return;if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');}} style={frame(0,0,w,h)}/>
     {showDashboard&&!page&&!showingSummary&&!s.ended&&!s.failed&&<View pointerEvents="none"

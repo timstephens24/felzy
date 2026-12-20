@@ -5,7 +5,7 @@ import kotlinx.serialization.json.*
 /** Read only beta 5 values with matching semantics. Never copy secrets or profile bindings. */
 internal object PreviousSettings {
     private val flags = mapOf(
-        "force_tv_mode" to "forceTv", "rotation_locked" to "rotationLock",
+        "follow_server_track_selections" to "followServer", "shuffle_starts_from_beginning" to "shuffleBeginning", "audio_normalization" to "loudness", "force_tv_mode" to "forceTv", "rotation_locked" to "rotationLock",
         "allow_casting" to "allowCasting", "auto_pip" to "autoPip",
         "download_on_wifi_only" to "wifiOnly", "gesture_brightness_swipe" to "swipeBrightness",
         "gesture_volume_swipe" to "swipeVolume", "gesture_pinch_to_zoom" to "pinchZoom",
@@ -28,7 +28,7 @@ internal object PreviousSettings {
         "subtitle_use_margins" to "margins",
     )
     private val numbers = mapOf(
-        "library_density" to ("density" to 1..4), "seek_time_small" to ("seek" to 1..120),
+        "max_volume" to ("maxVolume" to 100..300), "library_density" to ("density" to 1..4), "seek_time_small" to ("seek" to 1..120),
         "seek_time_large" to ("largeSeek" to 1..120), "rewind_on_resume" to ("rewind" to 0..10),
         "play_next_countdown" to ("countdown" to 0..30), "display_switch_delay" to ("switchDelay" to 0..10),
         "auto_skip_delay" to ("skipDelay" to 0..30), "downmix_center_boost" to ("centerBoost" to 0..12),
@@ -42,6 +42,7 @@ internal object PreviousSettings {
         "dv_conversion_mode" to ("dvProcessing" to mapOf("auto" to "Auto", "disabled" to "Original",
             "dv81" to "Profile 8.1", "hevcstrip" to "HDR fallback")),
         "grid_spacing" to ("spacing" to mapOf("tight" to "Compact", "normal" to "Normal", "spacious" to "Wide")),
+        "deinterlace_mode" to ("deinterlaceMode" to mapOf("off" to "Off","video" to "Video","film" to "Film")),
         "theme_mode" to ("theme" to mapOf("oled" to "OLED", "forest" to "Forest", "plum" to "Plum")),
         "audio_channel_limit" to ("channels" to mapOf("original" to "Auto", "stereo" to "Stereo", "surround51" to "5.1")),
         "playback_speed_scope" to ("speedScope" to scopeNames),
@@ -56,7 +57,7 @@ internal object PreviousSettings {
         "default_box_fit_mode" to ("fit" to mapOf("0" to "Contain", "1" to "Cover")),
     )
     val keys = flags.keys + numbers.keys + choices.keys + setOf(
-        "watch_party_relay_url", "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
+        "custom_theme_palette", "remembered_brightness_level", "watch_party_relay_url", "volume", "disable_dolby_vision", "audio_downmix", "auto_skip_intro", "auto_skip_credits", "deinterlace",
         "home_density", "default_playback_speed", "audio_passthrough_formats", "skip_intro_mode",
         "skip_credits_mode", "subtitle_text_color", "subtitle_border_color", "subtitle_background_color",
         "audio_sync_offset", "subtitle_sync_offset", "intro_pattern", "credits_pattern",
@@ -68,6 +69,15 @@ internal object PreviousSettings {
 
     fun convert(rows: Map<String, String>): JsonObject = buildJsonObject {
         fun value(key: String) = parse(rows[key]) as? JsonPrimitive
+        val palette=parse(rows["custom_theme_palette"]) as? JsonObject
+        val paletteKeys=mapOf("bg" to "customBackground","surface" to "customSurface","outline" to "customOutline",
+            "text" to "customText","textMuted" to "customMuted","accent" to "customAccent")
+        if (palette!=null && paletteKeys.keys.all { (palette[it] as? JsonPrimitive)?.content?.matches(Regex("#?(?:[0-9a-fA-F]{2})?[0-9a-fA-F]{6}"))==true }) {
+            for ((old,key) in paletteKeys) put(key,"#"+palette.getValue(old).jsonPrimitive.content.takeLast(6))
+            if(value("theme_mode")?.content?.lowercase()=="custom") put("theme","Custom")
+        }
+        if (value("remember_brightness_level")?.booleanOrNull == true)
+            value("remembered_brightness_level")?.doubleOrNull?.takeIf { it in 0.0..1.0 }?.let { put("videoDim", minOf(0.85,1-it)) }
         value("watch_party_relay_url")?.takeIf { it.isString }?.content?.takeIf {
             it.length <= 240 && it.startsWith("https://") && mediaEndpoint(it) &&
                 Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/-]*)?").matches(it)
@@ -93,7 +103,10 @@ internal object PreviousSettings {
         }
         for ((key, name) in mapOf("skip_intro_mode" to "skipIntro", "skip_credits_mode" to "skipCredits")) {
             val mode = value(key)?.content
-            if (mode == "auto" || mode == "button") put(name, mode == "auto")
+            if (mode == "auto" || mode == "button" || mode == "off") {
+                put(name, mode == "auto")
+                if (mode == "off") put(name + "Mode", "Off")
+            }
             else if (key !in rows) value("auto_" + key.removeSuffix("_mode"))?.booleanOrNull?.let { put(name, it) }
         }
         for ((key, name) in mapOf("intro_pattern" to "introTitles", "credits_pattern" to "creditTitles")) {
@@ -109,7 +122,10 @@ internal object PreviousSettings {
     }
 
     // A beta 6 value wins even when it is false, zero or an explicit empty string.
-    fun merge(rows: Map<String,String>, current: JsonObject) = JsonObject(convert(rows) + current)
+    fun merge(rows: Map<String,String>, current: JsonObject) = JsonObject(convert(rows).filterKeys { key ->
+        // Explicit beta 6 booleans take precedence over older three-way choices.
+        !key.endsWith("Mode") || key.removeSuffix("Mode") !in current
+    } + current)
 
     fun libraries(raw: String?, server: String): List<String> =
         strings(raw).orEmpty().filter { it.startsWith("$server:") }.map { it.removePrefix("$server:") }

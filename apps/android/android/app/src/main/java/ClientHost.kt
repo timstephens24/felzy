@@ -417,6 +417,13 @@ class ClientHost(private val host: Activity) {
                     return scene("",width,height,0f,0f)
                 }
                 action.startsWith("jump:") -> clip.seek(action.substringAfter(':').toDouble().toInt().coerceIn(0,clip.duration()))
+                action.startsWith("videoDim:") -> {
+                    val d=action.substringAfter(':').toDoubleOrNull()
+                    if(d!=null && d in 0.0..0.85 && preferences().optBoolean("rememberBrightness")){
+                        settingsStore.edit().putString("preferences",preferences().put("videoDim",d).toString()).apply()
+                        homeJson=null
+                    }
+                }
                 action.startsWith("remember:") -> {
                     val p=preferences().put("playerChanges",action.substringAfter(':'))
                     settingsStore.edit().putString("preferences",p.toString()).apply()

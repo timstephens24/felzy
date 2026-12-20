@@ -24,6 +24,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 
+internal fun seerrEndpoint(fields: JsonObject): String {
+    val url = fields.getValue("server").jsonPrimitive.content.trim().trimEnd('/')
+    require(url.startsWith("https://") ||
+        (url.startsWith("http://") && fields["confirmHttp"] == JsonPrimitive(true)))
+    require(url.none { it.isWhitespace() || it.isISOControl() || it in "\\?#" })
+    val authority = url.substringAfter("://").substringBefore('/')
+    require(authority.isNotBlank() && '@' !in authority && !authority.endsWith(':'))
+    // Ktor treats an explicit zero as the default port. Reject it before parsing.
+    val hostPort = authority.substringAfterLast(']')
+    if (':' in hostPort) require(hostPort.substringAfterLast(':').toIntOrNull() in 1..65535)
+    val parsed = Url(url)
+    require(parsed.host.isNotBlank() && parsed.port in 1..65535 && parsed.user == null &&
+        parsed.password == null && parsed.parameters.isEmpty() && parsed.fragment.isEmpty())
+    return url
+}
+
 /** One instance per authenticated host profile. No database migration or playback dependency. */
 internal class ClientServices(
     private val http: HttpClient,
@@ -61,7 +77,7 @@ internal class ClientServices(
     private var loaded = false
 
     // Keep background cookie updates inside the host request, including the last protected write.
-    private suspend fun seerr(command: String, emit: (JsonObject) -> Unit) {
+    private suspend fun seerr(command: String, emit: (JsonObject) -> Unit, stage: (String) -> Unit = {}) {
         val existing = SeerrSessionStore(secrets).load(profile)
         if (command == "list" && existing == null) return
         var current: SeerrAccounts? = null
@@ -108,13 +124,14 @@ internal class ClientServices(
                     else -> {
                         val fields = Json.parseToJsonElement(command.removePrefix("connect:seerr:")).jsonObject
                         fun field(key: String) = fields.getValue(key).jsonPrimitive.content
-                        val url = field("server").trim().trimEnd('/')
-                        val parsed = Url(url)
-                        require(url.startsWith("https://") && parsed.host.isNotEmpty() && parsed.user == null &&
-                            parsed.password == null && parsed.parameters.isEmpty() && parsed.fragment.isEmpty())
+                        stage("address")
+                        val url = seerrEndpoint(fields)
+                        stage("probe")
                         val instance = SeerrReachableInstance(url, account.auth.probe(url))
+                        stage("auth")
                         val signedIn = when (val method = field("method")) {
                             "plex" -> {
+                                stage("plexCode")
                                 // A fresh grant for this instance keeps the host media account private.
                                 val plex = com.timstephens24.felzy.plex.tv.PlexAuthService(
                                     http, kotlin.uuid.Uuid.random().toString(), version, "", "Felzy", product = "Felzy Seerr",
@@ -126,7 +143,10 @@ internal class ClientServices(
                                     put("qr", plex.linkUrl(pin.code))
                                     put("code", pin.code)
                                 })
-                                account.auth.signInWithPlex(url, checkNotNull(plex.pollPinUntilClaimed(pin.id)))
+                                stage("plexApproval")
+                                val grant=checkNotNull(plex.pollPinUntilClaimed(pin.id))
+                                stage("plexExchange")
+                                account.auth.signInWithPlex(url, grant)
                             }
                             "quick" -> {
                                 val grant = account.auth.initiateQuickConnect(url)
@@ -137,6 +157,7 @@ internal class ClientServices(
                             "jellyfin", "emby" -> account.auth.signInWithJellyfin(url, field("user"), field("password"), method == "emby")
                             else -> error("Unknown method")
                         }
+                        stage("save")
                         account.adoptSession(instance.complete(signedIn))
                     }
                 }
@@ -219,7 +240,22 @@ internal class ClientServices(
         }
         if (action == "seerr") return seerr(command, emit)
         if (action == "list" || command == "disconnect:seerr" || command.startsWith("connect:seerr:")) {
-            seerr(command, emit)
+            var step="startup"
+            try {
+                seerr(command, emit) { step=it }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (!command.startsWith("connect:seerr:")) throw failure
+                val status=(failure as? com.timstephens24.felzy.seerr.SeerrException.Url)?.statusCode
+                // Neither the command nor exception messages are safe to pass to the UI.
+                emit(buildJsonObject {
+                    put("failed",true)
+                    put("seerrStep",step)
+                    if(status!=null)put("status",status)
+                })
+                return
+            }
         } else {
             val service = accounts.services.single { it.id == command.substringAfter(':').substringBefore(':') }
             when (action) {

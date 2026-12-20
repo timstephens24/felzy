@@ -7,6 +7,36 @@ import kotlin.test.*
 import kotlinx.serialization.json.*
 
 class ClientServicesTest {
+    @Test fun seerrReportsTheFailureStageWithoutLeakingTheAddress() = runTest {
+        val server=ScriptedService(this) { request ->
+            when(request.path){
+                "/api/v1/settings/public" -> Answer(404)
+                else -> error("unexpected request")
+            }
+        }
+        val client=ClientServices(server.client,"1",MemorySecretStore(),TrackerConfig(traktClientId="fixture"))
+        val events=mutableListOf<JsonObject>()
+        client.handle("""connect:seerr:{"server":"http://test.invalid:5055","confirmHttp":true,"method":"plex"}""",events::add)
+        assertEquals("probe",events.single()["seerrStep"]?.jsonPrimitive?.content)
+        assertFalse(events.toString().contains("test.invalid"))
+        assertEquals(1,server.to("/api/v1/settings/public").size)
+    }
+
+    @Test fun seerrUsesOnlyTheExplicitlyChosenTransport() {
+        fun endpoint(url:String,confirm:Boolean=false)=seerrEndpoint(buildJsonObject {
+            put("server",url)
+            put("confirmHttp",confirm)
+        })
+        assertEquals("https://example.test/requests",endpoint("https://example.test/requests/"))
+        for(url in listOf("http://192.168.1.2:5055","http://seerr.local","http://media:5055/base","http://example.test")){
+            assertFails { endpoint(url) }
+            assertEquals(url,endpoint(url,true))
+        }
+        for(url in listOf("ftp://media","https://user:pass@media","https://media/?key=x",
+            "https://media/#x","http:///path","https://media:65536","http://media:0"))
+            assertFails { endpoint(url,true) }
+    }
+
     @Test
     fun traktChecksIdentityBeforeSavingAndRestoresOnlyItsOwnSession() = runTest {
         val secrets = MemorySecretStore()

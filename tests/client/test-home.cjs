@@ -87,7 +87,8 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
     else if(row.key) assert.equal(typeof defaults[row.key],'boolean');
   }
   assert.equal(pages.Navigation.some(r=>r&&r.key==='explore'),plex);
-  assert.equal(Object.values(pages).flat().filter(r=>r&&/density/i.test(r.title)).length,1);
+  assert.deepEqual(Object.values(pages).flat().filter(r=>r&&/density/i.test(r.title)).map(r=>r.key),
+    platform==='web'?['density','homeDensity']:['density']);
   assert.ok(!pages.Appearance.some(r=>r.go==='editHome'));
   assert.equal(pages['Video & Audio'].some(r=>r&&r.go==='Video processing'),true);
   assert.equal(pages['Video processing'].some(r=>r&&r.key==='toneMap'),platform!=='ios');

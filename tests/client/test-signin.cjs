@@ -42,7 +42,19 @@ async function run() {
       request(account,command,res){
         if(command==='list'&&!stalled){stalled=res;return;}
         if(command==='cancel'){cancelled=true;stalled.end();return res.end();}
-        const status=value=>res.end(JSON.stringify({states:{trakt:value,seerr:'connected'}})+'\n');
+        const status=value=>res.end(JSON.stringify({states:{trakt:value,mal:'disconnected',simkl:'disconnected',mdblist:'disconnected',anilist:'disconnected',seerr:approve?'connected':'disconnected'}})+'\n');
+        if(command.startsWith('connect:seerr:')){
+          const data=JSON.parse(command.slice('connect:seerr:'.length));
+          assert.deepEqual(data,{server:'http://192.168.1.25:5055/requests',method:'plex',confirmHttp:true});
+          stalled=res;
+          res.write(JSON.stringify({id:'plex',url:'plex.tv/link',qr:'https://example.test/link',code:'SEER'})+'\n');
+          return;
+        }
+        if(/^connect:(mal|simkl|mdblist|anilist)$/.test(command)){
+          stalled=res;
+          res.write(JSON.stringify({id:command.slice(8),qr:'https://example.test/link?session=PRIVATE_TEST'})+'\n');
+          return;
+        }
         if(command==='connect:trakt'){
           res.write(JSON.stringify({id:'trakt',qr:'https://trakt.tv/activate/TEST',url:'https://trakt.tv/activate',code:'TEST'})+'\n');
           approve=()=>status('connected');
@@ -155,8 +167,27 @@ async function run() {
           await page.keyboard.press('Escape');
           await select('Services');
           assert.equal(cancelled,true);
+          await select('Seerr · Disconnected');
+          await page.getByText('Connect Seerr',{exact:true}).waitFor();
+          assert.equal(await page.getByRole('textbox').count(),0);
+          await select('Server address');
+          await page.getByRole('textbox',{name:'Server address'}).fill('http://192.168.1.25:5055/requests');
+          await page.keyboard.press('Enter');
+          await select('Continue');
+          await page.getByLabel('Local account',{exact:true}).waitFor();
+          await select('Plex');
+          await page.getByText('SEER',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          for(const tracker of ['MyAnimeList','Simkl','MDBList','AniList']){
+            await select(tracker+' · Disconnected');
+            await page.getByLabel('Scan to connect '+tracker).waitFor();
+            assert(!(await page.locator('body').innerText()).includes('PRIVATE_TEST'));
+            await page.keyboard.press('Escape');
+            await page.getByLabel(tracker+' · Disconnected',{exact:true}).waitFor();
+          }
           await select('Trakt · Disconnected');
           await page.getByText('TEST',{exact:true}).waitFor();
+          await page.getByLabel('Scan to connect Trakt').waitFor();
           approve();
           await select('Trakt · Connected');
           await select('Sign Out');

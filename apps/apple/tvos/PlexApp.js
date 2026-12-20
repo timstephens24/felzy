@@ -229,7 +229,7 @@ function Connected({state:s}) {
             aid:String(s.audioIndex??0),sid:String(s.captionIndex??-1)}}/>:<Video playInBackground={mobile} enterPictureInPictureOnLeave={mobile&&!s.listening&&s.preferences?.autoPip!==false} key={attempt} preferredForwardBufferDuration={s.preferences?.bufferSeconds??0} ref={video} source={source} focusable={false}
           selectedAudioTrack={s.audioIndex==null?undefined:{type:'index',value:s.audioIndex}}
           selectedTextTrack={s.captionIndex==null?undefined:s.captionIndex<0?{type:'disabled'}:{type:'index',value:s.captionIndex}} paused={s.paused} muted={s.muted} resizeMode={(tuning.fit??s.preferences?.fit)==='Cover'?'cover':'contain'}
-          volume={(tuning.volume??s.preferences?.volume??100)/100} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
+          volume={Math.min(1,(tuning.volume??s.preferences?.volume??100)/100)} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}} progressUpdateInterval={250}
           onLoad={e=>{
             videoHeight.current=Math.round(e.naturalSize.height);
@@ -271,7 +271,7 @@ function Connected({state:s}) {
             if(k==='diagnostics:on'||k==='diagnostics:off'){
               receive(null);sample(k==='diagnostics:on'?s.mpv:null);return;
             }
-            if(k==='remember')memory.current.delete('preferences');
+            if(k==='remember'||k==='videoDim')memory.current.delete('preferences');
             if(['fit','zoom','speed','audioDelay','subtitleDelay','volume'].includes(k))return tune(old=>({...old,[k]:v}));
             send(k==='toggle'?'select':k==='back'&&ended?'end':v===undefined?k:k+':'+(k==='jump'?Math.floor(v):v));
           }}/>

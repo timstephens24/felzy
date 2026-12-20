@@ -1,8 +1,9 @@
 import {releaseInfo,aboutItems} from './releases';
+import {exportPreferences,importPreferences} from './preferences';
 import {frames} from './frame-report';
-import {LinkQR} from './PlexAccess';
+import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
@@ -113,6 +114,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const [globalPrefs,setPreferences]=useState(()=>preferencesFor(memory.current.get('preferences')||source.preferences,Platform.OS,mobile));
   const preferences=useMemo(()=>({...globalPrefs,...Object.fromEntries(artKeys.flatMap((key,i)=>
     ['on','off'].includes(layout.artwork?.[i])?[[key,layout.artwork[i]==='on']]:[]))}),[globalPrefs,layoutKey,layout.artwork,artVersion]);
+  const palette=themePalette(preferences);
+  const {surface:tile='#1d1d1e',text:white='#ffffff',textMuted:muted='#bcbcbc'}=palette||{};
   const pinned=preferences.pinned&&!narrow;
   const showLabels=preferences.labels&&!narrow;
   const m=narrow?58:pinned?210:showLabels?164:88,span=W-m-22;
@@ -225,7 +228,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const episodeRow=integrated||!source.searchTerm&&!!childRow?.length&&childRow.every(v=>v.kind==='episode');
   const seasonRow=!source.searchTerm&&!!childRow?.length&&childRow.every(v=>v.kind==='season');
   const grid=!episodeRow&&!seasonRow&&['collection','search','libraries'].includes(source.view);
-  const density=preferences.density;
+  const density=web&&source.view==='home'&&preferences.homeDensity||preferences.density;
   const listMode=grid&&preferences.layout==='List';
   const columns=episodeRow?(narrow?2:Math.max(3,Math.floor(span/250))):listMode?1:narrow?[2,3,4,5][density-1]:Math.floor((W-m-22)/850*[6,7,8,9][density-1]);
   const gap={Compact:9,Normal:narrow?11:16,Wide:21}[preferences.spacing];
@@ -295,7 +298,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   }
   useLayoutEffect(()=>{memory.current.delete("reopen");},[]);
   const partial=item=>!!(item?.resumable||item?.resume>0);
-  const restart=preferences.resumeBehavior==='Always Start from the Beginning';
+  const restart=preferences.resumeBehavior==='Always Start from the Beginning'||(prefs.sort==='Random'&&preferences.shuffleBeginning);
   function startMode(item,start) {
     if(source.view==='home'&&item.mediaId!=null){
       const here=pos.current;
@@ -317,7 +320,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       0,i=>begin(i===0?'resume':'play'));
   }
   // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
-  const trackChoice=(tracks,pref)=>pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
+  const trackChoice=(tracks,pref)=>preferences.followServer||pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
@@ -397,7 +400,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const storedTracks=useMemo(()=>{
     try {return JSON.parse(preferences.trackChanges)||{};} catch {return {};}
   },[preferences.trackChanges]);
-  const savedTracks=preferences.remember?(preferences.trackScope==='On Device'?storedTracks[trackId]:memory.current.get(trackKey)):null;
+  const savedTracks=!preferences.followServer&&preferences.remember?(preferences.trackScope==='On Device'?storedTracks[trackId]:memory.current.get(trackKey)):null;
   const audioChoice=manualAudio??savedTracks?.audio??trackChoice(sounds,preferences.audio);
   const subtitleChoice=manualSubs??savedTracks?.subs??trackChoice(captions,preferences.subtitle);
   const audio=audioChoice<0?(record?.serverAudio||0):audioChoice;
@@ -918,21 +921,21 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     };
     editConfig(draft);
   }
-  function connectSeerr(back) {
-    promptText('Seerr server','Enter the HTTPS address of your Seerr instance',back,value=>{
-      const server=value.trim();
-      if(!/^https:\/\/[^\s@?#]+$/i.test(server))
-        return information('Invalid address',['Use an HTTPS server address without credentials.'],{back});
-      choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect','Plex'],0,i=>{
+  const addressInput=useRef(null);
+  function connectSeerr(back,settingsBack,initial='') {
+    const methods=server=>{
+      const edit=()=>connectSeerr(back,settingsBack,server);
+      const select=()=>choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect','Plex'],0,i=>{
         const method=['local','jellyfin','emby','quick','plex'][i];
-        const connect=(user,password)=>requestService('connect:seerr:'+JSON.stringify({server,method,user,password}),back);
-        if(method==='plex')return choose('Share a new Plex grant with '+server+'?',
-          ['Cancel','Continue with Plex'],0,n=>n?connect():back(),{back});
-        if(method==='quick')return connect();
-        promptText(method==='local'?'Email':'Username',server,back,user=>
-          promptText('Password',server,back,password=>connect(user.trim(),password),true));
-      },{back});
-    });
+        const connect=(user,password)=>requestService('connect:seerr:'+JSON.stringify({server,method,user,password,
+          confirmHttp:server.startsWith('http://')}),settingsBack,undefined,back);
+        if(method==='plex'||method==='quick')return connect();
+        promptText(method==='local'?'Seerr email':'Seerr username',server,select,user=>
+          promptText('Seerr password',server,select,password=>connect(user.trim(),password),true));
+      },{back:edit});
+      select();
+    };
+    information('Connect Seerr',[],{back,seerr:{initial,methods}});
   }
   function browseSeerr(back,query='',page=1) {
     const reload=()=>browseSeerr(back,query,page);
@@ -959,14 +962,14 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       },{back});
     });
   }
-  function requestService(command,back,complete) {
+  function requestService(command,back,complete,returnTo=back) {
     const ticket=String(Date.now())+Math.random().toString(36).slice(2);
     const cancel=()=>{
       serviceRequest.current=null;
       dispatch('service:'+ticket+':cancel');
-      back();
+      returnTo();
     };
-    serviceRequest.current={ticket,back,cancel,complete};
+    serviceRequest.current={ticket,back,cancel,complete,returnTo,connecting:command.startsWith('connect:')};
     information('Services',['Connecting…'],{back:cancel});
     dispatch('service:'+ticket+':'+command);
   }
@@ -977,10 +980,27 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const names={plex:'Plex',trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
     const again=()=>requestService('list',back);
     if(view.id==='seerr'&&view.code)return information('Jellyfin Quick Connect',['Approve this code in Jellyfin',view.code],{back:cancel});
-    if(view.qr) return information('Connect '+names[view.id],
-      view.code?[view.url,view.code]:['Scan to sign in'],{qr:view.qr,back:cancel});
+    if(view.qr)return information('Connect '+names[view.id],[],{
+      connection:{name:names[view.id],qr:view.qr,code:view.code,url:view.url},back:cancel});
     serviceRequest.current=null;
     if(request.complete)return request.complete(view);
+    if(view.seerrStep){
+      const failure={
+        startup:'Could not open saved Seerr settings.',
+        address:'Check the protocol, server address and port.',
+        probe:'Could not reach a configured Seerr instance. Check the protocol, address and port.',
+        plexCode:'Seerr responded, but Plex did not issue a sign-in code.',
+        plexApproval:'Plex approval did not complete. Start again for a new code.',
+        plexExchange:'Plex approved access, but Seerr could not sign in with that account.',
+        auth:'Seerr sign-in failed. Check your account and the selected sign-in method.',
+        save:'Could not save the Seerr connection on this device.'
+      }[view.seerrStep];
+      const status=Number.isInteger(view.status)?' (HTTP '+view.status+')':'';
+      if(failure)trace('Seerr · '+failure+status);
+      return information('Seerr sign-in incomplete',[(failure||'Try signing in again.')+status],{back:request.returnTo});
+    }
+    if(!view.states&&request.connecting)return information('Sign-in incomplete',
+      ['Felzy could not confirm the connection. Return to Services to check the account or start a fresh sign-in.'],{back:request.returnTo});
     if(!view.states)return choose('Service unavailable',['Try Again','Back'],0,i=>i?back():again(),{back});
     const rows=Object.entries(view.states).filter(([id])=>names[id]);
     const labels={connected:'Connected',disconnected:'Disconnected',expired:'Authorization expired'};
@@ -1013,8 +1033,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             ['Cancel','Share Watch History'],0,k=>k?requestService('enable:'+id,back):again(),{back:again});
         },{back:again});
       }
-      if(id==='seerr')return connectSeerr(again);
-      requestService('connect:'+id,back);
+      if(id==='seerr')return connectSeerr(again,back);
+      requestService('connect:'+id,back,undefined,again);
     },{back});
   },[source.serviceView]);
   const updateRequest=useRef(null);
@@ -1076,6 +1096,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       const again=(values=current)=>settingsPage(page,i,values);
       const save=value=>{
         const next={...current,[key]:value};
+        if(key==='skipIntroMode'||key==='skipCreditsMode')next[key.slice(0,-4)]=value==='Automatic';
+        if(key==='maxVolume')next.volume=Math.min(next.volume,value);
         if(Platform.OS==='android'&&['debBand','interpolation','dither','toneMap','targetPeak'].includes(key)&&value!==defaults[key])next.directSurface=false;
         if(key==='hdr'&&!value&&Platform.OS==='android') next.directSurface=false;
         if(key==='directSurface'&&value&&Platform.OS==='android') next.hdr=true;
@@ -1084,6 +1106,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       };
       if(key==='audio'||key==='subtitle')return languagePicker(title,choices,choices.indexOf(current[key]),
         n=>save(choices[n]),{anchor:'profile',back:()=>again()});
+      if(key==='volume')return choose(title,choices.filter(v=>v<=current.maxVolume).map(v=>v+'%'),Math.max(0,choices.indexOf(current.volume)),n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:choices.indexOf(current.volume)});
       if(choices) return choose(title,choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):titleCase(String(v))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
         n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:Math.max(0,choices.indexOf(current[key]))});
       if(key) return save(!current[key]);
@@ -1123,10 +1146,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
           });
         },{back:()=>again()});
       }
-      if(go==='customBackground')return promptText('Custom background color','Enter a hex color such as #121722',()=>again(),raw=>{
+      if(page==='Custom palette')return promptText(title,current[go]+' · Enter #RRGGBB',()=>again(),raw=>{
         const color=raw.trim();
         if(!/^#[0-9a-f]{6}$/i.test(color))return information('Invalid color',['Use # followed by six hexadecimal digits.'],{back:()=>again()});
-        const next={...current,customBackground:color,theme:'Custom'};
+        const next={...current,[go]:color,theme:'Custom'};
         savePreferences(next);again(next);
       });
       if(go==='mpvPresets'){
@@ -1206,6 +1229,51 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         'Platform · '+(web?'Windows':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):mobile?'Android':'Android TV'),
         'Server · '+source.name+' · '+libraries.length+' libraries',
         'View · '+titleCase(source.view||'Home')+' · '+rows.length+' rows']);
+      if(go==='exportSettings'){
+        const text=exportPreferences(current,Platform.OS,mobile);
+        if(web){
+          const a=document.createElement('a');
+          a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+          a.download='felzy-settings.json';
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+          return again();
+        }
+        if(mobile){
+          again();
+          return Share.share({message:text}).catch(()=>info('Export unavailable',['Try again.']));
+        }
+        const pages=text.match(/.{1,450}/g);
+        const show=n=>information('Settings '+(n+1)+' of '+pages.length,[],{
+          qr:pages[n],back:()=>again(),step:pages.length>1?delta=>show((n+pages.length+delta)%pages.length):undefined
+        });
+        return show(0);
+      }
+      if(go==='importSettings'){
+        const load=text=>{
+          try{
+            const next=importPreferences(text,current,Platform.OS,mobile);
+            const changes=Object.keys(next).filter(k=>next[k]!==current[k]).length;
+            if(!changes)return info('Settings',['No compatible changes.']);
+            choose('Apply '+changes+' settings changes?',['Cancel','Apply'],0,n=>{
+              if(n)savePreferences(next);
+              again(n?next:current);
+            },{back:()=>again()});
+          }catch{return info('Invalid settings',['Choose a Felzy settings export.']);}
+        };
+        if(web){
+          again();
+          const file=document.createElement('input');
+          file.type='file';file.accept='.json';
+          file.onchange=async()=>{
+            const data=file.files[0];
+            if(data&&data.size<=16384)load(await data.text().catch(()=>''));
+            else load('');
+          };
+          return file.click();
+        }
+        return promptText('Import settings','Paste the full Felzy settings export. Join QR pages in order.',()=>again(),load);
+      }
       if(['backup','restore','deleteBackup'].includes(go)) {
         if(go!=='backup'&&!current.backup) return info('Settings Backup',['No saved copy on this device']);
         const prompt=go==='backup'?(current.backup?'Replace saved copy?':'Save current settings?'):go==='restore'?'Restore saved settings?':'Delete saved copy?';
@@ -1468,6 +1536,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(i!==season) dispatch('season:'+i);
   }
   function send(key) {
+    if(picker?.seerr)return addressInput.current?.(key);
     if(mobile&&key==='back'&&!configEditor&&!picker&&!epg)return panel?setPanel(null):expandedShelf?.scope===model.scope?setExpandedShelf(null):run('back');
     if(key==='context'){
       if(!configEditor&&!picker&&!epg&&!panel&&row>=0&&tool<0&&rail<0&&selected){
@@ -1621,6 +1690,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     input.current=send;
     if(memory.current.delete('returnProfile'))run('account');
     function keyboard(e) {
+      if(picker?.seerr)return;
       if(configEditor) {if(e.key==='Escape') configEditor.back();return;}
       if(document.querySelector('[data-server-form]')) return;
       if(e.altKey||e.metaKey||e.ctrlKey) return;
@@ -1831,7 +1901,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         </View>
         {posterContent(item,w,h,focused,fastGrid?gridImage:Art)}
       </View>
-      {focused&&React.createElement(preferences.effects?FocusRing:View,{pointerEvents:'none',style:{...frame(-1,-1,w+2,h+2),borderWidth:2.5*scale,borderColor:colors[preferences.focus],borderRadius:12*scale}})}
+      {focused&&React.createElement(preferences.effects?FocusRing:View,{pointerEvents:'none',style:{...frame(-1,-1,w+2,h+2),borderWidth:2.5*scale,borderColor:palette?.accent||colors[preferences.focus],borderRadius:12*scale}})}
       {episodeCard?preferences.episode&&<View pointerEvents="none" style={{...frame(0,h-29,w,29),borderBottomLeftRadius:10*scale,borderBottomRightRadius:10*scale,backgroundColor:'rgba(0,0,0,.43)'}}>
         {label(item.caption?.match(/E(\d+)/i)?.[1]||String(key+1),8,6,55,13)}
         {item.runtime>0&&!concealed(item)&&label(remaining(item),w-99,7,94,12,white,'500')}
@@ -1872,7 +1942,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         if(listMode) {
           const active=row===i&&idx===n&&tool<0&&rail<0;
           return press('Open '+item.title,{...frame(0,0,card,80),backgroundColor:tile,borderRadius:10*scale,
-            borderWidth:active?2*scale:0,borderColor:colors[preferences.focus]},()=>{focus(n);activate(item);},<>
+            borderWidth:active?2*scale:0,borderColor:palette?.accent||colors[preferences.focus]},()=>{focus(n);activate(item);},<>
             {!concealed(item)&&item.art!=null&&<Art item={item} posterMode={modeFor(item)} style={frame(6,4,49,69)}/>}
             {label(posterTitle(item),68,13,card-110,17)}
             {label(caption(item),68,42,card-110,14,muted)}
@@ -2114,7 +2184,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }:undefined}
     style={{flex:1,backgroundColor:backdrop,...(web?{alignItems:'center',justifyContent:'center'}:{})}}>
     <View style={{width:W*scale,height:H*scale,overflow:'hidden'}}>
-      {mobile?<MobileHome {...{model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
+      {mobile?<MobileHome {...{palette,model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
         panel,record,actions,detailIcons,trackLabels,peers,openPeer,wideCard,concealed,facts,seasons,season,selectSeason,grid,posterTitle}}
         episodeIndex={episodeRow&&!overview ? cursor.indices[0]||0:0}
         guideView={epg&&guideScreen()} leaveGuide={()=>setEpg(null)}
@@ -2207,7 +2277,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       </>}
       {picker&&<View key={JSON.stringify([picker.title,!!picker.readOnly,picker.page])} collapsable={false} pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
         {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
-        {(picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
+        {picker.seerr?<PlexAccess mobile={mobile} input={addressInput} cancel={dismiss} signIn={picker.seerr.methods}
+          model={{kind:'credentials',service:'seerr',title:'Seerr',items:[picker.seerr.initial],
+            detail:'Enter your Seerr IP address, hostname or full URL. Local HTTP usually uses port 5055.'}}/>:
+        picker.connection?<ServiceLink {...picker.connection} cancel={dismiss} width={W*scale} height={H*scale}/>:
+        (picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
           <InfoPanel key={picker.title} title={picker.title} back={dismiss} unit={mobile?1:scale}
             scrollBy={mobile?undefined:infoScroll} media={picker.media} program={picker.program}
             actions={picker.qr?<View style={{alignItems:'center',paddingBottom:12*scale}}>
@@ -2228,7 +2302,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             'Your movies, shows and live TV from Plex, Jellyfin and Emby, together in one place.',
             [source.appVersion,Platform.OS==='ios'?'iOS':'Android'].filter(Boolean).join('  ·  ')
           ]:picker.items}/>
-        </View>:<View style={{...frame(menuX,menuY,menuW,menuH),borderRadius:22*scale,backgroundColor:drawer?'#101011':preferences.theme==='Midnight'?'#172337':'#151516',borderColor:'#292929',borderWidth:scale}}>
+        </View>:<View style={{...frame(menuX,menuY,menuW,menuH),borderRadius:22*scale,backgroundColor:palette?.surface||(drawer?'#101011':preferences.theme==='Midnight'?'#172337':'#151516'),borderColor:palette?.outline||'#292929',borderWidth:scale}}>
           {picker.back&&press('Back to previous menu',{...frame(14,13,34,34),backgroundColor:option===-1?white:'#313134',borderRadius:18*scale},dismiss,chevron(0,0,34,option===-1?ink:white,true),'previous',()=>setOption(-1))}
           {picker.profile&&source.avatar&&<Image source={{uri:source.avatar}} style={{...frame(16,12,36,36),borderRadius:18*scale}}/>}
           {label(picker.title,picker.back||picker.profile&&source.avatar?62:20,17,menuW-(picker.back||picker.profile?118:90),18)}
@@ -2249,7 +2323,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):titleCase(String(value)))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
             const right=toggle?67:Math.min(210,Math.max(22,suffix.length*8+10));
             return press(name,{...frame(12,(mobile?0:60)+k*44,menuW-24,41),borderRadius:21*scale,
-              backgroundColor:on?white:entry?'#232325':'transparent'},()=>pick(i),<>
+              backgroundColor:on?(palette?.accent||white):entry?(palette?.bg||'#232325'):'transparent'},()=>pick(i),<>
                 {picker.portraits&&<View style={{...frame(8,4,33,33),borderRadius:17*scale,overflow:'hidden',backgroundColor:['#524177','#245976','#236756','#8e4426'][i%4],alignItems:'center',justifyContent:'center'}}>
                   <Text style={{color:white,fontSize:15*scale,fontWeight:'700'}}>{Array.from(name)[0]?.toUpperCase()}</Text>
                   {!!picker.portraits[i]&&<Image resizeMode="cover" source={{uri:picker.portraits[i]}} style={frame(0,0,33,33)}/>}
@@ -2269,7 +2343,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         <Text style={{color:configEditor.error?'#ff9060':muted,fontSize:14*scale,margin:12}}>
           {configEditor.hint??(configEditor.room?(configEditor.error?'Invalid room code':'Enter the six characters shown by the host'):configEditor.title?(configEditor.error?'Invalid Rule · Use Names or a Simple Pattern Without Groups':'Comma-separated names or a pattern such as /^Intro$|^OP[0-9]*$/'):configEditor.search?'Search loaded channels, titles and descriptions':(configEditor.error?'Unsupported Option or Value':'One Option per Line')+' · deband=yes · sharpness=5 · demuxer-readahead-secs=20')}
         </Text>
-        <TextInput key={configEditor.title} accessibilityLabel={configEditor.title} secureTextEntry={!!configEditor.secure} ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title?240:768}
+        <TextInput key={configEditor.title} accessibilityLabel={configEditor.title} secureTextEntry={!!configEditor.secure} ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title==='Import settings'?16384:configEditor.title?240:768}
           defaultValue={configEditor.value} onChangeText={v=>configEditor.change(v)}
           style={{width:'75%',height:configEditor.search?52*scale:'45%',backgroundColor:tile,color:white,fontSize:17*scale,padding:12,textAlignVertical:'top'}}/>
         <View style={{flexDirection:'row'}}>{['Cancel',configEditor.room?'Join':configEditor.hint?'Continue':configEditor.search?'Search':'Save'].map((v,i)=>

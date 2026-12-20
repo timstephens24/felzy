@@ -23,6 +23,17 @@ async function test() {
     }finally{global.fetch=fetch;}
   }
   const {serverAddress}=require('./serverAddress');
+  for(const [input,scheme,port,url] of [
+    ['192.168.1.2','http','','http://192.168.1.2:5055'],
+    ['192.168.1.2','https','','https://192.168.1.2'],
+    ['media','http','','http://media:5055'],
+    ['http://media/requests','https','','http://media/requests'],
+    ['http://seerr.local:8080/requests/','https','','http://seerr.local:8080/requests'],
+    ['media.example.org','http','','http://media.example.org'],
+    ['media.example.org','https','444','https://media.example.org:444']
+  ])assert.equal(serverAddress(input,scheme,port,'seerr').url,url);
+  for(const bad of ['ftp://media','https://user:pass@host','http://host/?key=x','host:65536'])
+    assert(serverAddress(bad,'http','','seerr').error);
   for(const [host,scheme,port,url] of [
     ['192.168.1.5','http','','http://192.168.1.5:8096'],
     ['192.168.1.5','https','','https://192.168.1.5:8920'],

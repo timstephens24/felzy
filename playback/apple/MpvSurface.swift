@@ -251,7 +251,18 @@ private final class MpvSession: @unchecked Sendable {
             options["sub-scale"]=String(Double(number("subtitleScale",100))/100)
             options["sub-shadow-offset"]=String(number("subtitleShadow",0))
             options["audio-normalize-downmix"]=flag("normalize")
+            if let mode=prefs["deinterlaceMode"] as? String, mode != "Off" {
+                options["deinterlace"]=mode=="Film" ? "ivtc" : "auto"
+            }
+            options["volume-max"]=String(min(300,max(100,number("maxVolume",100))))
+            if flag("loudness")=="yes" {
+                options["af"]="loudnorm=I=-14:TP=-3:LRA=4,format=srate=48000:format=floatp"
+            }
             let channels=prefs["channels"] as? String ?? "Auto"
+            let boost=min(12,max(0,number("centerBoost",0)))
+            if channels=="Stereo" && boost>0 {
+                options["audio-swresample-o"]="center_mix_level="+String(pow(10.0,Double(boost-3)/20.0))
+            }
             if ["Stereo","5.1","7.1"].contains(channels) { options["audio-channels"]=channels.lowercased() }
             let allowed=#"^(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))$"#
             for line in (prefs["mpvConfig"] as? String ?? "").prefix(768).split(separator:"\n") {
@@ -268,7 +279,7 @@ private final class MpvSession: @unchecked Sendable {
                 options["demuxer-max-bytes"]="256MiB"
                 options["audio-buffer"]="2"
                 options["cache"]="yes"
-                if flag("passthrough",true)=="yes" && channels=="Auto" && flag("normalize")=="no" {
+                if flag("passthrough",true)=="yes" && channels=="Auto" && flag("normalize")=="no" && flag("loudness")=="no" {
                     options["audio-spdif"]="ac3,eac3,truehd,dts-hd"
                 }
             }
