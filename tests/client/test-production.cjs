@@ -7,6 +7,9 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
   assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
 }
 const clip=read('../android/Clip.java.in');
+assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& NativeFelControl.INSTANCE.getBackend\(\) == NativeFelBackend.ONN_DVFEL/);
+assert.ok(clip.includes('"spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"))'));
+assert.ok(clip.includes('player.setProperty("autosync", smooth ? "30" : "0")'));
 for(const flag of ['matchRate','matchResolution'])assert.ok(clip.includes(flag+' = input != null && !input.getMusic()'));
 assert.ok(clip.includes('modeHold = tv && !input.getMusic()'));
 assert.ok(read('tvos/Plex.swift').includes('guard songRow == nil,let window'));

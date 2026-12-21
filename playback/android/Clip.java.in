@@ -369,6 +369,8 @@ public final class Clip {
     private String startupDropPolicy;
     private boolean rateOnly;
     private String deferredAudio;
+    private boolean smoothTrueHdClock;
+    private boolean clockSmoothed;
     // Owned by the playback worker. A canceled session must never load a file.
     private Runnable pendingLoad;
     // Worker only. Opening AudioTrack before the HDMI reconnect leaves a dead
@@ -639,6 +641,16 @@ public final class Clip {
             }
             if (ready && (mutedTrial || showInfo || source!=null)) {
                 String format = player.getString("audio-out-params/format");
+                // On the onn DV plane, jitter in the TrueHD AudioTrack clock can
+                // push adjacent frames onto the same vsync. Smooth the clock only
+                // while actually bitstreaming, without changing the drop policy.
+                if (smoothTrueHdClock) {
+                    boolean smooth = "spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"));
+                    if (smooth != clockSmoothed) {
+                        player.setProperty("autosync", smooth ? "30" : "0");
+                        clockSmoothed = smooth;
+                    }
+                }
                 String output = format == null ? "" : format.startsWith("spdif-") ? "Passthrough "+format.substring(6) : "PCM";
                 String snapshot=nativeLayer?NativeFelControl.INSTANCE.playbackInfo():null;
                 boolean active=snapshot!=null && java.util.Arrays.asList(snapshot.split(";")).contains("active=1");
@@ -1335,6 +1347,9 @@ public final class Clip {
                                 boolean legacy = !prefs.optBoolean("displayDefaults");
                                 matchResolution = input != null && !input.getMusic() && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
                                 matchRate = input != null && !input.getMusic() && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
+                                smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic()
+                                    && NativeFelControl.INSTANCE.getBackend() == NativeFelBackend.ONN_DVFEL;
+                                clockSmoothed = false;
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
                                 AtomicBoolean started = new AtomicBoolean();
