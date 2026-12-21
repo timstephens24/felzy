@@ -1,0 +1,209 @@
+--- a/libavcodec/mediacodecdec.c
++++ b/libavcodec/mediacodecdec.c
+@@ -34,6 +34,7 @@
+ #include "libavutil/pixfmt.h"
+ #include "libavutil/internal.h"
+
++#include "mediacodec_chroma.h"
+ #include "avcodec.h"
+ #include "codec_internal.h"
+ #include "decode.h"
+@@ -58,6 +59,7 @@
+
+     MediaCodecDecContext *ctx;
+
++    FelzyChroma chroma;
+     AVPacket buffered_pkt;
+
+     int delay_flush;
+@@ -130,6 +132,7 @@
+
+     av_packet_unref(&s->buffered_pkt);
+     av_buffer_unref(&s->dv_out);
++    felzy_chroma_close(&s->chroma);
+     av_freep(&s->dv_sei_scratch);
+     if (s->shed_inited) {
+         ff_mediacodec_shed_uninit(&s->shed);
+@@ -194,7 +197,8 @@
+ #endif
+
+ #if CONFIG_H264_MEDIACODEC_DECODER
+-static int h264_set_extradata(AVCodecContext *avctx, FFAMediaFormat *format)
++static int h264_set_extradata(AVCodecContext *avctx, FFAMediaFormat *format,
++                               const uint8_t *data_in, int size_in)
+ {
+     int i;
+     int ret;
+@@ -205,7 +209,7 @@
+     int is_avc = 0;
+     int nal_length_size = 0;
+
+-    ret = ff_h264_decode_extradata(avctx->extradata, avctx->extradata_size,
++    ret = ff_h264_decode_extradata(data_in, size_in,
+                                    &ps, &is_avc, &nal_length_size, 0, avctx);
+     if (ret < 0) {
+         goto done;
+@@ -228,6 +232,16 @@
+         uint8_t *data = NULL;
+         int data_size = 0;
+
++        MediaCodecH264DecContext *decoder = avctx->priv_data;
++        felzy_chroma_prepare(&decoder->chroma,
++            sps->mb_width * 16 - sps->crop_left - sps->crop_right,
++            sps->mb_height * 16 - sps->crop_top - sps->crop_bottom,
++            sps->chroma_format_idc, sps->frame_mbs_only_flag,
++            sps->vui.chroma_loc_info_present_flag ?
++                sps->vui.chroma_sample_loc_type_top_field : 255);
++        if (!format)
++            goto done;
++
+         avctx->profile = ff_h264_get_profile(sps);
+         avctx->level = sps->level_idc;
+         ((MediaCodecH264DecContext *)avctx->priv_data)->reorder_depth = sps->num_reorder_frames;
+@@ -244,6 +258,10 @@
+         ff_AMediaFormat_setBuffer(format, "csd-1", (void*)data, data_size);
+         av_freep(&data);
+     } else {
++        MediaCodecH264DecContext *decoder = avctx->priv_data;
++        if (!format)
++            goto done;
++        decoder->chroma.in_band = 1;
+         const int warn = is_avc && (avctx->codec_tag == MKTAG('a','v','c','1') ||
+                                     avctx->codec_tag == MKTAG('a','v','c','2'));
+         av_log(avctx, warn ? AV_LOG_WARNING : AV_LOG_DEBUG,
+@@ -259,7 +277,8 @@
+ #endif
+
+ #if CONFIG_HEVC_MEDIACODEC_DECODER
+-static int hevc_set_extradata(AVCodecContext *avctx, FFAMediaFormat *format)
++static int hevc_set_extradata(AVCodecContext *avctx, FFAMediaFormat *format,
++                               const uint8_t *data_in, int size_in)
+ {
+     int i;
+     int ret;
+@@ -280,7 +299,7 @@
+     int sps_data_size = 0;
+     int pps_data_size = 0;
+
+-    ret = ff_hevc_decode_extradata(avctx->extradata, avctx->extradata_size,
++    ret = ff_hevc_decode_extradata(data_in, size_in,
+                                    &ps, &sei, &is_nalff, &nal_length_size, 0, 1, avctx);
+     if (ret < 0) {
+         goto done;
+@@ -309,6 +328,18 @@
+     if (vps && pps && sps) {
+         uint8_t *data;
+         int data_size;
++
++        MediaCodecH264DecContext *decoder = avctx->priv_data;
++        const HEVCWindow *crop = &sps->output_window;
++        felzy_chroma_prepare(&decoder->chroma,
++            sps->width - crop->left_offset - crop->right_offset,
++            sps->height - crop->top_offset - crop->bottom_offset,
++            sps->chroma_format_idc,
++            !sps->vui.field_seq_flag && !sps->ptl.general_ptl.interlaced_source_flag,
++            sps->vui.common.chroma_loc_info_present_flag ?
++                sps->vui.common.chroma_sample_loc_type_top_field : 255);
++        if (!format)
++            goto done;
+
+         avctx->profile = sps->ptl.general_ptl.profile_idc;
+         avctx->level   = sps->ptl.general_ptl.level_idc;
+@@ -339,6 +370,10 @@
+
+         av_freep(&data);
+     } else {
++        MediaCodecH264DecContext *decoder = avctx->priv_data;
++        if (!format)
++            goto done;
++        decoder->chroma.in_band = 1;
+         const int warn = is_nalff && avctx->codec_tag == MKTAG('h','v','c','1');
+         av_log(avctx, warn ? AV_LOG_WARNING : AV_LOG_DEBUG,
+                "Could not extract VPS/PPS/SPS from extradata\n");
+@@ -346,6 +381,7 @@
+     }
+
+ done:
++    ff_hevc_reset_sei(&sei);
+     ff_hevc_ps_uninit(&ps);
+
+     av_freep(&vps_data);
+@@ -355,6 +391,26 @@
+     return ret;
+ }
+ #endif
++
++/* hev1/avc3 may carry parameter sets only in the first Annex B packet.
++ * Reuse the decoder's SPS selection without reconfiguring MediaCodec. */
++static void chroma_from_packet(AVCodecContext *avctx, const AVPacket *pkt)
++{
++    int size = FFMIN(pkt->size, 65536);
++    uint8_t *data = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
++    if (!data)
++        return;
++    memcpy(data, pkt->data, size);
++#if CONFIG_HEVC_MEDIACODEC_DECODER
++    if (avctx->codec_id == AV_CODEC_ID_HEVC)
++        hevc_set_extradata(avctx, NULL, data, size);
++#endif
++#if CONFIG_H264_MEDIACODEC_DECODER
++    if (avctx->codec_id == AV_CODEC_ID_H264)
++        h264_set_extradata(avctx, NULL, data, size);
++#endif
++    av_free(data);
++}
+
+ #if CONFIG_MPEG2_MEDIACODEC_DECODER || \
+     CONFIG_MPEG4_MEDIACODEC_DECODER || \
+@@ -915,7 +971,7 @@
+     case AV_CODEC_ID_H264:
+         codec_mime = "video/avc";
+
+-        ret = h264_set_extradata(avctx, format);
++        ret = h264_set_extradata(avctx, format, avctx->extradata, avctx->extradata_size);
+         if (ret < 0)
+             goto done;
+         break;
+@@ -924,7 +980,7 @@
+     case AV_CODEC_ID_HEVC:
+         codec_mime = "video/hevc";
+
+-        ret = hevc_set_extradata(avctx, format);
++        ret = hevc_set_extradata(avctx, format, avctx->extradata, avctx->extradata_size);
+         if (ret < 0)
+             goto done;
+         if (s->dolby_vision || s->dv_p7_mode == DV_P7_STRIP)
+@@ -1047,6 +1103,7 @@
+             ff_AMediaFormat_setInt32(format, "priority", s->priority);
+     }
+
++    s->chroma.dolby_vision = codec_mime && !strcmp(codec_mime, "video/dolby-vision");
+     s->ctx = av_mallocz(sizeof(*s->ctx));
+     if (!s->ctx) {
+         av_log(avctx, AV_LOG_ERROR, "Failed to allocate MediaCodecDecContext\n");
+@@ -1232,6 +1289,25 @@
+
+         /* try to flush any buffered packet data */
+         if (s->buffered_pkt.size > 0) {
++            /* Auto can reopen the decoder for MEL or fall back to P8.1.
++             * Wait for the actual path, then keep the session across seeks. */
++            if (s->chroma.in_band) {
++                s->chroma.in_band = 0;
++                if (avctx->width >= 3200 && felzy_chroma_available())
++                    chroma_from_packet(avctx, &s->buffered_pkt);
++            }
++            if (s->chroma.pending) {
++                int native_fel = 0;
++                if (s->fel) {
++                    felzy_fel_lock(s->fel);
++                    native_fel = s->fel->handle != NULL;
++                    felzy_fel_unlock(s->fel);
++                }
++                if (s->ctx->surface)
++                    felzy_chroma_start(&s->chroma, native_fel);
++                else
++                    s->chroma.pending = 0;
++            }
+             ret = ff_mediacodec_dec_send(avctx, s->ctx, &s->buffered_pkt, false);
+             if (ret >= 0) {
+                 s->buffered_pkt.size -= ret;
