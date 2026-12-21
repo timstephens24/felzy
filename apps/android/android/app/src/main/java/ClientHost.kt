@@ -317,6 +317,8 @@ class ClientHost(private val host: Activity) {
     private var playingSource: PlaySource? = null
     private var playerTitle: String? = null
     private var playingId = 0
+    private fun PlaySource.isLiveStream() = url?.contains(".m3u8") == true && !canTranscode
+    fun hasRecordedVideo() = playingSource?.let { !it.music && !it.isLiveStream() } == true
     fun hasPlayback() = playerTitle != null
     fun autoPip() = !listening && hasPlayback() && preferences().optBoolean("autoPip",false)
     private var listening=false
@@ -495,7 +497,7 @@ class ClientHost(private val host: Activity) {
                 .put("library",source.library).put("provider",source.provider).put("preferences",preferences())
                 .put("queue",org.json.JSONArray(source.queue)).put("queueIndex",source.queueIndex).put("ready",clip.ready()).put("ended",clip.ended())
                 .put("roomPosition",clip.roomPosition()).put("position",clip.position()).put("duration",clip.duration()).put("paused",clip.paused())
-                .put("live",source.url?.contains(".m3u8")==true && !source.canTranscode).put("buffering",clip.buffering())
+                .put("live",source.isLiveStream()).put("buffering",clip.buffering())
                 .put("info",org.json.JSONArray().apply {
                     put(source.castService ?: providers?.serviceName);put(source.quality);put(clip.outputStatus());put(clip.cacheStats());put(clip.dropStats())
                     data.optJSONArray("details")?.let { details -> for(i in 0 until details.length())put(details.getString(i)) }

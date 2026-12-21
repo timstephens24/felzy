@@ -1379,8 +1379,10 @@ public final class Clip {
                                 smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic()
                                     && NativeFelControl.INSTANCE.getBackend() == NativeFelBackend.ONN_DVFEL;
                                 useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic()
-                                    && "SEI804HM".equals(android.os.Build.PRODUCT)
-                                    && "Homatics".equalsIgnoreCase(android.os.Build.BRAND);
+                                    && (("SEI804HM".equals(android.os.Build.PRODUCT)
+                                        && "Homatics".equalsIgnoreCase(android.os.Build.BRAND))
+                                        || ("jarvis2".equals(android.os.Build.PRODUCT)
+                                        && "onn".equalsIgnoreCase(android.os.Build.BRAND)));
                                 clockSmoothed = false;
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");

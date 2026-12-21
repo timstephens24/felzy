@@ -123,7 +123,8 @@ class MainActivity : ReactActivity() {
     private var lastMove = 0L
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) Clip.report("key")
-        if ((event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) &&
+        val channelInfo = event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP && lab.hasRecordedVideo()
+        if ((channelInfo || event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) &&
             lab.hasPlayback() && !touchClient()) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) emitKey("playbackInfo")
             return true
