@@ -71,7 +71,8 @@ function playbackDashboard(s,d){
   if(waiting&&!system.length)system.push('CPU · —','Memory · —','System RAM · —');
   const seconds=d['demuxer-cache-duration'],bytes=+d['demuxer-cache-state/fw-bytes'];
   row(system,'Buffered',join(seconds!=null&&Number(seconds).toFixed(1)+' s',bytes>0&&(bytes/1048576).toFixed(1)+' MiB')||d.buffer?.replace(/^Buffer · /,''));
-  row(system,'Dropped Frames',d['frame-drop-count']!=null?d['frame-drop-count']+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
+  const renderer=s.dropSummary??d['frame-drop-count'];
+  row(system,'Dropped Frames',renderer!=null?renderer+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
   row(system,'Last Transfer Rate',rate(d.rate*8));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
@@ -81,9 +82,13 @@ function playbackDashboard(s,d){
   const sample=+d['current-tracks/audio/demux-samplerate']||(!passthrough&&+d['audio-params/samplerate']);
   row(audio,'Stream',join(codec?.toUpperCase(),layout,sample>0&&sample/1000+' kHz'));
   row(audio,'Language',d['current-tracks/audio/lang']);
+  const encoded=passthrough&&format.slice(6).toLowerCase();
+  const atmos=/\batmos\b/i.test(track?.name||'')||d.atmos===true;
+  const bitstream=encoded&&({truehd:'Dolby TrueHD',eac3:'Dolby Digital Plus',ac3:'Dolby Digital',dts:'DTS',dts_hd:'DTS-HD'}[encoded]||encoded.toUpperCase());
+  const spatial=atmos&&['truehd','eac3'].includes(encoded)?' Atmos':'';
+  row(audio,'Rendering',format?join(d.route,passthrough?bitstream+spatial:null,passthrough?'Passthrough':'PCM'):null);
+  if(!format&&d.route)row(audio,'Output Device',d.route);
   row(audio,'Audio Sink',join(d['current-ao'],format));
-  row(audio,'Rendering',format?(passthrough?'Passthrough':'PCM'):null);
-  if(d.route)row(audio,'Output Device',d.route);
   if(s.unsupported?.length)row(audio,'Unavailable',s.unsupported.join(', '));
   row(source,'Dynamic Range',range);
   if(profile)row(source,'DV Profile / Level',profile+' / '+(level||'—'));
@@ -171,7 +176,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
         if(party.current!==connection)return;
         if(key==='pause')return native.current(n?'pause':'play');
         native.current(key,key==='speed'?n/1000:n);
-      },report,undefined,true);
+      },report,undefined,true,s.preferences?.relayUrl);
       party.current=connection;
       report('Connecting…');
       connection.open(intent.code,{...s,status:'playing'}).catch(()=>{
@@ -191,6 +196,8 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const p={...defaults,...s.preferences};
   const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
+  const gesture=useRef(null);
+  const [dim,setDim]=useState(()=>mobile&&p.rememberBrightness?Math.min(.85,Math.max(0,memory?.current?.get('videoDim')??p.videoDim)):0);
   const [values,change]=useState({}),[left,tick]=useState(p.countdown);
   const timer=useRef(),message=useRef(),applied=useRef(false),prefs=useRef(p);
   const latest=useRef(command);latest.current=command;
@@ -243,7 +250,8 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     skipped.current.add(fallback.start);
     latest.current('jump',Math.ceil(fallback.end));
   },[fallback?.start,pos,s.ready,s.paused,preview]);
-  const marker=(!live&&!s.ended&&s.markers?.find(m=>['intro','credits'].includes(m.type)&&m.start<=pos&&pos<m.end&&m.end<=duration))||fallback;
+  const candidate=(!live&&!s.ended&&s.markers?.find(m=>['intro','credits'].includes(m.type)&&m.start<=pos&&pos<m.end&&m.end<=duration))||fallback;
+  const marker=candidate&&p[candidate.type==='intro'?'skipIntroMode':'skipCreditsMode']!=='Off'?candidate:null;
   const skip=()=>{hide();command('jump',Math.ceil(marker.end));announce(marker.type==='intro'?'Intro Skipped':'Credits Skipped');};
   const interval=[5,10,30].includes(p.seek)?p.seek:'';
   const glyph={rewind:'Replay'+interval,forward:'Forward'+interval,toggle:s.paused?'PlayArrow':'Pause',
@@ -351,6 +359,10 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     applied.current=true;
     prefs.current=p;
     const v=remembered(p,s);
+    if(shaders&&v.shader==null){
+      const preset=p.ambient?'Ambient Lighting':p.globalShader;
+      if(preset&&preset!=='Off'&&settings.shader.includes(preset))v.shader=preset;
+    }
     for(const k of [...options.filter(k=>k!=='shader'),'fit',...(shaders?['shader']:[])]) if(settings[k]?.includes(v[k])){if(k!=='shader'||v.shader!=='Ambient Lighting'||(!(v.zoom??p.zoom)&&(v.fit??p.fit)!=='Cover'))apply(k,v[k]);}
     change(v);
     if(p.playInfo)setStats('auto');
@@ -360,6 +372,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   },[stats,p.hideInfo]);
   useEffect(()=>{
     if(!s.ended)return;
+    if(s.music)return changeSong(songIndex+1,true);
     if(!next||!p.autoplay){latest.current('back');return;}
     if(!left){latest.current('next');return;}
     const t=setTimeout(()=>tick(countdown(left,false)),1000);return ()=>clearTimeout(t);
@@ -417,7 +430,44 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     if(page!=='shader')announce(row.name);menu(null);
   }
   const keyboard=useRef(false),fileScroll=useRef(null);
+  const songQueue=s.music?memory?.current.get('nowPlaying'):null;
+  const songIndex=songQueue?.current??0, songs=songQueue?.tracks||[];
+  const [musicControl,focusMusic]=useState(1),[songFocus,focusSong]=useState(-1);
+  const leaving=useRef(false);
+  function changeSong(index,finished=false){
+    if(leaving.current)return;
+    if(songs[index])songQueue.next=index;
+    else if(!finished)return;
+    leaving.current=true;
+    command('back');
+  }
+  function transport(index){
+    if(index===1)return command(s.failed||s.ended?'back':'toggle');
+    if(index===0&&!songIndex)return command('jump',0);
+    changeSong(songIndex+index-1);
+  }
   function key(k){
+    if(s.music){
+      if(k==='back')return command('back');
+      if(k==='toggle')return transport(1);
+      if(k==='select')return songFocus<0?transport(musicControl):songFocus===songIndex?transport(1):changeSong(songFocus);
+      if(songFocus>=0){
+        if(k==='left'||(k==='up'&&songFocus===0))focusSong(-1);
+        else if(k==='up'||k==='down')focusSong(Math.min(songs.length-1,songFocus+(k==='up'?-1:1)));
+      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===2)){
+        if(songs.length)focusSong(Math.min(songIndex+1,songs.length-1));
+      }else if(k==='left'||k==='right')focusMusic(Math.max(0,musicControl+(k==='right'?1:-1)));
+      else if(k==='forward'||k==='rewind')quickSeek(k==='forward'?1:-1);
+      return;
+    }
+    if(k==='showControls'){
+      if(!s.ended&&!s.failed)wake();
+      return;
+    }
+    if(web&&p.playerNavigation===false&&!page&&['up','down','left','right'].includes(k)){
+      if(!live&&duration>0&&(k==='left'||k==='right'))quickSeek(k==='right'?1:-1);
+      return;
+    }
     keyboard.current=true;
     if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
     if(!s.ended&&!s.failed){
@@ -498,6 +548,39 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   useLayoutEffect(()=>{input.current=key;return ()=>{if(input.current===key)input.current=null;};});
   const frame=(x,y,a,b)=>({position:'absolute',left:x*u,top:y*u,width:a*u,height:b*u});
   const text=(v,size,color=white,extra={})=><Text numberOfLines={1} style={{fontSize:size*u,fontWeight:'600',color,...extra}}>{v}</Text>;
+  function gestureStart({nativeEvent:{touches}}){
+    if(!touches?.length)return;
+    const [a,b]=touches;
+    if(b&&p.pinchZoom){
+      gesture.current={span:Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY),zoom:values.zoom||0,moved:true};
+    }else if(!b){
+      gesture.current={x:a.pageX,y:a.pageY,dim,volume:values.volume??p.volume};
+    }
+  }
+  function gestureMove({nativeEvent:{touches}}){
+    const start=gesture.current;
+    if(!start||!touches?.length)return;
+    const [a,b]=touches;
+    if(start.span){
+      if(!b||s.effect===5)return;
+      const ratio=Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY)/start.span;
+      const zoom=Math.min(50,Math.max(0,Math.round((100+start.zoom)*ratio)-100));
+      if(values.zoom!==zoom){apply('zoom',zoom);change(v=>({...v,zoom}));announce('Zoom '+(100+zoom)+'%');}
+      return;
+    }
+    const delta=start.y-a.pageY;
+    if(b||Math.abs(delta)<14||Math.abs(delta)<Math.abs(start.x-a.pageX))return;
+    if(start.x<width/2&&p.swipeBrightness){
+      const opacity=Math.max(0,Math.min(.85,start.dim-delta/height));
+      setDim(opacity);
+      if(p.rememberBrightness){start.videoDim=opacity;memory?.current?.set('videoDim',opacity);}
+      announce('Brightness '+Math.round(100-opacity*100)+'%');
+    }else if(start.x>=width/2&&p.swipeVolume){
+      const volume=Math.max(0,Math.min(p.maxVolume,Math.round(start.volume+100*delta/height)));
+      apply('volume',volume);change(v=>({...v,volume}));announce('Volume '+volume+'%');
+    }else return;
+    start.moved=true;
+  }
   const hit=(name,fn,style,body,hover)=> <Pressable key={name} focusable={false} accessibilityRole="button" accessibilityLabel={name}
     onPress={fn} {...(web?{onHoverIn:()=>{if(!keyboard.current)hover?.();}}:null)} style={style}>{body}</Pressable>;
   const center={justifyContent:'center',alignItems:'center'};
@@ -518,6 +601,68 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const stacked=mobile&&width<720;
   const dashboardScale=mobile?(stacked?1.08:Math.min(1.25,Math.max(1,width/960))):u;
   const dashboardGroups=showDashboard&&!page&&!s.ended&&!s.failed&&dashboardSections(columns,dashboardScale,stacked,sampling,mobile);
+  if(s.music){
+    const song=songs[songIndex],artist=song?.artist||songQueue?.artist;
+    const portrait=h>w,unit=portrait?width/480:u;
+    const box=(x,y,a,b)=>({position:'absolute',left:x*unit,top:y*unit,width:a*unit,height:b*unit});
+    const cover=portrait?214:282,left=portrait?32:40,span=portrait?416:290;
+    const start=portrait?430:38,qx=portrait?24:378,qw=portrait?432:w-qx-40;
+    const capacity=Math.max(1,Math.floor((height/unit-start-126)/57));
+    const from=Math.max(0,Math.min(songs.length-capacity-1,Math.max(0,songFocus-songIndex-capacity)))+songIndex+1;
+    const begin=songFocus>=0&&songFocus<songIndex?Math.max(0,songFocus):from;
+    const row=(i,y)=>{
+      const track=songs[i],active=i===songIndex,on=songFocus===i;
+      if(!track&&!active)return null;
+      return <Pressable key={i} accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+        onPress={()=>active?transport(1):changeSong(i)} onFocus={()=>focusSong(i)}
+        style={{...box(qx,y,qw,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
+        <View style={{...box(10,6,42,42),overflow:'hidden',borderRadius:4*unit,backgroundColor:'#303039'}}>
+          {songQueue?.cover({width:42*unit,height:42*unit})}
+        </View>
+        <View style={{...box(66,5,qw-145,44),justifyContent:'center'}}>
+          {text(track?.title||s.title,16,on?'#16161a':active?accent:white)}
+          {text(track?.artist||artist||songQueue?.album||'',13,on?'#444':muted)}
+        </View>
+        <View style={{...box(qw-75,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
+          {text(clock(Math.floor(+track?.duration/1000)||(active?duration:0)),14,on?'#222':muted)}
+        </View>
+      </Pressable>;
+    };
+    const y=cover+48;
+    return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#0e0e13'}}>
+      <View style={{...box(left+(span-cover)/2,32,cover,cover),alignItems:'center',justifyContent:'center',overflow:'hidden',
+        borderRadius:12*unit,backgroundColor:'#24242e'}}>
+        {songQueue?.cover({width:cover*unit,height:cover*unit})||text('♫',64,accent)}
+      </View>
+      {mobile&&<Pressable accessibilityLabel="Back" onPress={()=>command('back')} style={box(12,8,48,48)}>{icon('back',false,28*unit)}</Pressable>}
+      <View style={box(left,y,span,78)}>
+        {text(song?.title||s.title,21)}
+        {text(songQueue?.album||'',15,muted,{marginTop:4*unit})}
+        {text(artist||'',15,muted)}
+      </View>
+      <Pressable accessibilityLabel="Seek" onPress={e=>{if(duration)command('jump',duration*Math.min(1,Math.max(0,e.nativeEvent.locationX/(span*unit))));}}
+        style={{...box(left,y+72,span,22),justifyContent:'center'}}>
+        <View pointerEvents="none" style={{height:4*unit,borderRadius:2*unit,backgroundColor:'#45454a'}}>
+          <View style={{width:(100*ratio)+'%',height:'100%',backgroundColor:accent}}/>
+        </View>
+      </Pressable>
+      <View style={{...box(left,y+96,span,24),flexDirection:'row',justifyContent:'space-between'}}>
+        {text(clock(pos),13,muted)}{text(s.failed?'Track unavailable':loading?'Opening…':s.paused?'Paused':'',13,accent)}
+        {text('−'+clock(Math.max(0,duration-pos)),13,muted)}
+      </View>
+      {['previous','toggle','next'].map((name,i)=>{
+        const on=songFocus<0&&musicControl===i,disabled=i===2&&!songs[songIndex+1];
+        return <Pressable key={name} accessibilityRole="button" accessibilityLabel={i===1?(s.paused?'Resume':'Pause'):i?'Next track':'Previous track'}
+          disabled={disabled} onPress={()=>transport(i)} onFocus={()=>{focusSong(-1);focusMusic(i);}}
+          style={{...box(left+span/2-25+(i-1)*78,y+124,50,50),backgroundColor:on?white:'#27272c',opacity:disabled ? .35 : 1,
+            alignItems:'center',justifyContent:'center',borderRadius:25*unit}}>{icon(name,on,26*unit)}</Pressable>;
+      })}
+      <View style={box(qx,start,300,25)}>{text('Now Playing',16)}</View>
+      {row(songIndex,start+30)}
+      {songs.length>1&&<View style={box(qx,start+100,360,25)}>{text(begin<=songIndex?'Queue':'Next Up',16)}</View>}
+      {Array.from({length:capacity},(_,i)=>row(begin+i+(begin<=songIndex&&begin+i>=songIndex?1:0),start+130+i*57))}
+    </View>;
+  }
   if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>
     <Text style={{color:'white',fontSize:18,marginBottom:16}}>Starting Live TV…</Text>
     <Pressable accessibilityRole="button" onPress={()=>command('back')} style={{borderRadius:24,paddingHorizontal:32,paddingVertical:14,backgroundColor:'#27272b'}}>
@@ -529,7 +674,14 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
     {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
-    {hit('Show Playback Controls',()=>{if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');},frame(0,0,w,h),null)}
+    {mobile&&dim>0&&<View pointerEvents="none" style={{...frame(0,0,w,h),backgroundColor:'#000',opacity:dim}}/>}
+    <Pressable focusable={false} accessibilityRole="button" accessibilityLabel="Show Playback Controls"
+      onTouchEnd={mobile?()=>{
+        const g=gesture.current;
+        if(g?.videoDim!=null){send('videoDim',g.videoDim);delete g.videoDim;}
+      }:undefined}
+      onTouchStart={mobile?gestureStart:undefined} onTouchMove={mobile?gestureMove:undefined}
+      onPress={()=>{if(mobile&&gesture.current?.moved)return;if(!p.clickPause||!p.quietPause)wake();if(p.clickPause)command('toggle');}} style={frame(0,0,w,h)}/>
     {showDashboard&&!page&&!showingSummary&&!s.ended&&!s.failed&&<View pointerEvents="none"
       testID="playback-dashboard" style={{position:'absolute',bottom:(open?140:18)*u,left:24*u,right:24*u,
         flexDirection:'row',padding:12*u,borderRadius:14*u,backgroundColor:'#09090dce',minHeight:(sampling?276:0)*u}}>

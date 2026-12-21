@@ -255,7 +255,7 @@ internal class JellyfinSearch(
                         "Recursive" to "true",
                         "Limit" to "50",
                         "IncludeItemTypes" to itemType,
-                        "Fields" to "ProviderIds,${core.browseFields}",
+                        "Fields" to core.browseFields,
                         "years" to years.takeIf { index == 0 },
                     ) + JellyfinCore.IMAGE_PARAMS
                     val response = retryTransientMediaServerCall(LIBRARY_LOOKUP_OPERATION, MediaServerTimeouts.LIBRARY_LOOKUP) { timeout ->

@@ -28,6 +28,8 @@ static class NativePlayer {
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int x,y,right,bottom; }
     static IntPtr player,owner;
     static Form surface;
+    static DynamicRange range=new DynamicRange();
+    static bool matchRange;
     static DisplayMode modes=new DisplayMode();
     static JavaScriptSerializer json=new JavaScriptSerializer();
     static int switchDelay;
@@ -102,7 +104,7 @@ static class NativePlayer {
     static void Finish(string status) {
         if(exiting) return;
         exiting=true;
-        modes.Restore();
+        modes.Restore(); range.Restore();
         surface.Hide();
         Send(new{status=status});
         Application.ExitThread();
@@ -218,9 +220,10 @@ static class NativePlayer {
         if(!loaded) return;
         int width=(int)Number("width"),height=(int)Number("height");
         double fps=Number("container-fps");
+        if(matchRange&&width>0&&height>0)range.Match(owner,Read("video-params/gamma"));
         if(!matched&&width>0&&height>0&&(!matchRate||fps>0)) {
             matched=true;modes.Match(owner,width,height,fps,matchSize&&effect==0,matchRate);
-            if(modes.Changed&&switchDelay>0&&Read("pause")=="no") {
+            if((modes.Changed||range.Changed)&&switchDelay>0&&Read("pause")=="no") {
                 mpv_set_property_string(player,"pause","yes");
                 resumeDisplay=DateTime.UtcNow.AddSeconds(switchDelay);
             }
@@ -241,7 +244,7 @@ static class NativePlayer {
             animeSingle=true,animeTier=3,animeWidth=width,animeHeight=height,
             shaderScale=width>0&&height>0?Math.Min((double)surface.ClientSize.Width/width,(double)surface.ClientSize.Height/height):0,
             effect=effect,effectError=effectError,container=Read("file-format"),bitrate=Number("video-bitrate"),
-            dropped=Number("frame-drop-count"),channels=Read("audio-params/hr-channels"),hz=Number("audio-params/samplerate"),
+            displayChanged=modes.Changed||range.Changed,refresh=Number("display-fps"),dropped=Number("frame-drop-count"),channels=Read("audio-params/hr-channels"),hz=Number("audio-params/samplerate"),
             paused=Read("pause")=="yes",buffering=Read("paused-for-cache")=="yes",
             width=width,height=height,fps=fps,hw=Read("hwdec-current"),video=Read("video-format"),
             sound=Read("audio-codec-name"),output=audio,detected=codecs,checkedRoute=AudioRoute.Checked,gamma=Read("video-params/gamma"),profile=Number("current-tracks/video/dolby-vision-profile"),
@@ -251,7 +254,7 @@ static class NativePlayer {
     public class Start {
         public long handle;
         public int bottom,delay;
-        public bool rate,size,click;
+        public bool rate,size,click,range;
         public string url;
         public string[] formats;
         public Dictionary<string,string> options;
@@ -268,7 +271,7 @@ static class NativePlayer {
             owner=new IntPtr(start.handle);
             if(!IsWindow(owner)) return;
             SetProcessDpiAwarenessContext(new IntPtr(-4));
-            switchDelay=Math.Max(0,Math.Min(start.delay,10)); matchSize=start.size; matchRate=start.rate; footer=start.bottom;
+            switchDelay=Math.Max(0,Math.Min(start.delay,10)); matchRange=start.range; matchSize=start.size; matchRate=start.rate; footer=start.bottom;
             surface=new Form {TopLevel=false,FormBorderStyle=FormBorderStyle.None,BackColor=Color.Black,ShowInTaskbar=false};
             SetParent(surface.Handle,owner);
             surface.Show(); Layout();
@@ -301,7 +304,7 @@ static class NativePlayer {
             Application.Run();
         } catch(Exception e) {Send(new{status="failed",reason=e.GetType().Name});}
         finally {
-            modes.Restore();
+            modes.Restore(); range.Restore();
             if(player!=IntPtr.Zero) mpv_terminate_destroy(player);
             if(surface!=null) surface.Dispose();
         }

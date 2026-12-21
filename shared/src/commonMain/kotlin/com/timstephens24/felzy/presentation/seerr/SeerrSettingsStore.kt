@@ -1,5 +1,6 @@
 package com.timstephens24.felzy.presentation.seerr
 
+import com.timstephens24.felzy.ServiceConnection
 import com.timstephens24.felzy.seerr.SeerrAccounts
 import com.timstephens24.felzy.seerr.SeerrAuthMethod
 import com.timstephens24.felzy.seerr.SeerrSession
@@ -19,10 +20,10 @@ import kotlinx.coroutines.launch
  */
 data class SeerrServiceRow(val title: String, val subtitle: String, val connected: Boolean) {
     companion object {
-        fun of(session: SeerrSession?): SeerrServiceRow = SeerrServiceRow(
+        fun of(session: SeerrSession?, status: ServiceConnection? = null): SeerrServiceRow = SeerrServiceRow(
             T.seerr.title,
             session?.let { "${it.displayName} · ${it.instanceLabel.ifEmpty { it.baseUrl.substringAfter("://").trimEnd('/') }}" }
-                ?: T.services.notConnected,
+                ?: if (status == ServiceConnection.EXPIRED) T.services.authorizationExpired else T.services.notConnected,
             connected = session != null,
         )
     }

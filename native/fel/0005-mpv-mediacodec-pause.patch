@@ -1,0 +1,14 @@
+diff --git a/video/out/vo_mediacodec.c b/video/out/vo_mediacodec.c
+--- a/video/out/vo_mediacodec.c
++++ b/video/out/vo_mediacodec.c
+@@ -3479,5 +3479,10 @@
+ static void set_paused(struct vo *vo, bool paused)
+ {
+     struct priv *p = vo->priv;
++    // A frame held during pause is not a missed presentation. Break the
++    // adjacency used by present_hold_missed on each pause transition.
++    // Keep the intent ring so delayed codec reports still match their
++    // original releases, including adjacent pairs on either side.
++    p->present.seq++;
+     if (!p->osd_threads_created)
+         return;

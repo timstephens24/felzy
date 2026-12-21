@@ -2,23 +2,29 @@ const {spawn}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const path=require('node:path');
-const {validMpvLine,defaults,colors,settingsPages}=require('./preferences.js');
+const {validMpvLine,defaults,colors,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
 function settings(saved,displays) {
   const p={...defaults};
+  saved=preferencesFor(saved,'web');
   for(const row of Object.values(settingsPages('web',true,[],displays)).flat().filter(Boolean)) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
+  p.matchRange=process.platform==='win32'&&saved.matchRange===true;
+  p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
+  p.audioDevice=saved.audioDevice;
+  p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
+  p.volume=Math.min(p.volume,p.maxVolume);
   p.mpvConfig=typeof saved?.mpvConfig==='string'?saved.mpvConfig.slice(0,768):'';
-  if(!saved?.displayDefaults) p.matchRate=p.matchResolution=true;
   return p;
 }
-function config(p,item,live,encoded) {
+function config(p,item,live,encoded,music=false) {
   const yes=b=>b?'yes':'no';
   const speed=live?1:p.speed;
-  const formats=p.channels!=='Stereo'&&p.passthrough&&!p.normalize&&speed===1&&p.volume===100?
+  const formats=p.channels!=='Stereo'&&p.passthrough&&!p.normalize&&!p.loudness&&speed===1&&p.volume===100?
     ['ac3','eac3','truehd','dts','dts-hd'].filter(k=>p.autoFormats||p[k]):[];
   const o={
     config:'no','load-scripts':'no','input-default-bindings':'no','input-media-keys':'no',
@@ -27,7 +33,7 @@ function config(p,item,live,encoded) {
     hwdec:p.hardware?(p.directSurface?'d3d11va,d3d11va-copy':'d3d11va-copy'):'no',
     'hwdec-codecs':['h264','hevc','vp9','av1','mpeg2video','vc1'].filter(k=>p[k]).join(',')||'none',
     'target-colorspace-hint':p.hdr?'auto':'no','target-contrast':'inf',
-    'tone-mapping':p.toneMap.toLowerCase(),deband:yes(p.debBand),deinterlace:yes(p.deinterlace),
+    'tone-mapping':p.toneMap.toLowerCase(),deband:yes(p.debBand),deinterlace:p.deinterlaceMode==='Film'&&!live?'ivtc':p.deinterlaceMode==='Off'?'no':'auto',
     'temporal-dither':yes(p.dither),interpolation:yes(p.interpolation),
     'video-sync':p.interpolation&&!formats.length?'display-resample':'audio',
     panscan:p.fit==='Cover'?1:0,speed,volume:p.volume,'audio-delay':p.audioDelay,
@@ -46,17 +52,53 @@ function config(p,item,live,encoded) {
   if(p.targetPeak) o['target-peak']=p.targetPeak;
   if(p.scaler!=='Default') o.scale=({Bicubic:'bicubic',Bilinear:'bilinear',Lanczos:'lanczos'})[p.scaler];
   if(p.channels==='Stereo'&&p.centerBoost) o['audio-swresample-o']='center_mix_level='+Math.pow(10,(p.centerBoost-3)/20).toFixed(4);
+  o['volume-max']=p.maxVolume;
+  if(p.loudness)o.af='loudnorm=I=-14:TP=-3:LRA=4,format=srate=48000:format=floatp';
+  if(p.audioDevice)o['audio-device']=p.audioDevice;
   if(p.channels!=='Auto') o['audio-channels']=p.channels.toLowerCase();
   if(!encoded&&clamp(item.picks?.[0],256)) o.aid=clamp(item.picks[0],256);
   if(!live&&item.resume>0) o.start=Math.max(0,clamp(item.resume,1e7)-p.rewind);
   for(const line of p.mpvConfig.split('\n').filter(validMpvLine)){
     const [key,value]=line.split('=');o[key]=value;
   }
-  return {formats,delay:p.switchDelay,rate:p.matchRate&&speed===1,size:p.matchResolution,click:p.clickPause,
+  if(p.hdr&&p.hdrMapping==='Player'){
+    o['target-colorspace-hint']='no';
+    o['target-trc']='bt.1886';
+    o['target-prim']='bt.709';
+  }
+  if(music)o.vid='no';
+  return {formats,range:!music&&p.hdr&&p.matchRange,delay:music?0:p.switchDelay,rate:!music&&p.matchRate&&speed===1,size:!music&&p.matchResolution,click:p.clickPause,
     options:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]))};
+}
+// Keep the existing macOS video surface alive while another app has focus.
+function floatingPlayback(win,screen){
+  let previous,playing=false;
+  function enter(){
+    if(previous||!playing||win.isDestroyed()||win.isMinimized()||win.isFullScreen()||!win.isVisible())return;
+    const bounds=win.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
+    previous={bounds,minimum:win.getMinimumSize(),pinned:win.isAlwaysOnTop(),max:win.isMaximized()};
+    if(previous.max)win.unmaximize();
+    win.setMinimumSize(320,180);
+    win.setBounds({x:area.x+area.width-424,y:area.y+area.height-249,width:400,height:225});
+    win.setAlwaysOnTop(true,'floating');
+  }
+  function leave(){
+    if(!previous||win.isDestroyed())return;
+    const old=previous;previous=null;
+    win.setAlwaysOnTop(old.pinned);
+    win.setMinimumSize(...old.minimum);
+    win.setBounds(old.bounds);
+    if(old.max)win.maximize();
+  }
+  win.on('blur',enter);
+  win.on('focus',leave);
+  return {sample(m){if(m.status)playing=m.status==='playing'&&!m.paused;},
+    close(){win.removeListener('blur',enter);win.removeListener('focus',leave);leave();}};
 }
 function playbackWindow(win,screen,p) {
   if(!screen)return ()=>{};
+  const pin=p.alwaysOnTop&&!win.isAlwaysOnTop();
+  if(pin)win.setAlwaysOnTop(true);
   const target=screen.getAllDisplays().find(d=>String(d.id)===p.playbackMonitor);
   const original=screen.getDisplayMatching(win.getBounds()).id;
   const move=target&&target.id!==original;
@@ -78,6 +120,7 @@ function playbackWindow(win,screen,p) {
   } else if(!full&&p.playbackFullscreen)win.setFullScreen(true);
   return ()=>{
     if(win.isDestroyed())return;
+    if(pin)win.setAlwaysOnTop(false);
     if(move) {
       const area=screen.getDisplayMatching(bounds).workArea;
       const rect=screen.getAllDisplays().some(d=>d.id===original)?bounds:area;
@@ -95,7 +138,7 @@ function controller(getWindow,screen) {
   const serialize=fn=>{queue=queue.catch(()=>{}).then(fn);return queue;};
   async function stop() {
     const s=active;if(!s)return;
-    active=null;clearTimeout(s.timeout);
+    active=null;clearTimeout(s.timeout);s.presence?.close();
     const checkpoint=s.tracker?.finish();
     if(s.child.exitCode===null&&!s.child.killed&&!s.child.signalCode) {
       s.child.stop();
@@ -109,10 +152,13 @@ function controller(getWindow,screen) {
     await stop();
     const item=data.item;
     const offline=local&&item.art===local.id?local.url:null;
+    const completed=offline&&local.completed;
     if(offline)local=null;
     const live=!offline&&typeof item.stream==='string';
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
     const p=settings(saved,playbackDisplays?.());
+    const song=!live&&!offline&&media?.isMusic?.(item.art);
+    if(song){p.matchRate=false;p.matchResolution=false;p.matchRange=false;p.volume=Number.isFinite(saved?.musicVolume)?clamp(saved.musicVolume,100):100;p.onlyDirect=true;p.passthrough=false;p.speed=1;}
     if(!p.onlyDirect&&['Automatic','Transcode'].includes(item.delivery))p.videoDelivery=item.delivery;
     if(item.restart)p.rewind=0;
     let sidecar;
@@ -128,7 +174,7 @@ function controller(getWindow,screen) {
     const vod=!offline&&!live&&!p.onlyDirect&&p.videoDelivery==='Transcode'?await transcode(account,item,p,false,sidecar?.id):null;
     const resource=live?item.stream:vod?'/vod/0':'/stream/'+item.art;
     const secret=randomBytes(24).toString('hex');
-    const init=config(p,item,live,!!vod);
+    const init=config(p,item,live,!!vod,song);
     if(live||vod) {
       init.options['access-references']='yes';
       init.options.demuxer='lavf';
@@ -140,7 +186,7 @@ function controller(getWindow,screen) {
     init.url=offline||origin+resource;
     if(offline)delete init.options['http-header-fields'];
     const dir=path.join(__dirname,'player');
-    const restore=playbackWindow(getWindow(),screen,p);
+    const restore=song?()=>{}:playbackWindow(getWindow(),screen,p);
     let child;
     try {
       if(process.platform==='win32'){
@@ -152,7 +198,7 @@ function controller(getWindow,screen) {
         child.control=(op,n)=>{if(child.stdin.writable)child.stdin.write(op+' '+n+'\n');};
       }else{
         const displays=screen?.getAllDisplays()||[];
-        init.screen=displays.findIndex(d=>String(d.id)===p.playbackMonitor);
+        init.screen=song?-1:displays.findIndex(d=>String(d.id)===p.playbackMonitor);
         const win=getWindow();
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
@@ -166,17 +212,25 @@ function controller(getWindow,screen) {
     }
     catch(error){restore();throw error;}
     const s=active={child,secret,resource,vod,media,subtitle:sidecar&&!vod?range=>require('./accounts.cjs').request(account,sidecar.path,null,range):null,version:item.version,id:data.id,state:{status:'loading'},unsupported:[]};
-    if(offline)s.context={};
-    else if(!live)s.tracker=media.track(item.art,!!vod);
-    if(!offline&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
+    if(!song&&p.autoPip&&screen)s.floating=floatingPlayback(getWindow(),screen);
+    if(p.discord&&!offline&&!live&&!song){
+      const title=media.presenceTitle?.(item.art);
+      if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
+    }
+    if(offline||song)s.context={};
+    if(!offline&&!live)s.tracker=media.track(item.art,!!vod);
+    if(!offline&&!song&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
     let markers=[];
-    if(!offline&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
+    if(!offline&&!song&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
       markers=rows.filter(m=>m.type==='intro'?p.skipIntro:m.type==='credits'&&p.skipCredits);
     }).catch(()=>{});
     s.done=new Promise(resolve=>child.once('close',()=>{
+      s.presence?.close();
+      s.floating?.close();
       try {restore();} catch {}
       clearTimeout(s.timeout);
       if(!['ended','closed'].includes(s.state.status)) s.state={status:'failed'};
+      if(completed&&s.state.status==='ended')completed().catch(()=>{});
       resolve();
     }));
     child.on('error',()=>{s.state={status:'failed'};});
@@ -191,7 +245,7 @@ function controller(getWindow,screen) {
             child.control('jump',Math.ceil(skip.endTimeOffset/1000));
           }
         }
-        if(active===s) s.tracker?.sample(m);
+        if(active===s){s.tracker?.sample(m);s.presence?.sample(m);s.floating?.sample(m);}
         if(m.unsupported) s.unsupported.push(m.unsupported);
         else if(m.status) s.state=m;
       } catch {}
@@ -203,11 +257,12 @@ function controller(getWindow,screen) {
     return s.state;
   }
   return {
+    stopPresence:()=>active?.presence?.close(),
     idle:()=>!active,
     playbackDisplays,
-    authorizeFile(file) {
+    authorizeFile(file,completed) {
       // Only a native picker can grant access. The renderer receives a single-use handle.
-      local={url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
+      local={completed,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
       return local.id;
     },
     close:()=>{local=null;return serialize(stop);},
@@ -234,4 +289,4 @@ function controller(getWindow,screen) {
     }
   };
 }
-module.exports={controller,config,settings,playbackWindow};
+module.exports={controller,config,settings,playbackWindow,floatingPlayback};

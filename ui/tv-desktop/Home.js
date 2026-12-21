@@ -1,8 +1,12 @@
+import {releaseInfo,aboutItems} from './releases';
+import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,validAudioDevice,exportPreferences,importPreferences} from './preferences';
+import {frames} from './frame-report';
+import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
 
 const ink='#000000',tile='#1d1d1e',white='#ffffff',muted='#bcbcbc';
@@ -66,6 +70,40 @@ function FocusRing({style}) {
 
 // Keep decoded poster views mounted across focus changes. A new item, source
 // version or geometry still invalidates the image.
+// All clients use the same Jellyfin/Emby query and convert server rows to the
+// music grid model here. Hosts supply the authenticated user and artwork handle.
+function musicQuery(page,service){
+  const {section,id,kind,entity}=page;
+  const parent='ParentId='+section+'&Recursive=true';
+  const albums='&IncludeItemTypes=MusicAlbum&EnableUserData=false';
+  const routes={
+    artists:'artists~ParentId='+section+'&SortBy=SortName',
+    albums:'items~'+parent+albums+'&SortBy=SortName',
+    byArtist:'items~'+parent+albums+'&SortBy=AlbumArtist,SortName',
+    recent:'items~'+parent+albums+'&SortBy=DateCreated&SortOrder=Descending',
+    tracks:'items~'+parent+'&IncludeItemTypes=Audio&SortBy=SortName',
+    folders:'items~ParentId='+(id==='0'?section:id)+'&SortBy=SortName',
+    playlists:'items~Recursive=true&IncludeItemTypes=Playlist&SortBy=SortName'+(service==='Jellyfin'?'&MediaTypes=Audio':''),
+    playlist:'playlist~MediaTypes=Audio',
+    // BoxSet-only searches ignore ParentId. Ask the music library to group
+    // its own albums and retain only collection rows from the result.
+    collections:'items~'+parent+albums+'&GroupItemsIntoCollections=true&SortBy=SortName',
+    collection:'items~ParentId='+id+'&IncludeItemTypes=Audio,MusicArtist,MusicAlbum',
+    children:entity?.type==='artist'?'items~'+parent+albums+'&AlbumArtistIds='+id+'&SortBy=ProductionYear,SortName&SortOrder=Descending':
+      'items~'+parent+'&AlbumIds='+id+'&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName'
+  };
+  return routes[kind];
+}
+function musicRow(raw){
+  const v=JSON.parse(raw);
+  if(v.id)return v;
+  const type=({MusicArtist:'artist',MusicAlbum:'album',Audio:'track',Folder:'folder',Playlist:'playlist',BoxSet:'collection'})[v.Type];
+  if(!type||!v.Name||!/^[a-zA-Z0-9_-]+$/.test(v.Id||''))return null;
+  return {id:v.Id,type,title:v.Name,year:v.ProductionYear,duration:Math.round((v.RunTimeTicks||0)/10000),
+    artist:v.AlbumArtist||v.Artists?.join(', ')||'',summary:v.Overview?.slice(0,500),art:v.musicArt};
+}
+const musicArt=row=>row.art??-Number(row.id);
+
 function sameArt(a,b) {
   const {style:left,...p}=a,{style:right,...q}=b;
   return Object.keys(p).length===Object.keys(q).length&&Object.keys(p).every(k=>p[k]===q[k])&&
@@ -92,13 +130,48 @@ const GridTile=React.memo(function GridTile({paint}){
 },(a,b)=>a.item===b.item&&a.focused===b.focused&&a.prefs===b.prefs&&
   a.w===b.w&&a.h===b.h&&a.scale===b.scale&&a.gap===b.gap);
 
-export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
+function SeerrArt({item,style,logo,fallback}){
+  if(logo)return fallback||null;
+  if(!/^\/[A-Za-z0-9_-]+\.(jpg|png)$/.test(item?.poster||''))return null;
+  return <Image style={style} resizeMode="cover" source={{uri:'https://image.tmdb.org/t/p/w342'+item.poster}}/>;
+}
+function providerIds(ids){
+  if(!Array.isArray(ids))return ids;
+  return Object.fromEntries(ids.flatMap(g=>{
+    const match=/^(imdb|tmdb|tvdb):\/\/((?:tt)?[0-9]+)$/.exec(g?.id);
+    return match?[[match[1],match[2]]]:[];
+  }));
+}
+export default function Home(props){
+  const [explore,setExplore]=useState(null);
+  const {model,dispatch}=props;
+  const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
+  function restoreExplore(saved){
+    setExplore({...saved,owner:model.layoutScope,scope:model.scope,restored:true});
+  }
+  if(!active)return <HomeScreen {...props} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
+    restoreState={explore.restored?explore:null}
+    model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null,
+      searchTerm:null,seasons:null,seriesId:null,children:false,libraryIndex:null,shelfTitle:null}}
+    dispatch={(action,...args)=>{
+      if(action==='back'||action==='home'){
+        if(explore.restored&&model.view!=='home')return dispatch('home');
+        return setExplore(null);
+      }
+      // Keep the Explore screen mounted until the server replaces its model.
+      if(/^(library:|search$|term:|guide$)/.test(action)&&!props.memory.current.has('seerrTarget'))setExplore(null);
+      return dispatch(action,...args);
+    }}/>;
+}
+function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
   const Art=useMemo(()=>web||Platform.OS==='ios'?React.memo(Artwork,sameArt):Artwork,[Artwork]);
   const windowSize=useWindowDimensions();
   const [bounds,setBounds]=useState(null);
   const {width,height}=mobile&&bounds?bounds:windowSize;
-  const narrow=width/height<1.16;
-  const W=mobile?Math.max(390,width):narrow?470:web?Math.max(960,520*width/Math.max(1,height)):960;
+  const tvLayout=web&&source.preferences?.forceTv===true;
+  const narrow=!tvLayout&&width/height<1.16;
+  const W=mobile?Math.max(390,width):narrow?470:web&&!tvLayout?Math.max(960,520*width/Math.max(1,height)):960;
   const scale=mobile?width/W:Math.min(width/W,height/(narrow?660:520));
   const H=mobile?height/scale:Math.min(height/scale,narrow?930:720);
 
@@ -106,13 +179,26 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const layout=memory.current.get(layoutKey)||source.layout||{};
   const artKeys=['heroArt','logos','seasonPosters','spoilers'];
   const [artVersion,refreshArt]=useState(0);
-  const [globalPrefs,setPreferences]=useState(()=>preferencesFor(memory.current.get('preferences')||source.preferences,Platform.OS,mobile));
+  const previous=useMemo(()=>source.previousDevice?previousDevice(source.previousDevice,Platform.OS):null,[]);
+  const [globalPrefs,setPreferences]=useState(()=>preferencesFor(memory.current.get('preferences')||{...previous,...source.preferences},Platform.OS,mobile));
+  React.useEffect(()=>{
+    if(previous&&!memory.current.has('preferences')){
+      const merged={...previous,...source.preferences};
+      memory.current.set('preferences',merged);
+      dispatch('preferences:'+JSON.stringify(merged));
+    }
+  },[]);
   const preferences=useMemo(()=>({...globalPrefs,...Object.fromEntries(artKeys.flatMap((key,i)=>
     ['on','off'].includes(layout.artwork?.[i])?[[key,layout.artwork[i]==='on']]:[]))}),[globalPrefs,layoutKey,layout.artwork,artVersion]);
+  const palette=themePalette(preferences);
+  const {surface:tile='#1d1d1e',text:white='#ffffff',textMuted:muted='#bcbcbc'}=palette||{};
+  useLayoutEffect(()=>{
+    captureErrors(preferences.reportCrashes===true,web?'web':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):(mobile?'Android':'Android TV'),source.appVersion);
+  },[preferences.reportCrashes,mobile,source.appVersion]);
   const pinned=preferences.pinned&&!narrow;
   const showLabels=preferences.labels&&!narrow;
   const m=narrow?58:pinned?210:showLabels?164:88,span=W-m-22;
-  const backdrop={OLED:ink,Forest:'#0b2119',Plum:'#241328',Slate:'#1e2531',Charcoal:'#1a1a1c',Midnight:'#091628'}[preferences.theme]||ink;
+  const backdrop={Custom:/^#[0-9a-f]{6}$/i.test(preferences.customBackground)?preferences.customBackground:ink,OLED:ink,Forest:'#0b2119',Plum:'#241328',Slate:'#1e2531',Charcoal:'#1a1a1c',Midnight:'#091628'}[preferences.theme]||ink;
   function savePreferences(next) {
     if(source.providerTools) {
       if(artKeys.some(key=>next[key]!==preferences[key])) {
@@ -221,7 +307,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const episodeRow=integrated||!source.searchTerm&&!!childRow?.length&&childRow.every(v=>v.kind==='episode');
   const seasonRow=!source.searchTerm&&!!childRow?.length&&childRow.every(v=>v.kind==='season');
   const grid=!episodeRow&&!seasonRow&&['collection','search','libraries'].includes(source.view);
-  const density=preferences.density;
+  const density=web&&source.view==='home'&&preferences.homeDensity||preferences.density;
   const listMode=grid&&preferences.layout==='List';
   const columns=episodeRow?(narrow?2:Math.max(3,Math.floor(span/250))):listMode?1:narrow?[2,3,4,5][density-1]:Math.floor((W-m-22)/850*[6,7,8,9][density-1]);
   const gap={Compact:9,Normal:narrow?11:16,Wide:21}[preferences.spacing];
@@ -236,17 +322,34 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const at=(memory.current.get(layoutKey)||layout).libraryOrder?.indexOf(title)??-1;
     return at<0?libraries.length:at;
   };
+  const musicSection=i=>source.musicSections?.includes(source.sectionKeys?.[i]);
   const shortcuts=libraries.map((title,i)=>({title,action:'library:'+i})).filter((_,i)=>!hidden.includes(i)).sort((a,b)=>libraryRank(a.title)-libraryRank(b.title));
+  const tr=translator(preferences.appLocale);
   const profile=source.profileName||source.name||'Profile';
   // Desktop also uses the server picker to add a second account.
   const showServerPicker=web||(source.serverLabels?.length??source.serverCount??0)>1;
-  const nav=[{title:profile,action:'account'},...(source.name==='Plex'&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title,action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
+  const presenceKey='seerr:'+layoutKey;
+  const [presence,setPresence]=useState(null);
+  React.useEffect(()=>{
+    if(!source.servicesAvailable||memory.current.has(presenceKey)||source.view==='explore')return;
+    const timer=setTimeout(()=>{if(!serviceRequest.current)dispatch('service:presence:presence');},100);
+    return ()=>clearTimeout(timer);
+  },[presenceKey,source.servicesAvailable]);
+  React.useEffect(()=>{
+    const view=source.serviceView;
+    if(!view||(!view.states&&view.hasSeerr==null))return;
+    const connected=view.hasSeerr??(view.states.seerr==='connected');
+    memory.current.set(presenceKey,connected);
+    setPresence({key:presenceKey,connected});
+  },[source.serviceView]);
+  const hasSeerr=presence?.key===presenceKey?presence.connected:memory.current.get(presenceKey);
+  const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
-    ...(showServerPicker?[{title:'Switch Server',action:'libraryServer'}]:[])
+    ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
   ]:shortcuts)];
   const homeIndex=nav.findIndex(v=>v.action==='home');
-  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:'Live TV',action:'guide'});
-  if(libraries.length) nav.push({title:'Edit Libraries',action:'edit'});
+  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:tr('Live TV'),action:'guide'});
+  if(libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
   const rows=useMemo(()=>grid?gridRows(arrange(updated,prefs),columns,0,0):
     source.view!=='home'?updated:updated.filter(r=>!sections.includes(r.title))
       .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,sections,order]);
@@ -260,11 +363,14 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(source.view==='home')memory.current.delete(sectionKey);
     else if(source.libraryIndex>=0)memory.current.set(sectionKey,source.libraryIndex);
   },[sectionKey,source.view,source.libraryIndex]);
-  const model={...source,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
-  const currentTab=activeTab({...model,guideOpen:!!epg});
+  const seerrBadge=hasSeerr&&(source.view!=='explore'||source.scope==='seerr');
+  const model={...source,seerrBadge,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
+  const [musicTab,setMusicTab]=useState(null);
+  const musicRail=!!picker?.music&&!mobile;
+  const currentTab=musicRail?nav.findIndex(n=>n.action==='library:'+source.sectionKeys.indexOf(picker.music.section)):activeTab({...model,guideOpen:!!epg});
   const entryTab=currentTab<0?homeIndex:currentTab;
   const [savedCursor,setCursor]=useState(()=>{
-    const saved=memory.current.get(model.scope);
+    const saved=restoreState?.cursor||memory.current.get(model.scope);
     if(!saved&&!overview&&episodeRow&&childRow?.length) {
       const next=childRow.findIndex(v=>!v.watched||v.resumable||v.resume>0);
       return restore(model,{indices:[Math.max(0,next)]});
@@ -291,8 +397,16 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   }
   useLayoutEffect(()=>{memory.current.delete("reopen");},[]);
   const partial=item=>!!(item?.resumable||item?.resume>0);
-  const restart=preferences.resumeBehavior==='Always Start from the Beginning';
+  const restart=preferences.resumeBehavior==='Always Start from the Beginning'||(prefs.sort==='Random'&&preferences.shuffleBeginning);
   function startMode(item,start) {
+    if(preferences.externalPlayer!=='Felzy'&&['movie','episode'].includes(item.kind)&&
+       /^item:[a-zA-Z0-9_-]+$/.test(item.action)&&!memory.current.get('roomIntent')){
+      const external=item.action.replace('item:','external:');
+      return choose('Open in another player?',[preferences.externalPlayer,'Play in Felzy','Cancel'],0,i=>{
+        if(i===0)return dispatch(external);
+        if(i===1)start(partial(item)&&!restart?'resume':'play');
+      },{rule:Platform.OS==='ios'?'Requires an existing download.':'Plays the original file. Felzy cannot track progress.'});
+    }
     if(source.view==='home'&&item.mediaId!=null){
       const here=pos.current;
       const row=rows[here.row]?.items.includes(item)?here.row:rows.findIndex(r=>r.items.some(v=>v.mediaId===item.mediaId));
@@ -313,8 +427,9 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       0,i=>begin(i===0?'resume':'play'));
   }
   // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
-  const trackChoice=(tracks,pref)=>pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
+  const trackChoice=(tracks,pref)=>preferences.followServer||pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
+    if(item.seerr)return requestTitle(item.seerr,()=>setPicker(null));
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
     const resume=(item.resumable||item.resume)&&preferences.continueAction==='Play';
@@ -393,7 +508,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const storedTracks=useMemo(()=>{
     try {return JSON.parse(preferences.trackChanges)||{};} catch {return {};}
   },[preferences.trackChanges]);
-  const savedTracks=preferences.remember?(preferences.trackScope==='On Device'?storedTracks[trackId]:memory.current.get(trackKey)):null;
+  const savedTracks=!preferences.followServer&&preferences.remember?(preferences.trackScope==='On Device'?storedTracks[trackId]:memory.current.get(trackKey)):null;
   const audioChoice=manualAudio??savedTracks?.audio??trackChoice(sounds,preferences.audio);
   const subtitleChoice=manualSubs??savedTracks?.subs??trackChoice(captions,preferences.subtitle);
   const audio=audioChoice<0?(record?.serverAudio||0):audioChoice;
@@ -435,6 +550,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       choose('Download Original to This Device?',['Cancel','Download'],0,i=>{
         if(i)dispatch('local:save:'+subject.action.slice(5));
       })]);
+  if(subject?.kind==='show'&&(source.localCopies||(web&&source.nativePlayer)))actions.push(['Download',()=>
+    choose('Download all episodes'+(preferences.includeSpecials?' including specials':' without specials')+'?',['Cancel','Download Show'],0,i=>{
+      if(!i)return;
+      if(source.localCopies)return source.localCopies.busy?localCopies():dispatch('local:save:'+subject.action.slice(5));
+      download(subject.art,true);
+    })]);
   if(subject&&!folder&&source.nativePlayer) actions.push(['Download',()=>download(subject.art)]);
   if(subject&&(mobile||!narrow)&&subject.action?.startsWith('item:')&&subject.kind!=='collection') {
     const watched=changes[mediaKey(subject)]?.watched??subject.watched;
@@ -446,6 +567,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     actions.push(['Options',()=>{
       const cast=[...new Set([...values(record,'directors'),...values(record,'actors'),...values(subject,'directors'),...values(subject,'actors')])];
       const menu=[[listed('stars')?'Remove from Favorites':'Add to Favorites',()=>toggleList('stars')]];
+      if(source.name==='Plex'&&['episode','movie'].includes(subject.kind)&&/^item:[0-9]+$/.test(subject.action)){
+        const lang=searchLanguage(preferences.subtitleSearch);
+        menu.push(['Search Subtitles · '+preferences.subtitleSearch,()=>directory('subfind:'+lang+':'+subject.action.slice(5))]);
+      }
       if(subject.kind==='episode'&&/^item:[a-zA-Z0-9_-]+$/.test(subject.action)) {
         const parent=kind=>dispatch(subject.action.replace('item:',kind+':'));
         menu.push(['Go to Show',()=>parent('goShow')],['Go to Season',()=>parent('goSeason')]);
@@ -720,7 +845,14 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     setPicker(null);
   }
   function lists() {
-    choose('My Lists',['Watchlist · This Device','Favorites · This Device',...(source.providerTools?['Watch History',source.name==='Plex'?'Plex Watchlist':source.name+' Favorites']:source.name==='Plex'?['Watch History']:[])],0,i=>{
+    const itemsForProfile=['Watchlist · This Device','Favorites · This Device',...(source.providerTools?['Watch History',source.name==='Plex'?'Plex Watchlist':source.name+' Favorites']:source.name==='Plex'?['Watch History']:[]),'Music'];
+    choose(tr('My Lists'),itemsForProfile.map(tr),0,i=>{
+      if(itemsForProfile[i]==='Music'){
+        const sections=source.musicSections||[];
+        if(!sections.length)return directory('music',lists);
+        if(sections.length===1)return musicLibrary(sections[0],lists);
+        return choose('Music',sections.map(id=>libraries[source.sectionKeys.indexOf(id)]),0,n=>musicLibrary(sections[n],lists),{back:lists});
+      }
       if(i===3) {
         if(source.name!=='Plex') return dispatch('favorites');
         return directory('watchlist');
@@ -733,56 +865,45 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       },{back:lists});
     },{back:()=>run('account')});
   }
-  function artwork(current=preferences,at=0) {
-    const options=[['Background Artwork','heroArt'],['Title Logos','logos'],['Season Posters','seasonPosters'],['Hide Spoilers','spoilers']];
-    choose('Home Artwork',options.map(([title,key])=>title+' · '+(current[key]?'On':'Off')),at,i=>{
-      const key=options[i][1],next={...current,[key]:!current[key]};
-      savePreferences(next);
-      artwork(next,i);
-    },{back:()=>run('account')});
-  }
-  function editHome(list,index,titles=[...(memory.current.get('homeTitles:'+layoutKey)||[])].sort((a,b)=>rank(a)-rank(b)),column=0,back) {
-    const available=(i,c)=>c===0?list.includes(titles[i])||titles.some(t=>t!==titles[i]&&!list.includes(t)):
-      c===1?i>0:i<titles.length-1;
-    if(!titles.length) return information('Edit Home Sections',['Open Home to load sections'],{back});
+  function editRows(title,rows,hidden,index,column,back,save,props={}) {
+    const available=(i,c)=>c===0?props.libraryEditor||hidden.includes(rows[i].id)||rows.some((r,n)=>n!==i&&!hidden.includes(r.id)):
+      c===1?i>0:i<rows.length-1;
     setOption(index);
     setButton(column);
-    setPicker({title:'Edit Home Sections',items:titles,editor:true,hidden:list,available,back,apply:(i,c)=>{
-      if(!available(i,c)) return;
-      const next=titles.slice(),value=next[i];
-      let hidden=list,j=i;
-      if(c===0) hidden=list.includes(value)?list.filter(t=>t!==value):[...list,value];
+    setPicker({title:tr(title),items:rows.map(r=>r.name),editor:true,isHidden:i=>hidden.includes(rows[i].id),available,back,...props,apply:(i,c)=>{
+      if(!available(i,c))return;
+      const next=rows.slice(),id=rows[i].id;
+      let list=hidden,j=i;
+      if(c===0)list=hidden.includes(id)?hidden.filter(t=>t!==id):[...hidden,id];
       else {
         j+=c===1?-1:1;
         [next[i],next[j]]=[next[j],next[i]];
       }
+      save(next.map(r=>r.name),list,c);
+      editRows(title,next,list,j,c,back,save,{...props,peek:false});
+    }});
+  }
+  function editHome(list,index,titles=[...(memory.current.get('homeTitles:'+layoutKey)||[])].sort((a,b)=>rank(a)-rank(b)),column=0,back) {
+    if(!titles.length)return information(tr('Edit Home Sections'),[tr('Open Home to load sections')],{back});
+    editRows('Edit Home Sections',titles.map(name=>({name,id:name})),list,index,column,back,(next,hidden)=>{
       saveLayout(next,hidden);
       setOrder(next);
       setSections(hidden);
-      editHome(hidden,j,next,c,back);
-    }});
+    });
   }
   useLayoutEffect(()=>{if(source.view==='home') memory.current.set('homeTitles:'+layoutKey,source.rows.map(r=>r.title));},[source.rows,source.view,layoutKey]);
   function editLibraries(list,index,back,peek=false) {
-    choose('Edit Libraries',libraries.map((v,i)=>(list.includes(i)?'Show   ':'Hide   ')+v).concat('Reorder Libraries','Done'),index,i=>{
-      if(i===libraries.length+1) return back?.();
-      if(i===libraries.length) return reorder([...libraries].sort((a,b)=>libraryRank(a)-libraryRank(b)),0);
-      function reorder(titles,at) {
-        choose('Move Library to Top',titles,at,n=>{
-          const next=[titles[n],...titles.filter((_,j)=>n!==j)];
-          patchLayout({libraryOrder:next});
-          reorder(next,0);
-        },{back:()=>editLibraries(list,0,back)});
-      }
-      const next=list.includes(i)?list.filter(n=>n!==i):[...list,i];
-      memory.current.set(hiddenKey,next);
-      setHidden(next);
-      dispatch('sidebar:'+next.join(','));
-      editLibraries(next,i,back);
-    },{anchor:back?'profile':'edit',back,peek});
+    if(!libraries.length)return information(tr('Edit Libraries'),[tr('No libraries available')],{back});
+    const rows=libraries.map((name,id)=>({name,id})).sort((a,b)=>libraryRank(a.name)-libraryRank(b.name));
+    editRows('Edit Libraries',rows,list,index,0,back,(next,hidden,column)=>{
+      if(column!==0)return patchLayout({libraryOrder:next});
+      memory.current.set(hiddenKey,hidden);
+      setHidden(hidden);
+      dispatch('sidebar:'+hidden.join(','));
+    },{libraryEditor:true,anchor:back?'profile':'edit',peek});
   }
   function accountPage(data) {
-    const fields=accountFields(source.name==='Plex',data.labels);
+    const fields=accountFields(source.name==='Plex',data.labels||[]);
     const back=()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='Account preferences'));
     if(!fields.length) return choose(data.kind.includes(':')?'Save Not Confirmed':'Could Not Load Preferences',['Reload Preferences'],0,
       ()=>directory('accountprefs',back),{back,anchor:'profile'});
@@ -790,40 +911,167 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     choose('Account Preferences',fields.map(v=>v.title),at,i=>{
       const f=fields[i];
       const again=()=>accountPage(data);
-      choose(f.title,f.choices,Math.max(f.index,0),n=>{
+      const open=/language/i.test(f.key)?languagePicker:choose;
+      open(f.title,f.choices,Math.max(f.index,0),n=>{
         if(n===f.index) return again();
         const note=f.key==='autoSelectAudio'&&!n?'Turn off automatic audio and subtitles?':'Save to '+source.name+' account?';
         choose(note,['Cancel','Save '+f.choices[n]],0,ok=>{
-          if(ok) directory('accountprefs:'+f.key+':'+f.values[n]);
+          if(ok) directory('accountprefs:'+f.key+':'+f.values[n],back);
           else again();
         },{back:again,anchor:'profile'});
       },{checked:f.index,back:again,anchor:'profile'});
     },{page:'Account Preferences',entries:fields,back,anchor:'profile'});
   }
-  const directoryBack=useRef(null);
-  function manageServers(labels,back,initial=0) {
-      const logout='Sign Out of Server…';
-      const targets=labels.map((name,index)=>({name,index})).filter(({name,index})=>
-        !/^Plex( ·|$)/.test(name)||index===labels.findIndex(label=>/^Plex( ·|$)/.test(label)));
-      const names=targets.map(({name})=>/^Plex( ·|$)/.test(name)?'Plex (All Linked Servers)':name);
-      const signOut=()=>choose('Sign Out of Server',[...names,'Sign Out of All Servers'],0,n=>{
-        const all=n===names.length;
-        choose(all?'Sign Out of All Servers?':'Sign Out of '+names[n]+'?',['Cancel','Sign Out'],0,
-          ok=>ok?dispatch(all?'signoutall':'forgetserver:'+targets[n].index):signOut(),
-          {back:signOut,anchor:'profile'});
-      },{back:open,anchor:'profile'});
-      const open=()=>choose('Manage Servers',[...labels,'Add Server',logout],initial,i=>{
-        if(i<labels.length) return dispatch('server:'+i);
-        if(i>labels.length) return signOut();
-        choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile',profile:false});
-      },{back,anchor:'profile',server:true});
-      return open();
+  const musicKey='musicReturn:'+layoutKey;
+  const musicRequest=useRef(null);
+  const [musicPage,setMusicPage]=useState(null);
+  const [opening,setOpening]=useState(null);
+  // Native navigation replaces this scope on success. Release the loader if
+  // a provider fails without sending a replacement page.
+  const waiting=opening?.scope===source.scope&&!!opening;
+  function waitFor(destination){setOpening({destination,scope:source.scope});}
+  useLayoutEffect(()=>{
+    if(!opening)return;
+    if(!waiting){setOpening(null);return;}
+    const timer=setTimeout(()=>{
+      if(opening.destination==='title')memory.current.delete('seerrTarget');
+      setOpening(null);
+    },30000);
+    return ()=>clearTimeout(timer);
+  },[opening,waiting]);
+  const musicColumns=musicPage?.trackList?1:W<600?3:W<900?5:7;
+  const musicTabs=['Browse','Recommended','Collections','Playlists'];
+  const musicGroups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
+  const musicKinds=['artists','albums','byArtist','tracks','folders'];
+  function musicNavigate(index){
+    setMusicTab(null);
+    if(index===currentTab)return;
+    musicRequest.current=null;
+    memory.current.delete('pendingDirectory');
+    setMusicPage(null);
+    setPicker(null);
+    run(nav[index].action);
+  }
+  function musicLibrary(section,back){
+    setMusicTab(null);
+    const name=libraries[source.sectionKeys.indexOf(section)]||'Music';
+    musicLoad({section,title:name,group:0,tab:0,kind:'artists',id:'0',rows:[],focus:4},back);
+  }
+  function musicLoad(page,exit,append=false){
+    const offset=page.nextOffset??page.rows.length;
+    const kind=['Jellyfin','Emby'].includes(source.name)?musicQuery(page,source.name):page.kind;
+    const request='music:'+page.section+':'+kind+':'+page.id+':'+offset;
+    musicRequest.current={request,page,exit,append};
+    memory.current.set('pendingDirectory',request);
+    if(page.autoPlay!=null)waitFor('music');
+    else if(!append)musicShow(page,exit,true);
+    dispatch(request);
+  }
+  function startMusic(page,index,exit){
+    const row=page.rows[index];
+    if(!row||row.type!=='track'){setOpening(null);return musicShow(page,exit);}
+    waitFor('music');
+    const album=page.entity?.type==='album'?page.entity:null;
+    // Finish fetching a long album before handing the queue to the player.
+    if(album&&page.more){
+      return musicLoad({...page,autoPlay:index},exit,true);
     }
-  function directory(kind,back) {
-    if(kind==='servers'&&source.serverLabels) return manageServers(source.serverLabels,back);
+    const {autoPlay,...saved}=page;
+    const tracks=album?page.rows:[row];
+    const current=album?index:0;
+    const cover=album||row;
+    memory.current.set('nowPlaying',{key:musicKey,tracks,current,album:album?.title,artist:album?.artist,
+      cover:style=><Art item={{art:musicArt(cover),version:source.version}} style={style}/>});
+    memory.current.set(musicKey,saved);
+    savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
+    dispatch('songStart:'+row.id);
+  }
+  function albumAction(n,menu){
+    const {header,exit,loading,...page}=musicPage;
+    const album=page.rows[n-header];
+    if(loading||album?.type!=='album')return false;
+    const parent={...page,focus:n};
+    const play=()=>musicLoad({section:page.section,title:album.title,kind:'children',id:album.id,rows:[],focus:0,
+      tab:page.tab,group:page.group,entity:album,parent,autoPlay:0},exit);
+    if(menu)choose(album.title,['Play'],0,play,{back:()=>musicShow(parent,exit)});
+    else play();
+    return true;
+  }
+  function musicShow(page,exit,loading=false){
+    const {section,tab,group,kind,id,entity,rows,parent}=page;
+    const root=id==='0',trackList=rows[0]?.type==='track';
+    const controls=root?[...musicTabs,...(tab===0?[musicGroups[group]]:[])]:[];
+    const header=controls.length;
+    const items=rows.map(row=>[row.artist,row.title].filter(Boolean).join(' · ')||'Unknown Artist');
+    if(!items.length)items.push(loading?'Loading…':'No items · Retry');
+    const back=()=>{
+      musicRequest.current=null;
+      memory.current.delete('pendingDirectory');
+      if(parent)return musicShow(parent,exit);
+      setMusicPage(null);
+      setPicker(null);
+      exit();
+    };
+    const current={...page,header,trackList,loading,exit};
+    setMusicPage(current);
+    choose(page.title,[...controls,...items],Math.min(page.focus,header+items.length-1),n=>{
+      if(n<header){
+        const open=(tab,group)=>musicLoad({section,title:page.title,tab,group,kind:[musicKinds[group],'recent','collections','playlists'][tab],
+          id:'0',rows:[],focus:tab===0?4:tab},exit);
+        if(n===4)return choose('Grouping',musicGroups,group,i=>open(0,i),{back:()=>musicShow(page,exit),checked:group});
+        return open(n,group);
+      }
+      if(loading)return musicShow(page,exit,true);
+      const row=rows[n-header];
+      if(!row)return musicLoad(page,exit);
+      const saved={...page,focus:n};
+      if(row.type==='track')return startMusic(saved,n-header,exit);
+      const next=({artist:'children',album:'children',directory:'folders',folder:'folders',collection:'collection',playlist:'playlist'})[row.type];
+      if(!next)return musicShow(saved,exit);
+      musicLoad({section,title:row.title,tab,group,kind:next,id:row.id,rows:[],focus:0,entity:row,parent:saved},exit);
+    },{back,checked:root?tab:-1,music:current});
+  }
+  function moreMusic(){
+    if(!picker?.music||!musicPage?.more||musicRequest.current)return;
+    const {exit,header,trackList,loading,...page}=musicPage;
+    musicLoad({...page,focus:option},exit,true);
+  }
+  React.useEffect(()=>{
+    if(!mobile&&musicPage&&option>=musicPage.header+musicPage.rows.length-2*musicColumns)moreMusic();
+  },[option,musicPage]);
+  const directoryBack=useRef(null);
+  const serverFilter=useRef(null);
+  function manageServers(labels,back,initial,keys=source.serverKeys||[],active=keys.indexOf(source.currentServerKey)) {
+    if(serverFilter.current){
+      const show=serverFilter.current;
+      serverFilter.current=null;
+      return show(labels,keys);
+    }
+    const order=labels.map((_,i)=>i).sort((a,b)=>Number(b===active)-Number(a===active));
+    const open=()=>choose('Manage Servers',[...order.map(i=>labels[i]),'Add Server'],initial??0,i=>{
+      if(i===order.length)return choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile'});
+      initial=i;
+      const index=order[i],current=index===active;
+      const actions=[...current?[]:['Switch to Server'],'Refresh','Log out of Server'];
+      const options=()=>choose(labels[index],actions,0,n=>{
+        if(actions[n]==='Switch to Server')return dispatch('server:'+index);
+        if(actions[n]==='Refresh'){
+          if(current)return dispatch('server:'+index);
+          return directory('servers',back,true);
+        }
+        const target=/^Plex( ·|$)/.test(labels[index])?'Plex (All Linked Servers)':labels[index];
+        choose('Log out of '+target+'?',['Cancel','Log Out'],0,
+          ok=>ok?dispatch('forgetserver:'+index):options(),{back:options,anchor:'profile'});
+      },{back:open,anchor:'profile'});
+      options();
+    },{back,anchor:'profile',server:true,checked:active>=0?0:-1});
+    open();
+  }
+  function directory(kind,back,refresh=false) {
+    if(kind==='servers'&&!refresh&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -847,6 +1095,54 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{
       if(labels[i]) dispatch('playlist:'+i);
     });
+    if(musicRequest.current?.request===data.kind){
+      const request=musicRequest.current;
+      musicRequest.current=null;
+      const {page,exit,append}=request;
+      const batch=labels.map(raw=>{try{return musicRow(raw);}catch{return null;}}).filter(Boolean);
+      if(append&&page.autoPlay==null&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
+      if(page.kind==='collections'&&['Jellyfin','Emby'].includes(source.name)){
+        // Offsets count server rows, including ungrouped albums. Stop if a
+        // server ignores StartIndex and repeats a full page.
+        const first=batch[0]?.id;
+        const repeated=first&&first===page.previousFirst;
+        const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50).filter(row=>row.type==='collection')];
+        const updated={...page,rows,previousFirst:first,nextOffset:(page.nextOffset??0)+50,more:!repeated&&batch.length>50};
+        if(updated.more&&!rows.length)return musicLoad(updated,exit,true);
+        return musicShow({...updated,focus:append?option:page.focus},exit);
+      }
+      const repeated=append&&batch.length>=50&&batch.slice(0,50).every((row,i)=>row.id===page.rows.at(i-50)?.id);
+      const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50)];
+      const updated={...page,rows,more:!repeated&&batch.length>50,focus:append?option:page.focus};
+      if(page.autoPlay!=null)return startMusic(updated,page.autoPlay,exit);
+      return musicShow(updated,exit);
+    }
+    if(data.kind==='music'||data.kind.startsWith('music:')){
+      const section=source.sectionKeys?.indexOf(data.kind.slice(6));
+      const back=directoryBack.current||(()=>setPicker(null));
+      if(!labels.length)return information('Music',['No recent tracks available.'],{back});
+      const tracks=labels.map(raw=>{const split=raw.indexOf('|');return {id:raw.slice(0,split),name:raw.slice(split+1)};});
+      const last=tracks.findIndex(t=>preferences.musicSession===JSON.stringify([source.layoutScope,t.id]));
+      const playSong=i=>{
+        const id=tracks[i].id;
+        if(!/^[a-zA-Z0-9_-]+$/.test(id))return;
+        savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,id]):''});
+        dispatch('song:'+id);
+      };
+      return choose(libraries[section]||tr('Recently Added Music'),tracks.map(t=>t.name),Math.max(0,last),playSong,{back});
+    }
+    if(data.kind.startsWith('subfind:')||data.kind.startsWith('subsave:')){
+      const [op,lang,...parts]=data.kind.split(':'),id=parts.at(-1);
+      if(!subject||subject.action!=='item:'+id)return setPicker(null);
+      if(!labels.length)return information('Subtitles',['Could not reach the subtitle provider.']);
+      if(op==='subsave')return information('Subtitles',['Download requested. Reopen this title when Plex has added the track.']);
+      if(labels[0]!=='results'||labels.length===1)return information('Subtitles',['No matching subtitles found.']);
+      const results=labels.slice(1);
+      const show=()=>choose('Subtitles · '+preferences.subtitleSearch,results,0,i=>{
+        choose('Add subtitle to Plex?',['Cancel','Add Subtitle'],0,n=>n?directory('subsave:'+lang+':'+i+':'+id):show(),{back:show,rule:results[i]});
+      });
+      return show();
+    }
     if(data.kind.startsWith('media:')) {
       if(!labels.length||!subject) return information('Change Failed',['Check the server connection and try again']);
       const op=data.kind.split(':')[1],id=mediaKey(subject);
@@ -874,10 +1170,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
     if(data.kind.startsWith('accountprefs')) return accountPage(data);
     const back=directoryBack.current;
-    if(data.kind==='servers') return manageServers(labels,back);
+    if(data.kind==='servers') return manageServers(labels,back,0,data.keys,data.active);
     if(data.kind==='profiles') {
       if(!labels.length&&source.name!=='Emby')return information('Switch Profile',['No profiles available'],{back});
-      const items=labels.length?labels:['Switch Server'];
+      const items=labels.length?labels:['Manage Servers'];
       const activeProfile=labels.findIndex(v=>(mobile?v.replace(/ · PIN$/,''):v).trim().toLowerCase()===profile.trim().toLowerCase());
       choose('Switch Profile',items,Math.max(0,activeProfile),i=>{
         if(!labels.length) return directory('servers',back);
@@ -889,26 +1185,366 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName);
+  const serviceRequest=useRef(null);
+  function languagePicker(title,choices,index,select,props) {
+    function show(query=''){
+      const matches=languageMatches(choices,query);
+      const search=()=>promptText('Search languages','Enter a language or language code',()=>show(),show);
+      const active=matches.findIndex(v=>v.index===index);
+      choose(title,[matches.length?'Search languages':'No matches · Search again',...matches.map(v=>v.label)],
+        Math.max(0,active+1),i=>i?select(matches[i-1].index):search(),
+        {...props,checked:active<0?-1:active+1,back:query?()=>show():props.back});
+    }
+    show();
+  }
+  function promptText(title,hint,back,submit,secure=false) {
+    const draft={title,hint,secure,search:true,value:'',back:()=>{editConfig(null);back();}};
+    draft.change=v=>{draft.value=v;};
+    draft.save=()=>{
+      const value=draft.value;
+      draft.value='';
+      editConfig(null);
+      submit(value);
+    };
+    editConfig(draft);
+  }
+  const addressInput=useRef(null);
+  function connectSeerr(back,settingsBack,initial='') {
+    const methods=server=>{
+      const edit=()=>connectSeerr(back,settingsBack,server);
+      const select=()=>choose('Sign in to Seerr',['Local account','Jellyfin','Emby','Jellyfin Quick Connect','Plex'],0,i=>{
+        const method=['local','jellyfin','emby','quick','plex'][i];
+        const connect=(user,password)=>requestService('connect:seerr:'+JSON.stringify({server,method,user,password,
+          confirmHttp:server.startsWith('http://')}),settingsBack,undefined,back);
+        if(method==='plex'||method==='quick')return connect();
+        promptText(method==='local'?'Seerr email':'Seerr username',server,select,user=>
+          promptText('Seerr password',server,select,password=>connect(user.trim(),password),true));
+      },{back:edit});
+      select();
+    };
+    information('Connect Seerr',[],{back,seerr:{initial,methods}});
+  }
+  const feeds={browse:'Trending',movies:'Popular Movies',series:'Popular Series',upcomingMovies:'Upcoming Movies',upcomingSeries:'Upcoming Series'};
+  function exploreSeerr(back,edit=false){
+    const current=memory.current.get(layoutKey)||layout;
+    const ids=[...new Set([...(current.seerrOrder||[]),...Object.keys(feeds)])].filter(k=>Object.hasOwn(feeds,k));
+    const hidden=current.seerrHidden||[];
+    if(edit)return editRows('Manage Seerr Explore Sections',ids.map(id=>({id,name:feeds[id]})),hidden,0,0,back,
+      (names,list)=>patchLayout({seerrOrder:names.map(name=>ids.find(k=>feeds[k]===name)),seerrHidden:list}));
+    const visible=ids.filter(k=>!hidden.includes(k));
+    if(showExplore&&!edit){
+      const rows=[];
+      const load=i=>{
+        if(i===visible.length){
+          if(rows.length){setPicker(null);return showExplore(rows);}
+          if(source.name==='Plex'){setPicker(null);return dispatch('explore');}
+          return information('Explore',['No Seerr titles available.'],{back});
+        }
+        const feed=visible[i];
+        requestService('seerr:'+feed+':1:',back,view=>{
+          if(!view.titles&&!rows.length)return load(visible.length);
+          if(view.titles?.length)rows.push({title:feeds[feed],items:view.titles.map(t=>({
+            title:t.title,kind:t.type==='tv'?'show':'movie',year:t.year,summary:t.summary,poster:t.poster,
+            art:'seerr-'+t.type+'-'+t.id,action:'seerrTitle:'+t.type+':'+t.id,seerr:t
+          }))});
+          load(i+1);
+        });
+      };
+      return load(0);
+    }
+    const open=()=>choose('Explore',[...visible.map(k=>feeds[k]),'Search Seerr'],0,i=>{
+      if(i===visible.length)return promptText('Search Seerr','Movie or TV title',open,value=>browseSeerr(open,value.trim().slice(0,256)));
+      browseSeerr(open,'',1,visible[i]);
+    },{back});
+    open();
+  }
+  function requestTitle(title,reload,search){
+    const label=[title.title,title.year,title.type==='tv'?'TV':'Movie'].filter(Boolean).join(' · ');
+    const show=title.type==='tv',kind=show?'Show':'Movie';
+    if(['available','partially_available'].includes(title.status)){
+      return choose(label,['Go to '+kind],0,()=>{
+        waitFor('title');
+        memory.current.delete('seerrReturn');
+        const origin={rows:source.rows,cursor:pos.current,search,layoutKey};
+        memory.current.set('seerrTarget',{title,layoutKey,origin,expires:Date.now()+30000});
+        dispatch('term:'+title.title);
+      },{back:reload});
+    }
+    if(!['unknown','deleted'].includes(title.status))
+      return information(label,['The '+kind+' has already been requested but is not currently available.'],{back:reload});
+    choose(label,[show?'Request All Seasons':'Request Movie'],0,()=>{
+      requestService('seerr:request:'+title.id+':'+title.type,reload,result=>
+        information('Seerr',[result.requested?'Request status · '+result.requested:
+          'Could not confirm the request. Check Seerr before trying again.'],{back:reload}));
+    },{back:reload});
+  }
+  // Resolve only inside the active server/profile. Ambiguous editions stay in search.
+  useLayoutEffect(()=>{
+    const target=memory.current.get('seerrTarget');
+    if(!target||!source.searchTerm||source.scope==='seerr')return;
+    memory.current.delete('seerrTarget');
+    const {title}=target;
+    if(target.layoutKey!==layoutKey||target.expires<Date.now()||source.searchTerm!==title.title)return;
+    const kind=title.type==='tv'?'show':'movie';
+    const candidates=source.rows.flatMap(r=>r.items).filter(t=>t.kind===kind&&t.action?.startsWith('item:'));
+    const tmdb=t=>Object.entries(providerIds(t.ratingIds)||{}).find(([k])=>k.toLowerCase()==='tmdb')?.[1];
+    const exact=candidates.filter(t=>String(tmdb(t))===String(title.id));
+    const matches=exact.length?exact:candidates.filter(t=>!tmdb(t)&&t.title.trim().toLowerCase()===title.title.trim().toLowerCase()&&
+      title.year&&String(t.year)===String(title.year));
+    if(target.origin)memory.current.set('seerrReturn',{...target.origin,kind,scope:source.scope});
+    if(matches.length===1){
+      if(kind==='show'){waitFor('title');dispatch(matches[0].action.replace('item:','play:'));}
+      else showDetails(matches[0]);
+    }else if(!matches.length)information(title.title,['No matching '+(kind==='show'?'show':'movie')+' found on the current server.'],{back:()=>setPicker(null)});
+  },[source.scope,source.searchTerm]);
+  const [searchFocus,setSearchFocus]=useState(false);
+  function searchSeerr(){
+    const back=()=>setPicker(null);
+    promptText('Search Seerr','Movie or TV title',back,value=>{
+      const term=value.trim().slice(0,256);
+      if(term)browseSeerr(back,term);else back();
+    });
+  }
+  function returnToSeerr(){
+    const saved=memory.current.get('seerrReturn');
+    if(!restoreExplore||!saved||saved.layoutKey!==layoutKey)return false;
+    if(panel&&(saved.kind!=='movie'||source.scope!==saved.scope))return false;
+    memory.current.delete('seerrReturn');
+    restoreExplore(saved);
+    return true;
+  }
+  function closePanel(){if(!returnToSeerr())setPanel(null);}
+  useLayoutEffect(()=>{
+    if(!restoreState?.search)return;
+    const {query,page,feed,view,index}=restoreState.search;
+    setSearchFocus(true);
+    seerrResults(()=>setPicker(null),query,page,feed,view,index);
+  },[restoreState]);
+  function browseSeerr(back,query='',page=1,feed='browse') {
+    requestService('seerr:'+feed+':'+page+':'+query,back,view=>seerrResults(back,query,page,feed,view,0));
+  }
+  function seerrResults(back,query,page,feed,view,index){
+
+    const reload=()=>browseSeerr(back,query,page,feed);
+      if(!view.titles)return information('Seerr',['Could not load titles.'],{back});
+      if(!view.titles.length)return information('Search Seerr',['No matching titles.'],{back:searchSeerr});
+      const labels=view.titles.map(t=>[t.title,t.year,t.type==='tv'?'TV':'Movie',
+        ['unknown','deleted'].includes(t.status)?'':['pending','processing'].includes(t.status)?'Already requested':t.status.replace(/_/g,' ')].filter(Boolean).join(' · '));
+      const items=['Search',...labels];
+      if(page>1)items.push('Previous Page');
+      if(view.more)items.push('Next Page');
+      choose(query||feeds[feed],items,index,i=>{
+        if(!i)return promptText('Search Seerr','Movie or TV title',reload,
+          value=>browseSeerr(back,value.trim().slice(0,256)));
+        const title=view.titles[i-1];
+        if(!title)return browseSeerr(back,query,page+(items[i]==='Next Page'?1:-1),feed);
+        requestTitle(title,reload,{query,page,feed,view,index:i});
+      },{back});
+  }
+  function requestService(command,back,complete,returnTo=back) {
+    const ticket=String(Date.now())+Math.random().toString(36).slice(2);
+    const cancel=()=>{
+      serviceRequest.current=null;
+      dispatch('service:'+ticket+':cancel');
+      returnTo();
+    };
+    serviceRequest.current={ticket,back,cancel,complete,returnTo,connecting:command.startsWith('connect:')};
+    information('Services',['Connecting…'],{back:cancel});
+    dispatch('service:'+ticket+':'+command);
+  }
+  useLayoutEffect(()=>{
+    const view=source.serviceView,request=serviceRequest.current;
+    if(!request||view?.ticket!==request.ticket)return;
+    const {back,cancel}=request;
+    const names={plex:'Plex',trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
+    const again=()=>requestService('list',back);
+    if(view.id==='seerr'&&view.code)return information('Jellyfin Quick Connect',['Approve this code in Jellyfin',view.code],{back:cancel});
+    if(view.qr)return information('Connect '+names[view.id],[],{
+      connection:{name:names[view.id],qr:view.qr,code:view.code,url:view.url},back:cancel});
+    serviceRequest.current=null;
+    if(request.complete)return request.complete(view);
+    if(view.seerrStep){
+      const failure={
+        startup:'Could not open saved Seerr settings.',
+        address:'Check the protocol, server address and port.',
+        probe:'Could not reach a configured Seerr instance. Check the protocol, address and port.',
+        plexCode:'Seerr responded, but Plex did not issue a sign-in code.',
+        plexApproval:'Plex approval did not complete. Start again for a new code.',
+        plexExchange:'Plex approved access, but Seerr could not sign in with that account.',
+        auth:'Seerr sign-in failed. Check your account and the selected sign-in method.',
+        save:'Could not save the Seerr connection on this device.'
+      }[view.seerrStep];
+      const status=Number.isInteger(view.status)?' (HTTP '+view.status+')':'';
+      if(failure)trace('Seerr · '+failure+status);
+      return information('Seerr sign-in incomplete',[(failure||'Try signing in again.')+status],{back:request.returnTo});
+    }
+    if(!view.states&&request.connecting)return information('Sign-in incomplete',
+      ['Felzy could not confirm the connection. Return to Services to check the account or start a fresh sign-in.'],{back:request.returnTo});
+    if(!view.states)return choose('Service unavailable',['Try Again','Back'],0,i=>i?back():again(),{back});
+    renderServices(view,back);
+  },[source.serviceView]);
+  function renderServices(view,back,selected,focus=0){
+    const names={trakt:'Trakt',mal:'MyAnimeList',anilist:'AniList',simkl:'Simkl',mdblist:'MDBList',seerr:'Seerr'};
+    const rows=Object.entries(view.states).filter(([id])=>names[id]);
+    const labels={connected:'Connected',disconnected:'Disconnected',expired:'Authorization expired'};
+    const account=id=>view.displayNames?.[id]?'Connected as @'+view.displayNames[id]:'Connected';
+    const list=at=>choose('Services',rows.map(([id,status])=>names[id]+' · '+(view.unavailable?.includes(id)?'Offline':labels[status])),at,open,{
+      back,service:{description:'Sync watch progress and request new titles.',rows:rows.map(([id,status])=>({
+        title:names[id],icon:({trakt:'T',simkl:'S',mdblist:'M',mal:'MAL',anilist:'A',seerr:'S'})[id],
+        detail:status==='connected'?account(id):labels[status],arrow:status==='connected',
+        color:({trakt:'#b3324b',simkl:'#444951',mdblist:'#318574',mal:'#2955ae',anilist:'#236caa',seerr:'#7352b6'})[id]
+      }))}});
+    function open(i){
+      const again=()=>list(i);
+      const [id,status]=rows[i];
+      if(id==='seerr'&&status==='connected'){
+        const settings=()=>choose('Seerr',['Manage Seerr Explore Sections','Sign Out'],0,
+          n=>n?requestService('disconnect:seerr',back):exploreSeerr(settings,true),
+          {back:again,service:{description:account(id),rows:[
+            {icon:'☷',detail:'Show, hide or reorder the rows in Explore.',arrow:true},
+            {icon:'×',danger:true}
+          ]}});
+        return settings();
+      }
+      if(status==='connected'){
+        const update=(command,n)=>requestService(command,back,next=>{
+          if(!next.states)return information(names[id],['Could not save this setting.'],{back:settings});
+          renderServices(next,back,id,n);
+        },settings);
+        const enabled=(view.live||view.syncing)?.includes(id);
+        const filter=view.libraries?.[id];
+        function libraryFilter(mode=filter?.mode||'except',ids=filter?.ids||[],at=0){
+          const entries=(source.sectionKeys||[]).map((key,i)=>({key:String(key),label:source.libraries?.[i]}))
+            .filter(v=>v.label&&/^[A-Za-z0-9_-]+$/.test(v.key));
+          const modes=['except','only'];
+          const labels=['Blacklist','Whitelist'];
+          const items=mode==='all'?[]:entries.map(({key,label})=>label+' · '+(ids.includes(key)?'On':'Off'));
+          choose(names[id]+' · Library Filter',['Mode · '+labels[modes.indexOf(mode)],...items,'Save'],at,n=>{
+            if(!n)return libraryFilter(mode==='only'?'except':'only',ids);
+            if(n===items.length+1)return update('libraries:'+id+':'+(mode==='except'&&!ids.length?'all':mode)+':'+ids.join(','),options.indexOf('Library Filter'));
+            const key=entries[n-1].key;
+            libraryFilter(mode,ids.includes(key)?ids.filter(v=>v!==key):[...ids,key],n);
+          },{back:settings,service:{description:mode==='only'?'Sync only the selected libraries.':'Sync every library except those selected below.',
+            rows:[{title:'Filter mode',modes:labels,mode:modes.indexOf(mode)},...entries.map(e=>({title:e.label,toggle:ids.includes(e.key),icon:'▤'})),{icon:'✓'}]}});
+        }
+        const trakt=id==='trakt';
+        const state=on=>on?'On':'Off';
+        const legacy=!enabled&&view.syncing?.includes(id);
+        const options=[(trakt?'Real-time scrobbling':'Track progress automatically')+' · '+state(enabled),
+          ...trakt?['Sync watched status · '+state(view.traktManual)]:[],...legacy?['Stop Sharing Completed Plays']:[],'Library Filter','Server Filter','Sign Out'];
+        const details=options.map((option,n)=>{
+          if(n===0)return {title:option.split(' · ')[0],icon:'▶',toggle:!!enabled,
+            detail:trakt?'Send play, pause and stop events to Trakt during playback.':'Update '+names[id]+' as you watch.'};
+          if(trakt&&n===1)return {title:'Sync watched status',icon:'✓',toggle:!!view.traktManual,
+            detail:'Sync items you mark watched or unwatched with Trakt.'};
+          if(option==='Library Filter')return {icon:'≡',arrow:true,detail:filter?filter.ids.length+(filter.mode==='only'?' allowed':' blocked'):'All libraries'};
+          if(option==='Server Filter')return {icon:'◫',arrow:true,detail:view.blocked?.[id]?.length?view.blocked[id].length+' blocked':'All servers'};
+          return {icon:'×',danger:true};
+        });
+        const settings=()=>choose(names[id],options,Math.min(focus,options.length-1),n=>{
+          if(n===0)return update((enabled?'disable:':'progressOn:')+id,n);
+          if(trakt&&n===1)return update(view.traktManual?'manualOff:trakt':'manualOn:trakt',n);
+          if(options[n]==='Stop Sharing Completed Plays')return requestService('disable:'+id,back);
+          if(options[n]==='Library Filter')return libraryFilter();
+          if(options[n]==='Server Filter'){
+            serverFilter.current=(labels,keys)=>{
+              if(!keys.length||keys.length!==labels.length)return information('Server Filter',['No servers available'],{back:settings});
+              const show=(blocked,at=0)=>choose('Server Filter',[...labels.map((label,i)=>label+' · '+state(!blocked.includes(keys[i]))),'Save'],at,i=>{
+                if(i===labels.length)return update('servers:'+id+':'+blocked.join(','),n);
+                show(blocked.includes(keys[i])?blocked.filter(k=>k!==keys[i]):[...blocked,keys[i]],i);
+              },{back:settings,service:{description:'Allow tracking on these servers when progress sharing is on.',
+                rows:[...labels.map((title,i)=>({title,icon:'◫',toggle:!blocked.includes(keys[i])})),{icon:'✓'}]}});
+              show(view.blocked?.[id]||[]);
+            };
+            return directory('servers',()=>{serverFilter.current=null;settings();});
+          }
+          return requestService('disconnect:'+id,back);
+        },{back:again,service:{description:account(id),rows:details}});
+        return settings();
+      }
+      if(id==='seerr')return connectSeerr(again,back);
+      requestService('connect:'+id,back,undefined,again);
+    }
+    const at=rows.findIndex(([id,status])=>id===selected&&status==='connected');
+    if(at>=0)open(at);else list(0);
+  }
+  const updateRequest=useRef(null);
+  useLayoutEffect(()=>()=>updateRequest.current?.abort(),[]);
+  function aboutPage(index,back){
+    const platform=source.platformName||(Platform.OS==='ios'?(mobile?'iOS':'Apple TV'):(mobile?'Android':'Android TV'));
+    const installed=[source.appVersion,platform].filter(Boolean).join(' · ');
+    const again=i=>aboutPage(i,back);
+    const title=source.appVersion?.includes('-beta.')?'About Felzy Beta':'About Felzy';
+    const items=aboutItems(installed,Platform.OS);
+    choose(title,items,index,async i=>{
+      const returnToAbout=()=>again(i);
+      if(i===0)return information(title,[installed,'Your movies, shows and live TV from Plex, Jellyfin and Emby, together in one place.'],{back:returnToAbout});
+      if(i===items.length-1){
+        const records=require('./third-party.json');
+        const sorted=[...records].sort((a,b)=>a[0].localeCompare(b[0]));
+        const list=at=>choose('Third-Party Licenses',sorted.map(([name,paths])=>name+' · '+paths.split('\n')[0].split('/').pop()),at,n=>{
+          const [name,paths,text]=sorted[n];
+          information(name,[paths,text],{back:()=>list(n)});
+        },{back:returnToAbout});
+        return list(0);
+      }
+      if(!web)return;
+      const controller=new AbortController();
+      updateRequest.current=controller;
+      const timer=setTimeout(()=>controller.abort(),12000);
+      information('Checking for Updates',['Contacting GitHub…'],{back:()=>{
+        updateRequest.current=null;
+        controller.abort();
+        returnToAbout();
+      }});
+      try{
+        const response=await fetch('/releases',{signal:controller.signal});
+        if(!response.ok)throw Error();
+        const {available,newer}=releaseInfo(await response.json(),source.appVersion);
+        if(updateRequest.current!==controller)return;
+        if(i===1)return information(newer?'Update Available':'Up to Date',
+          [installed,'Latest release · '+available[0].version,available[0].notes||'No release notes.'],{back:returnToAbout});
+        const list=at=>choose('Release Notes',available.map(v=>v.version),at,n=>
+          information(available[n].version,[available[n].notes||'No release notes.'],{back:()=>list(n)}),{back:returnToAbout});
+        list(0);
+      }catch{
+        if(updateRequest.current===controller)information('Could Not Check Releases',
+          [installed,'Check your connection and try again later.'],{back:returnToAbout});
+      }finally{
+        clearTimeout(timer);
+        if(updateRequest.current===controller)updateRequest.current=null;
+      }
+    },{anchor:'profile',back});
+  }
   function settingsPage(page='Settings',index=0,current=preferences) {
     trace(page);
-    if(page==='About') return choose('About Felzy Beta',[],-1,()=>{},{about:true,anchor:'profile',back:()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='About'),current)});
+    if(page==='About')return aboutPage(0,()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='About'),current));
     const entries=pages[page].filter(v=>v&&!(Platform.OS==='android'&&['cache','cacheBack'].includes(v.key)&&current.androidCacheMode==='Automatic')&&!(v.key==='trackScope'&&!current.remember)&&!(v.manualFormat&&current.autoFormats)&&!(current.onlyDirect&&['quality','videoDelivery','encode','directAudio'].includes(v.key)));
     const parent=Object.keys(pages).find(name=>pages[name].some(v=>v&&v.go===page))||'Settings';
     const back=()=>page==='Settings'?run('account'):settingsPage(parent,Math.max(0,pages[parent].filter(Boolean).findIndex(v=>v.go===page)),current);
-    choose(titleCase(page),entries.map(v=>v.title),index,i=>{
+    const localize=translator(current.appLocale);
+    choose(localize(titleCase(page)),entries.map(v=>localize(v.title)),index,i=>{
       const {go,key,choices,title}=entries[i];
       const again=(values=current)=>settingsPage(page,i,values);
       const save=value=>{
         const next={...current,[key]:value};
+        if(key==='skipIntroMode'||key==='skipCreditsMode')next[key.slice(0,-4)]=value==='Automatic';
+        if(key==='resumeMusic'&&!value)next.musicSession='';
+        if(key==='maxVolume')next.volume=Math.min(next.volume,value);
         if(Platform.OS==='android'&&['debBand','interpolation','dither','toneMap','targetPeak'].includes(key)&&value!==defaults[key])next.directSurface=false;
         if(key==='hdr'&&!value&&Platform.OS==='android') next.directSurface=false;
         if(key==='directSurface'&&value&&Platform.OS==='android') next.hdr=true;
         savePreferences(next);
         again(next);
       };
-      if(choices) return choose(title,choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):titleCase(String(v))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
+      if(key==='audio'||key==='subtitle'||key==='subtitleSearch')return languagePicker(title,choices,choices.indexOf(current[key]),
+        n=>save(choices[n]),{anchor:'profile',back:()=>again()});
+      if(key==='volume')return choose(title,choices.filter(v=>v<=current.maxVolume).map(v=>v+'%'),Math.max(0,choices.indexOf(current.volume)),n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:choices.indexOf(current.volume)});
+      if(choices) return choose(localize(title),choices.map(v=>entries[i].labels?entries[i].labels[v]:v==='Profile 8.1'?'Convert Profile 7 to 8.1':key==='targetPeak'&&v===0?'Auto':key==='startup'?String(v):localize(titleCase(String(v)))+(entries[i].unit||'')),Math.max(0,choices.indexOf(current[key])),
         n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:Math.max(0,choices.indexOf(current[key]))});
+      if(key==='reportCrashes'&&!current[key])return choose('Send app error reports to Felzy?',['Cancel','Enable Reports'],0,
+        n=>n?save(true):again(),{back:()=>again(),rule:'Includes error category, platform and app version. No media or account details.'});
       if(key) return save(!current[key]);
       if(go==='Account preferences') return directory('accountprefs',()=>again());
       if(pages[go]) return settingsPage(go,0,current);
@@ -924,6 +1560,108 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         };
         return choose(title,['Edit'],0,()=>editConfig(draft),{rule:current[go],anchor:'profile',back:()=>again()});
       }
+      if(go==='audioDevice')return choose('Audio Output Device',['System Default','Custom mpv Device'],current.audioDevice?1:0,i=>{
+        const apply=audioDevice=>{const next={...current,audioDevice};savePreferences(next);again(next);};
+        if(!i)return apply('');
+        return promptText('Audio output device','Enter the device ID from mpv --audio-device=help',()=>again(),raw=>{
+          const id=raw.trim();
+          if(!validAudioDevice(id))return information('Invalid device ID',['Use the driver and device ID shown by mpv.'],{back:()=>again()});
+          apply(id);
+        });
+      },{back:()=>again(),rule:current.audioDevice||'System default'});
+      if(go==='relayUrl')return choose(localize('Watch Together Relay'),[localize('Public Relays'),localize('Custom HTTPS Relay')],current.relayUrl?1:0,i=>{
+        const apply=relayUrl=>{const next={...current,relayUrl};savePreferences(next);again(next);};
+        if(!i)return apply('');
+        return promptText('Custom relay','HTTPS base address without credentials or a query string',()=>again(),raw=>{
+          const url=raw.trim().replace(/^https:/i,'https:');
+          if(!validRelay(url))return information('Invalid relay address',['Enter an HTTPS base address.'],{back:()=>again()});
+          apply(url);
+        });
+      },{back:()=>again(),checked:current.relayUrl?1:0});
+      if(go==='shortcuts'){
+        const keys=shortcutMap(current.shortcuts),actions=Object.keys(keys);
+        const apply=shortcuts=>{const next={...current,shortcuts:JSON.stringify(shortcuts)};savePreferences(next);again(next);};
+        return choose('Keyboard Shortcuts',[...actions.map(k=>({full:'Fullscreen',toggle:'Play / Pause'}[k]||titleCase(k))+' · '+keys[k]),'Restore Defaults'],0,i=>{
+          if(i===actions.length)return apply({});
+          return promptText('Keyboard shortcut','Enter one letter or digit',()=>again(),raw=>{
+            const key=raw.trim().toUpperCase();
+            if(!/^[A-Z0-9]$/.test(key)||actions.some(k=>k!==actions[i]&&keys[k]===key))
+              return information('Choose another key',['Use an unused letter or digit.'],{back:()=>again()});
+            apply({...keys,[actions[i]]:key});
+          });
+        },{back:()=>again()});
+      }
+      if(page==='Custom palette'){
+        const apply=color=>{
+          const next={...current,[go]:color,theme:'Custom'};
+          savePreferences(next);again(next);
+        };
+        const colors=[current[go],defaults[go],'#000000','#15171C','#272B35','#606A80','#FFFFFF','#D2D7E0','#FFA245','#F56E82','#9477FF','#4CB8FF','#49D69B'];
+        const swatches=[...new Set(colors.map(c=>c.toUpperCase()))];
+        const open=()=>choose(localize(title),[localize('Custom color'),...swatches],1,n=>{
+          if(n)return apply(swatches[n-1]);
+          promptText(localize(title),current[go]+' · #RRGGBB',open,raw=>{
+            const color=raw.trim();
+            if(!/^#[0-9a-f]{6}$/i.test(color))return information(localize('Invalid color'),['#RRGGBB'],{back:open});
+            apply(color.toUpperCase());
+          });
+        },{back:()=>again(),checked:1,swatches:[null,...swatches]});
+        return open();
+      }
+      if(go==='shaderPresets'){
+        const list=shaderPresets(current.shaderPresets),back=()=>again();
+        const store=rows=>{const next={...current,shaderPresets:JSON.stringify(rows)};savePreferences(next);again(next);};
+        return choose('Custom Shader Presets',['Save Current Video Settings',...list.map(row=>row.name)],0,i=>{
+          if(!i){
+            if(list.length>=8)return information('Eight presets saved',['Delete a preset to make space.'],{back});
+            return promptText('Save preset','Name this shader, scaler, debanding, dithering and lighting combination',back,raw=>{
+              const name=raw.trim().slice(0,40);
+              if(!name||list.some(row=>row.name===name))return information('Choose a unique preset name',[],{back});
+              const {globalShader,scaler,debBand,dither,ambient}=current;
+              store([...list,{name,globalShader,scaler,debBand,dither,ambient}]);
+            });
+          }
+          const row=list[i-1];
+          choose(row.name,['Cancel','Apply','Delete'],0,n=>{
+            if(!n)return back();
+            if(n===2)return store(list.filter(other=>other!==row));
+            const {globalShader,scaler,debBand,dither,ambient}=row;
+            const next={...current,globalShader,scaler,debBand,dither,ambient};
+            if(Platform.OS==='android'&&(debBand||dither))next.directSurface=false;
+            savePreferences(next);again(next);
+          },{back,rule:[row.ambient?'Ambient Lighting':row.globalShader,row.scaler].join(' · ')});
+        },{back});
+      }
+      if(go==='mpvPresets'){
+        let list=[];
+        try{
+          list=JSON.parse(current.mpvPresets).filter(p=>typeof p?.name==='string'&&typeof p.value==='string'&&
+            p.value.length<=768&&p.value.split('\n').every(validMpvLine)).slice(0,8);
+        }catch{}
+        const back=()=>again();
+        const store=items=>{
+          const next={...current,mpvPresets:JSON.stringify(items)};
+          savePreferences(next);again(next);
+        };
+        return choose('mpv Presets',['Save Current Configuration',...list.map(p=>p.name)],0,i=>{
+          if(!i){
+            if(!current.mpvConfig)return information('No configuration',['Edit mpv.conf before saving a preset.'],{back});
+            if(list.length>=8)return information('Eight presets saved',['Delete a preset to make space.'],{back});
+            return promptText('Save preset','Enter a unique name',back,raw=>{
+              const name=raw.trim().slice(0,40);
+              if(!name||list.some(p=>p.name===name))return information('Choose a different name',['Enter a unique preset name.'],{back});
+              store([...list,{name,value:current.mpvConfig}]);
+            });
+          }
+          const preset=list[i-1];
+          return choose(preset.name,['Cancel','Apply','Delete'],0,k=>{
+            if(!k)return back();
+            if(k===2)return store(list.filter(p=>p!==preset));
+            const next={...current,mpvConfig:preset.value};
+            savePreferences(next);again(next);
+          },{back});
+        },{back});
+      }
       if(go==='mpvConfig') {
         const draft={value:current.mpvConfig||'',back:()=>{editConfig(null);again();}};
         draft.change=v=>{draft.value=v;};
@@ -936,23 +1674,107 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         editConfig(draft);
         return;
       }
-      if(go==='appIcon') return choose('App Icon',['Default','Felzy Classic'],0,n=>{
+      if(go==='appIcon') return choose('App Icon',['Default',Platform.OS==='android'?'Felzy Framed':'Felzy Classic'],source.framedIcon?1:0,n=>{
         dispatch('appIcon:'+n);
         again();
       },{anchor:'profile',back:()=>again()});
       if(go==='favorites') return loadGuide(0,0,again);
+      if(go==='frames'){
+        if(Platform.OS==='android'){again();return dispatch('frameReport');}
+        const [text]=frames.pages();
+        if(!text)return information('Playback diagnostics',['Play a video first.'],{back:()=>again()});
+        const codes=frames.pages(450);
+        const show=n=>information('Scan report '+(n+1)+' of '+codes.length,[],{
+          qr:codes[n],back:menu,step:delta=>show((n+codes.length+delta)%codes.length)
+        });
+        function menu(){
+          choose('Playback Diagnostics',['View report',web?'Save CSV':mobile?'Save or share':'Share by QR code',
+            ...(web?['Share by QR code']:[])],0,index=>{
+            if(!index)return information('Playback report',text.split('\n'),{back:menu});
+            if(index===2||(!web&&!mobile))return show(0);
+            menu();
+            if(web){
+              const a=document.createElement('a');
+              a.href=URL.createObjectURL(new Blob([text.slice(text.indexOf('\n')+1)],{type:'text/csv'}));
+              a.download='felzy-frames.csv';
+              a.click();
+              setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+            }else Share.share({message:text}).catch(()=>information('Sharing unavailable',['Try again.'],{back:menu}));
+          },{anchor:'profile',back:()=>again()});
+        }
+        return menu();
+      }
       if(go==='logs') return info('Session log',memory.current.get('events')||['No events recorded']);
       if(go==='device') return info('Device information',['Display · '+Math.round(width)+' × '+Math.round(height),
         'Platform · '+(web?'Windows':Platform.OS==='ios'?(mobile?'iOS':'tvOS'):mobile?'Android':'Android TV'),
         'Server · '+source.name+' · '+libraries.length+' libraries',
         'View · '+titleCase(source.view||'Home')+' · '+rows.length+' rows']);
+      if(go==='exportSettings'){
+        const text=exportPreferences(current,Platform.OS,mobile);
+        if(web){
+          const a=document.createElement('a');
+          a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+          a.download='felzy-settings.json';
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+          return again();
+        }
+        if(mobile){
+          again();
+          return Share.share({message:text}).catch(()=>info('Export unavailable',['Try again.']));
+        }
+        const pages=text.match(/.{1,450}/g);
+        const show=n=>information('Settings '+(n+1)+' of '+pages.length,[],{
+          qr:pages[n],back:()=>again(),step:pages.length>1?delta=>show((n+pages.length+delta)%pages.length):undefined
+        });
+        return show(0);
+      }
+      if(web&&go==='previousDevice'){
+        return fetch('/previous-device',{method:'POST'}).then(async res=>{
+          if(!res.ok)throw Error();
+          const incoming=await res.json();
+          if(incoming===null)return again();
+          const changed=Object.keys(incoming).filter(k=>current[k]!==incoming[k]);
+          if(!changed.length)return info('Settings',['No compatible changes.']);
+          choose('Import '+changed.length+' beta 5 settings?',['Cancel','Import'],0,n=>{
+            const next=n?{...current,...incoming}:current;
+            if(n)savePreferences(next);
+            again(next);
+          },{back:()=>again()});
+        }).catch(()=>info('Import unavailable',['Choose the beta 5 plezy.db file.']));
+      }
+      if(go==='importSettings'){
+        const load=text=>{
+          try{
+            const next=importPreferences(text,current,Platform.OS,mobile);
+            const changes=Object.keys(next).filter(k=>next[k]!==current[k]).length;
+            if(!changes)return info('Settings',['No compatible changes.']);
+            choose('Apply '+changes+' settings changes?',['Cancel','Apply'],0,n=>{
+              if(n)savePreferences(next);
+              again(n?next:current);
+            },{back:()=>again()});
+          }catch{return info('Invalid settings',['Choose a Felzy settings export.']);}
+        };
+        if(web){
+          again();
+          const file=document.createElement('input');
+          file.type='file';file.accept='.json';
+          file.onchange=async()=>{
+            const data=file.files[0];
+            if(data&&data.size<=16384)load(await data.text().catch(()=>''));
+            else load('');
+          };
+          return file.click();
+        }
+        return promptText('Import settings','Paste the full Felzy settings export. Join QR pages in order.',()=>again(),load);
+      }
       if(['backup','restore','deleteBackup'].includes(go)) {
         if(go!=='backup'&&!current.backup) return info('Settings Backup',['No saved copy on this device']);
         const prompt=go==='backup'?(current.backup?'Replace saved copy?':'Save current settings?'):go==='restore'?'Restore saved settings?':'Delete saved copy?';
         return choose(prompt,['Cancel','Confirm'],0,yes=>{
           if(!yes) return again();
           const {backup,...values}=current;
-          const next=go==='restore'?{...defaults,...JSON.parse(backup),backup}:{...values,backup:go==='backup'?JSON.stringify(values):''};
+          const next=go==='restore'?preferencesFor({...JSON.parse(backup),backup},Platform.OS,mobile):{...values,backup:go==='backup'?JSON.stringify(values):''};
           savePreferences(next);
           again(next);
         },{anchor:'profile',back:()=>again()});
@@ -972,7 +1794,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(go==='edit') return editLibraries(hidden,0,()=>again());
       if(go==='offline') return dispatch('offline');
       if(go==='downloadFolder') return download();
-      if(go==='servers') return directory('servers',()=>again());
+      if(go==='Services') return requestService('list',()=>again());
       if(go==='profiles') return directory('profiles',()=>again());
       if(go==='refresh') {
         again();
@@ -982,6 +1804,16 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     },{page,entries,anchor:'profile',back});
   }
   useLayoutEffect(()=>{
+    const savedMusic=memory.current.get(musicKey);
+    if(savedMusic&&source.musicSections?.includes(savedMusic.section)){
+      memory.current.delete(musicKey);
+      const queue=memory.current.get('nowPlaying');
+      if(queue?.key===musicKey){
+        memory.current.delete('nowPlaying');
+        if(queue.next!=null)return void startMusic({...savedMusic,focus:queue.next},queue.next,()=>setPicker(null));
+      }
+      return void musicShow(savedMusic,()=>setPicker(null));
+    }
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
@@ -989,19 +1821,19 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');
     const index=libraries.indexOf(preferences.startup);
-    if(index>=0&&preferences.startup!=='Home') dispatch('library:'+index);
+    if(index>=0&&preferences.startup!=='Home') run('library:'+index);
   },[source.scope]);
   function trace(event) {
     if(!preferences.debug) return;
     const log=memory.current.get('events')||[];
     memory.current.set('events',[new Date().toLocaleTimeString()+'  '+event,...log.slice(0,49)]);
   }
-  async function download(id) {
+  async function download(id,show) {
     const token={};
     memory.current.set('download',token);
     choose(id?'Downloading Original File':'Download Folder',['Dismiss'],0,()=>memory.current.delete('download'));
     try {
-      const res=await fetch('/download',{method:'POST',body:JSON.stringify({id})});
+      const res=await fetch('/download',{method:'POST',body:JSON.stringify({id,show})});
       if(!res.ok) throw Error();
       const result=await res.json();
       if(memory.current.get('download')===token) information('Downloads',[result.message]);
@@ -1010,20 +1842,20 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
   }
   function run(action,peek=false) {
+    if(action==='back'&&!picker&&!panel&&returnToSeerr())return;
+    if(!peek&&/^(home|account|library:|explore|guide|search|term:)/.test(action))memory.current.delete('seerrReturn');
     trace('Navigation · '+source.view);
     setTool(-1);
     if(!peek)setDetailTab(null);
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
-      const options=['Edit Home Sections','Downloads','Watch Together','Settings','Switch Profile',...(showServerPicker?['Switch Server']:[]),'My Lists','Home Artwork'];
-      const selectProfileOption=index=>{
-      const i=!showServerPicker&&index>=5?index+1:index;
-      if(i===6) return lists();
-      if(i===7) return artwork();
-      if(i===0) return editHome(sections,0,undefined,0,()=>run('account'));
-      if(i===3) return run('settings');
-      if(i===2&&source.nativePlayer)return dispatch('watchRoom');
-      if(i===2&&!web){
+      const options=['Switch Profile','Watch Together','Downloads','Edit Home Sections','Manage Servers','Settings','My Lists'];
+      const selectProfileOption=item=>{
+      if(item==='My Lists') return lists();
+      if(item==='Edit Home Sections') return editHome(sections,0,undefined,0,()=>run('account'));
+      if(item==='Settings') return run('settings');
+      if(item==='Watch Together'&&source.nativePlayer)return dispatch('watchRoom');
+      if(item==='Watch Together'&&!web){
         const back=()=>panel?setPicker(null):run('account');
         const arm=code=>choose('Share Title and Playback State?',[
           'Cancel',code?'Join on Next Video':'Host on Next Video'
@@ -1050,19 +1882,24 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
           return editConfig(draft);
         },{anchor:'profile',back});
       }
-      if(i===1&&source.localCopies)return localCopies();
-      if(i===1&&source.nativePlayer) return dispatch('downloads');
-      if(i===4||i===5) return directory(i===4?'profiles':'servers',()=>run('account'));
-      information(i===1?'Downloads':'Watch Together',[i===1?'No downloads on this device':'Unavailable in this build'],{back:()=>run('account')});
+      if(item==='Downloads'&&source.localCopies)return localCopies();
+      if(item==='Downloads'&&source.nativePlayer) return dispatch('downloads');
+      if(item==='Switch Profile'||item==='Manage Servers') return directory(item==='Switch Profile'?'profiles':'servers',()=>run('account'));
+      information(item==='Downloads'?'Downloads':'Watch Together',[item==='Downloads'?'No downloads on this device':'Unavailable in this build'],{back:()=>run('account')});
       };
-      if(action!=='account')return selectProfileOption(action==='downloads'?1:2);
-      return choose(profile,options,0,selectProfileOption,{anchor:'profile',profile:true,peek});
+      if(action!=='account')return selectProfileOption(action==='downloads'?'Downloads':'Watch Together');
+      return choose(profile,options.map(tr),0,i=>selectProfileOption(options[i]),{anchor:'profile',profile:true,peek});
     }
     if(action==='search'&&recent.length) return choose('Recent Searches',['New Search',...recent,'Clear Recent Searches'],0,i=>{
       if(!i) return dispatch('search');
       if(i<=recent.length) return dispatch('term:'+recent[i-1]);
       patchLayout({recent:[]});
     });
+    const selectedLibrary=/^(library|section):([a-zA-Z0-9_-]+)$/.exec(action);
+    if(selectedLibrary){
+      const index=selectedLibrary[1]==='library'?Number(selectedLibrary[2]):source.sectionKeys?.indexOf(selectedLibrary[2]);
+      if(musicSection(index))return musicLibrary(source.sectionKeys[index],()=>setPicker(null));
+    }
     if(action==='libraryServer')return directory('servers');
     if(action==='libraryGroup') {
       const active=mobile&&!epg&&source.view==='collection'
@@ -1074,7 +1911,13 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
     if(action==='edit') return editLibraries(hidden,0,undefined,peek);
     if(action==='guide') return loadGuide();
-    if(action==='explore') return dispatch('explore');
+    if(action.startsWith('seerrTitle:')){
+      const item=source.rows.flatMap(r=>r.items).find(t=>t.action===action);
+      if(item?.seerr)return requestTitle(item.seerr,()=>setPicker(null));
+      return;
+    }
+    if(action==='explore'&&source.scope==='seerr')return setPicker(null);
+    if(action==='explore'&&hasSeerr)return exploreSeerr(()=>setPicker(null));
     if(action==='settings') return settingsPage();
     if(action.startsWith('item:')) {
       const item=rows.flatMap(group=>group.items).find(v=>v.action===action);
@@ -1209,7 +2052,40 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     if(i!==season) dispatch('season:'+i);
   }
   function send(key) {
-    if(mobile&&key==='back'&&!configEditor&&!picker&&!epg)return panel?setPanel(null):expandedShelf?.scope===model.scope?setExpandedShelf(null):run('back');
+    if(waiting){
+      if(key==='back'){
+        if(opening.destination==='title')memory.current.delete('seerrTarget');
+        if(musicRequest.current?.page.autoPlay!=null){
+          musicRequest.current=null;
+          memory.current.delete('pendingDirectory');
+          if(musicPage)musicShow(musicPage,musicPage.exit);
+        }
+        setOpening(null);
+      }
+      return;
+    }
+    if(picker?.seerr)return addressInput.current?.(key);
+    if(musicRail&&musicTab!=null){
+      if(key==='back'||key==='right')return closeSidebar();
+      if(key==='up'||key==='down')setMusicTab(Math.max(0,Math.min(nav.length-1,musicTab+(key==='up'?-1:1))));
+      if(key==='select')musicNavigate(musicTab);
+      return;
+    }
+    if(key==='albumPlay')key=picker?.music?'play':'select';
+    if(picker?.music&&['context','play','toggle'].includes(key)){
+      if(albumAction(option,key==='context'))return;
+      key='select';
+    }
+    if(key==='back'&&!configEditor&&!picker&&!epg&&!panel&&!expandedShelf&&returnToSeerr())return;
+    if(mobile&&key==='back'&&!configEditor&&!picker&&!epg)return panel?closePanel():expandedShelf?.scope===model.scope?setExpandedShelf(null):run('back');
+    if(source.scope==='seerr'&&!configEditor&&!picker&&!panel){
+      if(searchFocus){
+        if(key==='select')searchSeerr();
+        else if(key!=='up')setSearchFocus(false);
+        return;
+      }
+      if(row===0&&key==='up')return setSearchFocus(true);
+    }
     if(key==='context'){
       if(!configEditor&&!picker&&!epg&&!panel&&row>=0&&tool<0&&rail<0&&selected){
         contextEvents(selected)?.onLongPress?.();
@@ -1239,6 +2115,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(key==='back'||key==='left'){setPicker(null);return;}
       if(key!=='up'&&key!=='down')return;
     }else if(picker) {
+      if(picker.qr&&picker.step&&['up','down','right'].includes(key))return picker.step(key==='up'?-1:1);
       if(picker.readOnly){
         if(['back','left','select'].includes(key))dismiss();
         if(key==='up'||key==='down')infoScroll.current?.(key==='up'?-1:1);
@@ -1248,6 +2125,30 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       if(option===-1&&picker.back) {
         if(key==='select'||key==='left'||key==='back') dismiss();
         if(key==='down') setOption(0);
+        return;
+      }
+      if(picker.service?.rows[option]?.modes&&['left','right'].includes(key)){
+        if(picker.service.rows[option].mode!==(key==='left'?0:1))pick(option);
+        return;
+      }
+      if(picker.music&&['left','right','up','down'].includes(key)){
+        const {header,tab}=picker.music;
+        if(musicRail){
+          if(key==='left'&&(option<header?option===0||option===4:(option-header)%musicColumns===0))return setMusicTab(entryTab);
+          if(key==='up'&&(header?option<4:option<musicColumns))return;
+        }
+        if(option<header){
+          if(key==='up')setOption(option===4?tab:-1);
+          if(key==='down')setOption(header===5&&option!==4?4:header);
+          if(option!==4&&key==='left')setOption(Math.max(-1,option-1));
+          if(option!==4&&key==='right')setOption(Math.min(3,option+1));
+        }else{
+          const pos=option-header;
+          if(key==='up')setOption(pos>=musicColumns?option-musicColumns:header===5?4:header?tab:-1);
+          if(key==='down')setOption(Math.min(picker.items.length-1,option+musicColumns));
+          if(key==='left')setOption(pos%musicColumns?option-1:-1);
+          if(key==='right'&&pos%musicColumns<musicColumns-1)setOption(Math.min(picker.items.length-1,option+1));
+        }
         return;
       }
       if(picker.editor&&(key==='left'||key==='right')) {
@@ -1334,7 +2235,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }
     if(panel&&key==='down'&&peers.length&&!narrow) {setRelated(0);return;}
     if(panel) {
-      if(key==='back') setPanel(null);
+      if(key==='back') closePanel();
       else if(key==='select') actions[Math.min(choice,actions.length-1)][1]();
       else if(['left','up','right','down'].includes(key))
         setChoice(n=>Math.max(0,Math.min(actions.length-1,n+(['left','up'].includes(key)?-1:1))));
@@ -1361,14 +2262,15 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     input.current=send;
     if(memory.current.delete('returnProfile'))run('account');
     function keyboard(e) {
+      if(picker?.seerr)return;
       if(configEditor) {if(e.key==='Escape') configEditor.back();return;}
       if(document.querySelector('[data-server-form]')) return;
       if(e.altKey||e.metaKey||e.ctrlKey) return;
-      if(e.key==='F11'||(e.key==='Escape'&&document.fullscreenElement)) {
+      const action=shortcutAction(e.key,preferences.shortcuts);
+      if(action==='full'||(e.key==='Escape'&&document.fullscreenElement)) {
         e.preventDefault();e.stopPropagation();toggleScreen();return;
       }
-      const key={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
-        Enter:'select',Escape:'back',Backspace:'back',' ':'select'}[e.key];
+      const key=action==='toggle'&&!picker?.music?'select':action;
       if(key) { e.preventDefault();e.stopPropagation();if(!e.repeat || key!=='select') send(key); }
     }
     function wheel(e) {
@@ -1408,7 +2310,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       }
     };
   });
-  const {row,indices}=cursor,tab=panel&&detailTab!=null?detailTab:cursor.tab;
+  const {row,indices}=cursor,tab=musicRail?musicTab:panel&&detailTab!=null?detailTab:cursor.tab;
   const active=Math.max(0,row);
   const selected=rows[active]?.items[indices[active]];
   const first=Math.max(0,active-visible+1);
@@ -1498,16 +2400,52 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     <Pressable key={key} {...events} accessibilityRole="button" accessibilityLabel={name}
       testID={web&&integrated&&!panel&&(key==='fullscreen'||key==='seasonBack'||String(key).endsWith('arrow')||String(key).startsWith('seasonArrow'))?'season-control':undefined}
       focusable={web} onFocus={web&&focus?e=>{if(e.currentTarget.matches(':focus-visible')) focus();}:undefined} onPress={go} style={box}>{children}</Pressable>;
-  // Wait for remote scrolling to stop before requesting the richer Plex record.
-  const focus=source.name==='Plex'&&!grid&&!panel&&row>=0?selected?.action:null;
+  // Settle focus before requesting full media streams, genres and provider IDs.
+  const focus=!grid&&!panel&&!picker&&(row>=0||source.view==='home')?selected?.action:null;
   useLayoutEffect(()=>{
     if(!focus?.startsWith('item:')) return;
-    const timer=setTimeout(()=>dispatch(focus.replace('item:','metadata:')),600);
+    const timer=setTimeout(()=>dispatch(focus.replace('item:','metadata:')),210);
     return ()=>clearTimeout(timer);
   },[focus,source.scope]);
   const base=panel?record:selected;
   const header=source.full&&source.full.art===base?.art?{...base,...source.full}:base;
-  const expanded=epg?!!epg.drawer:panel?detailTab!=null:tabFocus<0&&row<0&&tool<0&&!epg;
+  // Resolve connected scores on settled Home focus and on details. Late replies
+  // cannot follow the user into a different library, profile or title.
+  const ratingIds=providerIds(header?.ratingIds||base?.ratingIds||panel?.ratingIds);
+  const ratingKind=header?.kind||panel?.kind;
+  const ratingData=preferences.scores&&source.servicesAvailable&&['Plex','Jellyfin','Emby'].includes(source.name)&&
+    ['movie','show'].includes(ratingKind)&&ratingIds?JSON.stringify({kind:ratingKind,providers:Object.fromEntries(
+      Object.entries(ratingIds).filter(([k,v])=>/^(imdb|tmdb|tvdb|mal|myanimelist|anilist|simkl)$/i.test(k)&&/^(tt)?[0-9]{1,15}$/.test(String(v)))
+    )}):null;
+  const ratingScope=JSON.stringify([source.layoutScope,source.name,source.scope,base?.art,ratingData]);
+  const ratingTicket=useRef(null);
+  const [community,setCommunity]=useState(null);
+  React.useEffect(()=>{
+    if((!panel&&!(source.view==='home'&&focus))||!ratingData||ratingData.includes('"providers":{}'))return;
+    const cached=memory.current.get('scores:'+ratingScope);
+    if(cached&&Date.now()-cached.time<300000){setCommunity(cached);return;}
+    const ticket='scores'+Date.now()+Math.random().toString(36).slice(2);
+    const timer=setTimeout(()=>{
+      if(serviceRequest.current)return;
+      ratingTicket.current=ticket;
+      dispatch('service:'+ticket+':ratings:'+ratingData);
+    },panel?45:170);
+    return ()=>{clearTimeout(timer);ratingTicket.current=null;};
+  },[ratingScope,!!panel,focus]);
+  React.useEffect(()=>{
+    const view=source.serviceView;
+    if(view?.ratings&&view.ticket===ratingTicket.current){
+      const result={scope:ratingScope,ratings:view.ratings,time:Date.now()};
+      if(Object.keys(view.ratings).length){
+        const stored=[...memory.current.keys()].filter(k=>String(k).startsWith('scores:'));
+        if(stored.length>=100)memory.current.delete(stored[0]);
+        memory.current.set('scores:'+ratingScope,result);
+      }
+      setCommunity(result);
+    }
+    if(view?.states)for(const k of memory.current.keys())if(String(k).startsWith('scores:'))memory.current.delete(k);
+  },[source.serviceView]);
+  const expanded=musicRail?musicTab!=null:epg?!!epg.drawer:panel?detailTab!=null:tabFocus<0&&row<0&&tool<0&&!epg;
   const sidebarAction=expanded?nav[tab]?.action:null;
   useLayoutEffect(()=>{
     if(picker&&!picker.peek)return;
@@ -1571,7 +2509,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         </View>
         {posterContent(item,w,h,focused,fastGrid?gridImage:Art)}
       </View>
-      {focused&&React.createElement(preferences.effects?FocusRing:View,{pointerEvents:'none',style:{...frame(-1,-1,w+2,h+2),borderWidth:2.5*scale,borderColor:colors[preferences.focus],borderRadius:12*scale}})}
+      {focused&&React.createElement(preferences.effects?FocusRing:View,{pointerEvents:'none',style:{...frame(-1,-1,w+2,h+2),borderWidth:2.5*scale,borderColor:palette?.accent||colors[preferences.focus],borderRadius:12*scale}})}
       {episodeCard?preferences.episode&&<View pointerEvents="none" style={{...frame(0,h-29,w,29),borderBottomLeftRadius:10*scale,borderBottomRightRadius:10*scale,backgroundColor:'rgba(0,0,0,.43)'}}>
         {label(item.caption?.match(/E(\d+)/i)?.[1]||String(key+1),8,6,55,13)}
         {item.runtime>0&&!concealed(item)&&label(remaining(item),w-99,7,94,12,white,'500')}
@@ -1612,7 +2550,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         if(listMode) {
           const active=row===i&&idx===n&&tool<0&&rail<0;
           return press('Open '+item.title,{...frame(0,0,card,80),backgroundColor:tile,borderRadius:10*scale,
-            borderWidth:active?2*scale:0,borderColor:colors[preferences.focus]},()=>{focus(n);activate(item);},<>
+            borderWidth:active?2*scale:0,borderColor:palette?.accent||colors[preferences.focus]},()=>{focus(n);activate(item);},<>
             {!concealed(item)&&item.art!=null&&<Art item={item} posterMode={modeFor(item)} style={frame(6,4,49,69)}/>}
             {label(posterTitle(item),68,13,card-110,17)}
             {label(caption(item),68,42,card-110,14,muted)}
@@ -1638,7 +2576,8 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     const symbol={home:'Home',explore:'Explore',search:'Search',guide:'LiveTv',libraryServer:'VideoLibrary',edit:'Edit',libraryGroup:'VideoLibrary'}[action]||
       (/movie|film|cinema|video/i.test(title)?'Movie':'Tv');
     return <View style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
-      {action!=='account'?glyph(symbol,17,color===ink):source.avatar?
+      {action==='explore'&&seerrBadge?<View testID="seerr-icon">{glyph('Seerr',17,color===ink)}</View>:
+        action.startsWith('library:')&&musicSection(Number(action.slice(8)))?<Text style={{color,fontSize:21*scale}}>♫</Text>:action!=='account'?glyph(symbol,17,color===ink):source.avatar?
         <Image source={{uri:source.avatar}} style={{width:22*scale,height:22*scale,borderRadius:11*scale}}/>:
         <View style={{width:22*scale,height:22*scale,backgroundColor:'#264865',borderRadius:11*scale,
           alignItems:'center',justifyContent:'center'}}><Text style={{color:'#ffd281',fontSize:12*scale,fontWeight:'800'}}>{profile[0]}</Text></View>}
@@ -1650,6 +2589,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       borderRightWidth:2*scale,borderTopWidth:2*scale,borderColor:color,transform:[{rotate:back?'-135deg':'45deg'}]}}/>;
   }
   function closeSidebar() {
+    if(musicRail)return setMusicTab(null);
     if(epg)return setEpg({...epg,drawer:false});
     if(panel)return setDetailTab(null);
     if(expanded&&rows.length) commit({...cursor,row:Math.min(cursor.from||0,rows.length-1)});
@@ -1672,7 +2612,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     return <View pointerEvents="box-none" style={frame(0,0,width+(open?4:12),H)}>
       <View style={{...frame(open?4:12,open?4:navY-4,width,open?H-8:visible.length*34+8),
         borderRadius:(open?18:24)*scale,backgroundColor:open?'#111111':'rgba(20,20,20,.92)'}}/>
-      {press('Menu',frame(6,6,open?110:44,44),()=>epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
+      {press('Menu',frame(6,6,open?110:44,44),()=>musicRail?setMusicTab(expanded?null:entryTab):epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
         <Image source={mark} resizeMode="contain" style={open?frame(10,9,78,28):frame(8,12,22,22)}/>,'menu')}
       {open&&preferences.serverLabel&&label(source.name,24,58,160,13,muted)}
       {open&&offset===0&&<>{label('Libraries',26,126+34*homeIndex,72,11,muted,'600')}
@@ -1687,6 +2627,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
         const box=open?frame(16,y,168,34):frame(12,y,width,34);
         return press(title,{...box,borderRadius:18*scale,backgroundColor:on?white:selected?(compact?'#202020':'#383838'):'transparent'},
           ()=>{
+            if(musicRail){
+              if(!expanded&&action==='home')return setMusicTab(entryTab);
+              return musicNavigate(index);
+            }
             if(epg) {
               if(!expanded&&action==='home')return openGuideSidebar();
               setEpg(null);
@@ -1705,7 +2649,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             </View>}
             {open&&(action==='account'||action==='edit')&&chevron(141,5,24,color)}
 </>,action,
-          open?()=>panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
+          open?()=>musicRail?setMusicTab(index):panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
           web?{'aria-current':selected?'page':undefined}:{accessibilityState:{selected}});
       })}
     </View>;
@@ -1744,23 +2688,29 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   }
   function scores(item,y) {
     const badges=new Map();
-    for(const [raw,value] of Object.entries(item.ratings||{})) {
-      if(!(value>0)) continue;
+    const extra=community?.scope===ratingScope?community.ratings:{};
+    for(const [raw,value] of Object.entries({...extra,...item.ratings})) {
+      if(!Number.isFinite(value)||value<0||value>10||(source.name==='Plex'&&value===0))continue;
       const key=raw.toLowerCase();
-      const name=source.name!=='Plex'&&['audience','rating','community','communityrating'].includes(key)?'★':key.includes('imdb')?'IMDb':key.includes('tmdb')||key.includes('themovie')?'TMDB':
+      const provider=({trakt:'Trakt',simkl:'Simkl',mal:'MAL',anilist:'AniList',metacritic:'MC',letterboxd:'LB'})[key];
+      if(!provider&&Object.prototype.hasOwnProperty.call(extra,raw)&&!/imdb|tmdb|themovie|rotten|audience|critic|fresh|popcorn/.test(key))continue;
+      const name=provider?provider:source.name!=='Plex'&&['audience','rating','community','communityrating'].includes(key)?'★':key.includes('imdb')?'IMDb':key.includes('tmdb')||key.includes('themovie')?'TMDB':
         key.includes('spilled')?'Spilled':/audience|popcorn|upright/.test(key)?'Fans':/rotten|critic|fresh/.test(key)?'Critics':'★';
+      // Both icons represent the same Rotten Tomatoes audience score.
+      if(name==='Spilled')badges.delete('Fans');
+      if(name==='Fans')badges.delete('Spilled');
       badges.set(name,Number(value));
     }
-    const order=['Spilled','IMDb','Critics','Fans','TMDB','★'];
+    const order=['Spilled','IMDb','Critics','Fans','TMDB','Trakt','Simkl','MAL','AniList','MC','LB','★'];
     return [...badges].sort(([a],[b])=>order.indexOf(a)-order.indexOf(b)).slice(0,5).map(([name,v],i)=>{
       const percent=['Critics','Fans','Spilled','TMDB'].includes(name);
       const logo=name==='Spilled'?'spilled':name==='Critics'?(v>=6?'fresh':'rotten'):name==='Fans'?(v>=6?'upright':'spilled'):name;
       const asset=logos[logo];
       const size=name==='IMDb'?31:name==='TMDB'?22:16;
-      const x=[0,70,161,233,305][i]*(details?1:0.85);
+      const x=[0,76,162,244,326][i]*(details?1:0.85);
       return <View key={name} style={{...frame(m+x,y,76,20),flexDirection:'row',alignItems:'center',gap:6*scale}}>
         {asset?<Image accessibilityLabel={name} source={web?{uri:asset}:asset} resizeMode="contain"
-          style={{width:size*scale*(details?1.17:1),height:(details?20:16)*scale}}/>:<Text style={{color:white}}>★</Text>}
+          style={{width:size*scale*(details?1.17:1),height:(details?20:16)*scale}}/>:<Text style={{color:white,fontSize:(name==='★'?16:12)*scale}}>{name}</Text>}
         <Text style={{color:white,fontSize:(details?15:14)*scale,fontWeight:'600'}}>{percent?Math.round(v*10)+'%':v.toFixed(1)}</Text>
       </View>;
     });
@@ -1818,16 +2768,82 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   const libraryList=model.view==='libraries';
   const toolbarW=narrow?[126,84,72,36,36]:[158,124,158,40,40];
   const toolX=i=>i>=3&&!narrow?m+span-(web?70:30)-(5-i)*49:m+toolbarW.slice(0,i).reduce((a,b)=>a+b+6,0);
-  const capacity=Math.max(1,Math.min(10,Math.floor((H-(mobile?170:100))/44)));
+  const serviceMenu=picker?.service;
+  const rowHeight=serviceMenu?(W<600?64:55):44;
+  const menuTop=serviceMenu?(W<600?91:80):60;
+  const capacity=Math.max(1,Math.min(10,Math.floor((H-(mobile?110:40)-menuTop)/rowHeight)));
   const MenuScroll=mobile?ScrollView:React.Fragment;
-  const menuStart=picker&&!mobile?windowStart(option,picker.items.length,capacity):0;
+  function musicScreen(){
+    const {header,kind,tab,entity,rows,trackList}=musicPage;
+    const margin=mobile?(W<600?12:24):m,span=W-margin-(W<600?12:24),inset=mobile?40:0;
+    const top=entity?Math.min(234,H*.45):header===5?102:kind==='recent'?Math.min(300,H*.54):72;
+    const width=span/musicColumns,cover=Math.floor(width-14);
+    const step=trackList?54:Math.min(cover+54,Math.max(cover+36,(H-top)/2.5));
+    const available=H-top,count=Math.max(1,Math.floor(available/step));
+    const items=picker?.music?picker.items.slice(header):rows.map(row=>row.title),length=Math.ceil(items.length/musicColumns);
+    const first=mobile?0:Math.max(0,Math.min(Math.max(0,length-count),Math.floor(((picker?.music?option:musicPage.focus)-header)/musicColumns)-count+1));
+    const tabWidth=Math.min(145,(span-inset-2)/4);
+    const featured=entity||(kind==='recent'?rows[Math.max(0,option-header)]:null);
+    const picture=(row,x,y,size,round,on)=>(
+      <View style={{...frame(x,y,size,size),overflow:'hidden',borderRadius:(round?size/2:9)*scale,
+        backgroundColor:'#24262d',borderColor:on?white:'transparent',borderWidth:(on?3:0)*scale,alignItems:'center',justifyContent:'center'}}>
+        {label('♫',size/2-10,size/2-16,26,22,muted)}
+        {row&&musicArt(row)&&<Art key={row.id} item={{art:musicArt(row),version:source.version}} style={frame(0,0,size-(on?6:0),size-(on?6:0))}/>}
+      </View>);
+    const cells=items.slice(first*musicColumns,mobile?undefined:(first+count+1)*musicColumns).map((name,k)=>{
+      const index=first*musicColumns+k,i=header+index,on=i===option&&!mobile,row=rows[index];
+      const artist=row?.type==='artist';
+      return press(name,{...frame(k%musicColumns*width,Math.floor(k/musicColumns)*step,width-2,step-3),
+        backgroundColor:trackList&&on?'#303036':'transparent',borderRadius:8*scale},()=>pick(i),trackList?<>
+        {label(row?String(index+1):'',14,15,34,14,muted)}
+        {label(row?.title||name,54,15,width-142,15)}
+        {!!+row?.duration&&label(elapsedTime(Math.floor(row.duration/1000)),width-68,15,65,14,muted)}
+      </>:<>
+        {picture(row,5,3,cover,artist,on)}
+        {label(row?.title?.trim()||name.trim()||'Unknown Artist',6,cover+8,width-12,13,on?white:'#e3e3e5','600',row?.artist?1:2)}
+        {!!row?.artist&&label(row.artist,6,cover+26,width-12,12,muted,'400')}
+      </>,i,()=>setOption(i),row?.type==='album'?{onLongPress:()=>albumAction(i,true),
+        ...(web?{onContextMenu:e=>{e.preventDefault();albumAction(i,true);}}:{})}:undefined);
+    });
+    const size=Math.max(50,top-82);
+    return <View style={{...frame(0,0,W,H),backgroundColor:'#07080a'}}>
+      {kind==='recent'&&featured&&<>
+        <Art key={featured.id} hero item={{art:musicArt(featured),version:source.version}} style={frame(0,0,W,top)}/>
+        <View style={{...frame(0,0,W,top),backgroundColor:'rgba(0,0,0,.52)'}}/>
+        {label(featured.title,margin+6,top-124,span,25)}
+        {label([featured.artist,+featured.year||null].filter(Boolean).join(' · '),margin+6,top-84,span,15)}
+        {label('Recently Added in Music',margin+6,top-30,span,15)}
+      </>}
+      {mobile&&press('Back',frame(margin,8,38,44),dismiss,chevron(0,0,36,option===-1?'#ffac52':white,true),'music-back',()=>setOption(-1))}
+      {!header&&label(musicPage.title,margin+inset,16,span-inset-4,20)}
+      {entity&&<>
+        {picture(entity,margin,62,size,entity.type==='artist',false)}
+        {label(entity.title,margin+size+18,68,span-size-20,21)}
+        {label([entity.artist,+entity.year||null,trackList?rows.length+' tracks':null].filter(Boolean).join(' · '),margin+size+18,102,span-size-20,14,muted)}
+        {label(entity.summary||'',margin+size+18,130,span-size-20,14,muted,'400',3)}
+      </>}
+      {[...musicTabs,musicGroups[musicPage.group]].slice(0,header).map((name,i)=>{
+        const on=option===i,group=i===4;
+        return press(name,{...frame(group?margin+4:margin+inset+i*tabWidth,group?58:9,group?180:tabWidth-4,36),
+          borderRadius:18*scale,backgroundColor:on?white:group||i===tab?'#33343a':'#121318',justifyContent:'center',alignItems:'center'},()=>pick(i),
+          <Text numberOfLines={1} style={{fontSize:(W<600?10:14)*scale,fontWeight:'600',color:on?ink:white}}>{group?name+'  ▾':name}</Text>,i,()=>setOption(i));
+      })}
+      {mobile?<ScrollView key={kind+musicPage.id} scrollEventThrottle={120} onScroll={({nativeEvent:e})=>{
+        if(e.contentOffset.y+e.layoutMeasurement.height>=e.contentSize.height-step*scale*3)moreMusic();
+      }} style={frame(margin,top,span,available)} contentContainerStyle={{height:length*step*scale}}>{cells}</ScrollView>:
+        <View style={frame(margin,top,span,available)}>{cells}</View>}
+      {musicRail&&expanded&&press('Close sidebar',frame(194,0,W-194,H),closeSidebar,null,'closeMusicSidebar')}
+      {musicRail&&sidebar()}
+    </View>;
+  }
+  const menuStart=picker&&!mobile?capacity===1?Math.max(0,option):windowStart(option,picker.items.length,capacity):0;
   const drawer=grid&&picker&&!panel&&!epg&&!narrow&&!expanded;
   const longest=picker?picker.items.reduce((n,s)=>Math.max(n,String(s).length),picker.title.length+6):0;
   const contentWidth=Math.min(456,Math.max(276,longest*8.6+74));
-  const menuW=Math.min(W-32,picker?.about||picker?.rule?432:picker?.editor?548:
+  const menuW=Math.min(W-32,serviceMenu?492:picker?.about||picker?.rule?432:picker?.editor?548:
     picker?.page==='Account Preferences'?414:picker?.page?438:picker?.portraits?328:contentWidth);
-  const menuH=picker?.about?278:picker?.rule?222:picker?74+Math.min(capacity,picker.items.length)*44:0;
-  const anchor=picker?.anchor||(expanded?'profile':null);
+  const menuH=picker?.about?278:picker?.rule?222:picker?menuTop+14+Math.min(capacity,picker.items.length)*rowHeight:0;
+  const anchor=picker?.anchor||(expanded||serviceMenu?'profile':null);
   const menuX=mobile||narrow?(W-menuW)/2:anchor?208:drawer?Math.min(W-menuW-12,toolX(Math.max(0,tool))):(W-menuW)/2;
   const editY=88+Math.min(nav.length-1,Math.floor((H-120)/34)-1)*34+22;
   const menuY=mobile?(H-menuH)/2:anchor==='edit'?Math.min(H-menuH-14,Math.max(14,editY+34-menuH)):
@@ -1835,18 +2851,19 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
   function editorRow(title,i,k) {
     const y=(mobile?0:60)+k*44,active=i===option;
     return <View key={title+i} style={{...frame(12,y,menuW-24,40),backgroundColor:active?'#333337':'#212124',borderRadius:12*scale}}>
-      {label(title,12,10,menuW-220,15,picker.hidden.includes(title)?muted:white)}
-      {[picker.hidden.includes(title)?'Show':'Hide','Move up','Move down'].map((name,c)=>{
+      {label(title,12,10,menuW-220,15,picker.isHidden(i)?muted:white)}
+      {[picker.isHidden(i)?'Show':'Hide','Move up','Move down'].map((name,c)=>{
         const enabled=picker.available(i,c),on=active&&button===c;
-        return press(name+' '+title,{...frame(menuW-192+[0,72,118][c],3,c?42:68,34),borderRadius:16*scale,
+        return press(tr(name)+' '+title,{...frame(menuW-192+[0,72,118][c],3,c?42:68,34),borderRadius:16*scale,
           alignItems:'center',justifyContent:'center',backgroundColor:on?white:'#111113',opacity:enabled?1:on?0.55:0.32},
-          ()=>picker.apply(i,c),<Text style={{color:on?ink:white,fontWeight:'600',fontSize:(c?21:13)*scale}}>{c===1?'↑':c===2?'↓':name}</Text>,
+          ()=>picker.apply(i,c),<Text style={{color:on?ink:white,fontWeight:'600',fontSize:(c?21:13)*scale}}>{c===1?'↑':c===2?'↓':tr(name)}</Text>,
           c,()=>{setOption(i);setButton(c);});
       })}
     </View>;
   }
   const letterStep=Math.min(21,(H-100)/Math.max(1,letters.length));
   const currentLetter=selected?initial(selected):'#';
+  if(waiting)return <View testID="opening-destination" style={{flex:1,backgroundColor:backdrop}}><LibrarySpinner/></View>;
   return <View testID={panel?'stream-details':'home-'+model.view}
     onLayout={mobile?e=>{
       const {width,height}=e.nativeEvent.layout;
@@ -1854,11 +2871,11 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
     }:undefined}
     style={{flex:1,backgroundColor:backdrop,...(web?{alignItems:'center',justifyContent:'center'}:{})}}>
     <View style={{width:W*scale,height:H*scale,overflow:'hidden'}}>
-      {mobile?<MobileHome {...{model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
+      {mobile?<MobileHome {...{palette,model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
         panel,record,actions,detailIcons,trackLabels,peers,openPeer,wideCard,concealed,facts,seasons,season,selectSeason,grid,posterTitle}}
         episodeIndex={episodeRow&&!overview ? cursor.indices[0]||0:0}
         guideView={epg&&guideScreen()} leaveGuide={()=>setEpg(null)}
-        headingText={heading} back={()=>panel?setPanel(null):run('back')}/>:<>
+        headingText={heading} back={()=>panel?closePanel():run('back')}/>:<>
       {header&&(!grid||panel)&&hero(header)}
       {integrated&&!panel&&active===0&&seasonTabs()}
       {web&&integrated&&!panel&&press('Back',frame(m-36,10,32,36),()=>run('back'),label('‹',6,-5,26,32),'seasonBack')}
@@ -1882,7 +2899,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             alignItems:'center',justifyContent:'center',flexDirection:'row'},go,
             <>{symbol&&glyph(symbol,slot===0?18:19,focus)}
               {(vertical||slot===0||focus||!symbol)&&<Text numberOfLines={1} style={{marginLeft:symbol?5*scale:0,
-                fontSize:(slot===0?14:13)*scale,fontWeight:'600',color:focus?ink:white}}>{name}</Text>}</>,i,()=>{setChoice(i);setRelated(-1);});
+                fontSize:(slot===0?14:13)*scale,fontWeight:'600',color:focus?ink:white}}>{tr(name)}</Text>}</>,i,()=>{setChoice(i);setRelated(-1);});
         })}
         {!narrow&&<>
 
@@ -1936,7 +2953,10 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       </>}
       {!mobile&&epg&&guideScreen()}
       {web&&expanded&&(epg||rows.length>0)&&press('Close sidebar',frame(194,0,W-194,H),closeSidebar,null,'closeSidebar')}
-      {(!epg||(!mobile&&(!narrow||web)))&&sidebar()}
+      {source.scope==='seerr'&&!panel&&press('Search Seerr',{...frame(W-167,16,144,40),borderRadius:20*scale,
+        backgroundColor:searchFocus?white:'#26262e',justifyContent:'center',alignItems:'center'},searchSeerr,
+        <Text style={{fontSize:15*scale,color:searchFocus?ink:white}}>Search Seerr</Text>,'searchSeerr',()=>setSearchFocus(true))}
+      {!musicRail&&(!epg||(!mobile&&(!narrow||web)))&&sidebar()}
       {web&&!epg&&!panel&&press('Toggle fullscreen',{...frame(W-47,8,36,36),backgroundColor:'rgba(0,0,0,.42)',
         borderRadius:18*scale,alignItems:'center',justifyContent:'center'},toggleScreen,
         <View pointerEvents="none" style={{width:14*scale,height:14*scale}}>
@@ -1945,12 +2965,20 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             [i<2?'borderTopWidth':'borderBottomWidth']:2*scale}}/>)}
         </View>,'fullscreen')}
       </>}
-      {picker&&<View pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
-        {!picker.peek&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
-        {(picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
+      {musicPage&&!picker?.music&&<View pointerEvents="none" style={frame(0,0,W,H)}>{musicScreen()}</View>}
+      {picker&&<View key={JSON.stringify([picker.title,!!picker.readOnly,picker.page])} collapsable={false} pointerEvents={picker.peek?'box-none':'auto'} style={{...frame(0,0,W,H),backgroundColor:picker.peek?'transparent':'rgba(0,0,0,.64)'}}>
+        {!picker.peek&&!musicPage&&press('Dismiss',frame(0,0,W,H),()=>{memory.current.delete('pendingDirectory');setGuide(null);setPicker(null);if(web) closeSidebar();},null,'dismiss')}
+        {picker.music?musicScreen():picker.seerr?<PlexAccess mobile={mobile} input={addressInput} cancel={dismiss} signIn={picker.seerr.methods}
+          model={{kind:'credentials',service:'seerr',title:'Seerr',items:[picker.seerr.initial],
+            detail:'Enter your Seerr IP address, hostname or full URL. Local HTTP usually uses port 5055.'}}/>:
+        picker.connection?<ServiceLink {...picker.connection} cancel={dismiss} width={W*scale} height={H*scale}/>:
+        (picker.readOnly||picker.program||(mobile&&picker.about))?<View pointerEvents="box-none" style={{flex:1,justifyContent:'center'}}>
           <InfoPanel key={picker.title} title={picker.title} back={dismiss} unit={mobile?1:scale}
             scrollBy={mobile?undefined:infoScroll} media={picker.media} program={picker.program}
-            actions={picker.program&&!picker.readOnly&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6*scale,
+            actions={picker.qr?<View style={{alignItems:'center',paddingBottom:12*scale}}>
+              <LinkQR text={picker.qr} size={Math.min(height*.55,width*.36)}/>
+              {picker.step&&<Pressable onPress={()=>picker.step(1)}><Text style={{color:white,fontSize:15*scale,padding:8*scale}}>Next page · ↑ ↓</Text></Pressable>}
+            </View>:picker.program&&!picker.readOnly&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6*scale,
               padding:12*scale,borderTopWidth:1,borderTopColor:'#ffffff18'}}>
               {picker.items.map((name,i)=>{
                 const active=mobile?i===0:option===i;
@@ -1965,7 +2993,7 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
             'Your movies, shows and live TV from Plex, Jellyfin and Emby, together in one place.',
             [source.appVersion,Platform.OS==='ios'?'iOS':'Android'].filter(Boolean).join('  ·  ')
           ]:picker.items}/>
-        </View>:<View style={{...frame(menuX,menuY,menuW,menuH),borderRadius:22*scale,backgroundColor:drawer?'#101011':preferences.theme==='Midnight'?'#172337':'#151516',borderColor:'#292929',borderWidth:scale}}>
+        </View>:<View style={{...frame(menuX,menuY,menuW,menuH),borderRadius:22*scale,backgroundColor:palette?.surface||(drawer?'#101011':preferences.theme==='Midnight'?'#172337':'#151516'),borderColor:palette?.outline||'#292929',borderWidth:scale}}>
           {picker.back&&press('Back to previous menu',{...frame(14,13,34,34),backgroundColor:option===-1?white:'#313134',borderRadius:18*scale},dismiss,chevron(0,0,34,option===-1?ink:white,true),'previous',()=>setOption(-1))}
           {picker.profile&&source.avatar&&<Image source={{uri:source.avatar}} style={{...frame(16,12,36,36),borderRadius:18*scale}}/>}
           {label(picker.title,picker.back||picker.profile&&source.avatar?62:20,17,menuW-(picker.back||picker.profile?118:90),18)}
@@ -1976,25 +3004,39 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
           </>}
           {picker.rule&&label(picker.rule,24,124,menuW-48,15,muted,'400',4)}
           {!mobile&&picker.items.length>capacity&&label((Math.max(0,option)+1)+' / '+picker.items.length,menuW-70,21,64,13,muted)}
-          <MenuScroll key={picker.title} {...(mobile?{style:frame(0,60,menuW,Math.max(0,menuH-70)),
-            contentContainerStyle:{height:picker.items.length*44*scale},keyboardShouldPersistTaps:'handled'}:{})}>
+          {serviceMenu&&label(serviceMenu.description,21,51,menuW-42,13,muted,'400',2)}
+          <MenuScroll key={picker.title} {...(mobile?{style:frame(0,menuTop,menuW,Math.max(0,menuH-menuTop-10)),
+            contentContainerStyle:{height:picker.items.length*rowHeight*scale},keyboardShouldPersistTaps:'handled'}:{})}>
           {picker.items.slice(menuStart,mobile?undefined:menuStart+capacity).map((name,k)=>{
             const i=menuStart+k,on=!picker.peek&&option===i;
             if(picker.editor) return editorRow(name,i,k);
-            const entry=picker.entries?.[i],value=entry?.labels?(entry.labels[preferences[entry.key]]||entry.labels.current):entry?.display??(entry?.key?preferences[entry.key]:undefined);
+            const service=serviceMenu?.rows[i];
+            const entry=picker.entries?.[i],value=service?service.toggle:entry?.labels?(entry.labels[preferences[entry.key]]||entry.labels.current):entry?.display??(entry?.key?preferences[entry.key]:undefined);
+            const swatch=picker.swatches?.[i]||(picker.page==='Custom palette'?preferences[entry.go]:null);
             const toggle=typeof value==='boolean';
-            const suffix=value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):titleCase(String(value)))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
+            const suffix=service?(service.arrow?'›':''):value==='Profile 8.1'?'Convert Profile 7 to 8.1':entry?.key==='targetPeak'&&value===0?'Auto':picker.server&&picker.checked===i?'✓':entry||picker.profile||picker.server?(toggle?'':value!=null?(entry.labels||entry.key==='startup'?String(value):tr(titleCase(String(value))))+(entry.unit||''):'›'):picker.checked===i?'✓':'';
             const right=toggle?67:Math.min(210,Math.max(22,suffix.length*8+10));
-            return press(name,{...frame(12,(mobile?0:60)+k*44,menuW-24,41),borderRadius:21*scale,
-              backgroundColor:on?white:entry?'#232325':'transparent'},()=>pick(i),<>
+            return press(name,{...frame(12,(mobile?0:menuTop)+k*rowHeight,menuW-24,rowHeight-3),borderRadius:21*scale,
+              backgroundColor:on?(palette?.accent||white):entry||service?(palette?.bg||'#232325'):'transparent'},()=>pick(i),<>
+                {service?.modes&&service.modes.map((mode,n)=><View key={mode} style={{...frame(5+n*(menuW-34)/2,5,(menuW-34)/2,rowHeight-13),
+                  backgroundColor:service.mode===n?'#d77728':tile,borderRadius:20*scale,alignItems:'center',justifyContent:'center'}}>
+                  <Text style={{color:white,fontWeight:'600',fontSize:14*scale}}>{mode}</Text>
+                </View>)}
+                {service?.icon&&<View style={{...frame(10,(rowHeight-33)/2,30,30),backgroundColor:service.color||'#393a41',borderRadius:10*scale,alignItems:'center',justifyContent:'center'}}>
+                  <Text style={{color:service.danger?'#ff9191':white,fontWeight:'700',fontSize:(service.icon.length>2?10:17)*scale}}>{service.icon}</Text>
+                </View>}
+                {service&&!service.modes&&label(service.title||name,50,service.detail?6:(rowHeight-23)/2,menuW-88-right,15,
+                  service.danger?(on?'#8f1321':'#ff8585'):on?ink:white,'600')}
+                {service?.detail&&label(service.detail,50,26,menuW-88-right,12,on?'#393939':muted,'400',W<600?2:1)}
                 {picker.portraits&&<View style={{...frame(8,4,33,33),borderRadius:17*scale,overflow:'hidden',backgroundColor:['#524177','#245976','#236756','#8e4426'][i%4],alignItems:'center',justifyContent:'center'}}>
                   <Text style={{color:white,fontSize:15*scale,fontWeight:'700'}}>{Array.from(name)[0]?.toUpperCase()}</Text>
                   {!!picker.portraits[i]&&<Image resizeMode="cover" source={{uri:picker.portraits[i]}} style={frame(0,0,33,33)}/>}
                 </View>}
-                {label(name,picker.portraits?52:15,11,menuW-(picker.portraits?87:51)-right,entry?14:15,on?ink:white,'500')}
-                {toggle?<View style={{...frame(menuW-85,9,45,23),borderRadius:14*scale,backgroundColor:value?'#e48428':'#606066'}}>
+                {swatch&&<View style={{...frame(12,8,25,25),backgroundColor:swatch,borderColor:on?ink:white,borderWidth:1,borderRadius:7*scale}}/>}
+                {!service&&label(name,picker.portraits?52:swatch?47:15,11,menuW-(picker.portraits?87:swatch?83:51)-right,entry?14:15,on?ink:white,'500')}
+                {toggle?<View style={{...frame(menuW-85,(rowHeight-26)/2,45,23),borderRadius:14*scale,backgroundColor:value?'#e48428':'#606066'}}>
                   <View style={{...frame(value?25:3,3,17,17),borderRadius:10*scale,backgroundColor:white}}/>
-                </View>:suffix==='›'?chevron(menuW-62,8,25,on?ink:muted):<Text numberOfLines={1} style={{...frame(menuW-40-right,entry?.key?12:6,right,26),textAlign:'right',
+                </View>:suffix==='›'?chevron(menuW-62,(rowHeight-28)/2,25,on?ink:muted):<Text numberOfLines={1} style={{...frame(menuW-40-right,entry?.key?12:6,right,26),textAlign:'right',
                   fontSize:(entry?.key?13:21)*scale,color:on?ink:muted}}>{suffix}</Text>}
               </>,i,()=>setOption(i),picker.libraryPicker?{accessibilityState:{selected:on}}:undefined);
           })}
@@ -2004,12 +3046,12 @@ export default function Home({gridImage,warmPoster,mobile=false,libraryLoading=f
       {configEditor&&<View style={{...frame(0,0,W,H),backgroundColor:ink,alignItems:'center',justifyContent:'center'}}>
         <Text style={{color:white,fontSize:22*scale}}>{configEditor.title||(configEditor.search?'Search Guide':'Edit mpv.conf')}</Text>
         <Text style={{color:configEditor.error?'#ff9060':muted,fontSize:14*scale,margin:12}}>
-          {configEditor.room?(configEditor.error?'Invalid room code':'Enter the six characters shown by the host'):configEditor.title?(configEditor.error?'Invalid Rule · Use Names or a Simple Pattern Without Groups':'Comma-separated names or a pattern such as /^Intro$|^OP[0-9]*$/'):configEditor.search?'Search loaded channels, titles and descriptions':(configEditor.error?'Unsupported Option or Value':'One Option per Line')+' · deband=yes · sharpness=5 · demuxer-readahead-secs=20'}
+          {configEditor.hint??(configEditor.room?(configEditor.error?'Invalid room code':'Enter the six characters shown by the host'):configEditor.title?(configEditor.error?'Invalid Rule · Use Names or a Simple Pattern Without Groups':'Comma-separated names or a pattern such as /^Intro$|^OP[0-9]*$/'):configEditor.search?'Search loaded channels, titles and descriptions':(configEditor.error?'Unsupported Option or Value':'One Option per Line')+' · deband=yes · sharpness=5 · demuxer-readahead-secs=20')}
         </Text>
-        <TextInput ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title?240:768}
+        <TextInput key={configEditor.title} accessibilityLabel={configEditor.title} secureTextEntry={!!configEditor.secure} ref={configInput} multiline={!configEditor.search} onSubmitEditing={configEditor.search?configEditor.save:undefined} autoFocus autoCapitalize="none" autoCorrect={false} maxLength={configEditor.title==='Import settings'?16384:configEditor.title?240:768}
           defaultValue={configEditor.value} onChangeText={v=>configEditor.change(v)}
           style={{width:'75%',height:configEditor.search?52*scale:'45%',backgroundColor:tile,color:white,fontSize:17*scale,padding:12,textAlignVertical:'top'}}/>
-        <View style={{flexDirection:'row'}}>{['Cancel',configEditor.room?'Join':configEditor.search?'Search':'Save'].map((v,i)=>
+        <View style={{flexDirection:'row'}}>{['Cancel',configEditor.room?'Join':configEditor.hint?'Continue':configEditor.search?'Search':'Save'].map((v,i)=>
           <Pressable key={v} accessibilityRole="button" accessibilityLabel={v}
             onFocus={()=>editConfig(old=>old&&({...old,focus:i}))}
             onPress={i?configEditor.save:configEditor.back} style={{padding:16,borderRadius:12,backgroundColor:configEditor.focus===i?'#333':'transparent'}}>

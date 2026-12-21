@@ -140,7 +140,7 @@ class JellyfinPlaylistsTest {
         val query = server.single("/Playlists/pl-1/Items").query
         assertEquals("20", query["StartIndex"])
         assertEquals("10", query["Limit"])
-        assertEquals("RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete", query["Fields"])
+        assertEquals("ProviderIds,RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete", query["Fields"])
     }
 
     @Test

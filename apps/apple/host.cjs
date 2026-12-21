@@ -25,7 +25,7 @@ write('remote.js',fs.readFileSync('remote.js'));
   write('index.js',fs.readFileSync('index.js'));
   require('../prepare-branding.cjs');
   require('./build-watch.cjs');
-  for(const file of ['Home.js','Mobile.js','PlexAccess.js','PlayerOverlay.js','PlayerIcons.js','player-state.js','preferences.js','home-state.js','felzy-wordmark.png','shade.png','imdb.png','tmdb.png','rt_upright.png','rt_spilled.png','rt_fresh.png','rt_rotten.png','generated/room.js','generated/openwatchparty-license.txt','react-license.txt','generated/felzy-mark.png']) write(file,fs.readFileSync(file));
+  for(const file of ['Home.js','Mobile.js','PlexAccess.js','PlayerOverlay.js','PlayerIcons.js','player-state.js','frame-report.js','preferences.js','releases.js','third-party.json','home-state.js','felzy-wordmark.png','shade.png','imdb.png','tmdb.png','rt_upright.png','rt_spilled.png','rt_fresh.png','rt_rotten.png','generated/room.js','generated/openwatchparty-license.txt','react-license.txt','generated/felzy-mark.png']) write(file,fs.readFileSync(file));
   write('PlexApp.js',fs.readFileSync('tvos/PlexApp.js'));
   for(const file of ['Plex.swift','Library.swift','Plex.h','PlexModule.m','MpvSurface.swift'])
     write('ios/'+name+'/'+file,fs.readFileSync('tvos/'+file));

@@ -86,8 +86,9 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
     if(row.choices) assert.ok(row.choices.includes(defaults[row.key]),row.title);
     else if(row.key) assert.equal(typeof defaults[row.key],'boolean');
   }
-  assert.equal(pages.Navigation.some(r=>r&&r.key==='explore'),plex);
-  assert.equal(Object.values(pages).flat().filter(r=>r&&/density/i.test(r.title)).length,1);
+  assert.equal(pages.Navigation.some(r=>r&&r.key==='explore'),true);
+  assert.deepEqual(Object.values(pages).flat().filter(r=>r&&/density/i.test(r.title)).map(r=>r.key),
+    platform==='web'?['density','homeDensity']:['density']);
   assert.ok(!pages.Appearance.some(r=>r.go==='editHome'));
   assert.equal(pages['Video & Audio'].some(r=>r&&r.go==='Video processing'),true);
   assert.equal(pages['Video processing'].some(r=>r&&r.key==='toneMap'),platform!=='ios');
@@ -102,7 +103,7 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
   assert.equal(defaults.passthrough,true);
   assert.equal(defaults.autoFormats,true);
   assert.equal(defaults.dvProcessing,'Auto');
-  assert.ok(pages.Artwork.some(r=>r.key==='episodePoster'));
+  assert.ok(pages['Home Artwork'].some(r=>r.key==='episodePoster'));
 }
 assert.equal(trackIndex(['fr','ENG 5.1'],'English'),2);
 assert.equal(trackIndex(['Japanese stereo'],'Spanish'),0);

@@ -54,7 +54,7 @@ internal data class JellyfinPlaybackBundle(
          * [sourceIndex]; out of range falls back to 0.
          */
         fun fromItem(raw: JsonObject, sourceIndex: Int = 0, sourceId: String? = null, preferredSignature: String? = null): JellyfinPlaybackBundle? {
-            val sources = raw.array("MediaSources")?.takeIf { it.isNotEmpty() } ?: return null
+            val sources = raw.versionSources().takeIf { it.isNotEmpty() } ?: return null
             val versions = JellyfinMediaInfo.sourcesToVersions(sources)
             var index = sourceIndex
             val requested = sourceId?.trim()?.ifEmpty { null }
@@ -245,7 +245,7 @@ internal object JellyfinMediaInfo {
      * malformed source, stream or attachment is skipped so it doesn't cost the user the rest.
      */
     fun fileInfo(item: JsonObject): MediaFileInfo? {
-        val sources = item.array("MediaSources")?.takeIf { it.isNotEmpty() } ?: return null
+        val sources = item.versionSources().takeIf { it.isNotEmpty() } ?: return null
         val versions = sources.filterIsInstance<JsonObject>().mapNotNull { source ->
             try {
                 fileVersion(source)
@@ -388,7 +388,7 @@ internal object JellyfinMediaInfo {
         val major = s["DvVersionMajor"].flexibleLong()
         val minor = s["DvVersionMinor"].flexibleLong()
         val info = MediaDolbyVisionInfo(
-            profile = s["DvProfile"].flexibleLong()?.toInt(),
+            profile = s.dvProfile()?.toInt(),
             level = s["DvLevel"].flexibleLong()?.toInt(),
             version = major?.let { "$it.${minor ?: 0}" },
             blCompatibilityId = s["DvBlSignalCompatibilityId"].flexibleLong()?.toInt(),
@@ -450,4 +450,15 @@ internal object JellyfinMediaInfo {
     }
 
     private fun double(e: JsonElement?): Double? = (e as? JsonPrimitive)?.content?.toDoubleOrNull()
+}
+
+internal fun JsonObject.versionSources(): List<JsonElement> {
+    val primary = array("MediaSources").orEmpty()
+    val alternate = array("AlternateMediaSources").orEmpty()
+    if (alternate.isEmpty()) return primary
+    val seen = mutableSetOf<String>()
+    return (primary + alternate).filter { entry ->
+        val id = (entry as? JsonObject)?.str("Id")
+        id.isNullOrBlank() || seen.add(id)
+    }
 }

@@ -1,4 +1,8 @@
 import UIKit
+import SQLite3
+#if canImport(FelzyKit)
+import FelzyKit
+#endif
 import Network
 import AVKit
 import AVFoundation
@@ -16,6 +20,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
 
 @objc(FelzyPlex) @MainActor final class FelzyPlex: NSObject {
     private static let lab = FelzyPlex()
+    #if os(tvOS) && canImport(FelzyKit)
+    private var pendingShelf:String?
+    private var shelfSignature:String?
+    private var shelfTask:Task<Void,Never>?
+    #endif
     private let http = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
     private let client: String = {
         if let id = UserDefaults.standard.string(forKey:"plexClient") { return id }
@@ -97,7 +106,17 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var videoReady = false
     private var retried = false
     private var previousSecond = -1
-    private var state: Row = ["page":"starting"]
+    private var state: Row = ["page":"starting"] {
+        didSet {
+            #if os(iOS)
+            let wasPlaying = oldValue["page"] as? String == "player"
+            if wasPlaying != (page == "player") {
+                (UIApplication.shared.delegate as? AppDelegate)?.lockPlaybackOrientation(
+                    !wasPlaying && preferences["rotationLock"] as? Bool == true)
+            }
+            #endif
+        }
+    }
     private var page: String { state["page"] as? String ?? "starting" }
 
     private func mark(_ value:String) {
@@ -149,6 +168,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
     }
     private var playlistIDs = [String]()
+    #if canImport(FelzyKit)
+    private var integrations:AppleServices?
+    private var serviceView:Row?
+    private var integrationOwner=""
+    #endif
     private var directory:Row?
     private var members = [(String,String,Bool)]()
     private var memberIcons = [String]()
@@ -341,12 +365,24 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             self.episodeQueue=[];self.queueIndex = -1;self.mode="Cast"
             self.present(host+part,direct:true,guest:guest)
         }
-        receiver.start()
+        if preferences["allowCasting"] as? Bool != false { receiver.start() }
     }
     private var library: Library? {
-        willSet { castSession.close();receiver.stop() }
+        willSet {
+            #if os(tvOS) && canImport(FelzyKit)
+            if library != nil { resetShelf() }
+            #endif
+            castSession.close();receiver.stop()
+            #if canImport(FelzyKit)
+            integrations?.close()
+            integrations=nil
+            serviceView=nil
+            #endif
+        }
     }
     private var sections = [Row]()
+    private var musicImages = [String]()
+    private var musicHandles = [String:Int]()
     private var service = Service.plex
     private var providerIndex = 0
     private var supplement:Task<Void,Never>?
@@ -369,11 +405,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var menuIndex = 0
     private var choices = [(String,()->Void)]()
     private var inputOpen = false
-    private var retryAddress = "https://", retryName = ""
-    private func clearDraft() {
-        retryAddress = "https://"
-        retryName = ""
-    }
     private let poster = TVPoster()
     private var pendingPosition = 0
     private var episodeQueue = [Row]()
@@ -385,13 +416,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var subtitleIndex = -1
     private var audio = [String](), captions = [String]()
     private var lastReport = 0
+    private var trackerState=""
     private var reportSession = ""
     private var reportStarted = false
     private var reports:Task<Void,Never>?
     private var seeking = 0
-    private var current: Row { cachedRow ?? shelf.items[shelf.selected] }
+    private var songRow:Row?
+    private var current: Row { songRow ?? cachedRow ?? shelf.items[shelf.selected] }
     private func pickProvider() {
-        clearDraft()
         providerIndex = Service.allCases.firstIndex(of:service) ?? 0
         providerMenu()
     }
@@ -502,96 +534,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         form.preferredAction = ok
         root.present(form,animated:true)
     }
-    private func credentials(direct:Bool=false) {
-        show("login","Sign in to "+service.rawValue,"Choose HTTPS or local HTTP and enter your server address.","Select   Enter details     Menu   Back")
-        #if os(tvOS)
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-            guard self.page == "login" else { return }
-            guard let root = TVPoster.window?.rootViewController,!self.inputOpen else { return }
-            let cloud=self.service == .emby && !direct
-            let picker = UIAlertController(title:cloud ? "Emby Connect" : "Connection",
-                message:cloud ? "Sign in with your Emby Connect account or use a server address." : "HTTP is unencrypted. Only use it on a trusted local network.",preferredStyle:.alert)
-            self.inputOpen = true
-            NotificationCenter.default.post(name:.init("FelzyEditing"),object:true)
-            for scheme in cloud ? [] : ["https","http"] {
-                picker.addAction(UIAlertAction(title:scheme.uppercased(),style:.default) { _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                        self.inputOpen = false
-                        self.promptAddress(scheme)
-                    }
-                })
-            }
-            if cloud {
-                picker.addAction(UIAlertAction(title:"Emby Connect",style:.default) { _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                        self.inputOpen=false
-                        self.prompt("Emby Connect email or username") { user in
-                            self.prompt("Emby Connect password",secret:true) { password in self.connectLogin(user,password) }
-                        }
-                    }
-                })
-                picker.addAction(UIAlertAction(title:"Use Server",style:.default) { _ in
-                    self.inputOpen=false
-                    NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
-                    self.credentials(direct:true)
-                })
-            }
-            picker.addAction(UIAlertAction(title:"Cancel",style:.cancel) { _ in
-                self.inputOpen = false
-                NotificationCenter.default.post(name:.init("FelzyEditing"),object:false)
-                if self.library == nil { self.pickProvider() } else { self.browse() }
-            })
-            root.present(picker,animated:true)
-        }
-        #endif
+    private func credentials() {
+        // PlexAccess owns the form and validation on handheld and TV.
+        show("login",service.rawValue)
     }
-    #if os(tvOS)
-    private func promptAddress(_ scheme:String) {
-        let prefix = scheme+"://"
-        let initial = retryAddress.hasPrefix(prefix) ? String(retryAddress.dropFirst(prefix.count)) : ""
-        self.prompt("IP address or hostname",initial:initial) { value in
-            let address = value.trimmingCharacters(in:.whitespacesAndNewlines)
-            guard var parts = URLComponents(string:address.contains("://") ? address : prefix+address),
-                  parts.scheme?.lowercased()==scheme,let host=parts.host,!host.isEmpty,parts.user==nil,parts.password==nil,
-                  parts.query==nil,parts.fragment==nil else { self.promptAddress(scheme);return }
-            let ip = Library.ipAddress(host)
-            let port = parts.port ?? (scheme=="https" ? (ip ? 8920 : 443) : (ip ? 8096 : 80))
-            self.prompt("Port",initial:String(port)) { number in
-                guard let n=Int(number),(1...65535).contains(n) else { self.promptAddress(scheme);return }
-                parts.scheme=scheme
-                parts.port=n
-                guard let url=parts.string else { self.promptAddress(scheme);return }
-                self.retryAddress = url
-                if self.service == .jellyfin {
-                    self.menu([("Quick Connect",{ self.quickLogin(url) }),("Sign In",{ self.promptPassword() })])
-                    return
-                }
-                self.promptPassword()
-            }
-        }
-    }
-    private func promptPassword() {
-                self.prompt("Username",initial:self.retryName) { name in
-                    self.retryName = name.trimmingCharacters(in:.whitespacesAndNewlines)
-                    self.prompt("Password", secret:true) { password in
-                        self.show("loading","Signing in")
-                        self.run {
-                            let next = try await Library.login(self.service,self.retryAddress,self.retryName,password,client:self.client)
-                            try Task.checkCancellation()
-                            try next.save()
-                            self.clearDraft()
-                            self.mark("authenticated")
-                            try await self.openOther(next)
-                        }
-                    }
-                }
-    }
-    #endif
     private func finishConnection(_ next:Library) async throws {
         try Task.checkCancellation()
         choices.removeAll()
         try next.save()
-        clearDraft()
         try await openOther(next)
     }
     private func quickLogin(_ address:String) {
@@ -640,7 +590,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             let next=try await Library.login(service,address,user,password,client:p.client)
             try Task.checkCancellation()
             try next.save()
-            p.clearDraft()
             try await p.openOther(next)
         }
     }
@@ -686,7 +635,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             show("loading","Loading library")
         }
         run {
-            let next = try await work()
+            var next = try await work()
+            while next.more, next.nextOffset == nil, !next.items.isEmpty, let active=self.library {
+                try Task.checkCancellation()
+                let chunk=try await active.page(next.title,next.path,next.start+next.items.count)
+                guard !chunk.items.isEmpty,chunk.items.first?["ratingKey"] as? String != next.items.first?["ratingKey"] as? String else { break }
+                next.items += chunk.items
+                next.more=chunk.more
+            }
             try Task.checkCancellation()
             guard next.explore || !next.items.isEmpty || next.query != nil || !next.seasons.isEmpty || ["Recommended","Collections","Watch history","Favorites"].contains(next.title) || next.title.hasPrefix("Search · ") else {
                 self.show("empty","No titles found","Try another library or search term.")
@@ -812,10 +768,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             self.reportSession = UUID().uuidString.replacingOccurrences(of:"-",with:"")
             self.reportStarted = false
             self.play(audioChoice:audioChoice,subtitleChoice:subtitleChoice)
+            let ordering = self.preferences["specialsOrder"] as? String ?? "Server order"
             if self.service != .plex, let season=detail["seasonId"] as? String, !season.isEmpty {
                 Task { @MainActor in
-                    guard let list=try? await library.episodes(season),
-                          let at=list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
+                    let show = detail["seriesId"] as? String ?? ""
+                    let whole = ordering != "Server order" && !show.isEmpty
+                    guard let episodes=try? await library.episodes(whole ? show : season, series:whole) else { return }
+                    let list = Library.orderedEpisodes(episodes,ordering)
+                    guard let at=list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
                           self.page=="player" || self.page=="prepare", self.current["ratingKey"] as? String==key else { return }
                     self.episodeQueue=list
                     self.queueIndex=at
@@ -827,8 +787,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                     let show = detail["grandparentRatingKey"] as? String ?? ""
                     let path = Int(show) == nil ? parent+"/children" : show+"/allLeaves"
                     guard let box = try? await library.get("/library/metadata/"+path),
-                          let list = box["Metadata"] as? [Row],
-                          let at = list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
+                          let episodes = box["Metadata"] as? [Row] else { return }
+                    let list = Library.orderedEpisodes(episodes,ordering)
+                    guard let at = list.firstIndex(where:{ $0["ratingKey"] as? String == key }),
                           self.page == "player" || self.page == "prepare",
                           self.current["ratingKey"] as? String == key else { return }
                     self.episodeQueue = list
@@ -889,9 +850,16 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             mark("source-\(width)-dv\(profile)-pq\(hdr ? 1:0)-channels\(channels)")
 
         }
-        let delivery = (deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic")
+        var delivery = (deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic")
         let copyAudio = preferences["directAudio"] as? Bool != false
-        let limit = min(40,max(2,preferences["quality"] as? Int ?? 8))
+        var limit = min(40,max(2,preferences["quality"] as? Int ?? 8))
+        #if os(iOS)
+        if deliveryOverride == nil, let cap=preferences["cellularLimit"] as? Int,
+           [2,4,8,12,20].contains(cap), monitor?.currentPath.usesInterfaceType(.cellular)==true {
+            delivery="Transcode"
+            limit=cap
+        }
+        #endif
         if preferences["onlyDirect"] as? Bool == true {
             guard !retry, !skipFile, part.hasPrefix("/") else {
                 show("failed","Direct Play Unavailable")
@@ -1003,6 +971,13 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         state = ["page":"player","title":liveTimeline == nil ? (current["title"] as? String ?? service.rawValue) : "Live TV","paused":paused,
                  "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta"] : library?.headers ?? [:]),
                  "preferences":preferences,"muted":false,"mode":mode,"direct":direct,"seek":seeking,"serial":seekSerial]
+        if songPositionKey != nil {
+            var audio=preferences
+            audio["volume"]=preferences["musicVolume"] ?? 100
+            audio["speed"]=1
+            audio["passthrough"]=false
+            state["preferences"]=audio
+        }
         if let guest { state["castService"]=guest.service.rawValue }
         if direct && liveTimeline == nil {
             state["mpv"]=UUID().uuidString
@@ -1056,8 +1031,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             }
             state["library"] = current["librarySectionTitle"] as? String ?? shelf.title
             state["queueIndex"] = queueIndex
+            state["music"] = songRow != nil
             state["artScope"] = shelf.scope
-            if cachedRow == nil { state["playerLogo"] = shelf.scope+":"+String(shelf.selected)+":logo" }
+            if cachedRow == nil && songRow == nil { state["playerLogo"] = shelf.scope+":"+String(shelf.selected)+":logo" }
             if let media = Self.media(current) {
                 state["sourceDiagnostics"] = media.filter { ["videoCodec","audioCodec","audioChannels"].contains($0.key) && !($0.value is NSNull) }
                 state["fileInfo"] = ["container","videoCodec","videoFrameRate","audioCodec","audioChannels","bitrate"].compactMap { key -> String? in
@@ -1070,7 +1046,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 state["queue"] = episodeQueue.map { $0["title"] as? String ?? "Episode" }
             }
             state["next"] = episodeQueue.indices.contains(queueIndex+1) ? episodeQueue[queueIndex+1]["title"] as? String : nil
-            state["canChangeQuality"] = cachedRow == nil
+            state["canChangeQuality"] = songRow == nil && cachedRow == nil
             state["quality"] = deliveryOverride ?? (preferences["videoDelivery"] as? String) ?? "Automatic"
             state["duration"] = (current["duration"] as? Int ?? 0)/1000
             if state["chapters"] == nil {
@@ -1128,7 +1104,83 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         mark("seek-\(seeking)")
         changed()
     }
+    #if canImport(FelzyKit)
+    private func prepareServices(_ library:Library) -> String {
+        let owner=Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
+        if integrations == nil || integrationOwner != owner {
+            integrations?.close()
+            let defaults=UserDefaults.standard
+            var linked=[String]()
+            func primary(_ value:Library,_ scope:String)->Bool {
+                let key="services-member-"+value.service.rawValue
+                guard value.service != .plex || profileName != nil else { return false }
+                if defaults.string(forKey:key)==nil { defaults.set(scope,forKey:key) }
+                return defaults.string(forKey:key)==scope
+            }
+            if primary(library,owner) {
+                linked.append(owner)
+                for service in Service.allCases where service != library.service && service != .plex {
+                    guard let saved=try? Library.saved(service,client:client) else { continue }
+                    let scope=Data(SHA256.hash(data:Data(layoutKey(saved).utf8))).base64EncodedString()
+                    if primary(saved,scope){linked.append(scope)}
+                }
+            }
+            integrations=AppleServices(owner:owner,version:Library.appVersion,linked:linked)
+            integrationOwner=owner
+            serviceView=nil
+        }
+        return owner
+    }
+    #endif
+
+    private func history(_ library:Library,_ row:Row,_ watched:Bool,manual:Bool=false,playback:String?=nil,percent:Double=0) {
+        #if canImport(FelzyKit)
+        guard let kind=row["type"] as? String, ["episode","movie"].contains(kind) else { return }
+        let series=kind=="episode"
+        guard let key=(series ? (row["grandparentRatingKey"] ?? row["seriesId"]):row["ratingKey"]) as? String,
+              Library.safe(key) else { return }
+        let owner=prepareServices(library)
+        integrations?.historyEnabled { [weak self] enabled in
+            guard enabled.boolValue else { return }
+            Task { @MainActor in
+                guard let self, self.integrationOwner==owner else { return }
+                var event:Row=["watched":watched,"manual":manual,"server":library.service == .plex ? "Plex-"+library.id : library.service.rawValue]
+                if let playback { event["playback"]=playback; event["percent"]=percent }
+                if series {
+                    guard let episode=row["index"] as? Int, let season=row["parentIndex"] as? Int else { return }
+                    event["episode"]=episode
+                    event["season"]=season
+                }
+                if library.service == .plex {
+                    let box=try? await library.get("/library/metadata/"+key+"?includeGuids=1")
+                    event["guids"]=(box?["Metadata"] as? [Row])?.first?["Guid"]
+                    if let id=(box?["Metadata"] as? [Row])?.first?["librarySectionID"] ?? row["librarySectionID"] {
+                        event["library"]=String(describing:id)
+                    }
+                } else {
+                    let box=try? await library.get("/Users/"+library.user+"/Items/"+key+"?Fields=ProviderIds")
+                    event["providers"]=box?["ProviderIds"]
+                    let parents=try? await library.get("/Items/"+key+"/Ancestors?userId="+Library.escape(library.user))
+                    event["library"]=(parents?["Items"] as? [Row])?.first { $0["Type"] as? String=="CollectionFolder" }?["Id"]
+                }
+                guard self.integrationOwner==owner,let bytes=try? JSONSerialization.data(withJSONObject:event),
+                      let json=String(data:bytes,encoding:.utf8) else { return }
+                self.integrations?.record(event:json)
+            }
+        }
+        #endif
+    }
+
+    private var subtitleResults:(String,[Row])?
+    private var songPositionKey:String?
     private func report(_ status:String,ended:Bool=false) {
+        if let key=songPositionKey {
+            lastReport=position
+            if preferences["resumeMusic"] as? Bool != false {
+                UserDefaults.standard.set(ended ? 0:max(0,position),forKey:key)
+            }
+            return
+        }
         #if os(iOS)
         if let file=downloadFile,var row=cachedRow,progressSeen,position>0,issuedSeek<0 {
             lastReport=position
@@ -1138,6 +1190,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             // even when the last sample was a second short.
             row["resume"]=ended || (length>0 && position>=length-2) ? 0:position
             row["seconds"]=ended && length>0 ? length:position
+            row["completedDownload"]=ended && preferences["removeWatched"] as? Bool == true
             row["pending"]=Date().timeIntervalSince1970
             if let bytes=try? JSONSerialization.data(withJSONObject:row),
                (try? bytes.write(to:file,options:.atomic)) != nil {
@@ -1156,6 +1209,12 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         guard let library,position > 0 else { return }
         let row = current
+        let durationMs=row["duration"] as? Int ?? 0
+        if durationMs>0 && (status != trackerState || ended) {
+            trackerState=status=="stopped" ? "" : status
+            let event=status=="stopped" || ended ? "STOP" : status=="paused" ? "PAUSE" : "START"
+            history(library,row,ended,playback:event,percent:ended ? 100 : min(100,Double(position)*100000/Double(durationMs)))
+        } else if ended { history(library,row,true) }
         let at = position
         lastReport = at
         if status == "stopped" {
@@ -1413,7 +1472,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     static func mpvOutput(_ sample:Row) {
         let p=lab
-        guard p.state["mpv"] != nil,let w=sample["width"] as? Int,let h=sample["height"] as? Int else { return }
+        guard p.songRow == nil,p.state["mpv"] != nil,let w=sample["width"] as? Int,let h=sample["height"] as? Int else { return }
         let hw=sample["hw"] as? String ?? ""
         p.state["outputInfo"]="\(w) × \(h) · \(hw)"
         p.changed()
@@ -1423,8 +1482,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
               let fps=sample["fps"] as? Double,fps>0,w>0,h>0 else { return }
         let video=p.sourceTracks.first { $0["streamType"] as? Int == 1 }
         let profile=Int(sample["dv"] as? String ?? "") ?? video?["DOVIProfile"] as? Int ?? 0
-        let dv=[5,7,8].contains(profile) && hw.contains("videotoolbox")
-        let pq=dv || sample["gamma"] as? String=="pq" || (video?["colorTrc"] as? String ?? "").contains("2084")
+        let allowDV=p.preferences["disableDolbyVision"] as? Bool != true
+        let dv=allowDV && [5,7,8].contains(profile) && hw.contains("videotoolbox")
+        let pq=dv || (!allowDV && profile==7) || sample["gamma"] as? String=="pq" || (video?["colorTrc"] as? String ?? "").contains("2084")
         var ext:[CFString:Any]=[:]
         if pq {
             ext[kCMFormatDescriptionExtension_ColorPrimaries]=kCMFormatDescriptionColorPrimaries_ITU_R_2020
@@ -1454,7 +1514,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         #endif
     }
     private func matchDisplay() {
-        guard let window = TVPoster.window else { return }
+        guard songRow == nil,let window = TVPoster.window else { return }
         func player(_ layer:CALayer) -> AVPlayerItem? {
             if let active = (layer as? AVPlayerLayer)?.player?.currentItem { return active }
             for child in layer.sublayers ?? [] {
@@ -1463,6 +1523,13 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             return nil
         }
         guard let item = player(window.layer) else { return }
+        // Read only the counter. Access log entries also contain private request URLs.
+        if let entries=item.accessLog()?.events, !entries.isEmpty {
+            state["rendererDrops"]=entries.reduce(0) { $0 + max(0,$1.numberOfDroppedVideoFrames) }
+        } else { state.removeValue(forKey:"rendererDrops") }
+        #if os(tvOS)
+        state["displaySwitching"]=window.avDisplayManager.isDisplayModeSwitchInProgress
+        #endif
         if styledItem !== item {
             styledItem = item
             func color(_ key:String, _ fallback:String, _ alpha:Double) -> [Double] {
@@ -1514,6 +1581,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
     }
     private func stop() {
+        songPositionKey=nil
+        songRow=nil
         retryChannel=nil
         received=false
         #if os(iOS)
@@ -1548,7 +1617,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         menu(entries)
     }
     private func close(chooseServer:Bool=false) {
-        clearDraft()
         task?.cancel()
         stop()
         shelf = .init(title:"",path:"")
@@ -1604,7 +1672,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             if page == "retry" || page == "prepare" { task?.cancel(); stop(); browse() }
             if page == "player" {
         #if os(tvOS)
-                TVPoster.window?.avDisplayManager.preferredDisplayCriteria = nil
+                if songRow == nil && displaySet { TVPoster.window?.avDisplayManager.preferredDisplayCriteria = nil }
         #endif
                 displaySet = false
                 state["paused"] = true; report("paused"); changed()
@@ -1688,6 +1756,14 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         case "player":
             if key.hasPrefix("sleep:"),let minutes=Int(key.dropFirst(6)) {
                 sleepDeadline=minutes>0 ? ProcessInfo.processInfo.systemUptime+Double(minutes)*60 : nil
+                return
+            }
+            if key.hasPrefix("videoDim:"), preferences["rememberBrightness"] as? Bool == true,
+               let dim=Double(key.dropFirst(9)), (0.0...0.85).contains(dim) {
+                var updated=preferences
+                updated["videoDim"]=dim
+                UserDefaults.standard.set(updated,forKey:"homePreferences")
+                state["preferences"]=updated
                 return
             }
             if key.hasPrefix("remember:") {
@@ -1843,8 +1919,24 @@ extension FelzyPlex {
         shelf.home = true
         shelf.watching = watching.count
         var items = watching
-        if active.service == .plex,
-           let hubs = try? await active.get("/hubs/promoted?count=60&includeGuids=1")["Hub"] as? [Row] {
+        if active.service == .plex {
+            var hubs = [Row]()
+            if (preferences["globalHubs"] as? Bool ?? preferences["use_global_hubs"] as? Bool) != false {
+                hubs = (try? await active.get("/hubs/promoted?count=60&includeGuids=1")["Hub"] as? [Row]) ?? []
+            } else {
+                for section in sections {
+                    try Task.checkCancellation()
+                    guard let key = section["key"] as? String, Int(key) != nil,
+                          let name = section["title"] as? String,
+                          let rows = try? await active.get("/hubs/sections/"+key+"?count=16")["Hub"] as? [Row] else { continue }
+                    for var row in rows {
+                        guard let title = row["title"] as? String, !title.isEmpty,
+                              !["on deck","continue watching"].contains(title.lowercased()) else { continue }
+                        row["title"] = name + " · " + title
+                        hubs.append(row)
+                    }
+                }
+            }
             for hub in hubs.prefix(16) {
                 guard let title = hub["title"] as? String, !title.isEmpty,
                       watching.isEmpty || !["on deck","continue watching"].contains(title.lowercased()) else { continue }
@@ -1879,6 +1971,35 @@ extension FelzyPlex {
         UserDefaults.standard.set(service.rawValue,forKey:"lastService")
     }
 
+    private func previousDevice() -> Row? {
+        let defaults=UserDefaults.standard
+        guard !defaults.bool(forKey:"deviceSettingsImported4") else { return nil }
+        #if os(tvOS)
+        let base=FileManager.SearchPathDirectory.cachesDirectory
+        #else
+        let base=FileManager.SearchPathDirectory.applicationSupportDirectory
+        #endif
+        guard let root=FileManager.default.urls(for:base,in:.userDomainMask).first else { return nil }
+        let url=root.appendingPathComponent("databases/plezy.db")
+        guard FileManager.default.fileExists(atPath:url.path) else { return nil }
+        var db:OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(url.path,&db,SQLITE_OPEN_READONLY,nil)==SQLITE_OK else { return nil }
+        var stmt:OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql="SELECT setting_key,value_json FROM device_setting WHERE setting_key IN (/* device-keys */NULL) AND length(value_json)<=4096"
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil)==SQLITE_OK else { return nil }
+        var rows=Row()
+        var status=sqlite3_step(stmt)
+        while status==SQLITE_ROW {
+            if let key=sqlite3_column_text(stmt,0),let text=sqlite3_column_text(stmt,1),
+               let value=try? JSONSerialization.jsonObject(with:Data(String(cString:text).utf8),options:.fragmentsAllowed) {
+                rows[String(cString:key)]=value
+            }
+            status=sqlite3_step(stmt)
+        }
+        return status==SQLITE_DONE ? rows:nil
+    }
     private var preferences:Row { UserDefaults.standard.dictionary(forKey:"homePreferences") ?? [:] }
     private func layoutKey(_ library:Library) -> String {
         "layout-"+library.id+"-"+(library.service == .plex ? profileName ?? "" : library.user)
@@ -1964,6 +2085,12 @@ extension FelzyPlex {
                                 _=try await remote.get("/Sessions/Playing/Stopped",post:body)
                             }
                             guard valid() else {continue}
+                            if !newer, row["completedDownload"] as? Bool == true,
+                               preferences["removeWatched"] as? Bool == true,downloadFile != file {
+                                try FileManager.default.removeItem(at:dir.appendingPathComponent(cacheKey(id)+".media"))
+                                try? FileManager.default.removeItem(at:file)
+                                continue
+                            }
                             var acknowledged=row
                             if newer { acknowledged["resume"]=(metadata["viewOffset"] as? Int ?? 0)/1000 }
                             acknowledged.removeValue(forKey:"pending")
@@ -2025,6 +2152,7 @@ extension FelzyPlex {
         if key.hasPrefix("local:save:") {
             guard saving==nil,shelf.items.indices.contains(index),
                   let id=shelf.items[index]["ratingKey"] as? String,Library.safe(id) else { return }
+            let isShow = shelf.items[index]["type"] as? String == "show"
             savingScope=scope
             saveResult="Downloading"
             saving=Task { @MainActor in
@@ -2033,47 +2161,77 @@ extension FelzyPlex {
                     if page=="dashboard" { displayDashboard() }
                 }
                 do {
-                    let row=try await library.info(id)
-                    guard let media=Self.media(row),let parts=media["Part"] as? [Row],parts.count==1,
-                          let part=parts.first,let path=part["key"] as? String,
-                          path.hasPrefix("/"),!path.hasPrefix("//"),
-                          let url=URL(string:library.base+path),url.scheme==URL(string:library.base)?.scheme,url.host==URL(string:library.base)?.host,url.port==URL(string:library.base)?.port else { throw Problem.empty }
-                    let name=cacheKey(id)
-                    let file=dir.appendingPathComponent(name+".media")
-                    if fm.fileExists(atPath:file.path) {
+                    var ids=[id]
+                    if isShow {
+                        let episodes:[Row]
+                        if library.service == .plex {
+                            let box=try await library.get("/library/metadata/"+id+"/allLeaves")
+                            episodes=box["Metadata"] as? [Row] ?? []
+                        } else {
+                            episodes=try await library.episodes(id,series:true)
+                        }
+                        let include=preferences["includeSpecials"] as? Bool != false
+                        let order=preferences["specialsOrder"] as? String == "Air date" ? "Air date" : "Specials last"
+                        ids=Library.orderedEpisodes(episodes,order).compactMap { episode in
+                            guard episode["type"] as? String == "episode",
+                                  include || (episode["parentIndex"] as? Int ?? 0)>0,
+                                  let key=episode["ratingKey"] as? String, Library.safe(key) else { return nil }
+                            return key
+                        }
+                        guard !ids.isEmpty else { throw Problem.empty }
+                    }
+                    for (offset,id) in ids.enumerated() {
+                        try Task.checkCancellation()
+                        guard let currentLibrary=self.library,layoutKey(currentLibrary)==scope else { throw Problem.empty }
+                        saveResult="Downloading \(offset+1) of \(ids.count)"
+                        let row=try await library.info(id)
+                        guard let media=Self.media(row),let parts=media["Part"] as? [Row],parts.count==1,
+                              let part=parts.first,let path=part["key"] as? String,
+                              path.hasPrefix("/"),!path.hasPrefix("//"),
+                              let url=URL(string:library.base+path),url.scheme==URL(string:library.base)?.scheme,url.host==URL(string:library.base)?.host,url.port==URL(string:library.base)?.port else { throw Problem.empty }
+                        let name=cacheKey(id)
+                        let file=dir.appendingPathComponent(name+".media")
+                        if fm.fileExists(atPath:file.path) {
+                            #if os(iOS)
+                            let metadata=dir.appendingPathComponent(name+".json")
+                            if let data=try? Data(contentsOf:metadata),
+                               var record=try? JSONSerialization.jsonObject(with:data) as? Row,record["ratingKey"]==nil {
+                                record["ratingKey"]=id
+                                try JSONSerialization.data(withJSONObject:record).write(to:metadata,options:.atomic)
+                            }
+                            #endif
+                            continue
+                        }
+                        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+                        let size=(part["size"] as? Int) ?? (media["size"] as? Int) ?? 0
+                        let attributes=try fm.attributesOfFileSystem(forPath:dir.path)
+                        guard let free=attributes[.systemFreeSize] as? NSNumber,size>0,free.int64Value-268435456>Int64(size)
+                        else { saveResult="Check File Size and Free Space";return }
+                        var request=URLRequest(url:url,timeoutInterval:60)
+                        request.allHTTPHeaderFields=library.headers
                         #if os(iOS)
-                        let metadata=dir.appendingPathComponent(name+".json")
-                        if let data=try? Data(contentsOf:metadata),
-                           var record=try? JSONSerialization.jsonObject(with:data) as? Row,record["ratingKey"]==nil {
-                            record["ratingKey"]=id
-                            try JSONSerialization.data(withJSONObject:record).write(to:metadata,options:.atomic)
+                        if self.preferences["wifiOnly"] as? Bool == true {
+                            guard self.monitor?.currentPath.usesInterfaceType(.wifi)==true else { saveResult="Wi-Fi Required";return }
+                            request.allowsCellularAccess=false
                         }
                         #endif
-                        saveResult="Saved";return
+                        let (tmp,response)=try await Library.http.download(for:request)
+                        defer { try? fm.removeItem(at:tmp) }
+                        try Task.checkCancellation()
+                        guard let active=self.library,layoutKey(active)==scope,
+                              (response as? HTTPURLResponse)?.statusCode==200,
+                              try tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize==size else { throw Problem.empty }
+                        let record:Row=["ratingKey":id,"key":name,"container":media["container"] ?? "mkv","title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
+                        try JSONSerialization.data(withJSONObject:record).write(to:dir.appendingPathComponent(name+".json"),options:.atomic)
+                        try fm.moveItem(at:tmp,to:file)
+                        #if os(iOS)
+                        var directory=dir
+                        var resources=URLResourceValues()
+                        resources.isExcludedFromBackup=true
+                        try? directory.setResourceValues(resources)
+                        if let account=offlineAccount(service) { UserDefaults.standard.set(cacheKey(scope),forKey:account) }
+                        #endif
                     }
-                    try fm.createDirectory(at:dir,withIntermediateDirectories:true)
-                    let size=(part["size"] as? Int) ?? (media["size"] as? Int) ?? 0
-                    let attributes=try fm.attributesOfFileSystem(forPath:dir.path)
-                    guard let free=attributes[.systemFreeSize] as? NSNumber,size>0,free.int64Value-268435456>Int64(size)
-                    else { saveResult="Check File Size and Free Space";return }
-                    var request=URLRequest(url:url,timeoutInterval:60)
-                    request.allHTTPHeaderFields=library.headers
-                    let (tmp,response)=try await Library.http.download(for:request)
-                    defer { try? fm.removeItem(at:tmp) }
-                    try Task.checkCancellation()
-                    guard let active=self.library,layoutKey(active)==scope,
-                          (response as? HTTPURLResponse)?.statusCode==200,
-                          try tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize==size else { throw Problem.empty }
-                    let record:Row=["ratingKey":id,"key":name,"title":row["title"] as? String ?? "Video","duration":row["duration"] ?? 0]
-                    try JSONSerialization.data(withJSONObject:record).write(to:dir.appendingPathComponent(name+".json"),options:.atomic)
-                    try fm.moveItem(at:tmp,to:file)
-                    #if os(iOS)
-                    var directory=dir
-                    var resources=URLResourceValues()
-                    resources.isExcludedFromBackup=true
-                    try? directory.setResourceValues(resources)
-                    if let account=offlineAccount(service) { UserDefaults.standard.set(cacheKey(scope),forKey:account) }
-                    #endif
                     saveResult="Saved"
                 } catch { saveResult=Task.isCancelled ? "Canceled":"Download Failed" }
             }
@@ -2113,6 +2271,9 @@ extension FelzyPlex {
         // Restoring a player can leave ranges from a longer shelf.
         let end = min(shelf.items.count,max(0,shelf.extrasStart ?? shelf.items.count))
         let watching = min(end,max(0,shelf.watching))
+        #if os(tvOS) && canImport(FelzyKit)
+        if shelf.home && !listing { publishShelf(watching) }
+        #endif
         let view = listing ? "libraries" : shelf.home ? "home" : shelf.explore ? "explore" : "collection"
         var rows = [Row]()
         func add(_ title:String,_ items:[Row]) {
@@ -2121,7 +2282,7 @@ extension FelzyPlex {
         func card(_ i:Int) -> Row {
             var item = shelf.items[i]
             if let metadata = shelf.metadata, metadata.index == i {
-                for field in ["Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
+                for field in ["ratingIds","Guid","duration","Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
                     guard let value = metadata.fields[field], !(value is NSNull) else { continue }
                     if let text = value as? String, text.isEmpty { continue }
                     if let list = value as? [Any], list.isEmpty { continue }
@@ -2147,6 +2308,7 @@ extension FelzyPlex {
                 scores[source.isEmpty ? (score["type"] as? String ?? "rating") : source] = value
             }
             if let value = item["rating"] as? Double { scores[item["ratingImage"] as? String ?? "rating"] = value }
+            if let value = item["criticPercent"] as? Double, (0...100).contains(value) { scores["critic"] = value / 10 }
             if let value = item["audienceRating"] as? Double { scores[item["audienceRatingImage"] as? String ?? "audience"] = value }
             let genres = (item["Genre"] as? [Row] ?? []).compactMap { $0["tag"] as? String }
             var data:Row = [:]
@@ -2189,10 +2351,10 @@ extension FelzyPlex {
             data["sortName"] = item["titleSort"] ?? item["SortName"]
             var facets = Row()
             facets["unmatched"] = (item["guid"] as? String)?.hasPrefix("local://")
-            facets["duplicate"] = (item["Media"] as? [Row] ?? []).count > 1
+            facets["duplicate"] = (item["Media"] as? [Row] ?? []).count > 1 || (item["versions"] as? [Row] ?? []).count > 1
             facets["atmos"] = streams?.contains { ($0["displayTitle"] as? String)?.localizedCaseInsensitiveContains("Atmos") == true }
-            facets["dovi"] = streams?.contains { ($0["DOVIProfile"] as? Int ?? 0)>0 }
-            facets["hdr"] = streams?.contains { ($0["DOVIProfile"] as? Int ?? 0)>0 || ["smpte2084","arib-std-b67"].contains($0["colorTrc"] as? String ?? "") }
+            facets["dovi"] = streams?.contains { $0["dv"] as? Bool == true || ($0["DOVIProfile"] as? Int ?? 0)>0 }
+            facets["hdr"] = streams?.contains { $0["dv"] as? Bool == true || ($0["DOVIProfile"] as? Int ?? 0)>0 || ["smpte2084","arib-std-b67"].contains($0["colorTrc"] as? String ?? "") }
             facets["languages"] = streams?.filter { $0["streamType"] as? Int == 2 }.compactMap { $0["language"] as? String }
             facets["captions"] = streams?.filter { $0["streamType"] as? Int == 3 }.compactMap { $0["language"] as? String }
             facets["audience"] = item["audienceRating"]
@@ -2201,6 +2363,7 @@ extension FelzyPlex {
             for (name,key) in [("directors","Director"),("countries","Country"),("collections","Collection"),("actors","Role")] {
                 facets[name] = (item[key] as? [Row])?.compactMap { $0["tag"] as? String }
             }
+            if let plays=item["playCount"] as? Int { facets["plays"]=plays }
             data["facets"] = facets
             data["mediaId"] = item["ratingKey"]
             data["watched"] = (item["viewCount"] as? Int ?? 0) > 0
@@ -2214,6 +2377,7 @@ extension FelzyPlex {
             }
             data["runtime"] = duration
             data["ratings"] = scores
+            data["ratingIds"] = item["ratingIds"] ?? item["Guid"]
             data["resolution"] = shelf.streamFields ? (media?["videoResolution"] as? String ?? (width>0 ? String(media?["height"] as? Int ?? 0) : "")) : resolution
             if item["type"] as? String == "episode" {
                 data["resolution"] = media?["videoResolution"] as? String ?? String(media?["height"] as? Int ?? 0)
@@ -2240,10 +2404,6 @@ extension FelzyPlex {
             add("Continue Watching",(0..<watching).map(card))
             if shelf.homeRows.isEmpty { add(shelf.title,(watching..<end).map(card)) }
             else { for group in shelf.homeRows { add(group.title,group.indices.clamped(to:shelf.items.indices).map(card)) } }
-            var pages = [Row]()
-            if shelf.start>0 { pages.append(["title":"Previous page","action":"prev"]) }
-            if shelf.more { pages.append(["title":"Next page","action":"next"]) }
-            add("Browse",pages)
         }
         let nav = [["title":"Home","action":"home"],["title":"Libraries","action":"libraries"],
                    ["title":"Options","action":"options"],["title":"Services","action":"account"]]
@@ -2254,7 +2414,7 @@ extension FelzyPlex {
         }
         let owner = shelf.extrasOwner.map { "\(shelf.scope):\($0)" } ?? ""
         var model:Row = ["extras":extras,"owner":owner,"name":service.rawValue,"scope":shelf.scope+view,"view":view,
-                         "rows":rows,"nav":nav,"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
+                         "rows":rows,"nav":nav,"sectionKeys":sections.map { $0["key"] as? String ?? "" },"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
         model["providerTools"]=true
         model["appVersion"]=Library.appVersion
         model["canCast"]=true
@@ -2282,6 +2442,10 @@ extension FelzyPlex {
             model["localCopies"] = ["entries":localEntries(library),"busy":saving != nil,
                 "status":savingScope==layoutKey(library) ? saveResult:""] as Row
             model["layoutScope"] = Data(SHA256.hash(data:Data(layoutKey(library).utf8))).base64EncodedString()
+            #if canImport(FelzyKit)
+            model["servicesAvailable"]=true
+            if model["layoutScope"] as? String == integrationOwner { model["serviceView"]=serviceView }
+            #endif
             model["layout"] = UserDefaults.standard.dictionary(forKey:layoutKey(library))
             let defaults=UserDefaults.standard
             let legacy="sidebar-"+library.id
@@ -2294,6 +2458,8 @@ extension FelzyPlex {
             model["hidden"] = sections.indices.filter { hidden.contains(sections[$0]["key"] as? String ?? "") }
         }
         model["preferences"] = preferences
+        model["musicSections"]=sections.filter { $0["type"] as? String == "artist" }.compactMap { $0["key"] as? String }
+        model["previousDevice"] = previousDevice()
         model["seasonWatched"] = shelf.seasons.map { season in
             let count=season["leafCount"] as? Int ?? 0
             return count>0 && count == (season["viewedLeafCount"] as? Int ?? 0)
@@ -2476,7 +2642,7 @@ extension FelzyPlex {
     }
 
     private func accountFields(_ library:Library,_ key:String) async throws -> [String] {
-        let allowed = (library.service == .plex ? "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" : "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView").components(separatedBy:" ")
+        let allowed = (library.service == .plex ? "defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced" : "AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp").components(separatedBy:" ")
         let args = key.components(separatedBy:":")
         let field = args.count==3 ? args[1] : ""
         let value = args.count==3 ? args[2] : ""
@@ -2498,12 +2664,17 @@ extension FelzyPlex {
             data = raw["profile"] as? Row ?? raw
         } else {
             let path = "/Users/"+Library.escape(library.user)
-            if !field.isEmpty {
+            let next="enableRewatchingInNextUp"
+            if field==next {
+                guard let flag=Bool(value) else { throw Problem.denied }
+                _ = try await library.nextUpPreference(flag)
+            } else if !field.isEmpty {
                 guard var config = try await library.get(path)["Configuration"] as? Row,config[field] != nil else { throw Problem.offline }
                 if let flag = Bool(value) { config[field] = flag } else { config[field] = value }
                 _ = try await library.get(path+"/Configuration",post:config)
             }
-            guard let config = try await library.get(path)["Configuration"] as? Row else { throw Problem.offline }
+            guard var config = try await library.get(path)["Configuration"] as? Row else { throw Problem.offline }
+            config[next]=try? await library.nextUpPreference()
             data = config
         }
         return allowed.compactMap { name in
@@ -2514,7 +2685,109 @@ extension FelzyPlex {
         }
     }
 
+
     private func options(_ library:Library,_ key:String,_ index:Int) async throws -> [String] {
+        if key=="music" || key.hasPrefix("music:") {
+            let plex=library.service == .plex
+            var location="/library/all"
+            if key.hasPrefix("music:") {
+                let parts=key.components(separatedBy:":")
+                if parts.count==5 {
+                    let section=parts[1],kind=parts[2],item=parts[3],offset=parts[4]
+                    if !plex {
+                        let route=kind.components(separatedBy:"~")
+                        guard route.count==2,Library.safe(item),let start=Int(offset),start>=0,
+                              sections.contains(where: { $0["key"] as? String == section && $0["type"] as? String == "artist" }),
+                              route[1].range(of:"^[a-zA-Z0-9_=,&-]+$",options:.regularExpression) != nil else { return [] }
+                        let user=Library.escape(library.user)
+                        let prefix:String
+                        switch route[0] {
+                        case "artists": prefix="/Artists/AlbumArtists?UserId="+user+"&"
+                        case "playlist": prefix="/Playlists/"+item+"/Items?UserId="+user+"&"
+                        case "items": prefix="/Users/"+user+"/Items?"
+                        default: return []
+                        }
+                        let result=try await library.get(prefix+route[1]+"&Fields=Overview&Limit=51&StartIndex="+String(start))
+                        return (result["Items"] as? [Row] ?? []).compactMap { value in
+                            guard let id=value["Id"] as? String,Library.safe(id) else { return nil }
+                            if self.musicHandles[id]==nil {
+                                self.musicImages.append(id)
+                                self.musicHandles[id] = -self.musicImages.count
+                            }
+                            var row=value
+                            row["musicArt"]=self.musicHandles[id]
+                            guard let data=try? JSONSerialization.data(withJSONObject:row) else { return nil }
+                            return String(data:data,encoding:.utf8)
+                        }
+                    }
+                    guard plex,Int(item) != nil,Int(offset) != nil,Int(section) != nil,
+                        sections.contains(where: { $0["key"] as? String == section && $0["type"] as? String == "artist" }) else { return [] }
+                    let base="/library/sections/"+section
+                    let routes=["artists":base+"/all?type=8","albums":base+"/all?type=9",
+                        "byArtist":base+"/all?type=9&sort=artist.titleSort,album.titleSort","tracks":base+"/all?type=10",
+                        "recent":base+"/all?type=9&sort=addedAt:desc","folders":base+(item=="0" ? "/folder?includeCollections=0" : "/folder?parent="+item),
+                        "collections":base+"/collections?","collection":"/library/collections/"+item+"/children?",
+                        "playlists":"/playlists?playlistType=audio","playlist":"/playlists/"+item+"/items?",
+                        "children":"/library/metadata/"+item+"/children?"]
+                    guard let path=routes[kind] else { return [] }
+                    let box=try await library.get(path+"&X-Plex-Container-Start="+offset+"&X-Plex-Container-Size=51")
+                    let rows=(box["Directory"] as? [Row] ?? [])+(box["Metadata"] as? [Row] ?? [])
+                    return rows.compactMap { row in
+                        guard let raw=(row["ratingKey"] ?? row["key"]) as? String,
+                              let id=raw.components(separatedBy:"parent=").last?.components(separatedBy:"&").first,
+                              Int(id) != nil, let title=row["title"] as? String else { return nil }
+                        let type=row["playlistType"] != nil ? "playlist" : (row["type"] as? String ?? "directory")
+                        let artist=(row["grandparentTitle"] ?? row["parentTitle"]) as? String ?? ""
+                        guard let data=try? JSONSerialization.data(withJSONObject:["title":title,"type":type,"id":id,"artist":artist,
+                            "year":row["year"] as? Int ?? 0,"duration":row["duration"] as? Int ?? 0,
+                            "summary":String((row["summary"] as? String ?? "").prefix(500))] as Row) else { return nil }
+                        return String(data:data,encoding:.utf8)
+                    }
+                }
+                let id=String(key.dropFirst(6))
+                guard plex, Int(id) != nil, sections.contains(where: { $0["key"] as? String == id && $0["type"] as? String == "artist" }) else { return [] }
+                location="/library/sections/"+id+"/all"
+            }
+            let path=plex ? location+"?type=10&sort=addedAt:desc&X-Plex-Container-Size=100" :
+                "/Users/"+Library.escape(library.user)+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100"
+            let page=try await library.get(path)
+            return (page[plex ? "Metadata":"Items"] as? [Row] ?? []).compactMap { row in
+                guard let id=row[plex ? "ratingKey":"Id"] as? String, Library.safe(id),
+                      let name=row[plex ? "title":"Name"] as? String else { return nil }
+                return id+"|"+name
+            }
+        }
+        if key.hasPrefix("subfind:") || key.hasPrefix("subsave:") {
+            let parts=key.components(separatedBy:":")
+            guard library.service == .plex, shelf.items.indices.contains(index),
+                  let id=shelf.items[index]["ratingKey"] as? String, Int(id) != nil,
+                  parts.count>=3, parts[1].range(of:"^[a-z]{2}$",options:.regularExpression) != nil else { throw Problem.empty }
+            let lang=parts[1], token=layoutKey(library)+":"+id+":"+lang
+            let path="/library/metadata/"+id+"/subtitles"
+            if parts[0]=="subfind" {
+                let box=try await library.get(path+"?language="+lang+"&hearingImpaired=0&forced=0")
+                let rows=Array(((box["Stream"] as? [Row]) ?? []).filter { ($0["key"] as? String)?.isEmpty == false }.prefix(50))
+                subtitleResults=(token,rows)
+                return ["results"]+rows.map { row in
+                    row["displayTitle"] as? String ?? row["title"] as? String ?? row["providerTitle"] as? String ?? lang
+                }
+            }
+            guard let (owner,rows)=subtitleResults,owner==token,parts.count==4,let selected=Int(parts[2]),
+                  rows.indices.contains(selected) else { throw Problem.empty }
+            subtitleResults=nil
+            let row=rows[selected]
+            var values=["key":row["key"] as? String ?? "", "codec":row["codec"] as? String ?? "",
+                        "language":row["languageCode"] as? String ?? lang,"providerTitle":row["providerTitle"] as? String ?? ""]
+            for flag in ["forced","hearingImpaired"] { values[flag]=(row[flag] as? NSNumber)?.boolValue == true ? "1":"0" }
+            let query=values.map { $0.key+"="+Library.escape($0.value) }.joined(separator:"&")
+            guard let url=URL(string:library.base+path+"?"+query) else { throw Problem.empty }
+            var req=URLRequest(url:url)
+            req.allHTTPHeaderFields=library.headers
+            req.httpMethod="PUT"
+            let (_,response)=try await Library.http.data(for:req)
+            guard (response as? HTTPURLResponse)?.statusCode==200 else { throw Problem.offline }
+            return ["Saved"]
+        }
         if key.hasPrefix("accountprefs") { return try await accountFields(library,key) }
         if key == "servers" {
             var choices=[(Service,String)](),labels=[String]()
@@ -2609,10 +2882,78 @@ extension FelzyPlex {
         if locked { prompt("Profile PIN",secret:true,submit:change) } else { change("") }
     }
 
+    private func openSong(_ id:String,_ library:Library,fromStart:Bool=false) {
+        guard Library.safe(id) else { return }
+        let rate=["128 kbps":128,"192 kbps":192,"320 kbps":320][preferences["musicQuality"] as? String ?? ""] ?? 0
+        show("prepare","Opening music")
+        run {
+            let plex=library.service == .plex
+            let detail=try await library.get(plex ? "/library/metadata/"+id:"/Users/"+Library.escape(library.user)+"/Items/"+id)
+            let row=plex ? (detail["Metadata"] as? [Row])?.first ?? [:] : detail
+            guard row[plex ? "type":"Type"] as? String == (plex ? "track":"Audio") else { throw Problem.empty }
+            let path:String
+            if plex && rate>0 {
+                let profile=Library.escape("add-transcode-target(type=musicProfile&context=streaming&protocol=http&container=mp3&audioCodec=mp3)")
+                path="/music/:/transcode/universal/start.mp3?hasMDE=1&protocol=http&mediaIndex=0&partIndex=0&directPlay=0&directStream=0&path="+Library.escape("/library/metadata/"+id)+"&musicBitrate="+String(rate)+"&session="+UUID().uuidString+"&X-Plex-Client-Profile-Extra="+profile
+            } else if plex {
+                guard let media=Self.media(row), let part=(media["Part"] as? [Row])?.first,
+                      let key=part["key"] as? String,key.hasPrefix("/library/parts/"),!key.contains("..") else { throw Problem.empty }
+                path=key
+            } else {
+                path="/Audio/"+id+(rate==0 ? "/stream?Static=true":"/stream.mp3?AudioCodec=mp3&AudioBitRate="+String(rate*1000))
+            }
+            let resume="song-"+self.cacheKey(self.layoutKey(library)+":"+id)
+            self.songPositionKey=resume
+            self.songRow=["title":row[plex ? "title":"Name"] ?? "Music","type":"track","ratingKey":id]
+            self.position=0
+            self.pendingPosition=fromStart || self.preferences["resumeMusic"] as? Bool == false ? 0:UserDefaults.standard.integer(forKey:resume)
+            self.seeking=self.pendingPosition
+            self.seekSerial+=1
+            self.lastReport=self.pendingPosition
+            self.previousSecond = -1
+            self.issuedSeek = -1
+            self.sourceTracks=[]
+            self.episodeQueue=[]
+            self.queueIndex = -1
+            self.progressSeen=false
+            self.videoReady=false
+            self.retried=true
+            self.mode="Music"
+            self.started=ProcessInfo.processInfo.systemUptime
+            self.present(library.base+path,direct:true)
+        }
+    }
+
     private func dashboardAction(_ key:String) {
         guard let library else { return }
         let index = Int(key.split(separator:":").last ?? "") ?? -1
+        if key.hasPrefix("songStart:"){openSong(String(key.dropFirst(10)),library,fromStart:true);return}
+        if key.hasPrefix("song:"){openSong(String(key.dropFirst(5)),library);return}
         #if os(iOS)
+        if key.hasPrefix("external:"), shelf.items.indices.contains(index),
+           let id=shelf.items[index]["ratingKey"] as? String, let root=TVPoster.window?.rootViewController {
+            let file=originalDirectory(library).appendingPathComponent(cacheKey(id)+".media")
+            let fm=FileManager.default
+            let temp=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                guard fm.fileExists(atPath:file.path) else { throw Problem.empty }
+                let details=try? Data(contentsOf:file.deletingPathExtension().appendingPathExtension("json"))
+                let stored=details.flatMap { try? JSONSerialization.jsonObject(with:$0) as? Row }
+                let ext=stored?["container"] as? String ?? "mkv"
+                let shared=temp.appendingPathExtension(["mp4","mkv","mov","m4v","avi","webm"].contains(ext) ? ext:"mkv")
+                try fm.linkItem(at:file,to:shared)
+                let sheet=UIActivityViewController(activityItems:[shared],applicationActivities:nil)
+                sheet.popoverPresentationController?.sourceView=root.view
+                sheet.popoverPresentationController?.sourceRect=CGRect(x:root.view.bounds.midX,y:root.view.bounds.midY,width:1,height:1)
+                sheet.completionWithItemsHandler={ _,_,_,_ in try? fm.removeItem(at:shared) }
+                root.present(sheet,animated:true)
+            }catch{
+                let alert=UIAlertController(title:"Download this title first",message:"Open a downloaded file in another player without sharing your server address.",preferredStyle:.alert)
+                alert.addAction(UIAlertAction(title:"OK",style:.default))
+                root.present(alert,animated:true)
+            }
+            return
+        }
         if key=="castPicker",let root=TVPoster.window?.rootViewController {
             castSession.show(root,library,"")
             return
@@ -2738,6 +3079,9 @@ extension FelzyPlex {
                 } catch {}
                 guard self.page=="dashboard",self.library?.id==library.id else { return }
                 if !labels.isEmpty && ["seen","unseen"].contains(op) {
+                    if let row=self.shelf.items.first(where:{ $0["ratingKey"] as? String == id }) {
+                        self.history(library,row,op=="seen",manual:true)
+                    }
                     for i in self.shelf.items.indices where self.shelf.items[i]["ratingKey"] as? String == id {
                         UserDefaults.standard.removeObject(forKey:self.resumeKey(self.shelf.items[i]))
                         self.shelf.items[i]["viewCount"] = op=="seen" ? 1 : 0
@@ -2774,13 +3118,15 @@ extension FelzyPlex {
         case _ where key.hasPrefix("addserver:") && Service.allCases.indices.contains(index):
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
-            else { clearDraft();service=target;credentials() }
-        case _ where key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
+            else { service=target;credentials() }
+        case _ where key=="music" || key.hasPrefix("music:") || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
                 let labels = (try? await self.options(library,key,index)) ?? []
                 guard self.shelf.scope == scope,self.page == "dashboard" else { return }
-                self.directory = ["kind":key,"labels":labels,"icons":key=="profiles" ? self.memberIcons : [],"serial":UUID().uuidString]
+                let keys=self.serverChoices.map { $0.0 == .plex ? "Plex-"+$0.1 : $0.0.rawValue }
+                let current=library.service == .plex ? "Plex-"+library.id : library.service.rawValue
+                self.directory = ["kind":key,"labels":labels,"keys":keys,"active":keys.firstIndex(of:current) ?? -1,"icons":key=="profiles" ? self.memberIcons : [],"serial":UUID().uuidString]
                 self.displayDashboard()
             }
         case _ where key.hasPrefix("member:"): switchMember(library,index)
@@ -2805,10 +3151,30 @@ extension FelzyPlex {
             let id=playlistIDs[index]
             let title=(directory?["labels"] as? [String])?[index] ?? "Playlist"
             fetch { try await library.page(title,"/playlists/"+id+"/items") }
+        #if canImport(FelzyKit)
+        case _ where key.hasPrefix("service:"):
+            let parts=key.split(separator:":",maxSplits:2)
+            guard parts.count==3 else { return }
+            let owner=prepareServices(library)
+            let ticket=String(parts[1])
+            integrations?.request(command:String(parts[2])) { [weak self] json in
+                guard let self, self.integrationOwner==owner, self.integrations != nil,
+                      var result=try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? Row else { return }
+                result["ticket"]=ticket
+                self.serviceView=result
+                if self.page=="dashboard" { self.displayDashboard() }
+            }
+        #endif
         case _ where key.hasPrefix("preferences:"):
             if let prefs = try? JSONSerialization.jsonObject(with:Data(key.dropFirst(12).utf8)) as? Row,
                PropertyListSerialization.propertyList(prefs,isValidFor:.binary) {
+                let prior=preferences["allowCasting"] as? Bool ?? true
                 UserDefaults.standard.set(prefs,forKey:"homePreferences")
+                UserDefaults.standard.set(true,forKey:"deviceSettingsImported4")
+                let allowed=prefs["allowCasting"] as? Bool ?? true
+                if prior != allowed {
+                    if allowed { listenForCasts() } else { receiver.stop() }
+                }
             }
         case _ where key.hasPrefix("layout:"):
             if let layout = try? JSONDecoder().decode([String:[String]].self,from:Data(key.dropFirst(7).utf8)) {
@@ -2910,6 +3276,23 @@ extension FelzyPlex {
     fileprivate static func artwork(_ handle:String) async -> UIImage? {
         if let logo=lab.castLogo,logo.handle==handle { return logo.image }
         let parts = handle.split(separator:":")
+        if parts.count==2,let id=Int(parts[0]),id<0,id > -Int.max,let active=lab.library {
+            if active.service != .plex {
+                let index = -id-1
+                guard lab.musicImages.indices.contains(index),
+                      let bytes=try? await active.image("/Items/"+lab.musicImages[index]+"/Images/Primary?maxWidth=600") else { return nil }
+                return UIImage(data:bytes)
+            }
+            let wide=parts[1]=="hero"
+            let path="/library/metadata/"+String(-id)+(wide ? "/art" : "/thumb")
+            let key=("music:"+active.id+":"+path) as NSString
+            if let image=pictures.object(forKey:key){return image}
+            let dims=wide ? "width=960&height=540" : "width=300&height=300"
+            guard let bytes=try? await active.image("/photo/:/transcode?"+dims+"&minSize=1&upscale=0&url="+Library.escape(path)),
+                  let image=UIImage(data:bytes) else { return nil }
+            pictures.setObject(image,forKey:key,cost:bytes.count)
+            return image
+        }
         if parts.count==4,parts[0]==lab.shelf.scope,let active=lab.library,let i=Int(parts[3]),lab.page=="player",lab.shelf.items.indices.contains(lab.shelf.selected) {
             let rows=parts[2]=="queue" ? lab.episodeQueue : (lab.current["Chapter"] as? [Row] ?? [])
             guard rows.indices.contains(i) else { return nil }

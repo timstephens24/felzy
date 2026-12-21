@@ -121,8 +121,8 @@ function Client({keyChannel='labKey'}) {
   if(frame.welcome)return <PlexAccess mobile={mobile} model={{kind:'providers',items:['Plex','Jellyfin','Emby']}}
     input={input} pick={i=>send('service:'+i)} cancel={()=>send('back')}/>;
   if(frame.player) return <PlayerOverlay mobile={mobile} listen={()=>transport.listen()} pip={transport.canPip?()=>transport.pip():null} memory={memory} loadRoom={()=>require('./portable/generated/room').roomFor} Picture={Artwork} key={frame.player.id} state={frame.player} input={input} command={(key,v)=>{
-    if(key==='remember') memory.current.delete('preferences');
-    send(v===undefined?key:(key==='preview'||key==='sleep'||key==='queue'||key==='quality'||key==='remember'||key==='jump'?'':'osd:')+key+':'+v);
+    if(key==='remember'||key==='videoDim') memory.current.delete('preferences');
+    send(v===undefined?key:(key==='preview'||key==='sleep'||key==='queue'||key==='quality'||key==='remember'||key==='videoDim'||key==='jump'?'':'osd:')+key+':'+v);
   }}/>;
   if(frame.model) return <Home gridImage={mobile?null:GridImage} warmPoster={mobile?null:warmPoster} mobile={mobile} libraryLoading={frame.loading} key={frame.model.version} model={frame.model}
     input={input} memory={memory} dispatch={(action,selected)=>{

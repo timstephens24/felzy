@@ -7,6 +7,7 @@ import DesktopLogin from './DesktopLogin';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
 import {defaults,colors} from './preferences';
+import {releaseInfo} from './releases';
 import {Player,useInput} from './host';
 
 function Art({item,style,hero,logo,fallback,station,posterMode}) {
@@ -109,7 +110,7 @@ function Live() {
   const linkRun=useRef(0);
   async function connect(form) {
     const attempt=++linkRun.current;
-    setAdding(v=>({...v,busy:true,error:false}));
+    if(form.action!=='poll')setAdding(v=>({...v,busy:true,error:false}));
     try {
       const response=await fetch('/accounts',{method:'POST',body:new URLSearchParams(form)});
       if(!response.ok) throw Error();
@@ -119,7 +120,7 @@ function Live() {
       if(data.servers?.length) return setAdding({servers:data.servers});
       if(!data.code&&!data.waiting) throw Error();
       if(data.code) setAdding({code:data.code});
-      setTimeout(()=>{if(attempt===linkRun.current) connect({action:'poll'});},2000);
+      setTimeout(()=>{if(attempt===linkRun.current) connect({action:'poll'});},data.retryAfter||5000);
     } catch {
       if(attempt===linkRun.current) setAdding(v=>({...v,error:true,busy:false}));
     }
@@ -136,6 +137,18 @@ function Live() {
   }
   const writes=useRef(Promise.resolve());
   const preferences={...defaults,...page?.preferences,...memory.current.get('preferences')};
+  const checkedRelease=useRef(false);
+  const [newRelease,setNewRelease]=useState('');
+  useEffect(()=>{
+    if(checkedRelease.current||!page?.appVersion)return;
+    checkedRelease.current=true;
+    if(preferences.checkAtStartup!==true)return;
+    fetch('/releases').then(async response=>{
+      if(!response.ok)return;
+      const {available,newer}=releaseInfo(await response.json(),page.appVersion);
+      if(newer)setNewRelease(available[0].version);
+    }).catch(()=>{});
+  },[page?.appVersion]);
   const [downloads,setDownloads]=useState(null);
   const downloadRun=useRef(0),pollBusy=useRef(false);
   const polling=downloads?.some(d=>['Queued','Downloading','Saving'].includes(d.status));
@@ -168,11 +181,40 @@ function Live() {
     } catch {window.alert('Could not open download. Choose a local video file.');}
   }
   function dispatch(action) {
+    if(action.startsWith('service:')){
+      const [,ticket,...args]=action.split(':');
+      const send=view=>setPage(prev=>prev?.layoutScope===page.layoutScope?{...prev,serviceView:{...view,ticket}}:prev);
+      return fetch('/services',{method:'POST',body:args.join(':')}).then(async response=>{
+        if(!response.ok)throw Error();
+        const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer='',finished=false;
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done)break;
+          buffer+=value;
+          const lines=buffer.split('\n');
+          buffer=lines.pop();
+          for(const line of lines){
+            const view=JSON.parse(line);
+            send(view);
+            finished=!view.qr&&!view.code;
+          }
+        }
+        if(!finished)send({failed:true});
+      }).catch(()=>send({failed:true}));
+    }
     if(action==='downloads')return savedVideos();
     if(action==='watchRoom')return setRoom({editing:true});
     if(action==='offline')return playDownload();
     const parts=action.split(':');
     const [key,id,start]=parts.length===5?[parts[0],parts[4]]:parts.length===4?[parts[0],parts[3]]:parts;
+    if(key==='song'||key==='songStart')return fetch('/song/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
+      if(!r.ok)throw Error();
+      return r.json();
+    }).then(track=>setSelected(key==='songStart'?{...track,resume:0}:track)).catch(()=>window.alert('Track unavailable.'));
+    if(key==='external')return fetch('/external/'+encodeURIComponent(id),{method:'POST'}).then(r=>{
+      if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
+    }).catch(()=>window.alert('External player unavailable.'));
     if(key==='cast')return fetch('/cast/'+encodeURIComponent(id),{method:'POST'});
     if(key==='lookup') return go('/lookup/'+encodeURIComponent(id));
     if(key==='goShow'||key==='goSeason')return go('/series/'+id+'/'+(key==='goSeason'?'season':preferences.showStart==='Show Overview'?'overview':'show'));
@@ -182,8 +224,9 @@ function Live() {
     if(key==='favorites') return go('/favorites');
     if(key==='history') return go('/history');
     if(key==='term') return go('/search/'+encodeURIComponent(action.slice(5)));
-    if(key==='recordings'||key==='cancelrule') {
-      fetch('/'+action.replace(':','/'),{method:'POST'}).then(r=>r.ok?r.json():[]).catch(()=>[])
+    if(key==='music'||key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
+      const musicPage=key==='music'&&parts.length===5;
+      fetch(musicPage?'/music-page':'/'+action.replace(':','/'),{method:'POST',body:musicPage?action.slice(6):undefined}).then(r=>r.ok?r.json():[]).catch(()=>[])
         .then(labels=>setPage(prev=>prev?.scope===page.scope?{...prev,directory:{kind:action,labels,serial:Date.now()}}:prev));
       return;
     }
@@ -385,7 +428,7 @@ function Live() {
     <Text style={{color:'white',fontSize:24}}>Tuning channel…</Text>
   </View>;
   const VideoPlayer=page?.nativePlayer?NativePlayback:Playback;
-  if(selected) return <VideoPlayer item={selected} room={selected.stream?null:room} leaveRoom={()=>setRoom(null)} provider={page.name}
+  if(selected) return <VideoPlayer memory={memory} item={selected} room={selected.stream?null:room} leaveRoom={()=>setRoom(null)} provider={page.name}
     checkpoint={value=>{
       const patch=v=>v?.art===value.art?{...v,...value}:v;
       memory.current.set('reopen',patch(memory.current.get('reopen')));
@@ -393,7 +436,7 @@ function Live() {
     }}
     save={value=>{const updated={...preferences,playerChanges:value};memory.current.set('preferences',updated);dispatch('preferences:'+JSON.stringify(updated));}}
     advance={next=>{memory.current.set('reopen',next);setSelected({...next,resume:0});}} preferences={preferences} close={()=>{
-    if(preferences.closeFullscreen&&document.fullscreenElement) document.exitFullscreen();
+    if(selected.kind!=='track'&&preferences.closeFullscreen&&document.fullscreenElement) document.exitFullscreen();
     setRoom(null);
     if(selected.stream) fetch('/stop',{method:'POST'}).catch(()=>{});setSelected(null);}}/>;
   if(pinFor!==null) return <form style={{margin:'20vh auto',color:'white'}} onSubmit={e=>{
@@ -417,7 +460,8 @@ function Live() {
       setAdding({service:'Plex'});connect({action:'link'});
     }}/>;
   }
-  return <>{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
+  return <>{newRelease&&<button onClick={()=>setNewRelease('')} title="Dismiss" style={{position:'fixed',bottom:20,right:24,zIndex:80,borderRadius:16,padding:'12px 18px',background:'#202431',color:'#fff',border:'1px solid #6d7182'}}>
+    Felzy {newRelease} available · See About for release notes ×</button>}{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
     Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
     {adding&&<DesktopLogin service={adding.service} onCancel={cancel} onReady={()=>location.reload()}/>}
   </>;

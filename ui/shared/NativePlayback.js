@@ -1,10 +1,12 @@
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {frames} from './frame-report';
 import PlayerOverlay from './PlayerOverlay';
 
 // Windows embeds mpv. On Unix the owned window hosts controls beside native video.
+import {shortcutAction} from './preferences';
 import {roomFor} from './watch';
-export default function NativePlayback({room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
+export default function NativePlayback({memory,room,leaveRoom,item,preferences:p,close,advance,save,provider,checkpoint}) {
   const party=useRef(null);
   const [notice,report]=useState('');
   const [id]=useState(()=>crypto.randomUUID());
@@ -20,7 +22,7 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
   },[id]);
   useEffect(()=>{
     if(!room||!state.duration||state.status!=='playing'||party.current)return;
-    const session=roomFor(item.title,state.duration,(op,n)=>post(op,n),report);
+    const session=roomFor(item.title,state.duration,(op,n)=>post(op,n),report,undefined,false,p.relayUrl);
     party.current=session;
     report('Connecting…');
     session.open(room.code,state).catch(()=>{
@@ -59,9 +61,10 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
     styles();
     const interval=setInterval(styles,150);
     const keys=e=>{
-      const k={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'select',Escape:'back',Backspace:'back',' ':'toggle',MediaPlayPause:'toggle'}[e.key];
+      if(e.altKey||e.ctrlKey||e.metaKey)return;
+      const k=shortcutAction(e.key,p.shortcuts);
+      if(k==='full'){e.preventDefault();command('full');return;}
       if(k){e.preventDefault();if(!e.repeat||['left','right','up','down'].includes(k))input.current?.(k);}
-      if(e.key==='F11'){e.preventDefault();command('full');}
     };
     const closed=()=>exit();
     win.addEventListener('keydown',keys);window.addEventListener('keydown',keys);
@@ -84,12 +87,14 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
         const next=await post('status');
         if(disconnected||leaving.current)return;
         if(next.status==='closed')return exit();
+        if(next.status==='playing')next.dropSummary=frames.sample(next);
         update(next);
         if(!['failed','ended'].includes(next.status))poll=setTimeout(refresh,300);
       } catch {fail();}
     }
     const {art,stream,picks}=item;
     update({status:'loading'});
+    frames.reset();
     post('start',0,{item:{art,stream,picks,version:item.version,resume:startAt.current,delivery,restart:restarted.current},bottom:0}).then(refresh).catch(fail);
     return ()=>{disconnected=true;clearTimeout(poll);if(!leaving.current)post('stop').catch(()=>{});};
   },[id,delivery,layer,item.art]);
@@ -122,15 +127,15 @@ export default function NativePlayback({room,leaveRoom,item,preferences:p,close,
   }
   const {width,height,fps,hw,video,sound,output,detected,gamma,dv,vo,target,ao,status,context}=state;
   const info=[provider,delivery,state.container&&'Container · '+state.container,vo&&'Renderer · '+vo,width&&height&&width+'×'+height,fps&&fps.toFixed(2)+' fps',video&&'Video · '+video,'Decoder · '+(hw||'Software'),
-    dv&&'DV P'+dv,gamma,target&&'Output '+target,sound&&'Audio · '+sound,ao&&'Device Output · '+ao,state.channels,state.hz&&state.hz+' Hz',state.bitrate&&Math.round(state.bitrate/1000)+' kbps video',state.dropped!=null&&'Dropped frames · '+state.dropped,output&&(/spdif/.test(output)?'Passthrough '+output.slice(6):'PCM '+output),
+    dv&&'DV P'+dv,gamma,target&&'Output '+target,sound&&'Audio · '+sound,ao&&'Device Output · '+ao,state.channels,state.hz&&state.hz+' Hz',state.bitrate&&Math.round(state.bitrate/1000)+' kbps video',state.dropped!=null&&'Dropped frames · '+(state.dropSummary||state.dropped),output&&(/spdif/.test(output)?'Passthrough '+output.slice(6):'PCM '+output),
     state.checkedRoute&&(detected?'Route '+detected:'PCM audio route'),state.unsupported?.length&&'Unavailable: '+state.unsupported.join(', ')];
   return <div data-testid="stream-player" style={{position:'fixed',inset:0,background:'black',color:'white'}}>
     {!layer&&status==='failed'&&<button onClick={()=>exit()}>Playback unavailable · Back</button>}
     {layer&&room&&createPortal(<button onClick={leaveRoom}
       style={{position:'fixed',zIndex:100,top:12,right:20,borderRadius:24,background:'#171719',color:'white',border:0,fontSize:16,padding:14}}>
       {notice||'Watch Together'} · Leave Room</button>,layer.document.body)}
-    {layer&&createPortal(<PlayerOverlay input={input} command={command} key={delivery+':'+item.art}
-      state={{...state,supportsDiagnostics:true,playerLogo:!item.offline&&item.art!=null?'/logo/'+item.art:null,summary:item.summary||context?.summary,gpu:true,queueKeys:context?.queueKeys,provider,preferences:p,awaitContext:!item.stream&&!context,series:context?.series,library:context?.library,queue:context?.queue,queueIndex:context?.queueIndex,
+    {layer&&createPortal(<PlayerOverlay memory={memory} input={input} command={command} key={delivery+':'+item.art}
+      state={{...state,music:item.kind==='track',supportsDiagnostics:true,playerLogo:!item.offline&&item.art!=null?'/logo/'+item.art:null,summary:item.summary||context?.summary,gpu:true,queueKeys:context?.queueKeys,provider,preferences:p,awaitContext:!item.stream&&!context,series:context?.series,library:context?.library,queue:context?.queue,queueIndex:context?.queueIndex,
         markers:context?.markers,title:(context?.series&&item.title?.startsWith(context.series+' · ')?item.title.slice(context.series.length+3):item.title)||'Live TV',live:!!item.stream,ready:status==='playing',ended:status==='ended',failed:status==='failed',
         quality:delivery,qualities:item.offline?[]:['Automatic','Transcode'],chapters:context?.chapters?.length?context.chapters:state.chapters,info}}/>,layer.document.body)}
   </div>;

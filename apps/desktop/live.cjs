@@ -9,8 +9,8 @@ const {library}=require('./library.cjs');
 
 async function serve(secret,dir,vault,native,appVersion) {
   if(!/^[a-f0-9]{48}$/.test(secret)) throw Error('Invalid session configuration');
-  let account=vault.active,signingIn=false;
-  let media=account&&library(account,vault);
+  let account=vault.active,signingIn=false,external;
+  let media=account&&library(account,vault,native?.services);
   const server=http.createServer(async(req,res)=>{
     const end=code=>{res.writeHead(code);res.end();};
     res.setHeader('Cache-Control','no-store');
@@ -20,10 +20,19 @@ async function serve(secret,dir,vault,native,appVersion) {
     const origin='http://'+host;
     const castMedia=native?.receiver?.media;
     const castRequest=castMedia&&native.access(req,castMedia);
-    const playback=castRequest||native?.access(req,media);
+    const handed=external&&req.url===external.path&&external.media===media&&account===vault.active&&
+      !req.headers.origin&&['GET','HEAD'].includes(req.method)&&external.until>Date.now();
+    const playback=handed||castRequest||native?.access(req,media);
     if(req.headers.host!==host||(!playback&&req.headers.cookie!=='lab='+secret)||
        (req.headers.origin && req.headers.origin!==origin)) return end(403);
     try {
+      if(req.method==='GET'&&req.url==='/releases'){
+        const result=await fetch('https://api.github.com/repos/timstephens24/felzy/releases?per_page=30',
+          {redirect:'error',signal:AbortSignal.timeout(10000),headers:{'User-Agent':'Felzy'}});
+        if(!result.ok)return end(502);
+        res.setHeader('Content-Type','application/json');
+        return res.end(JSON.stringify(await result.json()));
+      }
       if(req.method==='POST'&&req.headers.origin===origin&&native?.cast&&account&&/^\/cast\/[a-zA-Z0-9_-]{1,128}$/.test(req.url)) {
         await native.cast.open(account,req.url.slice(6));
         return end(204);
@@ -56,12 +65,14 @@ async function serve(secret,dir,vault,native,appVersion) {
           const form=new URLSearchParams(body);
           const result=await vault.run(form);
           if(account!==vault.active) {
+            external=null;
             native?.receiver?.reset();
             native?.cast?.close();
             await native?.close();
             await media?.stop();
+            native?.services?.close();
             account=vault.active;
-            media=account&&library(account,vault);
+            media=account&&library(account,vault,native?.services);
           }
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(result));
@@ -70,6 +81,46 @@ async function serve(secret,dir,vault,native,appVersion) {
         } finally { signingIn=false; }
       }
       if(account&&req.method==='POST'&&req.headers.origin===origin) {
+        if(native?.external&&/^\/external\/[a-f0-9-]+$/i.test(req.url)){
+          const id=req.url.split('/')[2];
+          if(!media.hasVideo(id))return end(404);
+          const grant={id,media,path:'/handoff/'+require('node:crypto').randomBytes(32).toString('hex'),
+            until:Date.now()+6*3600000};
+          external=grant;
+          try{
+            const started=await native.external(origin+grant.path,vault.preferences.externalPlayer);
+            if(!started&&external===grant)external=null;
+            return end(started?204:409);
+          }catch{if(external===grant)external=null;return end(502);}
+        }
+        if(req.url==='/music-page'){
+          let body='';
+          for await(const chunk of req){body+=chunk;if(body.length>512)return end(413);}
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(await media.musicPage(body)));
+        }
+        if(/^\/music(?:\/[0-9]+)?$/.test(req.url)||/^\/song\/[a-f0-9-]+$/i.test(req.url)){
+          const value=req.url.startsWith('/music')?await media.recentMusic(req.url.split('/')[2]):await media.song(req.url.slice(6));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(value));
+        }
+        if(req.url==='/client-error'){
+          if(vault.preferences.reportCrashes!==true)return end(403);
+          let name='';
+          for await(const part of req){name+=part;if(name.length>32)return end(413);}
+          if(vault.preferences.reportCrashes===true)void require('./preferences.js').sendError(name,
+            ({win32:'Windows',linux:'Linux',darwin:'macOS'})[process.platform],appVersion);
+          return end(204);
+        }
+        if(native?.services&&req.url==='/services'){
+          let body='';
+          req.setEncoding('utf8');
+          for await(const part of req){
+            body+=part;
+            if(body.length>4096)return end(413);
+          }
+          return native.services.request(account,body,res);
+        }
         if(native?.downloads&&req.url==='/downloads'){
           let body='';
           for await(const chunk of req){
@@ -85,14 +136,19 @@ async function serve(secret,dir,vault,native,appVersion) {
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(await native.pickVideo(vault.preferences)));
         }
+        if(req.method==='POST'&&/^\/sub(find|save)\/[a-z]{2}:(?:\d+:)?\d+$/.test(req.url)){
+          const result=await media.subtitleAction(req.url.slice(1).replace('/',':'));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(result));
+        }
         if(native?.download&&req.url==='/download') {
           let body='';
           for await(const chunk of req) {
             if(body.length+chunk.length>512) return end(413);
             body+=chunk;
           }
-          const {id}=JSON.parse(body);
-          const result=await native.download(media,id,vault.preferences,account);
+          const {id,show}=JSON.parse(body);
+          const result=await native.download(media,id,vault.preferences,account,show===true);
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(result));
         }
@@ -107,6 +163,11 @@ async function serve(secret,dir,vault,native,appVersion) {
           return res.end(JSON.stringify(result));
         }
         if(req.url==='/stop') {await media.stop();return end(204);}
+        if(native?.previousDevice&&req.url==='/previous-device'){
+          const values=await native.previousDevice();
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(values));
+        }
         if(req.url==='/preferences') {
           let body='';
           for await(const chunk of req) {
@@ -116,7 +177,11 @@ async function serve(secret,dir,vault,native,appVersion) {
           const values=JSON.parse(body);
           if(!values||Array.isArray(values)||typeof values!=='object'||
             Object.values(values).some(v=>!['string','number','boolean'].includes(typeof v))) return end(400);
+          const changed=(vault.preferences?.allowCasting===false)!==(values.allowCasting===false);
+          if(values.externalPlayer!==vault.preferences.externalPlayer)external=null;
           vault.savePreferences(values);
+          if(!values.discord)native?.stopPresence?.();
+          if(changed)native?.receiver?.reset();
           return end(204);
         }
         if(/^\/media\/(seen|unseen|star|unstar|watch|unwatch|like|dislike|clear|[1-9]|10)\/[a-f0-9-]+$/i.test(req.url)) {
@@ -130,8 +195,8 @@ async function serve(secret,dir,vault,native,appVersion) {
             if(body.length+chunk.length>65536) return end(413);
             body+=chunk;
           }
-          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[]}=JSON.parse(body);
-          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork};
+          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[],seerrOrder=[],seerrHidden=[]}=JSON.parse(body);
+          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork,seerrOrder,seerrHidden};
           if(!Object.values(layout).every(a=>Array.isArray(a)&&a.every(t=>typeof t==='string'))) return end(400);
           vault.saveLayout(layout);
           account=vault.active;
@@ -156,7 +221,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           return res.end(JSON.stringify(result));
         }
       }
-      if(req.method!=='GET') return end(403);
+      if(!handed&&req.method!=='GET') return end(403);
       if(req.url==='/shade.png'||req.url==='/felzy-mark.png') {
         res.setHeader('Content-Type','image/png');
         return res.end(fs.readFileSync(path.join(dir,req.url.slice(1))));
@@ -182,7 +247,7 @@ async function serve(secret,dir,vault,native,appVersion) {
       }
       if(/^\/guide(?:\/\d{1,3})?$/.test(req.url)||req.url==='/explore'||req.url==='/favorites'||req.url==='/history'||req.url==='/playlists'||/^\/playlist\/\d+$/.test(req.url)||req.url==='/library'||req.url==='/libraries'||/^\/(series|recommended|collections|streams|section|children|search|details|metadata|lookup)\//.test(req.url)) {
         const model=await media.browse(req.url);
-        if(model.libraries) {model.appVersion=appVersion;model.nativePlayer=!!native;if(native?.playbackDisplays)model.playbackDisplays=native.playbackDisplays();model.canCast=!!native?.cast;model.preferences=vault.preferences;}
+        if(model.libraries) {model.platformName=({win32:'Windows',linux:'Linux',darwin:'macOS'})[process.platform];model.servicesAvailable=!!native?.services;model.appVersion=appVersion;model.nativePlayer=!!native;if(native?.playbackDisplays)model.playbackDisplays=native.playbackDisplays();model.canCast=!!native?.cast;model.preferences=vault.preferences;}
         if(model.libraries) {
           model.providerTools=true;
           model.serverCount=vault.serverCount||1;
@@ -193,9 +258,9 @@ async function serve(secret,dir,vault,native,appVersion) {
         res.setHeader('Content-Type','application/json');
         return res.end(JSON.stringify(model));
       }
-      const asset=/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
+      const asset=handed?[null,'stream',external.id]:/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
       if(asset) {
-        const response=await (castRequest?castMedia:media).asset(asset[1],asset[2],req.headers.range,playback?native.version:undefined);
+        const response=await (castRequest?castMedia:media).asset(asset[1],asset[2],req.headers.range,playback&&!handed?native.version:undefined);
         if(!response) return end(404);
         if(asset[1]!=='stream') {
           const art=response;
@@ -207,7 +272,7 @@ async function serve(secret,dir,vault,native,appVersion) {
         }
         const stream=response;
         const mime=stream.headers.get('content-type')||'';
-        if(!/^(video\/|application\/octet-stream)/i.test(mime)) {
+        if(!/^(video\/|audio\/|application\/octet-stream)/i.test(mime)) {
           await stream.body?.cancel();
           return end(415);
         }
@@ -216,6 +281,7 @@ async function serve(secret,dir,vault,native,appVersion) {
           if(value) res.setHeader(header,value);
         }
         res.writeHead(stream.status);
+        if(req.method==='HEAD'){await stream.body?.cancel();return res.end();}
         return await pipeline(Readable.fromWeb(stream.body),res);
       }
       const file={'/jellyfin':'index.html','/app.js':'app.js'}[req.url];
@@ -230,6 +296,7 @@ async function serve(secret,dir,vault,native,appVersion) {
   });
   if(native?.receive)native.receiver=native.receive('http://127.0.0.1:'+server.address().port);
   const close=async()=>{
+    native?.services?.close();
     native?.receiver?.close();
     native?.cast?.close();
     await native?.close();

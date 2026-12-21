@@ -37,8 +37,26 @@ apply_once() {
 }
 apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
-apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
-apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0004-mpv-mediacodec-start.patch"
+mpv="$build/platforms/android/deps/mpv"
+mat_pause="$felzy/native/fel/0008-mpv-truehd-pause.patch"
+# The final patch revises hunks from 0003 and 0004. Their reverse checks
+# would fail on an already patched corresponding-source archive.
+if ! git -C "$mpv" apply --reverse --check "$mat_pause" 2>/dev/null; then
+    apply_once "$mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
+    apply_once "$mpv" "$felzy/native/fel/0004-mpv-mediacodec-start.patch"
+fi
+apply_shared_mpv_patches() {
+    apply_once "$1" "$felzy/native/fel/0005-mpv-mediacodec-pause.patch"
+    apply_once "$1" "$felzy/native/fel/0006-mpv-audiotrack-priority.patch"
+    apply_once "$1" "$felzy/native/fel/0007-mpv-truehd-mat.patch"
+    apply_once "$1" "$felzy/native/fel/0009-mpv-dts-backwards-pts.patch"
+    python3 "$felzy/native/fel/test_dts_pts.py" "$1/filters/f_decoder_wrapper.c"
+}
+apply_shared_mpv_patches "$mpv"
+# Homatics runs the ARMv7 player with the startup hooks from 0003/0004.
+apply_once "$mpv" "$mat_pause"
+python3 "$felzy/native/fel/test_present_pause.py" "$mpv/video/out/vo_mediacodec.c"
+python3 "$felzy/native/fel/test_mat_pause.py" "$mpv" "$ffmpeg/libavformat/spdifenc.c"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
@@ -91,6 +109,7 @@ base="$(cd "$base" && pwd -P)"
 test "$(source_revision "$base")" = "$(source_revision "$build")"
 # Source archives already contain the dependencies. download.sh skips them.
 bash "$base/platforms/android/download.sh"
+apply_shared_mpv_patches "$base/platforms/android/deps/mpv"
 for patch in "$felzy"/native/fel/000[1234]-*.patch; do
     component=ffmpeg
     [[ "${patch##*/}" == 000[34]-* ]] && component=mpv

@@ -6,6 +6,7 @@ import com.timstephens24.felzy.secrets.MemorySecretStore
 import com.timstephens24.felzy.secrets.SecretStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -88,6 +89,21 @@ class SeerrAccountsTest {
     }
 
     @Test
+    fun aFailedReplacementKeepsThePreviousSession() = runTest {
+        val memory = storedStale()
+        val secrets = object : SecretStore by memory {
+            override suspend fun put(key: String, value: ByteArray) { throw IOException("unavailable") }
+        }
+        val accounts = accounts(MockServer(this) { throw IOException("offline") }, secrets)
+        bindAndRefresh(accounts)
+        assertFailsWith<IllegalArgumentException> { accounts.adoptSession(stale.copy(cookie = "")) }
+        assertFailsWith<IOException> { accounts.adoptSession(stale.copy(cookie = "replacement")) }
+        assertEquals(stale, accounts.session.value)
+        assertEquals(stale, stored(secrets))
+        assertEquals(com.timstephens24.felzy.ServiceConnection.CONNECTED, accounts.connection.value)
+    }
+
+    @Test
     fun anUnreachableInstanceLeavesTheStoredSnapshotBound() = runTest {
         val secrets = storedStale()
         val accounts = accounts(MockServer(this) { throw IOException("connection refused") }, secrets)
@@ -122,6 +138,7 @@ class SeerrAccountsTest {
 
         bindAndRefresh(accounts)
 
+        assertEquals(com.timstephens24.felzy.ServiceConnection.EXPIRED, accounts.connection.value)
         assertNull(accounts.session.value)
         assertNull(accounts.client.value)
         assertNull(stored(secrets))

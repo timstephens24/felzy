@@ -76,9 +76,24 @@ private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
     }
 }
 
-internal suspend fun Feed.loadHome(): HomeResult = coroutineScope {
+internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = coroutineScope {
     val server = plex
-    val promoted = async { if (server == null) home() else homeRows { home().filter { it.items.isNotEmpty() } } }
+    val promoted = async {
+        if (server == null) home()
+        else if (globalHubs) homeRows { home().filter { it.items.isNotEmpty() } }
+        else {
+            val limit = Semaphore(3)
+            libraries.filter { !it.hidden && it.kind in listOf(MediaKind.MOVIE, MediaKind.SHOW) }.map { section ->
+                async {
+                    limit.withPermit {
+                        homeRows { server.fetchLibraryHubs(section.id, section.title, 16, true, section.kind, null) }
+                            .filter { it.items.isNotEmpty() && it.title.lowercase() !in setOf("continue watching", "on deck") }
+                            .map { it.copy(title = section.title + " · " + it.title) }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+    }
     val progress = async { homeRows(resume) }
     // Start the independent Plex endpoints only if the normal request is slow or empty.
     suspend fun <T> fetch(primary: kotlinx.coroutines.Deferred<List<T>>, path: String): Pair<List<T>, List<MediaItem>> {
@@ -179,7 +194,88 @@ internal class Feed(
     private val browserPlayback: JellyfinPlayback? = null,
     val liveTv: com.timstephens24.felzy.livetv.LiveTvSupport? = plex?.liveTv,
     private val browserUrl: ((String) -> String)? = null,
+    private val userPreferences: JellyfinAccountPreferences? = null,
+    val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
+    val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
+    // Album rows carry track identity. Playback still fetches the current stream and quality.
+    private val recentTracks=object:LinkedHashMap<String,MediaItem>(128,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,MediaItem>?)=size>128
+    }
+    suspend fun musicPage(key:String):List<String> {
+        val (_,section,kind,id,offset)=key.split(':')
+        require(libraries.any { it.id==section && it.kind==MediaKind.ARTIST } && section.toLongOrNull()!=null)
+        require(id.toLongOrNull()!=null && offset.toIntOrNull()!=null)
+        val base="/library/sections/$section"
+        val path=when(kind){
+            "artists" -> "$base/all?type=8"
+            "albums" -> "$base/all?type=9"
+            "byArtist" -> "$base/all?type=9&sort=artist.titleSort,album.titleSort"
+            "tracks" -> "$base/all?type=10"
+            "recent" -> "$base/all?type=9&sort=addedAt:desc"
+            "folders" -> if(id=="0") "$base/folder?includeCollections=0" else "$base/folder?parent=$id"
+            "collections" -> "$base/collections?"
+            "collection" -> "/library/collections/$id/children?"
+            "playlists" -> "/playlists?playlistType=audio"
+            "playlist" -> "/playlists/$id/items?"
+            "children" -> "/library/metadata/$id/children?"
+            else -> error("Invalid music category")
+        }
+        val query=path.substringAfter('?').split('&').filter { it.isNotEmpty() }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        val box=requireNotNull(plex).getWithFailover(path.substringBefore('?'),query+mapOf("X-Plex-Container-Start" to offset,"X-Plex-Container-Size" to 51)).data.mediaContainer() ?: return emptyList()
+        return listOf("Directory","Metadata").flatMap { (box[it] as? JsonArray).orEmpty() }.mapNotNull { raw->
+            val row=raw as? JsonObject ?: return@mapNotNull null
+            fun field(name:String)=row[name]?.jsonPrimitive?.contentOrNull
+            val item=field("ratingKey") ?: field("key")?.substringAfter("parent=")?.substringBefore('&') ?: return@mapNotNull null
+            if(item.toLongOrNull()==null)return@mapNotNull null
+            val title=field("title") ?: return@mapNotNull null
+            if(field("type")=="track"){
+                val track=runCatching { requireNotNull(plex).mediaItemFromJson(row) }.getOrNull()
+                if(track?.kind==MediaKind.TRACK && track.id==item)synchronized(recentTracks){recentTracks[item]=track}
+            }
+            buildJsonObject {
+                put("id",item)
+                put("title",title)
+                put("type",if(field("playlistType")!=null)"playlist" else field("type") ?: "directory")
+                put("summary",field("summary").orEmpty().take(500))
+                put("year",field("year").orEmpty())
+                put("duration",field("duration").orEmpty())
+                put("artist",field("grandparentTitle") ?: field("parentTitle").orEmpty())
+            }.toString()
+        }
+    }
+
+    suspend fun recentSongs(section:String?=null):List<Pair<String,String>> {
+        val client=requireNotNull(plex)
+        require(section==null || (section.toIntOrNull()!=null && libraries.any { it.id==section && it.kind==MediaKind.ARTIST }))
+        val path=if(section==null) "/library/all" else "/library/sections/$section/all"
+        val box=client.getWithFailover(path,mapOf("type" to 10,"sort" to "addedAt:desc","X-Plex-Container-Size" to 100))
+        return (box.data.mediaContainer()?.get("Metadata") as? JsonArray).orEmpty().mapNotNull { raw ->
+            val song=client.mediaItemFromJson(raw as? JsonObject ?: return@mapNotNull null)
+            if(song.kind!=MediaKind.TRACK)null else song.id to song.displayTitle
+        }
+    }
+    suspend fun song(id:String,kbps:Int):PlaySource {
+        require(id.matches(Regex("[a-zA-Z0-9_-]+")))
+        val item=synchronized(recentTracks){recentTracks[id]} ?: requireNotNull(lookup(id))
+        require(item.kind==MediaKind.TRACK)
+        val quality=com.timstephens24.felzy.backend.AudioQualityPreset.entries.firstOrNull { it.bitrateKbps==kbps }
+            ?: com.timstephens24.felzy.backend.AudioQualityPreset.ORIGINAL
+        val options=PlaybackInitializationOptions(item,0,audioQualityPreset=quality)
+        val init=plex?.getPlaybackInitialization(options) ?: requireNotNull(browserPlayback).getPlaybackInitialization(options)
+        return PlaySource(item.displayTitle,requireNotNull(init.videoUrl),emptyList(),0).also { it.music=true }
+    }
+    suspend fun rewatching(value:Boolean?):Boolean? {
+        val prefs=userPreferences ?: return null
+        val key=AccountPreferenceKey.REWATCHING_IN_NEXT_UP
+        if(!prefs.capabilities.supports(key))return null
+        return (if(value==null)prefs.fetchAccountPreferences()
+            else prefs.updateAccountPreferences(AccountPreferencesPatch.of(key,value))).rewatchingInNextUp ?: false
+    }
+
+    suspend fun playbackExtras(id:String) =
+        plex?.fetchPlaybackExtras(id,null,null,false,false) ?: browserPlayback?.fetchPlaybackExtras(id)
+
     suspend fun resolve(item:MediaItem,version:String?=null)=resolveSource(item,version)
 
     // Only used after the player has ruled out the original video stream.
@@ -248,7 +344,7 @@ internal class ProviderBackend(
     private val scope: CoroutineScope,
     platformVersion: String,
     private val appVersion: String,
-    private val http: io.ktor.client.HttpClient = FelzyHttpClient.create(appVersion) { followRedirects = false },
+    internal val http: io.ktor.client.HttpClient = FelzyHttpClient.create(appVersion) { followRedirects = false },
 ) {
     var preferQuality:()->Boolean={ false }
 
@@ -396,6 +492,8 @@ internal class ProviderBackend(
                 var libraries = browse.fetchLibraries()
                 val search = JellyfinSearch(core, { libraries }, browse::fetchItem, browse::fetchChildren, browse::stampLibrary)
                 val collections = JellyfinCollections(core)
+                val userPreferences=JellyfinAccountPreferences(core)
+                core.loadRewatchingInNextUp=userPreferences::loadRewatchingInNextUp
                 val hubs = JellyfinHubs(core) { libraries }
                 val images = JellyfinPlayback(core, browse::fetchItem, browse::fetchItemFreshCacheFirst, { null })
                 val tv = JellyfinLiveTvSupport(core, images, { _, _ -> error("Favorites unavailable") },
@@ -413,7 +511,7 @@ internal class ProviderBackend(
                 { id, members, offset ->
                     if (members) collections.fetchCollectionPage(id,offset,120,null,null)
                     else collections.fetchCollectionsPage(id,offset,120)
-                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey)
+                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue)
             } catch (e: Exception) {
                 core.transport.close()
                 throw e
@@ -535,6 +633,8 @@ class LiveCard internal constructor(
         "unmatched" to item.guid?.startsWith("local://"),
         "hdr" to streams.any { it.hdr || it.dolbyVision },
         "dovi" to streams.any { it.dolbyVision },
+        "atmos" to streams.any { it.kind == MediaStreamKind.AUDIO &&
+            listOfNotNull(it.displayTitle,it.title).any { label -> label.contains("Atmos",ignoreCase=true) } },
         "languages" to streams.filter { it.kind == MediaStreamKind.AUDIO }.mapNotNull { it.language }.distinct(),
         "captions" to streams.filter { it.kind == MediaStreamKind.SUBTITLE }.mapNotNull { it.language }.distinct(),
         "actors" to item.roles.orEmpty().map { it.tag }, "countries" to item.countries.orEmpty(), "collections" to item.collections.orEmpty(),
@@ -557,6 +657,7 @@ class LiveCard internal constructor(
     val channels get() = streams.firstOrNull { it.kind == MediaStreamKind.AUDIO }?.channels
     val audio get() = streams.firstOrNull { it.kind == MediaStreamKind.AUDIO }?.codec
     val profile get() = streams.firstNotNullOfOrNull { it.dolbyVisionProfile }
+    val ratingIds get() = (item.raw?.get("ProviderIds") as? JsonObject)?.toString()
     val ratings get() = item.ratings.orEmpty().associate {
         // Plex can return both audience badges under the same normalized source.
         val key = if (it.source == "rottenTomatoesAudience" && it.value < 6.0) "spilled" else it.source
@@ -589,6 +690,7 @@ class PlaySource internal constructor(
     val subtitles: List<SubtitleSidecar>,
     var resumeMs: Long,
 ) {
+    var music = false
     var library = ""
     var series = ""
     val episodeLabel: String? get() = original?.takeIf { it.isEpisode }?.let { item ->

@@ -33,6 +33,11 @@ async function send(base,path,headers,method='GET',body,range,signal) {
   }
   if(!res.ok) {
     await res.body?.cancel();
+    if(res.status===429&&base==='https://plex.tv'&&path.startsWith('/api/v2/pins/')){
+      const value=res.headers.get('Retry-After')||'';
+      const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now();
+      throw Object.assign(Error('Slow down'),{retryAfter:Math.max(5000,delay||30000)});
+    }
     throw Error([401,403].includes(res.status)?'Unauthorized':'Service unavailable');
   }
   return res;
@@ -106,6 +111,21 @@ async function profileIcon(account,m) {
   } catch {return null;}
 }
 
+function previousDevice(file){
+  const {deviceRules,previousDevice:convert}=require('./preferences.js');
+  const keys=Object.keys(deviceRules);
+  const db=new (require('node:sqlite').DatabaseSync)(file,{readOnly:true,allowExtension:false});
+  try{
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+    if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='device_setting' AND type='table'").get())throw Error('Missing settings');
+    const rows={};
+    for(const row of db.prepare('SELECT setting_key,value_json FROM device_setting WHERE setting_key IN ('+
+        keys.map(()=>'?').join(',')+') AND length(value_json)<=4096 LIMIT 256').all(...keys)){
+      try{rows[row.setting_key]=JSON.parse(row.value_json);}catch{}
+    }
+    return convert(rows,'web');
+  }finally{db.close();}
+}
 function accounts(state,save) {
   let serverChoices=[],portraitId;
   function switchLayout(active,target) {
@@ -147,7 +167,7 @@ function accounts(state,save) {
     switch(value('action')) {
       case 'accountprefs': {
         const kind=value('index'),[,field,setting]=kind.split(':');
-        const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView').split(' ');
+        const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp').split(' ');
         if(!active||field&&(!allowed.includes(field)||!/^([a-zA-Z]{0,14}|[0-3])$/.test(setting))) throw Error();
         let data;
         if(isPlex) {
@@ -163,12 +183,17 @@ function accounts(state,save) {
           const path='/Users/'+active.userId;
           const read=async()=>(await (await request(active,path)).json()).Configuration;
           data=await read();
-          if(field) {
+          const next='enableRewatchingInNextUp';
+          delete data[next];
+          if(field===next&&active.service!=='Jellyfin')throw Error();
+          if(field&&field!==next) {
             if(!(field in data)) throw Error();
             data[field]=['true','false'].includes(setting)?setting==='true':setting;
             await request(active,path+'/Configuration',data);
             data=await read();
           }
+          const enabled=field===next?await nextUpPreference(active,setting):await nextUpPreference(active).catch(()=>undefined);
+          if(enabled!==undefined)data[next]=enabled;
         }
         return {kind,labels:allowed.filter(k=>k in data).map(k=>{
           const v=data[k];
@@ -185,7 +210,11 @@ function accounts(state,save) {
             });
           }).catch(()=>{});
         }
-        return {kind:'servers',labels:serverChoices.map(c=>c.label)};
+        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===state.active),
+          keys:serverChoices.map(c=>{
+            const a=state.list.find(v=>v.device===c.device);
+            return a?(a.service==='Plex'?'Plex-'+a.userId:a.service+'-'+a.device):'Plex-'+servers[c.index].clientIdentifier;
+          })};
       }
       case 'server': {
         const row=serverChoices[index];
@@ -334,16 +363,24 @@ function accounts(state,save) {
         return {};
       case 'unlink':
         servers=[];pin=null;
-        update({plex:null,list:state.list.filter(a=>a.service!=='Plex'),active:null});
+        update({plex:null,list:state.list.filter(a=>a.service!=='Plex'),active:active?.service==='Plex'?null:state.active});
         return {};
       case 'link':
         if(state.plex) return discover();
+        pin=null;
         pin=await plex('pins?strong=false',{});
-        if(!Number.isInteger(pin.id)||!pin.code) throw Error();
+        if(!Number.isInteger(pin.id)||typeof pin.code!=='string'||!pin.code){pin=null;throw Error();}
         return {code:pin.code};
       case 'poll': {
         if(!pin) throw Error();
-        const {authToken}=await plex('pins/'+pin.id);
+        if(pin.retryAt>Date.now())return {waiting:true,retryAfter:pin.retryAt-Date.now()};
+        let authToken;
+        try {({authToken}=await plex('pins/'+pin.id));}
+        catch(error){
+          if(!error.retryAfter||error.retryAfter>300000)throw error;
+          pin.retryAt=Date.now()+error.retryAfter;
+          return {waiting:true,retryAfter:error.retryAfter};
+        }
         if(!authToken) return {waiting:true};
         pin=null;
         update({plex:authToken});
@@ -392,6 +429,14 @@ function accounts(state,save) {
       const reply=await request(catalog(),'/actions/'+(add?'addToWatchlist':'removeFromWatchlist')+'?ratingKey='+id,null,null,'PUT');
       await reply.body?.cancel();
     },
+    saveSong(owner,id,position){
+      if(this.active?.device!==owner.device||this.active?.profileId!==owner.profileId)return;
+      update({music:{device:owner.device,profileId:owner.profileId,id,position}});
+    },
+    songPosition(owner,id){
+      const last=state.music;
+      return last?.device===owner.device&&last.profileId===owner.profileId&&last.id===id?last.position:0;
+    },
     saveLayout(layout){
       const active=this.active;
       update({list:state.list.map(a=>a===active?{...a,layout}:a)});
@@ -401,6 +446,20 @@ function accounts(state,save) {
       update({list:state.list.map(a=>a===active?{...a,hidden}:a)});
     },
     get serverCount(){return state.list.length+servers.filter(s=>!state.list.some(a=>a.service==='Plex'&&a.userId===s.clientIdentifier)).length;},
+    get pendingLink(){
+      return pin?.code?'https://www.plex.tv/link/?pin='+encodeURIComponent(pin.code):null;
+    },
+    serviceGroup(account){
+      const members={...state.serviceMembers};
+      const allowed=state.list.filter(row=>{
+        const member=row.profileId||row.userId||row.device;
+        const key=row.service==='Plex'?'Plex':row.service+'@'+row.base;
+        if(members[key]==null)members[key]=member;
+        return members[key]===member;
+      });
+      if(JSON.stringify(members)!==JSON.stringify(state.serviceMembers))update({serviceMembers:members});
+      return allowed.some(row=>row.device===account.device)?allowed:[];
+    },
     get active(){return state.list.find(a=>a.device===state.active);},
     cancelQuick(attempt){
       if(!quick||quick.account.device!==attempt)return;
@@ -414,4 +473,16 @@ function accounts(state,save) {
     }
   };
 }
-module.exports={request,login,accounts};
+async function nextUpPreference(account,value) {
+  if(account.service!=='Jellyfin')return;
+  const path='/DisplayPreferences/usersettings?userId='+encodeURIComponent(account.userId)+'&client=Felzy';
+  const row=await (await request(account,path)).json();
+  if(!row||typeof row!=='object'||Array.isArray(row)||row.CustomPrefs!=null&&
+    (typeof row.CustomPrefs!=='object'||Array.isArray(row.CustomPrefs)))throw Error('Invalid display preferences');
+  const key='enableRewatchingInNextUp';
+  if(value===undefined)return String(row.CustomPrefs?.[key])==='true';
+  if(!['true','false'].includes(value))throw Error('Invalid rewatching preference');
+  await request(account,path,{...row,CustomPrefs:{...row.CustomPrefs,[key]:value}});
+  return value==='true';
+}
+module.exports={previousDevice,request,login,accounts,nextUpPreference};

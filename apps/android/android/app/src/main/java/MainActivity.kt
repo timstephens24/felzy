@@ -15,9 +15,7 @@ import android.widget.ImageView
 import com.timstephens24.felzy.lab.Clip
 
 internal fun android.content.Context.touchClient() =
-    packageManager.hasSystemFeature("android.hardware.touchscreen") &&
-    !packageManager.hasSystemFeature("android.software.leanback") &&
-    !packageManager.hasSystemFeature("android.hardware.type.television")
+    com.timstephens24.felzy.lab.useTouchLayout(this)
 
 class MainActivity : ReactActivity() {
     // The React host outlives activities. Each root must receive only its own remote events.
@@ -43,9 +41,14 @@ class MainActivity : ReactActivity() {
                 val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
                 if (playing) {
+                    if (org.json.JSONObject(getSharedPreferences("lab-player",0).getString("preferences","{}") ?: "{}").optBoolean("rotationLock")) {
+                        requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                    }
                     controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     controller.hide(bars)
                 } else {
+                    if(requestedOrientation==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED)
+                        requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     controller.show(bars)
                     controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 }
@@ -71,6 +74,10 @@ class MainActivity : ReactActivity() {
             lab.backgroundAudio(true)
             if(!moveTaskToBack(true)) lab.backgroundAudio(false)
         }.onFailure { lab.backgroundAudio(false) }
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if(touchClient() && lab.autoPip())pip()
     }
     fun pip() {
         if (touchClient() && android.os.Build.VERSION.SDK_INT >= 26 &&
@@ -116,13 +123,16 @@ class MainActivity : ReactActivity() {
     private var lastMove = 0L
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) Clip.report("key")
-        if (event.keyCode == KeyEvent.KEYCODE_MENU && lab.hasPlayback() && !touchClient()) {
+        val channelInfo = event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP && lab.hasRecordedVideo()
+        if ((channelInfo || event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) &&
+            lab.hasPlayback() && !touchClient()) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) emitKey("playbackInfo")
             return true
         }
         if (lab.media(event)) return true
         if (touchClient() && event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "play"
             KeyEvent.KEYCODE_BACK -> "back"
             KeyEvent.KEYCODE_DPAD_LEFT -> "left"
             KeyEvent.KEYCODE_DPAD_RIGHT -> "right"

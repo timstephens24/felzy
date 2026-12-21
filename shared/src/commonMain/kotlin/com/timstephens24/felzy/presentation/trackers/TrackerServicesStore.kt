@@ -1,5 +1,6 @@
 package com.timstephens24.felzy.presentation.trackers
 
+import com.timstephens24.felzy.ServiceConnection
 import com.timstephens24.felzy.data.settings.DeviceSettingsRepository
 import com.timstephens24.felzy.log.Log
 import com.timstephens24.felzy.model.MediaLibrary
@@ -65,7 +66,8 @@ class TrackerServicesStore internal constructor(
                 },
                 prefs(),
                 libraries,
-            ) { (connected, legacy, connecting), prefs, libs -> Data(connected, legacy, connecting, prefs, libs) }
+                accounts.connections(profileId),
+            ) { (connected, legacy, connecting), prefs, libs, states -> Data(connected, legacy, connecting, prefs, libs, states) }
                 .collect {
                     data = it
                     publish()
@@ -223,6 +225,7 @@ class TrackerServicesStore internal constructor(
                     service = service,
                     title = name(service),
                     subtitle = when {
+                        account == null && data.states[service] == ServiceConnection.EXPIRED -> T.services.authorizationExpired
                         account == null -> T.services.notConnected
                         account.username != null -> T.services.connectedAs(account.username)
                         else -> T.trakt.connected
@@ -334,6 +337,7 @@ class TrackerServicesStore internal constructor(
         val connecting: TrackerService? = null,
         val prefs: Prefs = Prefs(),
         val libraries: List<MediaLibrary> = emptyList(),
+        val states: Map<TrackerService, ServiceConnection> = emptyMap(),
     )
 
     internal companion object {

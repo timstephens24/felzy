@@ -1,4 +1,4 @@
-const {spawn}=require('node:child_process');
+const {spawn,execFileSync}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const path=require('node:path');
 const fs=require('node:fs');
@@ -7,8 +7,23 @@ const executable=(name,...paths)=>paths.find(file=>file&&fs.existsSync(file))||n
 function java(){
   return executable('java',path.join(__dirname,'jre/bin/java'),process.env.JAVA_HOME&&path.join(process.env.JAVA_HOME,'bin/java'));
 }
-function options(init,apple,wsl){
+// Ubuntu 24.04 ships mpv 0.37 where the hint is a boolean, not a choice.
+function booleanHint(help){
+  return /^\s*--target-colorspace-hint\s+Flag\b/m.test(help);
+}
+const legacyHints=new Map();
+function legacyHint(binary){
+  if(!legacyHints.has(binary)){
+    try{
+      const help=execFileSync(binary,['--no-config','--list-options'],{encoding:'utf8',timeout:2000,stdio:['ignore','pipe','ignore']});
+      legacyHints.set(binary,booleanHint(help));
+    }catch{return false;}
+  }
+  return legacyHints.get(binary);
+}
+function options(init,apple,wsl,legacy=false){
   const o={...init.options};
+  if(!apple&&legacy&&o['target-colorspace-hint']==='auto')delete o['target-colorspace-hint'];
   delete o['gpu-api'];
   for(const k of ['config','http-header-fields','sub-files-append','terminal'])delete o[k];
   if(o.hwdec!=='no')o.hwdec=apple?(o.hwdec.includes(',')?'videotoolbox,videotoolbox-copy':'videotoolbox-copy'):
@@ -79,7 +94,8 @@ function launch(init){
   const binary=executable('mpv',process.env.FELZY_MPV,
     path.join(__dirname,'player/mpv'),
     mac&&'/Applications/mpv.app/Contents/MacOS/mpv',mac&&'/opt/homebrew/bin/mpv',mac&&'/usr/local/bin/mpv');
-  const opts=options(init,mac,!!process.env.WSL_DISTRO_NAME);
+  const opts=options(init,mac,!!process.env.WSL_DISTRO_NAME,
+    !mac&&init.options['target-colorspace-hint']==='auto'&&legacyHint(binary));
   const child=mac&&init.surface?embeddedMac(init.surface,opts):spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
   return bindPlayer(child,init);
@@ -122,6 +138,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   function restoreDisplay(){
     if(!displayJob||restoring)return;
     const job=displayJob;
+    state.displayChanged=false;
     // A helper can already have exited when no compatible mode was found.
     if(job.exitCode!=null||job.signalCode!=null||!job.pid){
       displayJob=null;
@@ -138,6 +155,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
     else if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)){
       const job=displayJob=match(init,state);
       job.stdout.once('data',()=>{
+        if(!finished&&!restoring&&displayJob===job)state.displayChanged=true;
         if(!finished&&!restoring&&displayJob===job&&init.delay>0&&!state.paused){
           set('pause',true);
           resume=setTimeout(()=>set('pause',false),init.delay*1000);
@@ -236,4 +254,4 @@ function kdeDisplay(fps,w,h){
 if(require.main===module&&process.platform==='linux'&&process.env.XDG_CURRENT_DESKTOP?.includes('KDE')){
   kdeDisplay(...process.argv.slice(2).map(Number));
 }
-module.exports={launch,bindPlayer,options,java,tracks,shaders,selectMode};
+module.exports={booleanHint,launch,bindPlayer,options,java,tracks,shaders,selectMode};

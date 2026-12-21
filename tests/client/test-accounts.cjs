@@ -3,7 +3,57 @@ const {accounts}=require('./accounts.cjs');
 const {library}=require('./library.cjs');
 
 async function test() {
+  if(Number(process.versions.node.split('.')[0])>=22){
+    const fs=require('node:fs'),path=require('node:path');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-settings-'));
+    const file=path.join(dir,'plezy.db');
+    try{
+      const db=new (require('node:sqlite').DatabaseSync)(file);
+      try{
+        db.exec('CREATE TABLE device_setting(setting_key TEXT PRIMARY KEY,value_json TEXT)');
+        const put=db.prepare('INSERT INTO device_setting VALUES (?,?)');
+        for(const [key,value] of Object.entries({match_dynamic_range:true,enable_hdr:false,specials_ordering:'airDate',
+          app_locale:'fr',subtitle_font_size:33,server_token:'fixture',auto_remove_watched_downloads:true,crash_reporting:true})){
+          put.run(key,JSON.stringify(value));
+        }
+        put.run('music_volume','malformed');
+      }finally{db.close();}
+      const before=fs.readFileSync(file);
+      assert.deepEqual(require('./accounts.cjs').previousDevice(file),{matchRange:true,hdr:false,specialsOrder:'Air date',appLocale:'fr',font:33});
+      assert.deepEqual(fs.readFileSync(file),before);
+    }finally{fs.rmSync(file,{force:true});fs.rmdirSync(dir);}
+  }
+  {
+    let stored={device:'test',list:[{device:'one',service:'Emby',label:'First'},
+      {device:'two',service:'Jellyfin',base:'https://media.invalid',token:'fixture',label:'Second'}],active:'one'};
+    const restart=()=>accounts(structuredClone(stored),value=>{stored=structuredClone(value);});
+    const run=(action,index)=>restart().run(new URLSearchParams({action,index}));
+    await run('switch',1);
+    assert.equal(restart().active.device,'two');
+    const fetch=global.fetch;
+    try{
+      global.fetch=async()=>{throw Error('temporary outage');};
+      await assert.rejects(run('profiles',0));
+      assert.equal(restart().active.device,'two');
+      await run('unlink',0);
+      assert.equal(restart().active.device,'two');
+      await run('remove',1);
+      assert.equal(restart().active,undefined);
+      assert.equal((await run('list',0)).choose,true);
+    }finally{global.fetch=fetch;}
+  }
   const {serverAddress}=require('./serverAddress');
+  for(const [input,scheme,port,url] of [
+    ['192.168.1.2','http','','http://192.168.1.2:5055'],
+    ['192.168.1.2','https','','https://192.168.1.2'],
+    ['media','http','','http://media:5055'],
+    ['http://media/requests','https','','http://media/requests'],
+    ['http://seerr.local:8080/requests/','https','','http://seerr.local:8080/requests'],
+    ['media.example.org','http','','http://media.example.org'],
+    ['media.example.org','https','444','https://media.example.org:444']
+  ])assert.equal(serverAddress(input,scheme,port,'seerr').url,url);
+  for(const bad of ['ftp://media','https://user:pass@host','http://host/?key=x','host:65536'])
+    assert(serverAddress(bad,'http','','seerr').error);
   for(const [host,scheme,port,url] of [
     ['192.168.1.5','http','','http://192.168.1.5:8096'],
     ['192.168.1.5','https','','https://192.168.1.5:8920'],
@@ -16,6 +66,7 @@ async function test() {
     assert.ok(serverAddress(host,'http','').error);
   let state={device:'test',list:[]};
   const save=v=>{state=JSON.parse(JSON.stringify(v));};
+  let limited=true;
   let vault=accounts(state,save);
   const run=(action,params={})=>vault.run(new URLSearchParams({action,...params}));
   const login=service=>run('login',{server:'https://media.invalid',service,username:'test',password:'form-only'});
@@ -27,6 +78,7 @@ async function test() {
   const tuned=[],timers=[];
   let permission=true,flags={};
   const config={DisplayMissingEpisodes:false,Unrelated:22};
+  let display={Id:'usersettings',CustomPrefs:{unrelated:'preserved'}};
   global.fetch=async(url,{headers,redirect,method,body})=>{
     assert.equal(redirect,'error');
     if(headers['X-Plex-Product']) assert.equal(headers['X-Plex-Product'],'Felzy Beta');
@@ -49,10 +101,11 @@ async function test() {
       pathname==='/broken'?new Response(null,{status:503}):pathname==='/trending'?
         plex([{title:'Outside',type:'show',guid:'plex://show/cloud',thumb:'https://example.invalid/no'}]):
         plex([{title:'Featured',type:'movie',guid:'plex://movie/catalog'}]);
-    if(pathname==='/library/all')return plex([{title:'Local film',type:'movie',ratingKey:'789',guid:'plex://movie/catalog'},
+    if(pathname==='/library/all'&&new URL(url).searchParams.get('type')!=='10')return plex([{title:'Local film',type:'movie',ratingKey:'789',guid:'plex://movie/catalog'},
       {title:'Outside',type:'show',ratingKey:'888',guid:'plex://show/cloud2'}]);
     if(hostname==='plex.tv') {
       if(pathname==='/api/v2/pins') return json({id:1,code:'TEST'});
+      if(pathname==='/api/v2/pins/1'&&limited)return new Response(null,{status:429,headers:{'Retry-After':'12'}});
       if(pathname==='/api/v2/pins/1') return json({authToken:'link'});
       assert.equal(headers['X-Plex-Token'],'link');
       return json([{name:'Movies',clientIdentifier:'machine',provides:'server',accessToken:'server',
@@ -68,8 +121,29 @@ async function test() {
         if(pathname==='/:/rate') assert.equal(params.get('rating'),'9');
         return new Response(null,{status:204});
       }
-      if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
-      if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'}]}});
+      if(pathname==='/library/all'&&new URL(url).searchParams.get('type')==='10')
+        return plex([{ratingKey:'90',type:'track',title:'Prelude'}]);
+      if(pathname==='/library/metadata/90')return plex([{ratingKey:'90',type:'track',title:'Prelude',Media:[{Part:[{key:'/library/parts/90/song.flac'}]}]}]);
+      if(pathname==='/library/metadata/7/subtitles'){
+        const params=new URL(url).searchParams;
+        assert.equal(params.get('language'),'fr');
+        if(params.has('key')){
+          assert.equal(params.get('key'),'opaque&provider');
+          return json({});
+        }
+        return json({MediaContainer:{Stream:[{key:'opaque&provider',displayTitle:'French SRT',codec:'srt'}]}});
+      }
+      if(pathname==='/library/metadata/2/allLeaves')return plex([
+        {ratingKey:'31',type:'episode',title:'Special',parentIndex:0,index:1},
+        {ratingKey:'32',type:'episode',title:'Pilot',parentIndex:1,index:1}]);
+      if(pathname==='/hubs/sections/1') return json({MediaContainer:{Hub:[{title:'Recommended',Metadata:[{ratingKey:'a',type:'show',title:'Server Pick',guid:'plex://show/abc'}]}]}});
+      if(pathname==='/library/sections') return json({MediaContainer:{Directory:[{key:'1',type:'show',title:'Television'},{key:'8',type:'artist',title:'Albums'}]}});
+      if(pathname==='/library/sections/8/all'){
+        const params=new URL(url).searchParams;
+        if(params.get('type')==='8')return plex([{type:'artist',title:'Ensemble',ratingKey:'93'}]);
+        assert.equal(params.get('type'),'10');
+        return plex(params.get('sort')==='addedAt:desc'?[{ratingKey:'91',type:'track',title:'Solo'}]:[]);
+      }
       if(pathname==='/media/providers') return json({MediaContainer:{MediaProvider:[
         {identifier:'local:1',protocols:'livetv',Feature:[{type:'grid',key:'/local:1/grid'}]}]}});
       if(pathname==='/local:1/lineups/dvr/channels') return json({MediaContainer:{Channel:[{callSign:'ABC',thumb:'/private/station'}]}});
@@ -120,10 +194,16 @@ async function test() {
       return json({User:{Id:'abc',Name:'Viewer'},AccessToken:'saved'});
     }
     if(/^\/Users\/(a|abc)\/Items\/abc2$/.test(pathname)) return json({Id:'abc2',Type:'Movie',Name:'Member',
-      Genres:['Family'],CommunityRating:7.448,People:[{Type:'Actor',Name:'Actor A'}],
+      ProviderIds:{Tmdb:'42'},Genres:['Family'],CommunityRating:7.448,People:[{Type:'Actor',Name:'Actor A'}],
       MediaSources:[{Id:'edition:1',MediaStreams:[{Type:'Video',Height:2160,Codec:'hevc'},
         {Type:'Audio',Index:2,DisplayTitle:'Atmos'},{Type:'Subtitle',Index:3,IsExternal:true,Language:'External'},
         {Type:'Subtitle',Index:5,Language:'English'}]},{Id:'alternate',MediaStreams:[{Type:'Audio',Language:'Other'}]}]});
+    if(pathname.startsWith('/Sessions/Playing')||pathname.endsWith('/PlayedItems/abc2'))return json({});
+    if(pathname==='/DisplayPreferences/usersettings'){
+      assert.equal(new URL(url).searchParams.get('client'),'Felzy');
+      if(method==='POST')display=JSON.parse(body);
+      return json(display);
+    }
     if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
     if(pathname==='/Users/abc/Configuration') {
       assert.equal(method,'POST');
@@ -136,7 +216,14 @@ async function test() {
     if(pathname==='/plugins/profiles/switch') return json({ActiveProfileToken:'saved',JellyfinUserId:'a'});
     assert.equal(headers['X-Emby-Token'],'saved');
     if(pathname.endsWith('/Views'))return json({Items:[
-      {Id:'abc',Name:'Feature'},{Id:'ddd',CollectionType:'livetv',Name:'Live TV'}]});
+      {Id:'abc',Name:'Feature'},{Id:'abe-123',CollectionType:'music',Name:'Records'},{Id:'ddd',CollectionType:'livetv',Name:'Live TV'}]});
+    if(pathname==='/Artists/AlbumArtists'){
+      const query=new URL(url).searchParams;
+      assert.equal(query.get('ParentId'),'abe-123');
+      assert.equal(query.get('Limit'),'51');
+      assert.equal(query.get('StartIndex'),'50');
+      return json({Items:[{Id:'ace-123',Name:'Band',Type:'MusicArtist'}]});
+    }
     if(pathname==='/LiveTv/Channels')return json({Items:[{Id:'ab12',Name:'ABC',Number:'7'}]});
     if(pathname==='/LiveTv/Programs/abc1')return json({Id:'abc1',IsSeries:true,EndDate:new Date(Date.now()+60000),...flags});
     if(pathname==='/LiveTv/Timers/Defaults'){
@@ -199,18 +286,23 @@ async function test() {
     assert.deepEqual((await run('profiles')).labels,[]);
     await login('Jellyfin');
     assert.equal(vault.serverCount,2);
+    assert.equal(vault.serviceGroup(vault.active).length,2);
     assert.equal(vault.active.layout,undefined);
     const parentLayout={artwork:['off','off','on','off'],order:['Episodes','Shows'],hidden:['Shows']};
     vault.saveLayout(parentLayout);
     vault.saveSidebar(['library-1']);
     const preferences=index=>run('accountprefs',{index});
-    assert.deepEqual((await preferences('accountprefs:DisplayMissingEpisodes:true')).labels,['DisplayMissingEpisodes=true']);
+    assert.deepEqual((await preferences('accountprefs:DisplayMissingEpisodes:true')).labels,['DisplayMissingEpisodes=true','enableRewatchingInNextUp=false']);
+    await preferences('accountprefs:enableRewatchingInNextUp:true');
+    assert.deepEqual(display,{Id:'usersettings',CustomPrefs:{unrelated:'preserved',enableRewatchingInNextUp:'true'}});
+    assert.equal(config.enableRewatchingInNextUp,undefined);
     assert.equal(config.DisplayMissingEpisodes,true);
     await assert.rejects(preferences('accountprefs:Unrelated:false'));
     assert.deepEqual((await run('profiles')).labels,['Child']);
     assert.deepEqual(await run('member',{index:0}),{pin:true});
     assert.deepEqual(await run('member',{index:0,pin:'1234'}),{ready:true});
     assert.equal(vault.active.userId,'a');
+    assert.deepEqual(vault.serviceGroup(vault.active),[]);
     assert.equal(vault.active.layout,undefined);
     assert.deepEqual(vault.active.layouts['user:abc'],parentLayout);
     assert.deepEqual(vault.active.hidden,[]);
@@ -221,7 +313,13 @@ async function test() {
     assert.deepEqual(accounts(JSON.parse(JSON.stringify(state)),save).active.layout,childLayout);
     assert.equal(JSON.stringify(state).includes('form-only'),false);
     assert.equal((await run('link')).code,'TEST');
+    assert.equal(vault.pendingLink,'https://www.plex.tv/link/?pin=TEST');
+    assert.deepEqual(await run('poll'),{waiting:true,retryAfter:12000});
+    limited=false;
+    assert.equal((await run('poll')).waiting,true);
+    await run('link');
     assert.deepEqual(await run('poll'),{servers:['Movies']});
+    assert.equal(vault.pendingLink,null);
     await run('connect',{index:0});
     const prefs=await preferences('accountprefs:autoSelectAudio:0');
     assert.deepEqual(prefs.labels,['defaultAudioLanguage=en','autoSelectAudio=0','autoSelectSubtitle=0']);
@@ -244,11 +342,36 @@ async function test() {
     assert.deepEqual(await run('find',{index:0}),{term:'Featured'});
     vault=accounts(state,save);
     const media=library(vault.active);
-    assert.equal((await library(vault.active).castVideo('7')).title,'First');
+    assert.equal((await media.castVideo('7')).title,'First');
+    assert.deepEqual(await media.subtitleAction('subfind:fr:7'),['results','French SRT']);
+    await assert.rejects(media.subtitleAction('subsave:es:0:7'));
+    assert.deepEqual(await media.subtitleAction('subsave:fr:0:7'),['Saved']);
+    await assert.rejects(media.subtitleAction('subsave:fr:0:7'));
     await assert.rejects(media.castVideo('../7'));
     assert.equal(vault.active.service,'Plex');
     const first=async path=>(await media.browse(path)).rows[0].items[0];
     assert.equal((await first('/libraries')).action,'section:1');
+    assert.deepEqual((await media.browse('/libraries')).musicSections,['8']);
+    assert.deepEqual(await media.recentMusic('8'),['91|Solo']);
+    await assert.rejects(media.recentMusic('1'));
+    assert.deepEqual((await media.musicPage('8:artists:0:0')).map(JSON.parse),[{type:'artist',title:'Ensemble',id:'93'}]);
+    await assert.rejects(media.musicPage('1:artists:0:0'));
+    const music=library(vault.active,vault);
+    assert.deepEqual(await music.recentMusic(),['90|Prelude']);
+    assert.equal((await music.song('90')).title,'Prelude');
+    const playing=music.track('90');
+    playing.sample({status:'playing',position:19});playing.finish();
+    assert.equal((await music.song('90')).resume,19);
+    await assert.rejects(music.song('7'));
+    const showPrefs={use_global_hubs:false,download_include_specials:false};
+    const sectioned=library(vault.active,{preferences:showPrefs});
+    assert.equal((await sectioned.browse('/library')).rows[0].title,'Television · Recommended');
+    await sectioned.browse('/section/1/0');
+    assert.deepEqual((await sectioned.showDownloads('2')).map(v=>v.id),['32']);
+    showPrefs.includeSpecials=true;
+    showPrefs.specialsOrder='Specials last';
+    assert.deepEqual((await sectioned.showDownloads('2')).map(v=>v.id),['32','31']);
+    await assert.rejects(sectioned.showDownloads('999'));
     const section=await media.browse('/section/1/0');
     assert.equal(section.sectionKeys[section.libraryIndex],'1');
     assert.equal((await media.browse('/recommended/1')).libraryIndex,section.libraryIndex);
@@ -308,13 +431,22 @@ async function test() {
     for(const [index,name] of [[1,'Jellyfin'],[2,'Emby']]) {
       await run('switch',{index});
       assert.deepEqual(vault.active.layout,index===1?childLayout:embyLayout);
-      const server=library(vault.active);
+      const history=[];
+      const server=library(vault.active,null,{history:async(account,lookup)=>{
+        assert.equal(account,vault.active);
+        history.push(lookup());
+      }});
       await assert.rejects(server.browse('/explore'));
       assert.equal((await library(vault.active).castVideo('abc2')).art,'abc2');
       await assert.rejects(server.castVideo('../abc2'));
       const result=await server.browse('/library');
       assert.equal(result.hasLiveTV,true);
-      assert.deepEqual(result.libraries,['Feature']);
+      assert.deepEqual(result.libraries,['Feature','Records']);
+      assert.deepEqual(result.musicSections,['abe-123']);
+      const artists=await server.musicPage('abe-123:artists~ParentId=abe-123&SortBy=SortName:0:50');
+      assert.equal(JSON.parse(artists[0]).musicArt,'ace-123');
+      await assert.rejects(server.musicPage('abc:artists~ParentId=abc:0:50'));
+      await assert.rejects(server.musicPage('abe-123:items~../invalid:0:0'));
       const {guide}=await server.browse('/guide/0');
       assert.equal(guide[0].title,'ABC · News');
       assert.equal(guide[0].start%1800,1799);
@@ -354,7 +486,17 @@ async function test() {
       const detail=(await server.browse('/metadata/abc2')).full;
       assert.deepEqual(detail.genres,['Family']);
       assert.deepEqual(detail.facets.actors,['Actor A']);
-      assert.equal(detail.ratings.rating,7.448);
+      assert.equal(detail.ratings.community,7.448);
+      const partial=server.track('abc2',false);
+      partial.sample({status:'playing',position:4,duration:100});
+      partial.finish();
+      assert.deepEqual((await Promise.all(history.splice(0))).map(e=>[e.playback,e.percent,e.watched]),[['START',4,false],['STOP',4,false]]);
+      const complete=server.track('abc2',false);
+      complete.sample({status:'playing',position:99,duration:100});
+      complete.sample({status:'ended'});
+      complete.finish();
+      await server.change('unseen','abc2');
+      assert.deepEqual((await Promise.all(history)).map(e=>[e.watched,e.providers.Tmdb]),[[false,'42'],[true,'42'],[false,'42']]);
       assert.equal(detail.resolution,'2160');
       assert.equal(detail.codec,'hevc');
       assert.deepEqual(detail.audioTracks,['Atmos']);

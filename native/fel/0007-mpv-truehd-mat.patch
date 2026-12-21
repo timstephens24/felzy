@@ -1,0 +1,26 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -334,4 +334,5 @@
+     jobject bbuf;
+ 
++    bool cfg_mat_frames;
+     bool cfg_pcm_float;
+     bool cfg_raw_passthrough;
+@@ -4446,4 +4447,11 @@
+         p->size = MPMAX(doubled, half_second);
+         p->chunksize = MPMIN(doubled, p->size / 4 / frame * frame);
++        // Keep direct TrueHD writes on 20 ms MAT boundaries. Leave room
++        // for six bursts and respect the doubled Android minimum.
++        if (p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD &&
++            p->format == AudioFormat.ENCODING_IEC61937) {
++            p->chunksize = MAT_BURST_SIZE;
++            p->size = MPMAX(6 * MAT_BURST_SIZE, doubled);
++        }
+         MP_VERBOSE(ao, "Setting bufferSize = %d (driver=%d, floor=%d, chunk=%d)\n",
+                    p->size, buffer_size, half_second, p->chunksize);
+@@ -4725,4 +4733,5 @@
+     },
+     .options   = (const struct m_option[]) {
++        {"mat-frames", OPT_BOOL(cfg_mat_frames)},
+         {"pcm-float", OPT_BOOL(cfg_pcm_float)},
+         {"raw-passthrough", OPT_BOOL(cfg_raw_passthrough)},

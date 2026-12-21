@@ -1,7 +1,7 @@
 import {Relays,WatchParty,formatCode} from 'openwatchparty';
 
 // Use an opaque reference. Never include server IDs, stream URLs or profile names.
-export function roomFor(title,duration,send,report,Party=WatchParty,fixedRate=false) {
+export function roomFor(title,duration,send,report,Party=WatchParty,fixedRate=false,relay='') {
   const ref={},durationMs=Math.round(duration*1000);
   let state={},closed=false;
   // Delayed SDK callbacks must not change playback after Leave or during reconnect.
@@ -19,7 +19,7 @@ export function roomFor(title,duration,send,report,Party=WatchParty,fixedRate=fa
     seek:ms=>deliver('jump',Math.max(0,Math.min(Math.floor(duration),Math.round(ms/1000)))),
     ...(fixedRate?{}:{setRate:rate=>deliver('speed',Math.round(rate*1000))})
   };
-  const party=new Party({relays:Relays.public(),client:'Felzy/1.0',name:'Viewer',
+  const party=new Party({relays:relay?Relays.at(relay):Relays.public(),client:'Felzy/1.0',name:'Viewer',
     resolver:{resolve:media=>media.title===title?[{id:'local',ref,durationMs}]:[]}});
   function changed(){
     if(closed)return;

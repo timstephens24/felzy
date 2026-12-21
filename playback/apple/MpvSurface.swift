@@ -231,6 +231,51 @@ private final class MpvSession: @unchecked Sendable {
                 "audio-delay":initial["audio-delay"] ?? "0","sub-delay":initial["sub-delay"] ?? "0",
                 "aid":"auto","sid":"no","sub-font-size":String(prefs["font"] as? Int ?? 38)
             ]
+            let colors=["White":"#ffffff","Yellow":"#ffe467","Cyan":"#80eeff","Black":"#000000","Grey":"#777777"]
+            func number(_ key:String,_ fallback:Int) -> Int { prefs[key] as? Int ?? fallback }
+            func flag(_ key:String,_ fallback:Bool=false) -> String { (prefs[key] as? Bool ?? fallback) ? "yes":"no" }
+            #if os(tvOS)
+            if prefs["disableDolbyVision"] as? Bool == true {
+                options["vf"]="format:dolbyvision=no"
+            }
+            #endif
+            options["sub-font-size"]=String(Double(number("font",38))*720/Double(max(1,number("renderSize",720))))
+            options["sub-color"]=colors[prefs["text"] as? String ?? "White"]
+            options["sub-bold"]=flag("bold")
+            options["sub-italic"]=flag("italic")
+            options["sub-border-size"]=String(number("border",2))
+            options["sub-border-color"]=colors[prefs["outline"] as? String ?? "Black"]
+            let background=colors[prefs["background"] as? String ?? "Black"] ?? "#000000"
+            let alpha=min(100,max(0,number("opacity",0)))
+            options["sub-back-color"]=String(format:"#%02x",(alpha*255+50)/100)+String(background.dropFirst())
+            options["sub-use-margins"]=flag("margins",true)
+            options["sub-align-y"]=(prefs["position"] as? String ?? "Bottom").lowercased()
+            options["sub-ass-override"]=(prefs["ass"] as? String ?? "No").lowercased()
+            options["sub-pos"]=String(number("subtitlePos",100))
+            options["sub-spacing"]=String(number("subtitleSpacing",0))
+            options["sub-scale"]=String(Double(number("subtitleScale",100))/100)
+            options["sub-shadow-offset"]=String(number("subtitleShadow",0))
+            options["audio-normalize-downmix"]=flag("normalize")
+            if let mode=prefs["deinterlaceMode"] as? String, mode != "Off" {
+                options["deinterlace"]=mode=="Film" ? "ivtc" : "auto"
+            }
+            options["volume-max"]=String(min(300,max(100,number("maxVolume",100))))
+            if flag("loudness")=="yes" {
+                options["af"]="loudnorm=I=-14:TP=-3:LRA=4,format=srate=48000:format=floatp"
+            }
+            let channels=prefs["channels"] as? String ?? "Auto"
+            let boost=min(12,max(0,number("centerBoost",0)))
+            if channels=="Stereo" && boost>0 {
+                options["audio-swresample-o"]="center_mix_level="+String(pow(10.0,Double(boost-3)/20.0))
+            }
+            if ["Stereo","5.1","7.1"].contains(channels) { options["audio-channels"]=channels.lowercased() }
+            let allowed=#"^(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))$"#
+            for line in (prefs["mpvConfig"] as? String ?? "").prefix(768).split(separator:"\n") {
+                let text=String(line)
+                guard text.range(of:allowed,options:.regularExpression) != nil else { continue }
+                let pair=text.components(separatedBy:"=")
+                options[pair[0]]=pair[1]
+            }
             #if os(tvOS)
             if #available(tvOS 26.0,*) {
                 options["ao"]="spatial,"
@@ -239,7 +284,9 @@ private final class MpvSession: @unchecked Sendable {
                 options["demuxer-max-bytes"]="256MiB"
                 options["audio-buffer"]="2"
                 options["cache"]="yes"
-                options["audio-spdif"]="ac3,eac3,truehd,dts-hd"
+                if flag("passthrough",true)=="yes" && channels=="Auto" && flag("normalize")=="no" && flag("loudness")=="no" {
+                    options["audio-spdif"]="ac3,eac3,truehd,dts-hd"
+                }
             }
             #endif
             #if os(iOS)
@@ -397,6 +444,11 @@ private final class MpvSession: @unchecked Sendable {
         let now=ProcessInfo.processInfo.systemUptime
         if now >= nextStats {
             nextStats=now+1
+            var measurement:[String:Any]=["position":time,"paused":read("pause")=="yes",
+                "buffering":event["buffering"] as? Bool ?? false]
+            measurement["dropped"]=Int(read("frame-drop-count"))
+            measurement["refresh"]=Double(read("display-fps"))
+            event["measurement"]=measurement
             let fields=[
                 ("Video","video-format"),("Frame Rate","container-fps"),("Decoder","hwdec-current"),
                 ("Renderer","current-vo"),("Audio","audio-codec-name"),("Channels","audio-params/hr-channels"),
@@ -460,6 +512,7 @@ private final class MpvSession: @unchecked Sendable {
         session=nil
         token=""
     }
+    private var autoPip=true
     private func apply() {
         guard window != nil,let c=config as? [String:String],let key=c["token"] else { return }
         if token != key {
@@ -477,7 +530,7 @@ private final class MpvSession: @unchecked Sendable {
                 Self.current=self
                 let source=AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer:display,playbackDelegate:self)
                 pip=AVPictureInPictureController(contentSource:source)
-                pip?.canStartPictureInPictureAutomaticallyFromInline=true
+                autoPip=(s["preferences"] as? [String:Any])?["autoPip"] as? Bool ?? true
             }
             #endif
             let engine=MpvSession(display) { [weak self] event in
@@ -491,6 +544,9 @@ private final class MpvSession: @unchecked Sendable {
                 else if let audio=event["audio"] as? [String],let subs=event["subs"] as? [String] {
                     FelzyPlex.tracks(audio,captions:subs)
                 } else if let time=event["time"] as? Double,let width=event["width"] as? Int {
+                    if let measurement=event["measurement"] as? [String:Any] {
+                        self.onDiagnostics?(["token":key,"measurement":measurement])
+                    }
                     if var data=event["diagnostics"] as? [String:Any],let screen=self.window?.screen {
                         let size=screen.nativeBounds.size
                         data["display"]=String(Int(size.width))+" × "+String(Int(size.height))
@@ -512,12 +568,14 @@ private final class MpvSession: @unchecked Sendable {
                         for _ in 0..<75 {
                             guard self?.token==key else { return }
                             if self?.window?.avDisplayManager.isDisplayModeSwitchInProgress != true { break }
+                            if !switching { self?.onDiagnostics?(["token":key,"switching":true]) }
                             switching=true
                             try? await Task.sleep(nanoseconds:100_000_000)
                         }
                         let delay=(s["preferences"] as? [String:Any])?["switchDelay"] as? Int ?? 0
                         let extra=switching ? UInt64(min(10,max(0,delay))) : 0
                         try? await Task.sleep(nanoseconds:200_000_000 + extra*1_000_000_000)
+                        if switching && self?.token==key { self?.onDiagnostics?(["token":key,"switching":false]) }
                         #endif
                         if self?.token==key { self?.session?.displayReady() }
                     }
@@ -530,7 +588,7 @@ private final class MpvSession: @unchecked Sendable {
         #if os(iOS)
         let listening=c["listening"]=="yes"
         session?.output.isHidden=listening
-        pip?.canStartPictureInPictureAutomaticallyFromInline = !listening
+        pip?.canStartPictureInPictureAutomaticallyFromInline = !listening && autoPip
         #endif
         session?.output.videoGravity=c["fit"]=="Cover" ? .resizeAspectFill:.resizeAspect
     }

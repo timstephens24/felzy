@@ -257,6 +257,7 @@ private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includ
     val query = buildMap<String, Any?> {
         put("includeChapters", 1)
         put("includeMarkers", 1)
+        put("includeGuids", 1)
         if (includeOnDeck) put("includeOnDeck", 1)
         put("checkFiles", 1)
         put("includeStreams", 1)

@@ -4,17 +4,18 @@ import {ActivityIndicator,AppState,StyleSheet,Image,NativeEventEmitter,NativeMod
 import {TVEventControl,Platform} from 'react-native';
 import Video from 'react-native-video';
 import {useTVEventHandler} from 'react-native';
-import {createRemote,panMotion} from './remote';
+import {createRemote,createMotion} from './remote';
 
 const mobile=!Platform.isTV;
-function useInput(send,screen) {
-  const momentum=useRef(null),recent=useRef(null);
+function useInput(send,screen,playing) {
+  const momentum=useRef(null),motion=useRef(null);
   useEffect(()=>{
     if(!screen||mobile)return;
+    motion.current=createMotion();
     TVEventControl.enableTVPanGesture();
     return ()=>{
       clearTimeout(momentum.current);
-      recent.current=null;
+      motion.current=null;
       TVEventControl.disableTVPanGesture();
     };
   },[screen]);
@@ -22,10 +23,14 @@ function useInput(send,screen) {
     if(mobile)return;
     const sub=emitter.addListener('FelzyRemoteSelection',key=>{
       clearTimeout(momentum.current);
+      if(key==='touchTap'){
+        if(playing)send('showControls');
+        return;
+      }
       send(key==='context'&&!screen?'select':key);
     });
     return ()=>sub.remove();
-  },[send,screen]);
+  },[send,screen,playing]);
   const remoteAction=useMemo(createRemote,[]);
   const held=useRef(null);
   useEffect(()=>{
@@ -39,23 +44,7 @@ function useInput(send,screen) {
     return ()=>TVEventControl.disableTVMenuKey();
   },[]);
   useTVEventHandler(useCallback(event=>{
-    const now=Date.now();
-    if(screen&&event.eventType==='pan'){
-      clearTimeout(momentum.current);
-      const motion=panMotion(event.body);
-      if(!motion)return;
-      const {key,steps}=motion;
-      const matched=recent.current?.key===key&&recent.current.native&&now-recent.current.at<100;
-      recent.current={key,at:now};
-      let remaining=steps-(matched?1:0);
-      const tick=()=>{
-        if(remaining<=0)return;
-        send(key);
-        if(--remaining)momentum.current=setTimeout(tick,65);
-      };
-      if(matched)momentum.current=setTimeout(tick,65);else tick();
-      return;
-    }
+    if(event.eventType==='pan'&&event.body?.state==='Began')clearTimeout(momentum.current);
     const direction={longLeft:'left',longRight:'right',longUp:'up',longDown:'down'}[event.eventType];
     if(direction){
       clearTimeout(momentum.current);
@@ -66,15 +55,27 @@ function useInput(send,screen) {
       }
       return;
     }
-    const action=remoteAction(event,1);
-    if(!action)return;
-    if(action&&recent.current?.key===action&&!recent.current.native&&now-recent.current.at<100)return;
+    const pan=event.eventType==='pan';
+    if(screen&&event.eventType==='playPause'&&event.eventKeyAction!==0){send('albumPlay');return;}
+    const action=pan?null:remoteAction(event,1);
+    if(!pan&&!action)return;
+    if(!motion.current||(!pan&&!['left','right','up','down'].includes(action))){
+      if(action){clearTimeout(momentum.current);send(action);}
+      return;
+    }
+    const move=motion.current(event);
+    if(!move)return;
     clearTimeout(momentum.current);
-    recent.current={key:action,native:true,at:now};
-    send(action);
+    let remaining=move.steps;
+    const tick=()=>{
+      send(move.key);
+      if(--remaining)momentum.current=setTimeout(tick,95);
+    };
+    if(move.delayed)momentum.current=setTimeout(tick,95);else tick();
   },[send,remoteAction,screen]));
 }
 
+import {frames} from './frame-report';
 import PlayerOverlay from './PlayerOverlay';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
@@ -123,6 +124,14 @@ function Connected({state:s}) {
   const {width,height}=useWindowDimensions();
   const scale=Math.min(width/960,height/540);
   const playing=s.page==='player';
+  const [dropSummary,setDrops]=useState(null);
+  const switching=useRef(false),cacheWait=useRef(false);
+  React.useLayoutEffect(()=>{
+    if(!playing)return;
+    frames.reset();
+    switching.current=cacheWait.current=false;
+    setDrops(null);
+  },[playing,s.mpv,s.url]);
   const [sampling,sample]=useState(null),[reading,receive]=useState(null);
   const diagnostics=s.mpv&&sampling===s.mpv&&reading?.token===s.mpv?reading.values:null;
   const [tuning,tune]=useState({});
@@ -136,7 +145,7 @@ function Connected({state:s}) {
   },[s.serial,s.url]);
   // Some streams stop emitting progress at the last decodable frame.
   const clock=useRef({}),[attempt,reload]=useState(0);
-  const finish=()=>s.next&&s.preferences?.autoplay!==false?end(true):send('end');
+  const finish=()=>s.music||(s.next&&s.preferences?.autoplay!==false)?end(true):send('end');
   useEffect(()=>{
     const sample=clock.current={at:Date.now(),time:s.position||0,target:s.seek||0};
     if(!playing||s.mpv||s.live||s.paused||ended)return;
@@ -164,19 +173,19 @@ function Connected({state:s}) {
     if(waitRef.current){if(key==='back')send('back');return;}
     (input.current||send)(key);
   },[]);
-  useInput(route,s.page==='dashboard'&&!s.loadingShelf?s.model?.scope||'dashboard':null);
+  useInput(route,s.page==='dashboard'&&!s.loadingShelf?s.model?.scope||'dashboard':null,playing);
   useEffect(()=>{
     const sub=AppState.addEventListener('change',v=>{if(!mobile&&v==='background') send('background');});
     return ()=>sub.remove();
   },[]);
   const frame=(left,top,w,h)=>({position:'absolute',left:left*scale,top:top*scale,width:w*scale,height:h*scale});
-  const access=mobile&&s.page==='login'?{kind:'credentials',title:s.title}:s.page==='link'?{kind:'link',code:s.title}:s.page==='account'&&s.serverNames?
+  const access=s.page==='login'?{kind:'credentials',title:s.title}:s.page==='link'?{kind:'link',code:s.title}:s.page==='account'&&s.serverNames?
     {kind:'servers',items:s.serverNames,selection:s.selection}:s.page==='loading'&&!s.loadingShelf?
     {kind:'busy',title:s.title}:s.page==='provider'||s.page==='menu'?
     {kind:'choices',title:s.title,code:s.code,detail:s.subtitle,items:s.options,selection:s.selection}:
     s.page==='account'?{kind:'choices',title:s.title,items:['Media Services','Sign Out']}:
     !playing&&!waiting&&s.page!=='dashboard'?{kind:'choices',title:s.title||'Felzy',detail:s.subtitle,
-      items:s.page==='confirm'?['Cancel','Sign Out']:s.page==='login'?['Sign In']:['Try Again']}:null;
+      items:s.page==='confirm'?['Cancel','Sign Out']:['Try Again']}:null;
   function pickAccess(i) {
     if(s.page==='provider'||s.page==='menu')return send('option:'+i);
     if(s.page==='account')return send(s.serverNames?'openServer:'+i:i?'down':'up');
@@ -203,17 +212,25 @@ function Connected({state:s}) {
     </View>:<View style={{width:mobile?width:960*scale,height:mobile?height:540*scale}}>
       {playing?<React.Fragment>
         {s.mpv?<NativeMpv key={s.mpv} pointerEvents="none" onFinish={finish}
-          onDiagnostics={e=>{if(sampling===s.mpv)receive(e.nativeEvent);}}
+          onDiagnostics={({nativeEvent:e})=>{
+            if(e.token!==s.mpv)return;
+            if(e.switching!=null){
+              switching.current=e.switching;
+              frames.sample({switching:e.switching,paused:true});
+            }
+            if(e.measurement)setDrops(frames.sample({...e.measurement,switching:switching.current}));
+            if(e.values&&sampling===s.mpv)receive(e);
+          }}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}}
           config={{token:s.mpv,diagnostics:sampling===s.mpv?'yes':'no',serial:String(s.serial),seek:String(s.seek),listening:s.listening?'yes':'no',pause:s.paused?'yes':'no',
-            speed:String(tuning.speed||s.preferences?.speed||1),volume:String(s.preferences?.volume??100),
+            speed:String(tuning.speed||s.preferences?.speed||1),volume:String(tuning.volume??s.preferences?.volume??100),
             'audio-delay':String(tuning.audioDelay??s.preferences?.audioDelay??0),
             'sub-delay':String(tuning.subtitleDelay??s.preferences?.subtitleDelay??0),
             mute:s.muted?'yes':'no',fit:tuning.fit??s.preferences?.fit??'Contain',
-            aid:String(s.audioIndex??0),sid:String(s.captionIndex??-1)}}/>:<Video playInBackground={mobile} enterPictureInPictureOnLeave={mobile&&!s.listening} key={attempt} preferredForwardBufferDuration={s.preferences?.bufferSeconds??0} ref={video} source={source} focusable={false}
+            aid:String(s.audioIndex??0),sid:String(s.captionIndex??-1)}}/>:<Video playInBackground={mobile} enterPictureInPictureOnLeave={mobile&&!s.listening&&s.preferences?.autoPip!==false} key={attempt} preferredForwardBufferDuration={s.preferences?.bufferSeconds??0} ref={video} source={source} focusable={false}
           selectedAudioTrack={s.audioIndex==null?undefined:{type:'index',value:s.audioIndex}}
           selectedTextTrack={s.captionIndex==null?undefined:s.captionIndex<0?{type:'disabled'}:{type:'index',value:s.captionIndex}} paused={s.paused} muted={s.muted} resizeMode={(tuning.fit??s.preferences?.fit)==='Cover'?'cover':'contain'}
-          volume={(s.preferences?.volume??100)/100} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
+          volume={Math.min(1,(tuning.volume??s.preferences?.volume??100)/100)} rate={s.live?1:tuning.speed||s.preferences?.speed||1}
           style={{backgroundColor:'#000',...(mobile?{width,height}:frame(0,0,960,540)),transform:[{scale:1+(tuning.zoom||0)/100}]}} progressUpdateInterval={250}
           onLoad={e=>{
             videoHeight.current=Math.round(e.naturalSize.height);
@@ -222,7 +239,13 @@ function Connected({state:s}) {
             plex.tracks((e.audioTracks||[]).map(trackName),(e.textTracks||[]).map(trackName));
             if (s.seek>0) video.current?.seek(s.seek);
           }}
+          onBuffer={e=>{
+            cacheWait.current=e.isBuffering;
+            frames.sample({position:clock.current.time,paused:s.paused,buffering:e.isBuffering});
+          }}
           onProgress={e=>{
+            setDrops(frames.sample({position:e.currentTime,paused:s.paused,buffering:cacheWait.current,
+              dropped:s.rendererDrops,switching:s.displaySwitching}));
             const sample=clock.current;
             if(e.currentTime!==sample.time){
               sample.advanced=sample.advanced||e.currentTime>sample.time;
@@ -237,20 +260,20 @@ function Connected({state:s}) {
           <Text style={{color:'white',fontSize:18}}>Audio Only</Text>
         </View>}
         <PlayerOverlay mobile={mobile} listen={mobile&&(s.progressing||s.listening)?()=>send('listen'):null}
-          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,diagnostics:s.mpv?diagnostics:{
+          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,dropSummary,diagnostics:s.mpv?diagnostics:{
             width:videoWidth.current,height:videoHeight.current,'current-vo':'AVPlayer',
             'video-format':s.sourceDiagnostics?.videoCodec,'audio-codec-name':s.sourceDiagnostics?.audioCodec,
             'current-tracks/audio/demux-channel-count':s.sourceDiagnostics?.audioChannels
           },supportsDiagnostics:!!s.mpv,playMethod:s.mode?.split('   ')[0],provider:s.service,ready:s.progressing||s.paused,ended,
-          info:[s.castService||s.service,s.mode,s.mpv?'mpv':'AVPlayer',s.mpv?s.outputInfo:videoWidth.current&&videoWidth.current+' × '+videoHeight.current,...(s.playbackStats||[]),...(s.fileInfo||[]).filter(line=>!s.playbackStats?.some(stat=>stat.split(" · ")[0]===line.split(" · ")[0]))],qualities:s.canChangeQuality===false?[]:['Automatic','Direct stream','Transcode'],
+          info:[s.castService||s.service,s.mode,s.mpv?'mpv':'AVPlayer',s.mpv?s.outputInfo:videoWidth.current&&videoWidth.current+' × '+videoHeight.current,...(s.playbackStats||[]).map(line=>dropSummary&&line.startsWith('Dropped Frames ·')?'Dropped Frames · '+dropSummary:line),...(s.fileInfo||[]).filter(line=>!s.playbackStats?.some(stat=>stat.split(" · ")[0]===line.split(" · ")[0]))],qualities:s.canChangeQuality===false?[]:['Automatic','Direct stream','Transcode'],
           audio:(s.soundNames||[]).map((name,id)=>({name,id,selected:id===(s.audioIndex??0)})),
           subs:['Off',...(s.captionNames||[])].map((name,i)=>({name,id:i-1,selected:i-1===(s.captionIndex??-1)}))}}
           command={(k,v)=>{
             if(k==='diagnostics:on'||k==='diagnostics:off'){
               receive(null);sample(k==='diagnostics:on'?s.mpv:null);return;
             }
-            if(k==='remember')memory.current.delete('preferences');
-            if(['fit','zoom','speed','audioDelay','subtitleDelay'].includes(k))return tune(old=>({...old,[k]:v}));
+            if(k==='remember'||k==='videoDim')memory.current.delete('preferences');
+            if(['fit','zoom','speed','audioDelay','subtitleDelay','volume'].includes(k))return tune(old=>({...old,[k]:v}));
             send(k==='toggle'?'select':k==='back'&&ended?'end':v===undefined?k:k+':'+(k==='jump'?Math.floor(v):v));
           }}/>
       </React.Fragment>:null}

@@ -68,7 +68,7 @@ async function run(action,params={}) {
       show(data.servers.length?{kind:'servers',items:data.servers}:{kind:'error',title:'No Plex Servers Found'});
     } else if(data.code||data.waiting) {
       if(data.code)show({kind:'link',code:data.code});
-      timer=setTimeout(()=>run('poll'),3000);
+      timer=setTimeout(()=>run('poll'),data.retryAfter||5000);
     } else {
       plex.replaceChildren();
       run('list');

@@ -4,13 +4,44 @@ import React_RCTAppDelegate
 import ReactAppDependencyProvider
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+  #if os(iOS)
+  private var playbackMask:UIInterfaceOrientationMask?
+  func application(_ application:UIApplication, supportedInterfaceOrientationsFor window:UIWindow?) -> UIInterfaceOrientationMask {
+    playbackMask ?? (UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown)
+  }
+  func lockPlaybackOrientation(_ lock:Bool) {
+    let scene=UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    playbackMask=nil
+    if lock, let orientation=scene?.interfaceOrientation, orientation != .unknown {
+      playbackMask=UIInterfaceOrientationMask(rawValue:1 << orientation.rawValue)
+    }
+    if #available(iOS 16.0, *) {
+      scene?.windows.first(where:{ $0.isKeyWindow })?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+  }
+  #endif
+}
 
 #if os(tvOS)
 // Keep Select independent of the React focus target as screens mount and dismiss.
 // System alerts and the keyboard retain their own press handling.
 private final class RemoteWindow: UIWindow {
   private var pending: DispatchWorkItem?
+
+  func observeSurfaceTaps() {
+    let tap = UITapGestureRecognizer(target: self, action: #selector(surfaceTapped))
+    tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+    tap.allowedPressTypes = []
+    tap.cancelsTouchesInView = false
+    addGestureRecognizer(tap)
+  }
+
+  @objc private func surfaceTapped() {
+    guard isKeyWindow, pending == nil, rootViewController?.presentedViewController == nil else { return }
+    deliver("touchTap")
+  }
 
   func cancelSelection() {
     pending?.cancel()
@@ -69,11 +100,21 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
   #endif
 
+  #if os(tvOS) && canImport(FelzyKit)
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    if let url=contexts.first?.url { FelzyPlex.openShelf(url) }
+  }
+  #endif
+
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
              options connectionOptions: UIScene.ConnectionOptions) {
     guard let scene = scene as? UIWindowScene else { return }
     #if os(tvOS)
     let window = RemoteWindow(windowScene: scene)
+    window.observeSurfaceTaps()
+    #if canImport(FelzyKit)
+    if let url=connectionOptions.urlContexts.first?.url { FelzyPlex.openShelf(url) }
+    #endif
     #else
     let window = UIWindow(windowScene: scene)
     #endif

@@ -36,7 +36,34 @@ async function run() {
   });
   await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve));
   try {
-    const {page,closed}=await openHome(process.argv[2],true);
+    let approve,stalled,cancelled=false;
+    const {page,closed}=await openHome(process.argv[2],true,{
+      close(){},
+      request(account,command,res){
+        if(command==='list'&&!stalled){stalled=res;return;}
+        if(command==='cancel'){cancelled=true;stalled.end();return res.end();}
+        const status=value=>res.end(JSON.stringify({states:{trakt:value,mal:'disconnected',simkl:'disconnected',mdblist:'disconnected',anilist:'disconnected',seerr:approve?'connected':'disconnected'}})+'\n');
+        if(command.startsWith('connect:seerr:')){
+          const data=JSON.parse(command.slice('connect:seerr:'.length));
+          assert.deepEqual(data,{server:'http://192.168.1.25:5055/requests',method:'plex',confirmHttp:true});
+          stalled=res;
+          res.write(JSON.stringify({id:'plex',url:'plex.tv/link',qr:'https://example.test/link',code:'SEER'})+'\n');
+          return;
+        }
+        if(/^connect:(mal|simkl|mdblist|anilist)$/.test(command)){
+          stalled=res;
+          res.write(JSON.stringify({id:command.slice(8),qr:'https://example.test/link?session=PRIVATE_TEST'})+'\n');
+          return;
+        }
+        if(command==='connect:trakt'){
+          res.write(JSON.stringify({id:'trakt',qr:'https://trakt.tv/activate/TEST',url:'https://trakt.tv/activate',code:'TEST'})+'\n');
+          approve=()=>status('connected');
+        }else if(command==='seerr:browse:1:')res.end(JSON.stringify({titles:[
+          {id:42,title:'Fixture Film',type:'movie',status:'unknown'}]})+'\n');
+        else if(command==='seerr:request:42:movie')res.end(JSON.stringify({requested:'pending'})+'\n');
+        else status('disconnected');
+      }
+    });
     try {
       page.setDefaultTimeout(8000);
       const url=page.url();
@@ -45,6 +72,40 @@ async function run() {
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       assert.equal((await page.request.post(origin+'/accounts',{headers:{Origin:'https://example.invalid'}})).status(),403);
       assert.equal((await page.request.get(origin+'/signin.js')).status(),403);
+      // Intercept both the pairing service and external window. No real link or token.
+      async function linkPlex(){
+        let issued=0,approved=false;
+        const route=async r=>{
+          const action=new URLSearchParams(r.request().postData()).get('action');
+          if(action==='link')return r.fulfill({json:{code:++issued===1?'ABCD':'EFGH'}});
+          if(action==='poll')return r.fulfill({json:approved?{servers:['Fixture Plex']}:{waiting:true}});
+          return r.continue();
+        };
+        await page.route('**/accounts',route);
+        const target='https://www.plex.tv/link/?pin=';
+        await page.context().route('https://www.plex.tv/**',r=>r.fulfill({body:'Fixture'}));
+        const start=page.url();
+        await page.getByRole('button',{name:'Plex',exact:true}).click();
+        for(const code of ['ABCD','EFGH']){
+          const link=page.getByRole('link',{name:'plex.tv/link'});
+          await link.waitFor();
+          assert.equal(await link.getAttribute('href'),target+code);
+          await page.getByLabel('Scan to link Plex').waitFor();
+          const popup=page.context().waitForEvent('page');
+          await link.click();
+          const browser=await popup;
+          await browser.waitForURL(target+code);
+          await browser.close();
+          assert.equal(page.url(),start);
+          if(code==='ABCD')await page.getByText('Get a New Code',{exact:true}).click();
+        }
+        approved=true;
+        await page.getByText('Fixture Plex',{exact:true}).waitFor();
+        assert.equal(issued,2);
+        await page.unroute('**/accounts',route);
+        await page.reload();
+      }
+      await linkPlex();
       await page.getByRole('button',{name:'Emby',exact:true}).click();
       assert.equal(await page.getByLabel('Server address').isVisible(),false);
       await page.getByRole('button',{name:'Use Server'}).click();
@@ -90,13 +151,70 @@ async function run() {
       async function manageServers(shortcut=false){
         await page.getByRole('button',{name:'Menu',exact:true}).click();
         await page.getByTestId('home-home').getByRole('button',{name:/^(Jellyfin|tester)$/i}).first().click();
-        assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
-        const switcher=page.getByLabel('Switch Server',{exact:true});
+        if(!approve)assert.equal(await page.getByLabel('Explore',{exact:true}).count(),0);
+        const switcher=page.getByLabel('Manage Servers',{exact:true});
         await switcher.waitFor();
         if(shortcut)return switcher.click();
         await page.getByLabel('Settings',{exact:true}).click();
-        await page.getByLabel('Manage Servers',{exact:true}).click();
+        if(!approve){
+          const select=name=>page.getByLabel(name,{exact:true}).click();
+          const pending=page.waitForRequest(r=>r.url()===origin+'/services'&&r.postData()==='list');
+          await select('Services');
+          await pending;
+          // A hung provider must not serialize the Home route or trap the user.
+          const home=await page.request.get(origin+'/library',{timeout:3000});
+          assert.equal(home.status(),200);
+          await page.keyboard.press('Escape');
+          await select('Services');
+          assert.equal(cancelled,true);
+          await select('Seerr · Disconnected');
+          await page.getByText('Connect Seerr',{exact:true}).waitFor();
+          assert.equal(await page.getByRole('textbox').count(),0);
+          await select('Server address');
+          await page.getByRole('textbox',{name:'Server address'}).fill('http://192.168.1.25:5055/requests');
+          await page.keyboard.press('Enter');
+          await select('Continue');
+          await page.getByLabel('Local account',{exact:true}).waitFor();
+          await select('Plex');
+          await page.getByText('SEER',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          for(const tracker of ['MyAnimeList','Simkl','MDBList','AniList']){
+            await select(tracker+' · Disconnected');
+            await page.getByLabel('Scan to connect '+tracker).waitFor();
+            assert(!(await page.locator('body').innerText()).includes('PRIVATE_TEST'));
+            await page.keyboard.press('Escape');
+            await page.getByLabel(tracker+' · Disconnected',{exact:true}).waitFor();
+          }
+          await select('Trakt · Disconnected');
+          await page.getByText('TEST',{exact:true}).waitFor();
+          await page.getByLabel('Scan to connect Trakt').waitFor();
+          approve();
+          await select('Trakt · Connected');
+          for(const label of ['Real-time scrobbling · Off','Sync watched status · Off','Library Filter','Server Filter'])
+            await page.getByLabel(label,{exact:true}).waitFor();
+          await select('Server Filter');
+          await page.getByLabel('Save',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          await select('Sign Out');
+          await page.getByLabel('Trakt · Disconnected',{exact:true}).waitFor();
+          await select('Seerr · Connected');
+          await select('Manage Seerr Explore Sections');
+          await page.getByText('Upcoming Series',{exact:true}).first().waitFor();
+          await page.keyboard.press('Escape');
+          await page.getByLabel('Manage Seerr Explore Sections',{exact:true}).waitFor();
+          assert.equal(await page.getByLabel('Browse and Search',{exact:true}).count(),0);
+          await page.keyboard.press('Escape');
+          await page.getByLabel('Seerr · Connected',{exact:true}).waitFor();
+          await page.keyboard.press('Escape');
+          console.log('PASS stalled provider cancellation, Home, Trakt approval, sign-out and Seerr section settings');
+        }
+        await page.keyboard.press('Escape');
+        await switcher.click();
       }
+      await manageServers();
+      await page.getByRole('button',{name:'Add Server',exact:true}).click();
+      await linkPlex();
+      console.log('PASS Plex first login and Add Server, fresh codes and automatic approval');
       await manageServers(true);
       await page.getByRole('button',{name:'Add Server',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).click();
@@ -120,10 +238,10 @@ async function run() {
       await page.getByRole('button',{name:'Cancel',exact:true}).click();
       await page.reload();
       await manageServers();
-      await page.getByRole('button',{name:/^Sign Out of Server/}).click();
-      await page.getByRole('button',{name:'Sign Out of All Servers',exact:true}).waitFor();
       await page.getByRole('button',{name:/^Jellyfin ·/}).first().click();
-      await page.getByRole('button',{name:'Sign Out',exact:true}).click();
+      assert.equal(await page.getByLabel('Switch to Server',{exact:true}).count(),0);
+      await page.getByLabel('Log out of Server',{exact:true}).click();
+      await page.getByRole('button',{name:'Log Out',exact:true}).click();
       await page.getByRole('button',{name:'Jellyfin',exact:true}).waitFor();
       assert.equal((await page.request.get(origin+'/library')).status(),403);
       const account=async(action,params={})=>{

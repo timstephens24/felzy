@@ -27,6 +27,11 @@ private fun trickplayInfo(width: Int, height: Int, tw: Int, th: Int, count: Int,
     """{"Width":$width,"Height":$height,"TileWidth":$tw,"TileHeight":$th,"ThumbnailCount":$count,"Interval":$interval,"Bandwidth":0}"""
 
 class JellyfinMediaInfoTest {
+    @Test fun mergesAlternateSourcesOnceInPrimaryOrder() {
+        val raw = obj("""{"MediaSources":[{"Id":"a"}],"AlternateMediaSources":[{"Id":"a"},{"Id":"b"}]}""")
+        assertEquals(listOf("a","b"), raw.versionSources().map { it.jsonObject.str("Id") })
+    }
+
     private fun info(source: String, trickplay: String? = null) =
         JellyfinMediaInfo.mediaSourceInfo(obj(source), trickplay = trickplay?.let { Json.parseToJsonElement(it) })
 

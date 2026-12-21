@@ -2,6 +2,7 @@ package com.timstephens24.felzy.trackers
 
 import com.timstephens24.felzy.data.tracker.TrackerAccount
 import com.timstephens24.felzy.data.tracker.TrackerAccountRepository
+import com.timstephens24.felzy.data.tracker.TrackerAccountIndex
 import com.timstephens24.felzy.log.Log
 import com.timstephens24.felzy.profiles.profileUserScope
 import com.timstephens24.felzy.trackers.ratings.TrackerRatingsProvider
@@ -17,7 +18,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.timstephens24.felzy.ServiceConnection
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,7 +91,7 @@ class TrackerBinding internal constructor(
  * service keeps nothing.
  */
 class TrackerAccounts internal constructor(
-    private val repository: TrackerAccountRepository,
+    private val repository: TrackerAccountIndex,
     private val tokens: TrackerTokenStore,
     providers: List<TrackerProvider>,
     private val relay: OAuthRelay?,
@@ -102,6 +106,20 @@ class TrackerAccounts internal constructor(
 
     /** The services this build can connect (those with a client registration), in [TrackerService] order. */
     val services: List<TrackerService> = TrackerService.entries.filter { it in this.providers }
+
+    private val expired = MutableStateFlow<Set<Pair<String, TrackerService>>>(emptySet())
+
+    /** Local snapshots only. A settings read never waits for an integration endpoint. */
+    fun connections(profileId: String): Flow<Map<TrackerService, ServiceConnection>> =
+        observe(profileId).combine(expired) { accounts, revoked ->
+            services.associateWith { service ->
+                when {
+                    accounts.any { it.service == service } -> ServiceConnection.CONNECTED
+                    (profileUserScope(profileId) to service) in revoked -> ServiceConnection.EXPIRED
+                    else -> ServiceConnection.DISCONNECTED
+                }
+            }
+        }
 
     /** The sign-in in flight, or `null`. */
     val connecting: StateFlow<TrackerConnecting?> = connectingState.asStateFlow()
@@ -188,6 +206,7 @@ class TrackerAccounts internal constructor(
         val stored = mutations.withLock {
             bindings.remove(scope to service)?.let { (it.credentials as AccountCredentials).gone = true }
             repository.disconnect(profileId, service)
+            expired.value -= scope to service
             val stored = try {
                 tokens.load(scope, service)
             } catch (e: TrackerException.SecretStore) {
@@ -198,7 +217,7 @@ class TrackerAccounts internal constructor(
             stored
         }
         Log.i(TAG) { "${service.id} disconnected" }
-        if (stored != null) providers[service]?.revoke(stored.session)
+        if (stored != null) withTimeoutOrNull(10_000) { providers[service]?.revoke(stored.session) }
     }
 
     /** The profile's connections as trackers, each bound to its sign-in (see [bindings]). */
@@ -216,6 +235,7 @@ class TrackerAccounts internal constructor(
 
     /** Clears the sessions no connection uses any more: a connection gone takes its session with it. */
     internal suspend fun clearUnusedTokens() {
+        if (repository !is TrackerAccountRepository) return
         mutations.withLock {
             val connected = repository.connections()
             for ((scope, service) in tokens.stored() - connected) {
@@ -234,6 +254,7 @@ class TrackerAccounts internal constructor(
      * use and before clearing unused sessions.
      */
     internal suspend fun adoptLegacyScopes() {
+        if (repository !is TrackerAccountRepository) return
         mutations.withLock {
             val legacy = repository.legacyConnections().groupBy { (profileId, account) -> profileUserScope(profileId) to account.service }
             for ((key, connections) in legacy) {
@@ -292,6 +313,10 @@ class TrackerAccounts internal constructor(
         }
     }
 
+    private suspend fun verifiedAccount(signIn: TrackerSignIn.DeviceCode, session: TrackerSession): SignedInAccount? =
+        withTimeoutOrNull(10_000) { signIn.account(session) }
+            ?.takeIf { !it.username.isNullOrBlank() || !it.id.isNullOrBlank() }
+
     /** The sign-in itself: [replaced] is the legacy session a reconnect replaces. */
     private suspend fun authorize(
         provider: TrackerProvider,
@@ -311,17 +336,18 @@ class TrackerAccounts internal constructor(
                 }
                 val session = signIn.session(answer.token)
                 if (replaced == null) {
-                    val account = signIn.account(session)
-                    return commit(profileId, service, session.copy(username = account?.username), expected = null, keepQueuedWrites = false)
+                    val account = verifiedAccount(signIn, session) ?: return null
+                    return commit(profileId, service, session.copy(username = account.username), expected = null, keepQueuedWrites = false)
                 }
                 val (fresh, previous) = coroutineScope {
-                    val freshLookup = async { signIn.account(session) }
-                    val previousLookup = async { signIn.account(replaced.session) }
+                    val freshLookup = async { verifiedAccount(signIn, session) }
+                    val previousLookup = async { verifiedAccount(signIn, replaced.session) }
                     freshLookup.await() to previousLookup.await()
                 }
-                val sameAccount = fresh?.id != null && fresh.id == previous?.id
+                if (fresh == null) return null
+                val sameAccount = fresh.id != null && fresh.id == previous?.id
                 if (!sameAccount) Log.i(TAG) { "${service.id}: the reconnected account differs or is unknown, dropping its queued writes" }
-                return commit(profileId, service, session.copy(username = fresh?.username), replaced.connectedAt, sameAccount)
+                return commit(profileId, service, session.copy(username = fresh.username), replaced.connectedAt, sameAccount)
             }
             is TrackerSignIn.Relay -> {
                 val relay = relay ?: throw TrackerException.SignIn(service, "no OAuth relay configured")
@@ -331,7 +357,9 @@ class TrackerAccounts internal constructor(
                     Log.i(TAG) { "${service.id} sign-in declined" }
                     return null
                 }
-                return commit(profileId, service, signIn.session(result), expected = null, keepQueuedWrites = false)
+                val session = withTimeoutOrNull(10_000) { signIn.session(result) } ?: return null
+                if (session.username.isNullOrBlank()) return null
+                return commit(profileId, service, session, expected = null, keepQueuedWrites = false)
             }
         }
     }
@@ -347,6 +375,7 @@ class TrackerAccounts internal constructor(
         expected: Long?,
         keepQueuedWrites: Boolean,
     ): TrackerAccount? {
+        if (session.expired(nowSeconds())) return null
         val account = mutations.withLock {
             currentCoroutineContext().ensureActive()
             if (repository.account(profileId, service)?.connectedAt != expected) {
@@ -364,13 +393,20 @@ class TrackerAccounts internal constructor(
     /** Keeps [session] as a new binding of the profile's [service]. Call with [mutations] held. */
     private suspend fun keep(profileId: String, service: TrackerService, session: TrackerSession, keepQueuedWrites: Boolean): TrackerAccount {
         val scope = profileUserScope(profileId)
+        if (session.accessToken.isBlank() || !session.isValidFor(service) ||
+            (session.expired(nowSeconds()) && providers[service]?.refresher == null)
+        ) {
+            throw TrackerException.SignIn(service, "invalid or expired session")
+        }
         // A new binding, even for a sign-in within the same millisecond as the one it replaces.
         val previous = repository.account(profileId, service)?.connectedAt
         val connectedAt = maxOf(clock.now().toEpochMilliseconds(), (previous ?: 0) + 1)
         // The session first: a connection row never exists without it.
         tokens.save(scope, service, StoredSession(connectedAt, session))
         bindings.remove(scope to service)?.let { (it.credentials as AccountCredentials).gone = true }
-        return repository.connect(profileId, service, session.username, connectedAt, keepQueuedWrites)
+        return repository.connect(profileId, service, session.username, connectedAt, keepQueuedWrites).also {
+            expired.value -= scope to service
+        }
     }
 
     private suspend fun isLegacy(profileId: String, account: TrackerAccount): Boolean {
@@ -437,6 +473,10 @@ class TrackerAccounts internal constructor(
 
         override suspend fun accessToken(): String = refreshing.withLock {
             val held = held()
+            if (refresher == null && held.expired(nowSeconds())) {
+                drop()
+                throw TrackerException.Auth(service, "session expired", permanent = true)
+            }
             if (refresher == null || !held.needsRefresh(nowSeconds())) return@withLock held.accessToken
             try {
                 refresh(held, refresher)
@@ -477,7 +517,11 @@ class TrackerAccounts internal constructor(
 
         /** [held] refreshed at the service, kept (see [persist]) before it is returned. Call with [refreshing] held. */
         private suspend fun refresh(held: TrackerSession, refresher: TokenRefresher): String {
-            val next = refresher.refresh(held)
+            val next = withTimeoutOrNull(15_000) { refresher.refresh(held) }
+                ?: throw TrackerException.Auth(service, "refresh timed out", permanent = false)
+            if (next.accessToken.isBlank() || !next.isValidFor(service) || next.expired(nowSeconds())) {
+                throw TrackerException.Auth(service, "invalid refresh response", permanent = false)
+            }
             // Held at once: a rotated refresh token is spent, so the next refresh needs this one even if keeping it fails.
             session = next
             persist()
@@ -525,6 +569,7 @@ class TrackerAccounts internal constructor(
             unsaved = false
             mutations.withLock {
                 if (repository.disconnect(scope, service, connectedAt)) {
+                    expired.value += scope to service
                     tokens.clear(scope, service)
                     Log.w(TAG) { "${service.id} session dead, disconnected" }
                 }

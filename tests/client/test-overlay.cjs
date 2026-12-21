@@ -7,9 +7,9 @@ import {createRoot} from 'react-dom/client';
 import Overlay from './PlayerOverlay';
 const root=createRoot(document.body.appendChild(document.createElement('div')));
 const input={current:null},memory={current:new Map()};
-window.commands=[];window.input=input;
+window.commands=[];window.input=input;window.memory=memory;
 window.render=preferences=>root.render(<Overlay key={String(preferences.paused)+String(preferences.scale)} input={input} memory={memory} command={(...args)=>window.commands.push(args)}
- state={{gpu:preferences.gpu,animeSingle:preferences.single,fastShaders:preferences.fast,animeTier:preferences.tiers,animeWidth:preferences.w,animeHeight:preferences.h,shaderScale:preferences.scale,shaderSwitch:preferences.direct,shaderLocked:preferences.locked,gamma:preferences.gamma,profile:preferences.profile,effect:preferences.effect,title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
+ state={{audio:preferences.audio,music:preferences.music,ended:preferences.ended,gpu:preferences.gpu,animeSingle:preferences.single,fastShaders:preferences.fast,animeTier:preferences.tiers,animeWidth:preferences.w,animeHeight:preferences.h,shaderScale:preferences.scale,shaderSwitch:preferences.direct,shaderLocked:preferences.locked,gamma:preferences.gamma,profile:preferences.profile,effect:preferences.effect,title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
    display:'1920 × 1080','frame-drop-count':preferences.dropped||0,'video-params/max-cll':1000,'video-params/gamma':'pq','current-vo':'AVPlayer','audio-codec-name':'aac'}),supportsDiagnostics:preferences.supportsDiagnostics||!!preferences.diagnostics,series:preferences.series,episodeLabel:preferences.episodeLabel,summary:'A story about a journey.',markers:preferences.markers,paused:preferences.paused!==false,ready:!preferences.loading,info:['Plex','Decoder · VideoToolbox','Channels · 7.1','DV Profile · 7','Dropped Frames · '+(preferences.dropped||0)],duration:3600,position:900,speed:2,
  chapters:[{title:'Opening',time:0},{title:'Crossing',time:600}],preferences}}/>);
 window.render({loading:true});`;
@@ -34,6 +34,11 @@ window.render({loading:true});`;
    await page.getByRole('button',{name:'Forward',exact:true}).click();
    assert(await page.evaluate(()=>window.commands.some(([k,v])=>k==='jump'&&v===910)));
    await page.evaluate(()=>window.render({paused:false,seek:10}));
+   await page.waitForTimeout(350);
+   await page.evaluate(()=>{window.commands=[];window.input.current('showControls');});
+   await page.getByText('Crossing',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.commands),[]);
+   await page.evaluate(()=>window.input.current('back'));
    await page.waitForTimeout(350);
    await page.evaluate(()=>{window.commands=[];for(const k of ['right','right','right'])window.input.current(k);});
    await page.getByText('+30 s',{exact:true}).waitFor();
@@ -145,20 +150,25 @@ window.render({loading:true});`;
    await stats.getByText('Play Method',{exact:true}).waitFor();
    await page.evaluate(()=>window.render({paused:false,diagnostics:window.sample}));
    for(const line of ['Native Profile 7 FEL','Fire TV AV','7 / 6','Dolby Vision · Decoder Input','CM 4.0',
-     '1 / 2567 / 405','0.0050 / 1000 nits','900 / 310 nits','12-bit','TRUEHD · 7.1 · 48 kHz','Passthrough','64.00 Mbps'])
+     '1 / 2567 / 405','0.0050 / 1000 nits','900 / 310 nits','12-bit','TRUEHD · 7.1 · 48 kHz','Dolby TrueHD \u00b7 Passthrough','64.00 Mbps'])
      await stats.getByText(line,{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'diagnostics:on');
    assert.deepEqual(await stats.boundingBox(),initialBounds);
    const audio=await stats.getByText('Audio',{exact:true}).evaluate(el=>el.parentElement.parentElement.innerText);
    assert.doesNotMatch(audio,/FEL|Dolby Vision/);
-   assert.match(audio,/Passthrough/);
+   assert.match(audio,/Dolby TrueHD · Passthrough/);
+   assert.doesNotMatch(audio,/HDMI|Atmos/);
    if(process.env.DASHBOARD_CAPTURE)await page.screenshot({path:process.env.DASHBOARD_CAPTURE});
    await page.evaluate(()=>window.render({paused:false,diagnostics:{...window.sample,fel:null,policy:'convert'}}));
    await stats.getByText('P7 → 8.1 requested',{exact:true}).waitFor();
    assert.equal(await stats.getByText('Native Profile 7 FEL').count(),0);
    await page.evaluate(()=>window.render({paused:false,diagnostics:{...window.sample,profile:0,fel:null,policy:null,
      'current-vo':'gpu-next','video-target-params/gamma':'pq',route:'HDMI'}}));
-   for(const value of ['Renderer','gpu-next','Target Transfer','Output Device','HDMI'])await stats.getByText(value,{exact:true}).first().waitFor();
+   for(const value of ['Renderer','gpu-next','Target Transfer','HDMI · Dolby TrueHD · Passthrough'])await stats.getByText(value,{exact:true}).first().waitFor();
+   await page.evaluate(()=>window.render({paused:false,audio:[{name:'Dolby Atmos',selected:true}],diagnostics:{...window.sample,route:'HDMI'}}));
+   await stats.getByText('HDMI · Dolby TrueHD Atmos · Passthrough',{exact:true}).waitFor();
+   await page.evaluate(()=>window.render({paused:false,audio:[{name:'Dolby Atmos',selected:true}],diagnostics:{...window.sample,route:'HDMI','audio-out-params/format':'s16'}}));
+   await stats.getByText('HDMI · PCM',{exact:true}).waitFor();
    await key('playbackInfo');
    await stats.waitFor({state:'hidden'});
    await page.waitForFunction(()=>window.commands.at(-1)[0]==='diagnostics:off');
@@ -237,6 +247,18 @@ window.render({loading:true});`;
    assert.equal(await page.evaluate(()=>window.commands.some(([op])=>op==='shader')),false);
    await shaders({paused:true,direct:true,...remembered});
    assert.deepEqual(await page.evaluate(()=>window.commands.filter(([op])=>op==='shader')),[['shader',2]]);
+   await page.evaluate(()=>{
+     window.commands=[];
+     window.memory.current.set('nowPlaying',{current:1,cover:()=>null,album:'Example Album',tracks:['Alpha','Beta','Gamma'].map(title=>({title,artist:'Example Artist'}))});
+     window.render({music:true,paused:false});
+   });
+   await page.getByText('Next Up').waitFor();
+   await page.getByText('Gamma').waitFor();
+   await page.getByText('Example Album').waitFor();
+   await page.evaluate(()=>window.render({music:true,paused:false,ended:true}));
+   await page.waitForFunction(()=>window.memory.current.get('nowPlaying').next===2);
+   assert.equal(await page.evaluate(()=>window.commands.filter(([op])=>op==='back').length),1);
+   console.log('PASS album queue advances from selected track on natural completion');
    console.log('PASS direct SDR Shaders, Off and hidden HDR/Dolby Vision controls');
    console.log('PASS live TV diagnostics, native FEL isolation, metadata, route changes and sampling lifetime');
    console.log('PASS episode heading, Menu toggle, bottom dashboard and file information');

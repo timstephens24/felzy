@@ -86,6 +86,17 @@ class TrackerServicesStoreTest {
     }
 
     @Test
+    fun revokedServiceOffersSignInAgain() = runTest {
+        val (f, store) = setUp()
+        f.connect(TRAKT)
+        f.tracker(TRAKT).credentials.invalidate("a0")
+        f.settle()
+        val row = store.state.value.rows.first { it.service == TRAKT }
+        assertEquals(false, row.connected)
+        assertEquals(T.services.authorizationExpired, row.subtitle)
+    }
+
+    @Test
     fun aServiceThisBuildCantConnectIsNotListed() = runTest {
         val f = TrackerFixture(this, services = listOf(SIMKL, TRAKT)).also { fixtures += it }
         val store = TrackerServicesStore(f.profileId, f.hub.accounts, f.data.deviceSettings, libraries, backgroundScope).also { stores += it }

@@ -1,7 +1,7 @@
 require 'xcodeproj'
 if ENV.key?('FELZY_BETA_VERSION')
   beta = ENV.fetch('FELZY_BETA_VERSION')
-  abort 'Invalid beta version' unless beta.match?(/\A1[.]0[.]0-beta[.][1-9][0-9]*\z/)
+  abort 'Invalid beta version' unless beta.match?(/\A1[.]0[.]0-beta[.][1-9][0-9]*(?:[.][1-9][0-9]*)?\z/)
   plist = 'ios/FelzyPortable/Info.plist'
   info = Xcodeproj::Plist.read_from_path(plist)
   info['FelzyBetaVersion'] = beta

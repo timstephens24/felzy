@@ -41,7 +41,7 @@ import kotlin.time.TimeSource
  */
 class TrackerRatings internal constructor(
     private val sources: (profileId: String) -> Flow<List<TrackerRatingsSource>>,
-    private val resolvers: TrackerIdResolverFactory,
+    private val resolvers: TrackerIdResolverFactory?,
     private val timeSource: TimeSource.WithComparableMarks,
 ) {
     private data class Key(val service: TrackerService, val title: RatingTitle)
@@ -67,7 +67,7 @@ class TrackerRatings internal constructor(
         return flow {
             val connected = sources(profileId).first()
             if (connected.isEmpty()) return@flow
-            val resolver = resolvers.create(backend) { connected.any { it.needsAnimeIds } }
+            val resolver = resolvers?.create(backend) { connected.any { it.needsAnimeIds } } ?: return@flow
             val target = try {
                 resolver.resolveForRating(item)
             } catch (e: CancellationException) {

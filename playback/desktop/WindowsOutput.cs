@@ -58,6 +58,72 @@ static class AudioRoute {
     }
 }
 
+// Use the active path of the playback monitor. Ignore mirrored paths, unknown
+// color modes and unsupported targets. Keep the original adapter and target ID.
+sealed class DynamicRange {
+    [DllImport("user32")] static extern int GetDisplayConfigBufferSizes(uint flags,out uint paths,out uint modes);
+    [DllImport("user32")] static extern int QueryDisplayConfig(uint flags,ref uint paths,[Out] byte[] path,ref uint modes,[Out] byte[] mode,IntPtr topology);
+    [DllImport("user32")] static extern int DisplayConfigGetDeviceInfo([In,Out] byte[] packet);
+    [DllImport("user32")] static extern int DisplayConfigSetDeviceInfo([In] byte[] packet);
+    byte[] target;
+    bool original,attempted;
+    public bool Changed { get; private set; }
+    static byte[] Packet(int kind,int size,byte[] paths,int index) {
+        var data=new byte[size];
+        BitConverter.GetBytes(kind).CopyTo(data,0);
+        BitConverter.GetBytes(size).CopyTo(data,4);
+        Buffer.BlockCopy(paths,index,data,8,12);
+        return data;
+    }
+    static bool? State(byte[] id,out int command) {
+        command=16;
+        var info=Packet(15,36,id,8);
+        if(DisplayConfigGetDeviceInfo(info)==0) {
+            int mode=BitConverter.ToInt32(info,32);
+            if((info[20]&16)==0||mode==1)return null;
+            return mode==2;
+        }
+        command=10;
+        info=Packet(9,32,id,8);
+        if(DisplayConfigGetDeviceInfo(info)!=0||(info[20]&5)!=1)return null;
+        return (info[20]&2)!=0;
+    }
+    bool Set(int command,bool value) {
+        var packet=Packet(command,24,target,8);
+        packet[20]=(byte)(value?1:0);
+        return DisplayConfigSetDeviceInfo(packet)==0;
+    }
+    public void Match(IntPtr owner,string gamma) {
+        if(attempted||String.IsNullOrEmpty(gamma)||gamma=="unknown")return;
+        attempted=true;
+        uint count,modes;
+        if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0||count>256||modes>1024)return;
+        var paths=new byte[count*72];
+        if(QueryDisplayConfig(2,ref count,paths,ref modes,new byte[modes*64],IntPtr.Zero)!=0)return;
+        string name=System.Windows.Forms.Screen.FromHandle(owner).DeviceName;
+        for(int i=0;i<count;i++){
+            var src=Packet(1,84,paths,i*72);
+            if(DisplayConfigGetDeviceInfo(src)!=0||
+               !String.Equals(name,System.Text.Encoding.Unicode.GetString(src,20,64).TrimEnd((char)0),StringComparison.OrdinalIgnoreCase))continue;
+            if(target!=null)return;
+            target=Packet(9,32,paths,i*72+20);
+        }
+        if(target==null)return;
+        int command;
+        bool? current=State(target,out command);
+        bool desired=gamma=="pq"||gamma=="hlg";
+        if(!current.HasValue||current.Value==desired)return;
+        original=current.Value;
+        Changed=Set(command,desired);
+    }
+    public void Restore() {
+        if(!Changed)return;
+        int command;
+        var state=State(target,out command);
+        if(state==original||Set(command,original))Changed=false;
+    }
+}
+
 // Match only modes advertised by the active monitor. Never save to the registry.
 sealed class DisplayMode {
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]

@@ -112,7 +112,7 @@ internal object TokenAnswers {
 
     /**
      * Looks up something about the account right after sign-in ([read] from the answer of [url]). Best effort: any
-     * failure, or an answer [read] finds nothing in, is `null` and the sign-in goes on.
+     * failure, or an answer [read] finds nothing in, returns `null` so the caller can reject an unverified sign-in.
      */
     suspend fun <T : Any> lookup(
         http: TrackerHttp,

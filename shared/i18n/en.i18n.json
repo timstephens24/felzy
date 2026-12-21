@@ -2304,6 +2304,7 @@
     "hubSubtitle": "Sync watch progress and request new titles.",
     "integrations": "Integrations",
     "notConnected": "Not connected",
+    "authorizationExpired": "Authorization expired. Sign in again.",
     "connectedAs": "Connected as @${username}",
     "scrobble": "Track progress automatically",
     "scrobbleDescription": "Update your list when you finish an episode or movie.",

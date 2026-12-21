@@ -12,11 +12,13 @@ if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
 if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
 // Preserve the original data directory and taskbar identity on in-place updates.
-app.setName('Felzy Beta');
-const dataDir=path.join(app.getPath('appData'),'Felzy Home Lab');
+const stable=windows&&require('./package.json').productName==='Felzy';
+const product=stable?'Felzy':'Felzy Beta';
+app.setName(product);
+const dataDir=path.join(app.getPath('appData'),stable?'Felzy':'Felzy Home Lab');
 fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
 app.setPath('userData',dataDir);
-if(windows)app.setAppUserModelId('com.timstephens24.felzy.desktoplab');
+if(windows)app.setAppUserModelId(stable?'com.timstephens24.felzy.windows':'com.timstephens24.felzy.desktoplab');
 let window,host;
 if(!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -25,7 +27,7 @@ else {
     window?.focus();
   });
   app.whenReady().then(start).catch(()=>{
-    dialog.showErrorBox('Felzy Beta','Could not start the desktop app. Check the system keyring or keychain and the installed files.');
+    dialog.showErrorBox(product,'Could not start the desktop app. Check the system keyring or keychain and the installed files.');
     app.quit();
   });
 }
@@ -45,7 +47,7 @@ let castPrompt;
 async function castMenu(message,buttons,transport) {
   if(castPrompt||!window||window.isDestroyed())return 0;
   const modal=castPrompt=new BrowserWindow({...window.getContentBounds(),parent:window,modal:true,
-    frame:false,transparent:true,resizable:false,skipTaskbar:true,show:false,title:'Felzy Beta · Cast',
+    frame:false,transparent:true,resizable:false,skipTaskbar:true,show:false,title:product+' · Cast',
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}});
   modal.setMenu(null);
   modal.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -104,11 +106,35 @@ function desktopServices(vault,state) {
     if(action==='play'){
       const row=await catalog.open(account,key);
       if(vault.active!==account)throw Error('Account changed');
-      return {title:row.title,art:native.authorizeFile(row.target),offline:true};
+      const completed=async()=>{
+        if(vault.active===account&&vault.preferences.removeWatched===true)
+          await catalog.completed(account,key,file=>require('electron').shell.trashItem(file));
+      };
+      return {title:row.title,art:native.authorizeFile(row.target,completed),offline:true};
     }
     if(action==='forget')catalog.forget(account,key);
     if(['pause','resume','cancel','first'].includes(action))transfers.update(account,action,key);
     return [...transfers.list(account),...catalog.list(account)];
+  };
+  native.external=async(url,player)=>{
+    const mac=process.platform==='darwin';
+    let program;
+    if(player==='Choose application'){
+      const result=await dialog.showOpenDialog(window,{title:'Choose a video player',properties:['openFile'],
+        ...(windows||mac?{filters:[{name:'Application',extensions:[mac?'app':'exe']}]}:{})});
+      if(result.canceled)return false;
+      program=result.filePaths[0];
+      if(!path.isAbsolute(program)||windows&&!/^[a-z]:[\\/].*\.exe$/i.test(program)||mac&&!program.endsWith('.app'))return false;
+    }else if(['VLC','mpv'].includes(player)){
+      program=mac?'/Applications/'+player+'.app':windows?path.join(process.env.ProgramFiles,player==='VLC'?'VideoLAN/VLC/vlc.exe':'mpv/mpv.exe'):'/usr/bin/'+player.toLowerCase();
+    }else return false;
+    return new Promise((resolve,reject)=>{
+      const proc=require('node:child_process').spawn(mac?'/usr/bin/open':program,mac?['-a',program,url]:[url],
+        {stdio:'ignore',shell:false,windowsHide:true});
+      proc.on('error',reject);
+      if(mac)proc.once('exit',code=>resolve(code===0));
+      else proc.once('spawn',()=>{proc.unref();resolve(true);});
+    });
   };
   native.pickVideo=async prefs=>{
     const extensions=['mp4','mkv','webm','m4v','avi','ts','mov'];
@@ -122,16 +148,38 @@ function desktopServices(vault,state) {
     return {title:path.parse(file).name,art:native.authorizeFile(file),offline:true};
   };
   const transfers=require('./downloads.cjs').queue(app.getPath('userData'),safeStorage,catalog,
-    (account,id,range)=>require('./library.cjs').library(account).downloadStream(id,range));
-  native.download=async(media,id,prefs,owner)=>{
+    (account,id,range)=>require('./library.cjs').library(account).downloadStream(id,range),fs.statfsSync,
+    ()=>vault.preferences.wifiOnly!==true||require('./downloads.cjs').wifiRoute());
+  function downloadName(title,container){
+    const ext=/^(mp4|mkv|webm|m4v|avi|ts|mov)$/i.test(container)?container:'mkv';
+    const name=title.replace(/[^\p{L}\p{N} _-]/gu,' ').trim().slice(0,120)||'Video';
+    return {name,ext};
+  }
+  native.download=async(media,id,prefs,owner,show)=>{
     const folder=app.getPath(prefs.downloadLocation==='Videos'?'videos':'downloads');
     if(id===undefined) {
       const error=await require('electron').shell.openPath(folder);
       return {message:error?'Folder Unavailable':'Opened Download Folder'};
     }
+    if(show){
+      const episodes=await media.showDownloads(id);
+      if(!episodes.length)return {message:'No episodes available'};
+      let directory=folder;
+      if(prefs.askDownload!==false){
+        const choice=await dialog.showOpenDialog(window,{defaultPath:folder,properties:['openDirectory','createDirectory']});
+        if(choice.canceled)return {message:'Download Canceled'};
+        directory=choice.filePaths[0];
+      }
+      if(vault.active!==owner)throw Error('Account changed');
+      let queued=0;
+      for(const episode of episodes){
+        const {name,ext}=downloadName(episode.title,episode.container);
+        if(transfers.add(owner,episode.id,episode.title,path.join(directory,name+'.'+ext)))queued++;
+      }
+      return {message:queued+' queued · '+(episodes.length-queued)+' already present'};
+    }
     const {title,container}=media.downloadInfo(id);
-    const ext=/^(mp4|mkv|webm|m4v|avi|ts|mov)$/i.test(container)?container:'mkv';
-    const name=title.replace(/[^\p{L}\p{N} _-]/gu,' ').trim().slice(0,120)||'Video';
+    const {name,ext}=downloadName(title,container);
     let target=path.join(folder,name+'.'+ext);
     if(prefs.askDownload!==false) {
       const choice=await dialog.showSaveDialog(window,{defaultPath:target,filters:[{name:'Video',extensions:[ext]}]});
@@ -180,6 +228,13 @@ async function start() {
   });
   const secret=randomBytes(24).toString('hex');
   const native=desktopServices(vault,state);
+  if(native)native.previousDevice=async()=>{
+    const {canceled,filePaths}=await dialog.showOpenDialog(window,{title:'Choose the beta 5 plezy.db file',
+      properties:['openFile'],filters:[{name:'Beta 5 device settings',extensions:['db']}]});
+    if(canceled)return null;
+    return require('./accounts.cjs').previousDevice(filePaths[0]);
+  };
+  if(native)native.services=require('./services.cjs').services(app.getPath('userData'),safeStorage,require('./package.json').version,account=>vault.serviceGroup(account));
   const web=windows||app.isPackaged?path.join(__dirname,'web'):path.join(__dirname,'build','web');
   await fs.promises.access(path.join(web,'app.js'));
   host=await serve(secret,web,vault,native,require('./package.json').version);
@@ -194,7 +249,7 @@ async function start() {
   window.setMenu(null);
   window.webContents.on('did-start-navigation',(_e,_url,inPlace,main)=>{if(main&&!inPlace) native?.close();});
   window.webContents.on('render-process-gone',()=>native?.close());
-  if(vault.preferences.fullscreen===true) window.setFullScreen(true);
+  if(vault.preferences.fullscreen===true||vault.preferences.forceTv===true) window.setFullScreen(true);
   window.on('app-command',(event,cmd)=>{
     if(cmd==='browser-backward') {
       event.preventDefault();
@@ -208,6 +263,14 @@ async function start() {
   };
   for(const event of ['move','resize','restore','enter-full-screen','leave-full-screen'])window.on(event,layout);
   window.webContents.setWindowOpenHandler(({url:target,frameName})=>{
+    // Only the current host-issued code may leave the app. Never forward an arbitrary renderer URL.
+    const link=vault.pendingLink;
+    if(link&&target===link&&[url+'/account',url+'/jellyfin'].includes(window.webContents.getURL())){
+      require('electron').shell.openExternal(link).catch(()=>{
+        dialog.showErrorBox('Could not open the browser','Open plex.tv/link and enter the code shown in Felzy.');
+      });
+      return {action:'deny'};
+    }
     if(!native||target!=='about:blank'||frameName!=='felzy-controls'||overlay)return {action:'deny'};
     return {action:'allow',overrideBrowserWindowOptions:{...window.getContentBounds(),parent:window,
       transparent:true,backgroundColor:'#00000000',frame:false,resizable:false,skipTaskbar:true,hasShadow:false,

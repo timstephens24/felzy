@@ -6,6 +6,23 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
   '../android/app/src/main/java/ClientHost.kt','../android/provider/Providers.kt','../android/Clip.java.in']){
   assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
 }
+const activityKeys=read('../android/app/src/main/java/MainActivity.kt');
+assert.match(activityKeys,/KEYCODE_MENU \|\| event.keyCode == KeyEvent.KEYCODE_INFO\) &&\s*lab.hasPlayback\(\) && !touchClient\(\)\) \{\s*if \(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0\) emitKey\("playbackInfo"\)/);
+assert.ok(activityKeys.includes("event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP && lab.hasRecordedVideo()"));
+assert.ok(read('../android/app/src/main/java/ClientHost.kt').includes("!it.music && !it.isLiveStream()"));
+const clip=read('../android/Clip.java.in');
+const matGate=clip.slice(clip.indexOf("useMatFrames ="),clip.indexOf(";",clip.indexOf("useMatFrames ="))).replace(/\s+/g," ");
+assert.equal(matGate, 'useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic() && (("SEI804HM".equals(android.os.Build.PRODUCT) && "Homatics".equalsIgnoreCase(android.os.Build.BRAND)) || ("jarvis2".equals(android.os.Build.PRODUCT) && "onn".equalsIgnoreCase(android.os.Build.BRAND)))');
+assert.match(clip,/if \(useMatFrames && bitstream.contains\("truehd"\)\) \{\s*config.setOption\("audiotrack-audio-priority", "yes"\);\s*config.setOption\("audiotrack-mat-frames", "yes"\);/);
+assert.match(clip,/if \(useMatFrames && startMs > 0 && state == 1 &&\s*"spdif-truehd".equals\(player.getString\("audio-out-params\/format"\)\)\) \{\s*player.command\("seek", "0", "relative\+exact"\);/);
+assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& NativeFelControl.INSTANCE.getBackend\(\) == NativeFelBackend.ONN_DVFEL/);
+assert.ok(clip.includes('"spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"))'));
+assert.ok(clip.includes('player.setProperty("autosync", smooth ? "30" : "0")'));
+for(const flag of ['matchRate','matchResolution'])assert.ok(clip.includes(flag+' = input != null && !input.getMusic()'));
+assert.ok(clip.includes("modeHold && (FIRE_CUBE || useMatFrames) && input.getOutputWidth()>0"));
+assert.ok(!clip.includes('config.setOption("audio-stream-silence"'));
+assert.ok(clip.includes('modeHold = tv && !input.getMusic()'));
+assert.ok(read('tvos/Plex.swift').includes('guard songRow == nil,let window'));
 assert.doesNotMatch(read('../android/provider/Providers.kt'),/AlertDialog\.Builder/);
 assert.doesNotMatch(read('Home.js'),/expandShelf:|homeLimits:/);
 assert.match(read('index.js'),/from '\.\/PlexApp'/);
@@ -42,7 +59,8 @@ if(process.platform==='win32'){
   cp.spawn=spawn;
   let saved='W10=';
   const store={read:()=>saved,write:value=>{saved=value;}};
-  const open=()=>listen(null,null,null,null,null,'test-'+process.pid,store);
+  let allowCasting=true;
+  const open=()=>listen(null,null,null,()=>({allowCasting}),null,'test-'+process.pid,store);
   (async()=>{
     const first=open(),second=open();
     try{
@@ -64,6 +82,13 @@ if(process.platform==='win32'){
     }finally{first.close();second.close();}
     const next=open();
     try{await wait(200);assert.equal(starts,3);}finally{next.close();}
+    allowCasting=false;
+    const disabled=open();
+    try{
+      await wait(200);assert.equal(starts,3);
+      allowCasting=true;disabled.reset();
+      await wait(200);assert.equal(starts,4);
+    }finally{disabled.close();}
     console.log('PASS one receiver per desktop identity, reset and reacquisition');
   })().catch(error=>{console.error(error);process.exitCode=1;});
 }

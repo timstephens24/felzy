@@ -187,8 +187,17 @@ object PlexMappers {
         val skipChildren = json["skipChildren"].flexBoolOrNull()
         val flattenSeasons = json["flattenSeasons"].flexInt()
         val playlistType = json.plexString("playlistType")
-        if (key == null && skipChildren == null && flattenSeasons == null && playlistType == null) return null
+        val guids = json["Guid"] as? JsonArray
+        if (guids == null && key == null && skipChildren == null && flattenSeasons == null && playlistType == null) return null
         return buildJsonObject {
+            if (guids != null) {
+                val ids = com.timstephens24.felzy.model.ExternalIds.fromGuids(guids)
+                put("ProviderIds", buildJsonObject {
+                    ids.imdb?.let { put("Imdb", it) }
+                    ids.tmdb?.let { put("Tmdb", it.toString()) }
+                    ids.tvdb?.let { put("Tvdb", it.toString()) }
+                })
+            }
             if (key != null) put("key", key)
             if (skipChildren != null) put("skipChildren", skipChildren)
             if (flattenSeasons != null) put("flattenSeasons", flattenSeasons)

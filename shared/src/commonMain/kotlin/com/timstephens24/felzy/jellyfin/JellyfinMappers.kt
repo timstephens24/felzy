@@ -138,7 +138,7 @@ internal data class JellyfinStreamFields(
 /** Display (refresh rate, HDR) criteria of a source's video stream; null when nothing usable is reported. */
 fun jellyfinDisplayCriteria(source: JsonObject, videoStream: JsonObject?): MediaDisplayCriteria? {
     if (videoStream == null) return null
-    val doviProfile = videoStream["DvProfile"].flexibleLong()?.toInt()
+    val doviProfile = videoStream.dvProfile()?.toInt()
     val doviCompatibilityId = videoStream["DvBlSignalCompatibilityId"].flexibleLong()?.toInt()
     val rangeType = (videoStream["VideoRangeType"] as? JsonPrimitive)?.content?.lowercase()
     val videoRange = (videoStream["VideoRange"] as? JsonPrimitive)?.content?.lowercase()
@@ -173,8 +173,13 @@ fun jellyfinDisplayCriteria(source: JsonObject, videoStream: JsonObject?): Media
 private fun kotlinx.serialization.json.JsonElement?.primitiveValue(): Any? =
     (this as? JsonPrimitive)?.let { if (it.isString) it.content else it.content.toLongOrNull() ?: it.content.toDoubleOrNull() }
 
+internal fun JsonObject.dvProfile(): Long? =
+    listOf("DvProfile", "DoviProfile", "DOVIProfile").firstNotNullOfOrNull { key ->
+        this[key].flexibleLong()?.takeIf { it in 1L..10L }
+    }
+
 fun jellyfinIsDolbyVision(videoStream: JsonObject): Boolean {
-    if ((videoStream["DvProfile"].flexibleLong() ?: 0) > 0) return true
+    if ((videoStream.dvProfile() ?: 0) > 0) return true
     if ((videoStream["DvVersionMajor"].flexibleLong() ?: 0) > 0) return true
     if ((videoStream["DvVersionMinor"].flexibleLong() ?: 0) > 0) return true
     val text = listOf("VideoRangeType", "VideoRange", "VideoDoViTitle")
@@ -261,6 +266,7 @@ object JellyfinMappers {
             addedAt = JellyfinTime.isoToEpochSeconds(item.str("DateCreated")),
             updatedAt = JellyfinTime.isoToEpochSeconds(item.str("DateLastSaved") ?: item.str("DateModified")),
             rating = item.double("CommunityRating"),
+            userRating = userData?.double("Rating")?.takeIf { it in 0.0..10.0 },
             ratings = ratingSources(item, kind),
             isFavorite = userData?.bool("IsFavorite"),
             genres = stringsOrNamePairs(item, "Genres", "GenreItems"),
@@ -328,7 +334,7 @@ object JellyfinMappers {
 
     /** One version per source with an `Id`; stream path `/Videos/{sourceId}/stream`. */
     internal fun mediaVersions(item: JsonObject): List<MediaVersion>? {
-        val result = item.objects("MediaSources").mapNotNull { source ->
+        val result = item.versionSources().filterIsInstance<JsonObject>().mapNotNull { source ->
             val id = source.str("Id")?.ifEmpty { null } ?: return@mapNotNull null
             sourceToVersion(source, versionId = id, partId = id, streamPath = "/Videos/${seg(id)}/stream",
                 streams = mediaStreams(source), includePartDuration = true, requireParsedVideoStreamForDimensions = true, name = source.str("Name"))
@@ -409,7 +415,7 @@ object JellyfinMappers {
                 frameRate = f.frameRate,
                 hdr = isVideo && jellyfinIsHdr(source, s),
                 dolbyVision = dv,
-                dolbyVisionProfile = if (dv) s["DvProfile"].flexibleLong()?.toInt() else null,
+                dolbyVisionProfile = if (dv) s.dvProfile()?.toInt() else null,
                 forced = f.isForced,
                 sidecarPath = if (f.isExternalFile) f.deliveryUrl else null,
             )

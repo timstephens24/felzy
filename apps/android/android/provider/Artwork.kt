@@ -86,18 +86,21 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
         return handle
     }
 
+    @Synchronized fun music(path:String,wide:Boolean):Int =
+        current?.let { fetch(it,path,wide,false,false,false,null,square=!wide) } ?: 0
+
     @Synchronized fun still(path:String?):Int {
         if(path.isNullOrBlank() || path.contains("://") || path.contains(".."))return 0
         return fetch(current ?: return 0,path,false,false,true,false,null)
     }
 
-    private fun fetch(page:LivePage,path:String,wide:Boolean,logo:Boolean,preview:Boolean,stationIcon:Boolean,item:com.timstephens24.felzy.model.MediaItem?):Int {
+    private fun fetch(page:LivePage,path:String,wide:Boolean,logo:Boolean,preview:Boolean,stationIcon:Boolean,item:com.timstephens24.felzy.model.MediaItem?,square:Boolean=false):Int {
         val feed = active ?: return 0
         val key = Key(path, wide, logo, preview)
         handles[key]?.let { if (bitmap(it) != null) return it }
         if (key in requests || key in failed) return 0
         // Keep a complete visible shelf plus the focused backdrop inside the decoded cache.
-        val width = when { stationIcon -> 180; logo -> 720; preview -> 400; wide -> 960; else -> 200 }
+        val width = when { square -> 300; stationIcon -> 180; logo -> 720; preview -> 400; wide -> 960; else -> 200 }
         val height = when { logo -> 154; preview -> 225; wide -> 540; else -> 300 }
         requests[key] = scope.launch {
             val result = try {

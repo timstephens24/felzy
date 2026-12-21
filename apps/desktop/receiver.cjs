@@ -28,7 +28,7 @@ function listen(native,origin,active,preferences,allow,deviceID=randomUUID(),pai
     } finally {s.reporting=false;}
   }
   function start() {
-    if(closed)return;
+    if(closed||preferences?.()?.allowCasting===false)return;
     const child=proc=spawn(process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java(),
       ['-Dstdout.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),'com.timstephens24.felzy.cast.DesktopReceiver'],
       {windowsHide:true,stdio:['pipe','pipe','ignore']});

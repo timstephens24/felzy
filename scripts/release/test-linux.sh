@@ -12,10 +12,10 @@ for arch in amd64 arm64; do
     cpu=x86_64
     machine=X86-64
     if [[ $arch == arm64 ]]; then cpu=aarch64; machine=AArch64; fi
-    deb=felzy-beta_1.0.0~beta.6.1_$arch.deb
-    image=Felzy-1.0.0-beta.6.1-$cpu.AppImage
+    deb=felzy-beta_1.0.0~beta.6.2_$arch.deb
+    image=Felzy-1.0.0-beta.6.2-$cpu.AppImage
     [[ $(dpkg-deb -f "$deb" Architecture) == "$arch" ]]
-    [[ $(dpkg-deb -f "$deb" Version) == 1.0.0~beta.6.1 ]]
+    [[ $(dpkg-deb -f "$deb" Version) == 1.0.0~beta.6.2 ]]
     dpkg-deb -x "$deb" "$work/$arch"
     player="$work/$arch/opt/felzy-beta"
     test -x "$player/launch"
@@ -23,7 +23,7 @@ for arch in amd64 arm64; do
     grep -q -- '--ozone-platform=x11 --disable-gpu-compositing' "$player/launch"
     readelf -h "$player/felzy-beta" | grep -F "$machine"
     readelf -h "$image" | grep -F "$machine"
-    for f in package.json serverAddress.js accounts.cjs web/account.js web/app.js desktop.cjs unix-mpv.cjs player/shaders/ambient.glsl cast/shared-jvm.jar openwatchparty-license.txt; do
+    for f in package.json serverAddress.js accounts.cjs services.cjs web/account.js web/app.js desktop.cjs unix-mpv.cjs player/shaders/ambient.glsl cast/shared-jvm.jar openwatchparty-license.txt; do
         test -s "$player/resources/app/$f"
     done
     test ! -e "$player/resources/default_app.asar"

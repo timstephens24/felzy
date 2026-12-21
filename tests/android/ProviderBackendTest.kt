@@ -16,6 +16,92 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun laterMigrationRespectsExplicitChoices() {
+        val old = mapOf("specials_ordering" to "\"airDate\"", "hdr_sdr_conversion" to "\"player\"",
+            "video_player_navigation_enabled" to "false")
+        val merged = PreviousSettings.merge(old, kotlinx.serialization.json.buildJsonObject {
+            put("hdrConversion", kotlinx.serialization.json.JsonPrimitive("Device"))
+        })
+        assertEquals("\"Air date\"",merged["specialsOrder"].toString())
+        assertEquals("\"Device\"",merged["hdrConversion"].toString())
+        assertEquals("false",merged["playerNavigation"].toString())
+    }
+
+    @Test fun importKeepsDeviceChoicesWithoutActivatingDeletion() {
+        val old = mapOf("allow_casting" to "false", "auto_pip" to "true",
+            "gesture_volume_swipe" to "false", "download_on_wifi_only" to "true",
+            "auto_remove_watched_downloads" to "true", "match_content_frame_rate" to "false")
+        val converted = PreviousSettings.convert(old)
+        assertEquals("false", converted["allowCasting"].toString())
+        assertEquals("true", converted["autoPip"].toString())
+        assertEquals("false", converted["swipeVolume"].toString())
+        assertEquals("true", converted["wifiOnly"].toString())
+        assertEquals("false", converted["matchRate"].toString())
+        assertEquals(null, converted["removeWatched"])
+    }
+
+    @Test fun upgradeKeepsExistingValuesAndExcludesSecrets() {
+        val old = mapOf("grid_spacing" to "\"tight\"", "require_profile_selection_on_open" to "true",
+            "theme_mode" to "\"plum\"", "volume" to "65.0", "video_zoom_scope" to "\"library\"",
+            "audio_channel_limit" to "\"surround51\"", "visual_effects" to "\"reduced\"",
+            "sub_ass_override" to "\"force\"", "dv_conversion_mode" to "\"dv81\"",
+            "auto_skip_intro" to "true", "pinHash" to "\"secret\"", "mpv_config_text" to "\"private\"")
+        val current = kotlinx.serialization.json.Json.parseToJsonElement("""{"ask":false,"volume":0}""") as kotlinx.serialization.json.JsonObject
+        val merged = PreviousSettings.merge(old,current)
+        assertEquals("false",merged["ask"].toString())
+        assertEquals("0",merged["volume"].toString())
+        assertEquals("\"Compact\"",merged["spacing"].toString())
+        assertEquals("\"Plum\"",merged["theme"].toString())
+        assertEquals("\"5.1\"",merged["channels"].toString())
+        assertEquals("\"Per Library\"",merged["zoomScope"].toString())
+        assertEquals("false",merged["effects"].toString())
+        assertEquals("true",merged["skipIntro"].toString())
+        assertEquals("\"Force\"",merged["ass"].toString())
+        assertEquals("\"Profile 8.1\"",merged["dvProcessing"].toString())
+        assertFalse(merged.toString().contains("secret") || merged.toString().contains("private"))
+        assertEquals(merged,PreviousSettings.merge(old,merged))
+    }
+
+    @Test fun upgradePreservesOnlySupportedRelayAddresses() {
+        val key = "watch_party_relay_url"
+        assertTrue(key in PreviousSettings.keys)
+        fun rows(url:String) = mapOf(key to kotlinx.serialization.json.JsonPrimitive(url).toString())
+        for (bad in listOf("http://relay.example", "https://user@relay.example", "https://relay.example/?key=x",
+            "https://relay.example:65536", "https://relay.example/#secret", "https://relay.example/" + "x".repeat(240)))
+            assertFalse("relayUrl" in PreviousSettings.convert(rows(bad)))
+        val saved = rows("https://relay.example:9443/party")
+        assertEquals(saved[key],PreviousSettings.convert(saved)["relayUrl"].toString())
+        val current = kotlinx.serialization.json.Json.parseToJsonElement("""{"relayUrl":""}""") as kotlinx.serialization.json.JsonObject
+        assertEquals(current,PreviousSettings.merge(saved,current))
+    }
+
+    @Test fun previousPlaybackAndPalettePreserveExplicitChoices() {
+        val old = mapOf("skip_intro_mode" to "\"off\"", "skip_credits_mode" to "\"auto\"",
+            "remember_brightness_level" to "true", "remembered_brightness_level" to "0.5",
+            "deinterlace_mode" to "\"film\"", "max_volume" to "175", "audio_normalization" to "true",
+            "theme_mode" to "\"custom\"", "custom_theme_palette" to
+                """{"bg":"#FF112233","surface":"123456","outline":"999999","text":"FFFFFF","textMuted":"888888","accent":"FFBB33"}""")
+        val data=PreviousSettings.convert(old)
+        assertEquals("\"Off\"",data["skipIntroMode"].toString())
+        assertEquals("true",data["skipCredits"].toString())
+        assertEquals("0.5",data["videoDim"].toString())
+        assertEquals("175",data["maxVolume"].toString())
+        assertEquals("true",data["loudness"].toString())
+        assertEquals("\"Film\"",data["deinterlaceMode"].toString())
+        assertEquals("\"#112233\"",data["customBackground"].toString())
+        assertEquals("\"Custom\"",data["theme"].toString())
+        val current=kotlinx.serialization.json.Json.parseToJsonElement("""{"skipIntro":true}""") as kotlinx.serialization.json.JsonObject
+        assertFalse("skipIntroMode" in PreviousSettings.merge(old,current))
+        assertFalse("customAccent" in PreviousSettings.convert(old + ("custom_theme_palette" to "{}")))
+    }
+
+    @Test fun upgradeRequiresTheOriginalProfilePin() {
+        val profile=UpgradeProfile("local-test","Fixture",com.timstephens24.felzy.profiles.computePinHash("2468"))
+        assertFalse(profile.unlocks(""))
+        assertFalse(profile.unlocks("1111"))
+        assertTrue(profile.unlocks("2468"))
+    }
+
     @Test fun localMediaEndpoints() {
         for (url in listOf("http://192.168.1.2:8096","http://10.1.2.3:9010/sub","http://media.local","https://media.example.org"))
             assertTrue(mediaEndpoint(url))

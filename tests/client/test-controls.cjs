@@ -240,7 +240,8 @@ async function test(browser) {
     await mediaPanel.getByText(text,{exact:true}).first().waitFor();
   assert.equal(await mediaPanel.getByRole('button').count(),1);
   await page.keyboard.press('Escape');
-  for(const score of ['57%','95%','83%','74%']) await page.getByText(score,{exact:true}).first().waitFor();
+  for(const score of ['57%','83%','74%']) await page.getByText(score,{exact:true}).first().waitFor();
+  assert.equal(await page.getByText('95%',{exact:true}).count(),0); // Only one audience badge
   await click('Watched');
   await click('Cancel');
   assert.deepEqual(writes,['/record/0']);
@@ -280,12 +281,12 @@ async function test(browser) {
   await click('Menu');
   await click('Edit Libraries');
   await click('Hide Movies');
-  await click('Done');
+  await page.keyboard.press('Escape');
   assert.equal(await button('Movies').count(),0);
   await click('Edit Libraries');
   assert.deepEqual(writes,['/record/0','/sidebar/0']);
   await click('Show Movies');
-  await click('Done');
+  await page.keyboard.press('Escape');
   await click('Movies');
   await button('Browse').waitFor();
   await click('Menu');
@@ -359,11 +360,20 @@ async function test(browser) {
   await first.waitFor();
   await click('Menu');
   await click('Viewer');
-  assert.equal(await button('Switch Server').count(),1);
+  assert.equal(await button('Manage Servers').count(),1);
+  await click('Settings');
+  await click('Appearance');
+  await click('Custom Palette');
+  await click('Accent');
+  await button('Custom color').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await click('Home Artwork');
   const artwork=page.waitForRequest(r=>r.url().endsWith('/layout'));
-  await click('Background Artwork · On');
+  await click('Background Artwork');
   assert.equal((await artwork).postDataJSON().artwork[0],'off');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await click('Edit Home Sections');
   await click('Move down Row 0');
@@ -493,12 +503,14 @@ async function test(browser) {
   await back();
   await back();
   await click('Appearance');
-  await click('Artwork');
+  await click('Home Artwork');
   await click('Episode Poster Style');
   const changed=page.waitForResponse(r=>r.url().endsWith('/preferences')&&r.request().postDataJSON().episodePoster==='Season');
   await click('Season');
   await changed;
   await back();
+  await back();
+  assert.equal(await button('Manage Servers').count(),0);
   await back();
   const before=page.url();
   await click('Manage Servers');
@@ -512,7 +524,6 @@ async function test(browser) {
   await page.goto('http://localhost/jellyfin');
   await page.getByTestId('home-home').waitFor();
   await click('Viewer');
-  await click('Settings');
   await click('Manage Servers');
   await click('Add Server');
   await click('Jellyfin');
@@ -609,16 +620,26 @@ async function test(browser) {
   await page.reload();
   await click('Menu');
   await click('Viewer');
-  await click('Switch Server');
+  await click('Manage Servers');
   await click('Add Server');
   for(const service of ['Plex','Jellyfin','Emby'])await button(service).waitFor();
   await page.route('**/library',route=>route.fulfill({json:{name:'Emby',scope:'shared',view:'home',
-    profileName:'Viewer',sectionKeys:['1'],serverLabels:['Emby · Server','Plex · Server'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
+    profileName:'Viewer',sectionKeys:['1'],serverLabels:['Plex · First','Plex · Second','Jellyfin','Emby'],libraries:['TV'],rows:[{title:'Continue Watching',items}]}}));
   await page.reload();
   for(let n=0;n<3;n++) {
     await click('Viewer');
-    await click('Switch Server');
+    await click('Manage Servers');
     await button('Add Server').waitFor();
+    if(n===0){
+      await click('Emby');
+      await button('Switch to Server').waitFor();
+      await button('Refresh').waitFor();
+      await click('Log out of Server');
+      await page.getByText('Log out of Emby?',{exact:true}).waitFor();
+      await click('Cancel');
+      await back();
+      await button('Add Server').waitFor();
+    }
     assert.equal(await page.getByText('Loading…').count(),0);
     await click('Dismiss');
   }
@@ -671,18 +692,126 @@ async function test(browser) {
   assert.deepEqual(await sidebarItems(),expected.slice(0,4));
   await click('Menu');
   assert.deepEqual(await sidebarItems(),expected);
-  await page.route('**/explore',r=>r.fulfill({json:{...plex,scope:'/explore',view:'explore',
-    preferences:{explore:true},rows:[{title:'Watchlist',items:[items[0]]},
-      {title:'Trending',items:[{title:'Catalog only',kind:'movie',art:'dc-abc',action:'discover:dc-abc'}]}]}}));
+  assert.equal(await button('Explore').count(),1);
+  await page.route('**/explore',r=>r.fulfill({json:{...plex,scope:'discover',view:'explore',
+    rows:[{title:'Plex picks',items:[{...items[0],title:'Plex Discovery'}]}]}}));
   await click('Explore');
-  await page.getByText('Watchlist',{exact:true}).first().waitFor();
-  assert.equal(await button('Explore').getAttribute('aria-current'),'page');
-  assert.equal(await page.getByTestId('info-panel').count(),0);
-  await click('Open One');
-  await page.getByTestId('stream-details').waitFor();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('ArrowDown');
-  await Promise.all([page.waitForRequest(r=>r.url().includes('/search/Catalog%20only')),click('Open Catalog only')]);
+  await button('Open Plex Discovery').waitFor();
+  assert.equal(await page.getByTestId('seerr-icon').count(),0);
+  await page.route('**/library',r=>r.fulfill({json:{...plex,scope:'music',layoutScope:'test-profile',view:'home',profileName:'Viewer',
+    libraries:['Music'],sectionKeys:['8'],musicSections:['8'],servicesAvailable:true,rows:[{title:'Recent',items}]}}));
+  await page.route('**/music-page',r=>{
+    const kind=r.request().postData().split(':')[1];
+    const data=({
+      artists:{id:'91',title:'Ensemble',type:'artist'},
+      collections:{id:'93',title:'Box Sets',type:'collection'},
+      collection:{id:'94',title:'Live Album',type:'album'},
+      playlists:{id:'95',title:'Road Trip',type:'playlist'},
+      playlist:{id:'96',title:'Opening Track',type:'track'},
+      folders:{id:'97',title:'Live Recordings',type:'folder'}
+    })[kind]||{id:'92',title:'Concert',type:'album'};
+    return r.fulfill({json:[JSON.stringify(data)]});
+  });
+  const feeds=[];
+  await page.route('**/services',r=>{
+    const command=r.request().postData();
+    if(command==='presence')return r.fulfill({body:JSON.stringify({hasSeerr:true})+'\n'});
+    if(command==='seerr:request:123:movie')return r.fulfill({body:JSON.stringify({requested:'pending'})+'\n'});
+    feeds.push(command);
+    if(command==='seerr:browse:1:Film')return r.fulfill({body:JSON.stringify({titles:[
+      {title:'Other',type:'movie',id:126,status:'unknown'},{title:'Film',type:'movie',id:127,status:'available'}]})+'\n'});
+    return r.fulfill({body:JSON.stringify({titles:[{title:'Requestable',id:123,type:'movie',status:'unknown'},
+      {title:'In Flight',id:124,type:'tv',status:'processing'},{title:'On Server',id:125,type:'tv',status:'available'}]})+'\n'});
+  });
+  await page.reload();
+  await click('Menu');
+  await click('Music');
+  await button('Ensemble').waitFor();
+  await button('Browse').waitFor();
+  assert.equal(await button('Back').count(),0);
+  await page.keyboard.press('ArrowLeft');
+  await button('Music').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await button('Music').waitFor({state:'hidden'});
+  await button('Ensemble').waitFor();
+  assert.equal(await button('Next Page').count(),0);
+  for(const [tab,list,child] of [['Playlists','Road Trip','Opening Track'],['Collections','Box Sets','Live Album']]){
+    await click(tab);
+    await click(list);
+    await button(child).waitFor();
+    await back();
+    await button(list).waitFor();
+  }
+  await click('Browse');
+  await button('Ensemble').waitFor();
+  await click('Artists');
+  await button('Ensemble').waitFor();
+  for(const name of ['Albums by Artist','Tracks','Folders'])await button(name).waitFor();
+  await click('Albums');
+  await button('Concert').waitFor();
+  await button('Concert').click({button:'right'});
+  await button('Play').waitFor();
+  let releaseAlbum;
+  const pendingAlbum=new Promise(resolve=>{releaseAlbum=resolve;});
+  await page.route('**/music-page',async r=>{await pendingAlbum;await r.fulfill({json:[]});});
+  await click('Play');
+  await page.getByTestId('library-spinner').waitFor();
+  assert.equal(await button('Concert').count(),0);
+  await back();
+  releaseAlbum();
+  await button('Concert').waitFor();
+  await back();
+  await click('Explore');
+  await button('Open Requestable').first().waitFor();
+  await page.getByTestId('seerr-icon').waitFor();
+  assert.deepEqual(feeds,['browse','movies','series','upcomingMovies','upcomingSeries'].map(id=>'seerr:'+id+':1:'));
+  await button('Open Requestable').first().click();
+  await button('Request Movie').waitFor();
+  assert.equal(await button('Cancel').count(),0);
+  await back();
+  await button('Search Seerr').waitFor();
+  await button('Open In Flight').first().click();
+  await page.getByText('The Show has already been requested but is not currently available.',{exact:true}).waitFor();
+  await back();
+  await button('Open On Server').first().click();
+  await button('Go to Show').waitFor();
+  await back();
+  await button('Open Requestable').first().click();
+  await click('Request Movie');
+  await page.getByText('pending',{exact:true}).waitFor();
+  await back();
+  await page.route('**/search/On%20Server',r=>r.fulfill({json:{...plex,scope:'seerr-search',layoutScope:'test-profile',searchTerm:'On Server',
+    rows:[{title:'Search results',items:[{title:'On Server',kind:'show',art:'99',action:'item:99',ratingIds:{Tmdb:125}}]}]}}));
+  await page.route('**/series/99/*',r=>r.fulfill({json:{...plex,scope:'show-99',layoutScope:'test-profile',rows:[{title:'Season',items:[{...items[0],title:'Found episode'}]}]}}));
+  await button('Open On Server').first().click();
+  await click('Go to Show');
+  await button('Open Found episode').waitFor();
+  await back();
+  await button('Open On Server').first().waitFor();
+  await page.getByTestId('seerr-icon').waitFor();
+  await page.route('**/search/Film',r=>r.fulfill({json:{...plex,scope:'film-search',layoutScope:'test-profile',searchTerm:'Film',
+    rows:[{title:'Search results',items:[{...items[0],title:'Film',ratingIds:{Tmdb:127}}]}]}}));
+  await click('Search Seerr');
+  await page.getByRole('textbox',{name:'Search Seerr',exact:true}).fill('Film');
+  await page.keyboard.press('Enter');
+  await click('Film · Movie · available');
+  await click('Go to Movie');
+  await button('Play').waitFor();
+  await back();
+  await button('Film · Movie · available').waitFor();
+  await page.keyboard.press('Enter');
+  await button('Go to Movie').waitFor();
+  assert.equal(feeds.filter(c=>c==='seerr:browse:1:Film').length,1);
+  await page.unroute('**/services');
+  await page.route('**/services',r=>r.fulfill({body:JSON.stringify(r.request().postData()==='presence'?{hasSeerr:true}:{failed:true})+'\n'}));
+  await page.reload();
+  await click('Menu');
+  await click('Explore');
+  await button('Open Plex Discovery').waitFor();
+  assert.equal(await page.getByTestId('seerr-icon').count(),0);
+  await page.unroute('**/explore');
+  await page.unroute('**/services');
+  await page.unroute('**/music-page');
   await page.route('**/library',r=>r.fulfill({json:{...plex,nativePlayer:true,scope:'grouped',view:'home',
     profileName:'Viewer',preferences:{groupServers:true},rows:[{title:'Recently Added',items}]}}));
   await page.goto('http://localhost/jellyfin');

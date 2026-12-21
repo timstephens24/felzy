@@ -196,6 +196,8 @@ public final class Clip {
                     if(value!=null && !value.isEmpty() && !value.contains("://"))d.put(key,value);
                 } catch(Exception ignored) {}
             }
+            String route=mediaRoute(host);
+            if(route!=null)d.put("route",route);
             long rate=bytes("cache-speed");
             if(rate>0)lastRate=rate;
             if(lastRate>0)d.put("rate",lastRate);
@@ -369,6 +371,9 @@ public final class Clip {
     private String startupDropPolicy;
     private boolean rateOnly;
     private String deferredAudio;
+    private boolean useMatFrames;
+    private boolean smoothTrueHdClock;
+    private boolean clockSmoothed;
     // Owned by the playback worker. A canceled session must never load a file.
     private Runnable pendingLoad;
     // Worker only. Opening AudioTrack before the HDMI reconnect leaves a dead
@@ -379,6 +384,26 @@ public final class Clip {
         deferredAudio=null;
         player.setProperty("aid",track);
         android.util.Log.i("FelzyFrames","audio enabled after display check");
+    }
+    // Query routing policy for media, not the list of connected outputs.
+    private static String mediaRoute(Activity host) {
+        if(android.os.Build.VERSION.SDK_INT<33)return null;
+        try {
+            android.media.AudioManager manager=host.getSystemService(android.media.AudioManager.class);
+            android.media.AudioAttributes media=new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build();
+            java.util.List<android.media.AudioDeviceInfo> outputs=manager.getAudioDevicesForAttributes(media);
+            if(outputs.size()!=1)return null;
+            switch(outputs.get(0).getType()) {
+                case android.media.AudioDeviceInfo.TYPE_HDMI: return "HDMI";
+                case android.media.AudioDeviceInfo.TYPE_HDMI_ARC: return "HDMI ARC";
+                case android.media.AudioDeviceInfo.TYPE_HDMI_EARC: return "HDMI eARC";
+                case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: return "Bluetooth";
+                case android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return "Speaker";
+                default: return null;
+            }
+        } catch(RuntimeException unavailable) { return null; }
     }
     private static int outputRoute(Activity host) {
         try {
@@ -414,6 +439,7 @@ public final class Clip {
     private void releaseMode(int token, String reason, int delay) {
         worker.execute(() -> {
             if (token!=generation || !modeHold || player==null || awaitingAudio) return;
+            Diagnostics.frames.display(android.os.SystemClock.elapsedRealtime(),delay,reason);
             android.util.Log.i("FelzyFrames","display="+reason+" delay="+delay);
             if (pendingLoad!=null) {
                 Runnable load=pendingLoad;
@@ -422,6 +448,12 @@ public final class Clip {
                 if (delay>0) worker.schedule(load,delay,TimeUnit.SECONDS);
                 else load.run();
                 return;
+            }
+            // Re-anchor the resumed TrueHD stream after the HDMI switch while
+            // still paused. Do not change the resume point or a live stream.
+            if (useMatFrames && startMs > 0 && state == 1 &&
+                    "spdif-truehd".equals(player.getString("audio-out-params/format"))) {
+                player.command("seek", "0", "relative+exact");
             }
             if (deferredAudio!=null && state==1) {
                 openAudio();
@@ -513,7 +545,7 @@ public final class Clip {
         });
     }
     private static String passthrough(Activity host, org.json.JSONObject prefs) {
-        if ("Stereo".equals(prefs.optString("channels")) || !prefs.optBoolean("passthrough",true) || prefs.optBoolean("normalize") ||
+        if ("Stereo".equals(prefs.optString("channels")) || !prefs.optBoolean("passthrough",true) || prefs.optBoolean("normalize") || prefs.optBoolean("loudness") ||
             prefs.optDouble("speed",1)!=1 || prefs.optInt("volume",100)!=100) return "";
         java.util.Set<String> allowed = null;
         if (!prefs.optBoolean("autoFormats",true)) {
@@ -612,14 +644,15 @@ public final class Clip {
                 cacheStats="Buffer · "+(seconds==null?"—":String.format(java.util.Locale.ROOT,"%.1f s",seconds))+
                     " · "+(budget.getAheadBytes()>>20)+"/"+(budget.getBackBytes()>>20)+" MiB"+
                     (budget.equals(ceiling)?"":" (target "+(ceiling.getAheadBytes()>>20)+"/"+(ceiling.getBackBytes()>>20)+")");
-                dropStats=dropped==null?"":"Dropped Frames · "+dropped;
+                dropStats=dropped==null?"":"Dropped Frames · "+Diagnostics.frames.update(
+                    android.os.SystemClock.elapsedRealtime(),position,dropped,paused,buffering,modeHold);
                 if (logFrames) {
                     long now=android.os.SystemClock.elapsedRealtime();
                     if (dropped!=null && (now-lastFrameSample>=(upscaleSurface?5000:15000) || (dropped!=lastLoggedDrops && now-lastFrameSample>=1000))) {
                         lastFrameSample=now;
                         lastLoggedDrops=dropped;
                         // Use existing counters only. Diagnostics must not affect the playback loop.
-                        android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+
+                        android.util.Log.i("FelzyFrames","pos="+(int)roomPosition+" drops="+dropped+" "+dropStats+
                             " buffering="+buffering+" paused="+paused+" preset="+effect);
                     }
                 }
@@ -637,6 +670,16 @@ public final class Clip {
             }
             if (ready && (mutedTrial || showInfo || source!=null)) {
                 String format = player.getString("audio-out-params/format");
+                // On the onn DV plane, jitter in the TrueHD AudioTrack clock can
+                // push adjacent frames onto the same vsync. Smooth the clock only
+                // while actually bitstreaming, without changing the drop policy.
+                if (smoothTrueHdClock) {
+                    boolean smooth = "spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"));
+                    if (smooth != clockSmoothed) {
+                        player.setProperty("autosync", smooth ? "30" : "0");
+                        clockSmoothed = smooth;
+                    }
+                }
                 String output = format == null ? "" : format.startsWith("spdif-") ? "Passthrough "+format.substring(6) : "PCM";
                 String snapshot=nativeLayer?NativeFelControl.INSTANCE.playbackInfo():null;
                 boolean active=snapshot!=null && java.util.Arrays.asList(snapshot.split(";")).contains("active=1");
@@ -1052,6 +1095,7 @@ public final class Clip {
                         case "shader": effect(host,Integer.parseInt(v));break;
                         case "speed": player.setProperty("speed",Double.parseDouble(v));break;
                         case "fit":player.setProperty("panscan",v.equals("Cover")?1.0:0.0);break;
+                        case "volume":player.setProperty("volume",Math.min(Math.min(300,preferences(host).optInt("maxVolume",100)),Math.max(0,Double.parseDouble(v))));break;
                         case "zoom":player.setProperty("video-zoom",Math.log1p(Double.parseDouble(v)/100)/Math.log(2));break;
                         case "audioDelay":player.setProperty("audio-delay",Double.parseDouble(v));break;
                         case "subtitleDelay":player.setProperty("sub-delay",Double.parseDouble(v));break;
@@ -1311,17 +1355,35 @@ public final class Clip {
                                 boolean controls = input != null && roots == null && !probe;
                                 boolean live = url != null && !input.getCanTranscode() && url.contains("/transcode/universal/start.m3u8");
                                 org.json.JSONObject prefs = preferences(host);
+                                if(input!=null && input.getMusic()){
+                                    prefs.put("volume",Math.min(100,Math.max(0,prefs.optDouble("musicVolume",100))));
+                                    prefs.put("passthrough",false).put("speed",1);
+                                }
                                 boolean hardware = input != null && prefs.optBoolean("hardware",true);
                                 // A custom scaler needs GPU rendering for this title only.
                                 boolean scaleSdr = input!=null && !input.getHdrSource() &&
                                     (input.getDoviProfile()==null||input.getDoviProfile()==0) &&
                                     !"Default".equals(prefs.optString("scaler","Default"));
-                                boolean plane = hardware && !scaleSdr && prefs.optBoolean("directSurface",true) && prefs.optBoolean("hdr",true);
+                                boolean hdrEnabled = prefs.optBoolean("hdr",true);
+                                String conversion = prefs.optString("hdrConversion","Auto");
+                                boolean convert = input!=null && input.getHdrSource() &&
+                                    (!hdrEnabled || (!"Auto".equals(conversion) && DisplayHdr.INSTANCE.hdrTypes(host).length==0));
+                                boolean useDevice = convert && "Device".equals(conversion) && hardware;
+                                boolean forceSdr = !useDevice && (!hdrEnabled || (convert && "Player".equals(conversion)));
+                                boolean plane = useDevice || (hardware && !scaleSdr && prefs.optBoolean("directSurface",true) && !forceSdr);
                                 displayResume = 0;
                                 showInfo = prefs.optBoolean("playInfo");
                                 boolean legacy = !prefs.optBoolean("displayDefaults");
-                                matchResolution = input != null && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
-                                matchRate = input != null && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
+                                matchResolution = input != null && !input.getMusic() && !touchClient(host) && !mutedTrial && (legacy || prefs.optBoolean("matchResolution",true));
+                                matchRate = input != null && !input.getMusic() && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
+                                smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic()
+                                    && NativeFelControl.INSTANCE.getBackend() == NativeFelBackend.ONN_DVFEL;
+                                useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic()
+                                    && (("SEI804HM".equals(android.os.Build.PRODUCT)
+                                        && "Homatics".equalsIgnoreCase(android.os.Build.BRAND))
+                                        || ("jarvis2".equals(android.os.Build.PRODUCT)
+                                        && "onn".equalsIgnoreCase(android.os.Build.BRAND)));
+                                clockSmoothed = false;
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
                                 AtomicBoolean started = new AtomicBoolean();
@@ -1348,6 +1410,7 @@ public final class Clip {
                                     }
                                 }, 0L, config -> {
                                     MpvOptionsKt.getCOMMON_MPV_OPTIONS().forEach(config::setOption);
+                                    if(input!=null && input.getMusic())config.setOption("vid","no");
                                     config.setOption("vo", plane ? "mediacodec,gpu" : "gpu");
                                     config.setOption("gpu-context", "android");
                                     // Keep the codec from dropping an entire burst while the live clock settles.
@@ -1360,7 +1423,7 @@ public final class Clip {
                                         if (prefs.optBoolean(codec,true)) codecs.add(codec);
                                     if (codecs.isEmpty()) config.setOption("hwdec","no");
                                     else config.setOption("hwdec-codecs",android.text.TextUtils.join(",",codecs));
-                                    if (!prefs.optBoolean("hdr",true)) {
+                                    if (forceSdr) {
                                         config.setOption("target-prim","bt.709");
                                         config.setOption("target-trc","bt.1886");
                                     }
@@ -1373,6 +1436,10 @@ public final class Clip {
                                         config.setOption("audio-spdif", "ac3");
                                     else if (!bitstream.isEmpty())
                                         config.setOption("audio-spdif",bitstream);
+                                    if (useMatFrames && bitstream.contains("truehd")) {
+                                        config.setOption("audiotrack-audio-priority", "yes");
+                                        config.setOption("audiotrack-mat-frames", "yes");
+                                    }
                                     if (input != null && input.getAudioTrack() > 0)
                                         config.setOption("aid", Integer.toString(input.getAudioTrack()));
                                     config.setOption("sid", input != null && input.getSubtitleTrack() > 0
@@ -1387,7 +1454,12 @@ public final class Clip {
                                     config.setOption("demuxer-max-bytes", Long.toString(ceiling.getAheadBytes()));
                                     if (input != null && prefs.length()>0) {
                                         config.setOption("speed",live ? "1" : prefs.optString("speed","1"));
-                                        config.setOption("volume",prefs.optString("volume","100"));
+                                        int volumeLimit = Math.max(100,Math.min(300,prefs.optInt("maxVolume",100)));
+                                        config.setOption("volume-max",String.valueOf(volumeLimit));
+                                        config.setOption("volume",String.valueOf(Math.min(volumeLimit,prefs.optDouble("volume",100))));
+                                        if (prefs.optBoolean("loudness")) config.setOption("af",
+                                            "acompressor=threshold=-34dB:ratio=4:knee=6dB:attack=30:release=300:makeup=15dB:link=maximum," +
+                                            "alimiter=limit=-3dB:attack=1:release=60:level=false");
                                         config.setOption("panscan","Cover".equals(prefs.optString("fit")) ? "1" : "0");
                                         config.setOption("audio-delay",prefs.optString("audioDelay","0"));
                                         config.setOption("sub-delay",prefs.optString("subtitleDelay","0"));
@@ -1397,7 +1469,8 @@ public final class Clip {
                                         if (!"Auto".equals(prefs.optString("channels","Auto")))
                                             config.setOption("audio-channels",prefs.optString("channels").toLowerCase(java.util.Locale.ROOT));
                                         if (prefs.optBoolean("normalize")) config.setOption("audio-normalize-downmix","yes");
-                                        if (prefs.optBoolean("deinterlace")) config.setOption("deinterlace","yes");
+                                        String mode=prefs.optString("deinterlaceMode",prefs.optBoolean("deinterlace")?"Video":"Off");
+                                        if (!"Off".equals(mode)) config.setOption("deinterlace",!live && "Film".equals(mode)?"ivtc":"auto");
                                         config.setOption("sub-font",prefs.optString("subtitleFont","Roboto"));
                                         config.setOption("sub-spacing",prefs.optString("subtitleSpacing","0"));
                                         config.setOption("sub-shadow-offset",prefs.optString("subtitleShadow","0"));
@@ -1456,15 +1529,16 @@ public final class Clip {
                                     plane ? overlay.getHolder().getSurface() : null, token,
                                     plane ? token : 0L, null);
                                 player.setProperty("android-surface-size", w + "x" + h);
+                                Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
                                 boolean tv = input!=null && !mutedTrial && !touchClient(host);
-                                modeHold = tv && !live && state==1 && (matchResolution || matchRate) &&
+                                modeHold = tv && !input.getMusic() && !live && state==1 && (matchResolution || matchRate) &&
                                     ("AFTGAZL".equals(android.os.Build.MODEL) || prefs.optInt("switchDelay",-1)<0);
                                 rateOnly=modeHold && !matchResolution;
                                 if (rateOnly) matchResolution=true;
                                 // Switching after loadfile presents a paused frame on the old
                                 // HDMI mode, then invalidates its surface and audio track.
                                 Double plannedFps=input==null?null:input.getOutputFps();
-                                if (modeHold && FIRE_CUBE && input.getOutputWidth()>0 && input.getOutputHeight()>0 &&
+                                if (modeHold && (FIRE_CUBE || useMatFrames) && input.getOutputWidth()>0 && input.getOutputHeight()>0 &&
                                         (!matchRate || (plannedFps!=null && plannedFps>=10 && plannedFps<=120))) {
                                     boolean useRate=matchRate;
                                     matchResolution=matchRate=false;

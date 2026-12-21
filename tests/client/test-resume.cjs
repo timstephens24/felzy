@@ -5,16 +5,18 @@ const source=`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import Home from './Home';
+import {frames} from './frame-report';
+frames.sample({position:12,dropped:3,title:'PRIVATE',token:'SECRET'});
 const root=createRoot(document.getElementById('root'));
 const input={current:null},memory={current:new Map()};
 window.actions=[];
 window.send=k=>input.current(k);
-window.display=(resumeBehavior,refresh=false)=>{
+window.display=(resumeBehavior,refresh=false,directory)=>{
   const items=(refresh?['B','A']:['A','B']).map((id,i)=>({mediaId:id,art:i,title:'Feature '+id,
     versions:id==='B'?[{id:'11',size:'1080p',pixels:2073600,bitrate:80000},
       {id:'22',size:'2160p',pixels:8294400,bitrate:61458,range:'DV P7'}]:[],
     kind:'movie',action:'item:'+i,resume:125,resumable:true,progress:10,year:2025}));
-  const model={name:'Plex',layoutScope:'viewer',scope:refresh?'new':'old',view:'home',
+  const model={directory,name:'Plex',layoutScope:'viewer',scope:refresh?'new':'old',view:'home',
     preferences:resumeBehavior?{resumeBehavior}:{},libraries:[],rows:[{title:'Continue Watching',items}]};
   root.render(<Home key={resumeBehavior+refresh} model={model} input={input} memory={memory}
     dispatch={v=>window.actions.push(v)} Art={()=>null}/>);
@@ -65,6 +67,51 @@ window.display('Prompt');`;
    await key('select');
    await button('Play').click();
    assert.equal(await page.evaluate(()=>actions.at(-1)),'play:0');
+   await page.evaluate(()=>display('Prompt'));
+   await button('Open Feature A').first().waitFor();
+   await button('Plex').first().click();
+   await button('Settings').click();
+   const prefs=button('Account Preferences');
+   const reply=serial=>page.evaluate(serial=>display('Prompt',false,{
+     kind:actions.at(-1),serial,labels:['autoSelectAudio=0']
+   }),serial);
+   for(let i=1;i<=3;i++){
+     await prefs.click();
+     await key('back');
+     await reply(i);
+     await prefs.waitFor();
+     await prefs.click();
+     await reply(10+i);
+     await button('Auto-Select Audio').waitFor();
+     await key('back');
+     await prefs.waitFor();
+   }
+   await prefs.click();
+   await reply(20);
+   await button('Auto-Select Audio').click();
+   await button('On').click();
+   await button('Save On').click();
+   assert.equal(await page.evaluate(()=>actions.at(-1)),'accountprefs:autoSelectAudio:1');
+   await key('back');
+   await reply(21);
+   await prefs.waitFor();
+   console.log('PASS account preferences Back during load, after load and during save');
+   await button('Advanced').click();
+   await button('Diagnostics').click();
+   await button('Playback Diagnostics').click();
+   const download=page.waitForEvent('download');
+   await button('Save CSV').click();
+   const file=await download;
+   assert.equal(file.suggestedFilename(),'felzy-frames.csv');
+   const csv=require('node:fs').readFileSync(await file.path(),'utf8');
+   assert.match(csv,/^ms,posSec,startup,ongoing/);
+   assert.match(csv,/,12,3,0,/);
+   assert.doesNotMatch(csv,/PRIVATE|SECRET/);
+   await button('Share by QR code').click();
+   await page.getByText('Scan report 1 of 1',{exact:true}).waitFor();
+   await key('back');
+   await button('Save CSV').waitFor();
+   console.log('PASS playback CSV, QR and Back');
    console.log('PASS resume choices, watched actions, information and Home reorder');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

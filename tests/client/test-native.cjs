@@ -1,6 +1,15 @@
 const assert=require('node:assert/strict');
 let manifest,stops=0;
 const {serverTracks,selectedSidecar}=require('./library.cjs');
+const {orderedEpisodes}=require('./library.cjs');
+const special={parentIndex:0,index:2,originallyAvailableAt:'2020-02-02'};
+const regular={ParentIndexNumber:1,IndexNumber:1,PremiereDate:'2020-01-01'};
+const finalEpisode={ParentIndexNumber:2,IndexNumber:2,PremiereDate:'2020-04-01'};
+const leaves=[special,regular,finalEpisode];
+assert.deepEqual(orderedEpisodes(leaves,'Specials last'),[regular,finalEpisode,special]);
+assert.deepEqual(orderedEpisodes(leaves,'Air date'),[regular,special,finalEpisode]);
+assert.deepEqual(orderedEpisodes(leaves,'Server order'),[special,regular,finalEpisode]);
+assert.deepEqual(orderedEpisodes(leaves,'Air date',false),[regular,finalEpisode]);
 const sub={streamType:3,key:'/library/streams/42',selected:true,codec:'ass'};
 assert.equal(selectedSidecar([sub]).path,'/library/streams/42.ass?encoding=utf-8');
 assert.equal(selectedSidecar([{...sub,selected:false}]),null);
@@ -48,8 +57,50 @@ const {settings,config,playbackWindow}=require('./native.cjs');
   assert.equal(full,false);
 }
 const {transcode}=require('./vod.cjs');
+// Local fake process and socket only. Never advertise a test title.
+{
+  const {EventEmitter}=require('node:events'),{PassThrough}=require('node:stream');
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){this.stopped=true;}});
+  const sent=[];
+  const link=Object.assign(new EventEmitter(),{setTimeout(){},write(frame){sent.push(frame);},end(frame){sent.push(frame);},unref(){}});
+  const activity=require('./services.cjs').presence('Fixture',()=>link,()=>proc);
+  proc.stdout.write('{"v":1,"client_id":"test"}\n');
+  link.emit('connect');
+  assert.equal(sent[0].readUInt32LE(),0);
+  activity.sample({status:'playing',position:10,duration:600});
+  assert.equal(JSON.parse(proc.stdin.read()).title,'Fixture');
+  proc.stdout.write('{"cmd":"SET_ACTIVITY"}\n');
+  assert.equal(sent.length,1);
+  const ready=Buffer.from('{"evt":"READY","cmd":"DISPATCH"}');
+  const header=Buffer.alloc(8);header.writeUInt32LE(1);header.writeUInt32LE(ready.length,4);
+  link.emit('data',header);link.emit('data',ready);
+  assert.equal(sent[1].readUInt32LE(),1);
+  activity.sample({status:'playing',paused:true});
+  assert.equal(JSON.parse(proc.stdin.read()).playing,false);
+  activity.close();
+  assert.equal(JSON.parse(sent[2].subarray(8)).args.activity,null);
+  assert(proc.stopped);
+}
+{
+  const win=new (require('node:events').EventEmitter)();
+  const original={x:10,y:20,width:900,height:600};
+  Object.assign(win,{bounds:original,isDestroyed:()=>false,isMinimized:()=>false,isFullScreen:()=>false,
+    isMaximized:()=>false,isVisible:()=>true,isAlwaysOnTop:()=>false,getBounds:()=>win.bounds,
+    getMinimumSize:()=>[600,520],setMinimumSize:(...args)=>win.minimum=args,setAlwaysOnTop:b=>win.pin=b,setBounds:r=>win.bounds=r});
+  const floating=require('./native.cjs').floatingPlayback(win,{getDisplayMatching:()=>({workArea:original})});
+  win.emit('blur');assert.equal(win.bounds,original);
+  floating.sample({status:'playing'});win.emit('blur');
+  assert.equal(win.bounds.width,400);assert(win.pin);
+  win.emit('focus');assert.deepEqual(win.minimum,[600,520]);assert(!win.pin);
+  win.emit('blur');floating.close();assert.equal(win.bounds,original);
+  assert.equal(win.listenerCount('blur'),0);
+}
 const item={art:'7',resume:90,picks:[1,2]};
 const build=(p={},live=false)=>config(settings(p),item,live,false);
+assert.equal(build({audio_output_device:'alsa/hw:1,0'}).options['audio-device'],'alsa/hw:1,0');
+assert.equal(build({audio_output_device:'alsa/hw:1,0',audioDevice:''}).options['audio-device'],undefined);
+assert.equal(build({audioDevice:'wasapi/{1234}'}).options['audio-device'],'wasapi/{1234}');
+assert.equal(build({audioDevice:'alsa/test\nfoo'}).options['audio-device'],undefined);
 assert.equal(build({switchDelay:3}).delay,3);
 assert.equal(build({channels:'Stereo',centerBoost:3}).options['audio-swresample-o'],'center_mix_level=1.0000');
 assert.deepEqual(build({channels:'Stereo'}).formats,[]);
@@ -65,6 +116,11 @@ assert.equal(options.deband,'yes');
 assert.equal(options.contrast,'4');
 assert.equal(options.vo,'gpu-next');
 assert.equal(options.script,undefined);
+assert.deepEqual(build({loudness:true}).formats,[]);
+assert.match(build({loudness:true}).options.af,/loudnorm/);
+assert.equal(build({maxVolume:150,volume:175}).options.volume,'150');
+assert.equal(build({deinterlaceMode:'Film'}).options.deinterlace,'ivtc');
+assert.equal(build({deinterlaceMode:'Film'},true).options.deinterlace,'auto');
 assert.equal(auto.options.hwdec,'d3d11va,d3d11va-copy');
 assert.equal(auto.options['target-colorspace-hint'],'auto');
 assert.equal(auto.options.sid,'2');

@@ -11,6 +11,16 @@ async function until(check){
   throw Error('Timed out');
 }
 async function main(){
+  let allowed=false,opened=false;
+  const restricted=queue(folder,storage,saved,async()=>{opened=true;return new Response('test');},undefined,()=>allowed);
+  assert(restricted.add(a,'wifi','Wi-Fi',file+'.wifi'));
+  await until(()=>restricted.list(a)[0]?.status==='Wi-Fi Required');
+  assert(!opened);
+  allowed=true;
+  restricted.update(a,'resume',restricted.list(a)[0].key);
+  await until(()=>restricted.list(a).length===0);
+  assert(opened);
+  saved.forget(a,saved.list(a)[0].key);
   // Exercise the real volume check without filling the user's drive.
   const disk=fs.statfsSync(folder);
   const huge=queue(folder,storage,saved,async()=>new Response('small',{
@@ -76,6 +86,7 @@ async function main(){
     return new Response('data',{headers:{'Content-Length':4}});
   });
   for(const id of ['4','5','6'])ordered.add(a,id,'Film '+id,file+id);
+  await until(()=>order.length===1);
   const [first,,lastJob]=ordered.list(a);
   ordered.update(a,'first',lastJob.key);
   ordered.update(a,'pause',first.key);

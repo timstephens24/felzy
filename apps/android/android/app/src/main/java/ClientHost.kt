@@ -5,6 +5,32 @@ import android.view.KeyEvent
 import com.timstephens24.felzy.rnlab.touchClient
 
 class ClientHost(private val host: Activity) {
+    private val canSwitchIcon by lazy {
+        !host.packageManager.hasSystemFeature("amazon.hardware.fire_tv") &&
+            !host.packageManager.hasSystemFeature("android.hardware.type.automotive")
+    }
+    private fun icon(framed:Boolean)=android.content.ComponentName(host.packageName,
+        "com.timstephens24.felzy.rnlab." + if(framed) "appicon.framed" else "FelzyHome")
+    private fun framedIcon()=host.packageManager.getComponentEnabledSetting(icon(true)) ==
+        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    private fun setIcon(framed:Boolean) {
+        if(!canSwitchIcon)return
+        val pm=host.packageManager
+        // Enable the destination first so a launcher remains available on older Android versions.
+        try {
+            for(alternate in listOf(framed,!framed)){
+                val state=when {
+                    !framed -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                    alternate -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else -> android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                pm.setComponentEnabledSetting(icon(alternate),state,android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+        } catch (_:RuntimeException) {
+            android.widget.Toast.makeText(host,"Could not switch app icon",android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private var sampleTime=0L
     private var sampleCpu=0L
     private var systemLines=emptyList<String>()
@@ -54,6 +80,7 @@ class ClientHost(private val host: Activity) {
     @Synchronized fun homeArt(version: Int, index: Int, wide: Boolean, preview: Boolean): Int {
         if (version != revision) return 0
         val page = live ?: return 0
+        if (index < 0 && index != Int.MIN_VALUE) return providers?.musicArt(-index,wide) ?: 0
         if (preview) return providers?.preview(page,index) ?: 0
         val raw = settingsStore.getString("preferences","{}") ?: "{}"
         if (raw != artworkPreferences) {
@@ -106,6 +133,16 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action.startsWith("service:") -> source.serviceAction(action.removePrefix("service:")) {
+                    synchronized(this@ClientHost) { homeJson = null }
+                    repaint()
+                }
+                action.startsWith("songStart:") -> source.song(action.substringAfter(':'),resume=false)
+                action.startsWith("song:") -> source.song(action.substringAfter(':'))
+                action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
+                    source.revokeExternal={ ExternalVideo.clear() }
+                    ExternalVideo.open(host,url,choice)
+                }
                 action=="castPicker" -> source.castVideo(page)
                 action.startsWith("cast:") && index!=null -> source.castVideo(page,index)
                 action.startsWith("local:") -> source.localAction(page,action) {
@@ -117,12 +154,19 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
                 }
+                action == "frameReport" -> Diagnostics.show(host)
+                action=="appIcon:0" || action=="appIcon:1" -> {
+                    setIcon(action=="appIcon:1")
+                    synchronized(this@ClientHost) { homeJson=null }
+                    repaint()
+                }
                 action == "clearImages" -> source.clearImages()
                 action.startsWith("preferences:") -> {
                     val data=org.json.JSONObject(action.removePrefix("preferences:"))
                     settingsStore.edit().putString("preferences",data.toString()).remove("captions")
                         .putBoolean("autoplay",data.optBoolean("autoplay",true))
                         .putInt("countdown",data.optInt("countdown",8)).apply()
+                    source.refreshCasting()
                     synchronized(this@ClientHost) { homeJson = null }
                 }
                 action.startsWith("layout:") -> {
@@ -157,7 +201,7 @@ class ClientHost(private val host: Activity) {
                 action.startsWith("playlist:") && index!=null -> source.selectPlaylist(page,index)
                 action=="explore" -> source.explore(page)
                 action=="recordings" || action.startsWith("cancelrule:") || action.startsWith("media:") || action=="servers" || action.startsWith("server:") || action.startsWith("addserver:") ||
-                action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
+                action=="music" || action.startsWith("music:") || action.startsWith("subfind:") || action.startsWith("subsave:") || action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
                     action.startsWith("find:") || action.startsWith("member:") -> source.directory(page,action) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
@@ -199,10 +243,11 @@ class ClientHost(private val host: Activity) {
                 if (card != null) {
                     if (page.tab==4 && card.mediaId.startsWith("discover-")) item.put("action","discover:$i")
                     val info = (page.metadata?.takeIf { it.first == i }?.second ?: card).forDisplay(highest)
+                    (info.ratingIds ?: card.ratingIds)?.let { item.put("ratingIds",org.json.JSONObject(it)) }
                     val checkpoint=source.checkpoint(card,profileScope)
                     if (info.multipleVersions) item.put("versions",org.json.JSONArray(info.versions))
                     item.put("sortName",card.sortName).put("facets",org.json.JSONObject(info.facets)).put("kind",card.kind).put("resumable",checkpoint>0).put("resume",checkpoint/1000.0).put("progress",if(card.runtime>0)(checkpoint/10/card.runtime).toInt().coerceIn(0,100) else card.percent).put("art",i)
-                        .put("year",card.year).put("mediaId",card.mediaId).put("watched",card.watched).put("unwatchedCount",card.unwatchedCount).put("runtime",card.runtime)
+                        .put("year",info.year ?: card.year).put("mediaId",card.mediaId).put("watched",card.watched).put("unwatchedCount",card.unwatchedCount).put("runtime",info.runtime.takeIf { it>0 } ?: card.runtime)
                         .put("edition",card.edition).put("certificate",info.certificate ?: card.certificate).put("codec",info.codec)
                         .put("audioTracks",org.json.JSONArray(info.audioTracks))
                         .put("subtitleTracks",org.json.JSONArray(info.subtitleTracks))
@@ -230,8 +275,9 @@ class ClientHost(private val host: Activity) {
             org.json.JSONObject().put("extras",clips).put("owner",page.extras?.first).put("scope","$name/$view/${page.heading}/${page.query}/${page.seasons.getOrNull(page.seasonIndex)?.first}")
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
-                .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
-                .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
+                .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverKeys",org.json.JSONArray(source.serverKeys)).put("currentServerKey",source.currentServerKey).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
+                .put("canSwitchIcon",canSwitchIcon).put("framedIcon",canSwitchIcon && framedIcon())
+                .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("musicSections",org.json.JSONArray(source.musicSections)).put("sectionKeys",org.json.JSONArray(source.sectionKeys)).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
                 .put("empty",when { page.tab==4 -> "No Explore titles available. Select Explore to retry."; page.tab==0 -> "No titles loaded. Select Home to retry or open a library."; page.heading=="Favorites" -> "No favorites"; page.heading.equals("Watch history",true) -> "No recent plays"; else -> "No titles available" })
                 .toString().also { homeJson = it }
         }
@@ -271,7 +317,10 @@ class ClientHost(private val host: Activity) {
     private var playingSource: PlaySource? = null
     private var playerTitle: String? = null
     private var playingId = 0
+    private fun PlaySource.isLiveStream() = url?.contains(".m3u8") == true && !canTranscode
+    fun hasRecordedVideo() = playingSource?.let { !it.music && !it.isLiveStream() } == true
     fun hasPlayback() = playerTitle != null
+    fun autoPip() = !listening && hasPlayback() && preferences().optBoolean("autoPip",false)
     private var listening=false
     fun backgroundAudio(active:Boolean) {
         if(listening==active)return
@@ -390,7 +439,7 @@ class ClientHost(private val host: Activity) {
             val source = playingSource ?: return ""
             when {
                 action=="back" || action=="next" || action.startsWith("queue:") -> {
-                    finishPlayer(false)
+                    finishPlayer(source.music && clip.ended())
                     if(action!="back") {
                         val chosen=action.substringAfter(':',"").toIntOrNull() ?: (source.queueIndex+1)
                         host.runOnUiThread { providers?.startNext(source,chosen) }
@@ -410,6 +459,13 @@ class ClientHost(private val host: Activity) {
                     return scene("",width,height,0f,0f)
                 }
                 action.startsWith("jump:") -> clip.seek(action.substringAfter(':').toDouble().toInt().coerceIn(0,clip.duration()))
+                action.startsWith("videoDim:") -> {
+                    val d=action.substringAfter(':').toDoubleOrNull()
+                    if(d!=null && d in 0.0..0.85 && preferences().optBoolean("rememberBrightness")){
+                        settingsStore.edit().putString("preferences",preferences().put("videoDim",d).toString()).apply()
+                        homeJson=null
+                    }
+                }
                 action.startsWith("remember:") -> {
                     val p=preferences().put("playerChanges",action.substringAfter(':'))
                     settingsStore.edit().putString("preferences",p.toString()).apply()
@@ -422,6 +478,7 @@ class ClientHost(private val host: Activity) {
                 val stats=org.json.JSONObject(json)
                 stats.put("system",org.json.JSONArray(systemStats()))
                 stats.put("buffer",clip.cacheStats())
+                clip.dropStats().takeIf { it.isNotEmpty() }?.let { data.put("dropSummary",it.substringAfter(" · ")) }
                 data.put("diagnostics",stats)
             }
             data.put("awaitContext",!data.has("gpu")).put("previewKey",source.previewKey).put("picture",providers?.still(source) ?: 0)
@@ -436,11 +493,11 @@ class ClientHost(private val host: Activity) {
             if (source.chapters.isNotEmpty()) data.put("chapters",org.json.JSONArray().apply { source.chapters.forEach { put(org.json.JSONObject().put("title",it.first).put("time",it.second)) } })
             if (source.canTranscode) data.put("qualities",org.json.JSONArray(listOf("Original","2 Mbps","3 Mbps","4 Mbps","8 Mbps","10 Mbps","12 Mbps","20 Mbps")))
             data.put("quality",source.quality).put("markers",org.json.JSONArray(source.markers))
-            return "@"+data.put("id",playingId).put("title",playerTitle).put("series",source.series).put("episodeLabel",source.episodeLabel).put("playerLogo",providers?.playbackLogo(source) ?: 0).put("summary",providers?.synopsis(source))
+            return "@"+data.put("id",playingId).put("music",source.music).put("title",playerTitle).put("series",source.series).put("episodeLabel",source.episodeLabel).put("playerLogo",providers?.playbackLogo(source) ?: 0).put("summary",providers?.synopsis(source))
                 .put("library",source.library).put("provider",source.provider).put("preferences",preferences())
                 .put("queue",org.json.JSONArray(source.queue)).put("queueIndex",source.queueIndex).put("ready",clip.ready()).put("ended",clip.ended())
                 .put("roomPosition",clip.roomPosition()).put("position",clip.position()).put("duration",clip.duration()).put("paused",clip.paused())
-                .put("live",source.url?.contains(".m3u8")==true && !source.canTranscode).put("buffering",clip.buffering())
+                .put("live",source.isLiveStream()).put("buffering",clip.buffering())
                 .put("info",org.json.JSONArray().apply {
                     put(source.castService ?: providers?.serviceName);put(source.quality);put(clip.outputStatus());put(clip.cacheStats());put(clip.dropStats())
                     data.optJSONArray("details")?.let { details -> for(i in 0 until details.length())put(details.getString(i)) }

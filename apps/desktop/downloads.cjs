@@ -15,12 +15,17 @@ function catalog(folder,storage) {
       fs.renameSync(temp,file);
     }finally{fs.rmSync(temp,{force:true});}
   };
+  const identity=target=>{
+    const s=fs.lstatSync(target,{bigint:true});
+    if(!s.isFile()||s.nlink!==1n||!s.ino)return null;
+    return [s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.size].join('/');
+  };
   const list=account=>read().filter(r=>r.owner===owner(account));
   return {
-    remember(account,title,target){
+    remember(account,title,target,managed=false){
       const size=fs.statSync(target).size;
       if(!size)throw Error('Empty file');
-      write([{owner:owner(account),title,target,size,key:randomUUID()},
+      write([{owner:owner(account),title,target,size,identity:managed?identity(target):null,key:randomUUID()},
         ...read().filter(r=>r.target!==target||r.owner!==owner(account))]);
     },
     list:account=>list(account).map(({title,key,size})=>({title,key,size})),
@@ -31,6 +36,13 @@ function catalog(folder,storage) {
       if(!stat.isFile()||stat.size!==row.size)throw Error('File changed');
       return row;
     },
+    async completed(account,key,trash){
+      const row=list(account).find(v=>v.key===key);
+      if(!row?.identity||row.identity!==identity(row.target))return false;
+      await trash(row.target);
+      this.forget(account,key);
+      return true;
+    },
     forget(account,key){
       write(read().filter(r=>r.owner!==owner(account)||r.key!==key));
     }
@@ -38,7 +50,31 @@ function catalog(folder,storage) {
 }
 module.exports={catalog};
 
-function queue(folder,storage,saved,stream,space=fs.statfsSync){
+// Unknown routes (including VPNs) pause a Wi-Fi-only transfer.
+async function wifiRoute(){
+  const run=async(file,args)=>(await require('node:util').promisify(require('node:child_process').execFile)(
+    file,args,{timeout:6000,windowsHide:true})).stdout.trim();
+  try{
+    if(process.platform==='win32'){
+      const script="$route=Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1; if($route){(Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).ifType}";
+      return await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',script])==='71';
+    }
+    if(process.platform==='darwin'){
+      const route=await run('/sbin/route',['-n','get','default']);
+      const ports=await run('/usr/sbin/networksetup',['-listallhardwareports']);
+      const device=ports.match(/Hardware Port: (?:Wi-Fi|AirPort)\\s+Device: (en\\d+)/)?.[1];
+      return !!device&&route.match(/interface:\\s+(\\S+)/)?.[1]===device;
+    }
+    const routes=(await fs.promises.readFile('/proc/net/route','utf8')).trim().split('\\n')
+      .map(line=>line.split(/\\s+/)).filter(r=>r[1]==='00000000'&&(Number.parseInt(r[3],16)&1))
+      .sort((a,b)=>Number(a[6])-Number(b[6]));
+    const device=routes[0]?.[0];
+    return !!device&&fs.existsSync('/sys/class/net/'+device+'/wireless');
+  }catch{return false;}
+}
+module.exports.wifiRoute=wifiRoute;
+
+function queue(folder,storage,saved,stream,space=fs.statfsSync,allowed=()=>true){
   const {pipeline}=require('node:stream/promises');
   const file=path.join(folder,'pending-downloads.bin');
   const sessions=new Map();
@@ -56,6 +92,13 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync){
     catch(e){if(e.code==='ENOENT')return 0;throw e;}
   }
   async function run(j,account,signal){
+    let nextCheck=0;
+    async function checkNetwork(){
+      if(!await allowed())throw Object.assign(Error('Network restricted'),{code:'WIFI'});
+      signal.throwIfAborted();
+      nextCheck=Date.now()+10000;
+    }
+    await checkNetwork();
     let offset=size(j);
     if(fs.existsSync(j.target))throw Object.assign(Error('Exists'),{code:'EEXIST'});
     if(offset&&(!j.validator||j.validator.startsWith('W/')||!j.total||offset>=j.total))offset=0;
@@ -100,6 +143,7 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync){
         await pipeline(res.body,async function*(chunks){
           let written=offset,untilCheck=0;
           for await(const chunk of chunks){
+            if(Date.now()>=nextCheck)await checkNetwork();
             stalled.refresh();
             if(j.total&&written+chunk.length>j.total)throw Error('Source length changed');
             if(untilCheck<=0||chunk.length>untilCheck){
@@ -119,10 +163,11 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync){
       if(!bytes||j.total&&bytes!==j.total)throw Error('Incomplete');
       j.status='Saving';
       await fs.promises.link(partial(j),j.target).catch(()=>fs.promises.copyFile(partial(j),j.target,fs.constants.COPYFILE_EXCL));
-      try{saved.remember(account,j.title,j.target);}
+      // Drop the temporary hard link before recording the file's identity.
+      fs.rmSync(partial(j),{force:true});
+      try{saved.remember(account,j.title,j.target,true);}
       catch{fs.unlinkSync(j.target);throw Error('Catalog');}
       jobs.splice(jobs.indexOf(j),1);
-      fs.rmSync(partial(j),{force:true});
     }finally{await res?.body?.cancel().catch(()=>{});}
   }
   function pump(){
@@ -133,7 +178,7 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync){
     abort=new AbortController();
     j.status='Downloading';
     run(j,sessions.get(j.key),abort.signal).catch(e=>{
-      if(!abort.signal.aborted)j.status=e.code==='ENOSPC'?'Low Disk Space':e.code==='EEXIST'?'File Already Exists':'Interrupted';
+      if(!abort.signal.aborted)j.status=e.code==='WIFI'?'Wi-Fi Required':e.code==='ENOSPC'?'Low Disk Space':e.code==='EEXIST'?'File Already Exists':'Interrupted';
     }).finally(()=>{
       if(j.status!=='Queued')sessions.delete(j.key);
       active=null;

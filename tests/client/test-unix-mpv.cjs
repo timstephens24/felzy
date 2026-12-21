@@ -1,7 +1,18 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const path=require('node:path');
-const {options,tracks}=require('./unix-mpv.cjs');
+const {booleanHint,options,tracks}=require('./unix-mpv.cjs');
+test('Linux skips automatic color hints only for flag-only mpv',()=>{
+  const key='target-colorspace-hint';
+  const init={options:{hwdec:'no',[key]:'auto'},formats:[]};
+  assert.equal(booleanHint(' --target-colorspace-hint  Flag (default: no)'),true);
+  assert.equal(booleanHint(' --target-colorspace-hint Choices: auto no yes'),false);
+  assert.equal(options(init,false,false,true)[key],undefined);
+  assert.equal(options(init,false,false,false)[key],'auto');
+  assert.equal(options(init,true,false,true)[key],'auto');
+  init.options[key]='no';
+  assert.equal(options(init,false,false,true)[key],'no');
+});
 const {controller,config,settings}=require('./native.cjs');
 const {setTimeout:wait}=require('node:timers/promises');
 test('native output follows platform, user settings and transport constraints',()=>{
