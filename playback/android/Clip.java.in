@@ -196,6 +196,8 @@ public final class Clip {
                     if(value!=null && !value.isEmpty() && !value.contains("://"))d.put(key,value);
                 } catch(Exception ignored) {}
             }
+            String route=mediaRoute(host);
+            if(route!=null)d.put("route",route);
             long rate=bytes("cache-speed");
             if(rate>0)lastRate=rate;
             if(lastRate>0)d.put("rate",lastRate);
@@ -381,6 +383,26 @@ public final class Clip {
         deferredAudio=null;
         player.setProperty("aid",track);
         android.util.Log.i("FelzyFrames","audio enabled after display check");
+    }
+    // Query routing policy for media, not the list of connected outputs.
+    private static String mediaRoute(Activity host) {
+        if(android.os.Build.VERSION.SDK_INT<33)return null;
+        try {
+            android.media.AudioManager manager=host.getSystemService(android.media.AudioManager.class);
+            android.media.AudioAttributes media=new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build();
+            java.util.List<android.media.AudioDeviceInfo> outputs=manager.getAudioDevicesForAttributes(media);
+            if(outputs.size()!=1)return null;
+            switch(outputs.get(0).getType()) {
+                case android.media.AudioDeviceInfo.TYPE_HDMI: return "HDMI";
+                case android.media.AudioDeviceInfo.TYPE_HDMI_ARC: return "HDMI ARC";
+                case android.media.AudioDeviceInfo.TYPE_HDMI_EARC: return "HDMI eARC";
+                case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: return "Bluetooth";
+                case android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return "Speaker";
+                default: return null;
+            }
+        } catch(RuntimeException unavailable) { return null; }
     }
     private static int outputRoute(Activity host) {
         try {

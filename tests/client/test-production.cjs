@@ -6,6 +6,8 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
   '../android/app/src/main/java/ClientHost.kt','../android/provider/Providers.kt','../android/Clip.java.in']){
   assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
 }
+const activityKeys=read('../android/app/src/main/java/MainActivity.kt');
+assert.match(activityKeys,/KEYCODE_MENU \|\| event.keyCode == KeyEvent.KEYCODE_INFO\) &&\s*lab.hasPlayback\(\) && !touchClient\(\)\) \{\s*if \(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0\) emitKey\("playbackInfo"\)/);
 const clip=read('../android/Clip.java.in');
 assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& NativeFelControl.INSTANCE.getBackend\(\) == NativeFelBackend.ONN_DVFEL/);
 assert.ok(clip.includes('"spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"))'));

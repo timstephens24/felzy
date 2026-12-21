@@ -82,9 +82,13 @@ function playbackDashboard(s,d){
   const sample=+d['current-tracks/audio/demux-samplerate']||(!passthrough&&+d['audio-params/samplerate']);
   row(audio,'Stream',join(codec?.toUpperCase(),layout,sample>0&&sample/1000+' kHz'));
   row(audio,'Language',d['current-tracks/audio/lang']);
+  const encoded=passthrough&&format.slice(6).toLowerCase();
+  const atmos=/\batmos\b/i.test(track?.name||'')||d.atmos===true;
+  const bitstream=encoded&&({truehd:'Dolby TrueHD',eac3:'Dolby Digital Plus',ac3:'Dolby Digital',dts:'DTS',dts_hd:'DTS-HD'}[encoded]||encoded.toUpperCase());
+  const spatial=atmos&&['truehd','eac3'].includes(encoded)?' Atmos':'';
+  row(audio,'Rendering',format?join(d.route,passthrough?bitstream+spatial:null,passthrough?'Passthrough':'PCM'):null);
+  if(!format&&d.route)row(audio,'Output Device',d.route);
   row(audio,'Audio Sink',join(d['current-ao'],format));
-  row(audio,'Rendering',format?(passthrough?'Passthrough':'PCM'):null);
-  if(d.route)row(audio,'Output Device',d.route);
   if(s.unsupported?.length)row(audio,'Unavailable',s.unsupported.join(', '));
   row(source,'Dynamic Range',range);
   if(profile)row(source,'DV Profile / Level',profile+' / '+(level||'—'));
