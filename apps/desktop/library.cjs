@@ -751,7 +751,7 @@ function library(account,vault,services) {
       if(!plex||sectionTypes.get(section)!==10||!/^\d+$/.test(id)||!/^\d{1,8}$/.test(offset))throw Error('Invalid music page');
       const base='/library/sections/'+section;
       const path=({artists:base+'/all?type=8',albums:base+'/all?type=9',byArtist:base+'/all?type=9&sort=artist.titleSort,album.titleSort',
-        tracks:base+'/all?type=10',recent:base+'/all?type=9&sort=addedAt:desc',folders:base+'/folder?parent='+id,
+        tracks:base+'/all?type=10',recent:base+'/all?type=9&sort=addedAt:desc',folders:base+(id==='0'?'/folder?includeCollections=0':'/folder?parent='+id),
         collections:base+'/collections?',collection:'/library/collections/'+id+'/children?',playlists:'/playlists?playlistType=audio',
         playlist:'/playlists/'+id+'/items?',children:'/library/metadata/'+id+'/children?'})[kind];
       if(typeof path!=='string')throw Error('Invalid music category');

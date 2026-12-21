@@ -331,7 +331,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[sectionKey,source.view,source.libraryIndex]);
   const seerrBadge=hasSeerr&&(source.view!=='explore'||source.scope==='seerr');
   const model={...source,seerrBadge,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
-  const currentTab=activeTab({...model,guideOpen:!!epg});
+  const [musicTab,setMusicTab]=useState(null);
+  const musicRail=!!picker?.music&&!mobile;
+  const currentTab=musicRail?nav.findIndex(n=>n.action==='library:'+source.sectionKeys.indexOf(picker.music.section)):activeTab({...model,guideOpen:!!epg});
   const entryTab=currentTab<0?homeIndex:currentTab;
   const [savedCursor,setCursor]=useState(()=>{
     const saved=restoreState?.cursor||memory.current.get(model.scope);
@@ -907,7 +909,17 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const musicTabs=['Browse','Recommended','Collections','Playlists'];
   const musicGroups=['Artists','Albums','Albums by Artist','Tracks','Folders'];
   const musicKinds=['artists','albums','byArtist','tracks','folders'];
+  function musicNavigate(index){
+    setMusicTab(null);
+    if(index===currentTab)return;
+    musicRequest.current=null;
+    memory.current.delete('pendingDirectory');
+    setMusicPage(null);
+    setPicker(null);
+    run(nav[index].action);
+  }
   function musicLibrary(section,back){
+    setMusicTab(null);
     const name=libraries[source.sectionKeys.indexOf(section)]||'Music';
     musicLoad({section,title:name,group:0,tab:0,kind:'artists',id:'0',rows:[],focus:4},back);
   }
@@ -979,7 +991,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(!row)return musicLoad(page,exit);
       const saved={...page,focus:n};
       if(row.type==='track')return startMusic(saved,n-header,exit);
-      const next=({artist:'children',album:'children',directory:'folders',collection:'collection',playlist:'playlist'})[row.type];
+      const next=({artist:'children',album:'children',directory:'folders',folder:'folders',collection:'collection',playlist:'playlist'})[row.type];
       if(!next)return musicShow(saved,exit);
       musicLoad({section,title:row.title,tab,group,kind:next,id:row.id,rows:[],focus:0,entity:row,parent:saved},exit);
     },{back,checked:root?tab:-1,music:current});
@@ -2015,6 +2027,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       return;
     }
     if(picker?.seerr)return addressInput.current?.(key);
+    if(musicRail&&musicTab!=null){
+      if(key==='back'||key==='right')return closeSidebar();
+      if(key==='up'||key==='down')setMusicTab(Math.max(0,Math.min(nav.length-1,musicTab+(key==='up'?-1:1))));
+      if(key==='select')musicNavigate(musicTab);
+      return;
+    }
     if(key==='albumPlay')key=picker?.music?'play':'select';
     if(picker?.music&&['context','play','toggle'].includes(key)){
       if(albumAction(option,key==='context'))return;
@@ -2077,6 +2095,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       }
       if(picker.music&&['left','right','up','down'].includes(key)){
         const {header,tab}=picker.music;
+        if(musicRail){
+          if(key==='left'&&(option<header?option===0||option===4:(option-header)%musicColumns===0))return setMusicTab(entryTab);
+          if(key==='up'&&(header?option<4:option<musicColumns))return;
+        }
         if(option<header){
           if(key==='up')setOption(option===4?tab:-1);
           if(key==='down')setOption(header===5&&option!==4?4:header);
@@ -2250,7 +2272,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       }
     };
   });
-  const {row,indices}=cursor,tab=panel&&detailTab!=null?detailTab:cursor.tab;
+  const {row,indices}=cursor,tab=musicRail?musicTab:panel&&detailTab!=null?detailTab:cursor.tab;
   const active=Math.max(0,row);
   const selected=rows[active]?.items[indices[active]];
   const first=Math.max(0,active-visible+1);
@@ -2385,7 +2407,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
     if(view?.states)for(const k of memory.current.keys())if(String(k).startsWith('scores:'))memory.current.delete(k);
   },[source.serviceView]);
-  const expanded=epg?!!epg.drawer:panel?detailTab!=null:tabFocus<0&&row<0&&tool<0&&!epg;
+  const expanded=musicRail?musicTab!=null:epg?!!epg.drawer:panel?detailTab!=null:tabFocus<0&&row<0&&tool<0&&!epg;
   const sidebarAction=expanded?nav[tab]?.action:null;
   useLayoutEffect(()=>{
     if(picker&&!picker.peek)return;
@@ -2529,6 +2551,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       borderRightWidth:2*scale,borderTopWidth:2*scale,borderColor:color,transform:[{rotate:back?'-135deg':'45deg'}]}}/>;
   }
   function closeSidebar() {
+    if(musicRail)return setMusicTab(null);
     if(epg)return setEpg({...epg,drawer:false});
     if(panel)return setDetailTab(null);
     if(expanded&&rows.length) commit({...cursor,row:Math.min(cursor.from||0,rows.length-1)});
@@ -2551,7 +2574,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     return <View pointerEvents="box-none" style={frame(0,0,width+(open?4:12),H)}>
       <View style={{...frame(open?4:12,open?4:navY-4,width,open?H-8:visible.length*34+8),
         borderRadius:(open?18:24)*scale,backgroundColor:open?'#111111':'rgba(20,20,20,.92)'}}/>
-      {press('Menu',frame(6,6,open?110:44,44),()=>epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
+      {press('Menu',frame(6,6,open?110:44,44),()=>musicRail?setMusicTab(expanded?null:entryTab):epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
         <Image source={mark} resizeMode="contain" style={open?frame(10,9,78,28):frame(8,12,22,22)}/>,'menu')}
       {open&&preferences.serverLabel&&label(source.name,24,58,160,13,muted)}
       {open&&offset===0&&<>{label('Libraries',26,126+34*homeIndex,72,11,muted,'600')}
@@ -2566,6 +2589,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         const box=open?frame(16,y,168,34):frame(12,y,width,34);
         return press(title,{...box,borderRadius:18*scale,backgroundColor:on?white:selected?(compact?'#202020':'#383838'):'transparent'},
           ()=>{
+            if(musicRail){
+              if(!expanded&&action==='home')return setMusicTab(entryTab);
+              return musicNavigate(index);
+            }
             if(epg) {
               if(!expanded&&action==='home')return openGuideSidebar();
               setEpg(null);
@@ -2584,7 +2611,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
             </View>}
             {open&&(action==='account'||action==='edit')&&chevron(141,5,24,color)}
 </>,action,
-          open?()=>panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
+          open?()=>musicRail?setMusicTab(index):panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
           web?{'aria-current':selected?'page':undefined}:{accessibilityState:{selected}});
       })}
     </View>;
@@ -2710,14 +2737,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const MenuScroll=mobile?ScrollView:React.Fragment;
   function musicScreen(){
     const {header,kind,tab,entity,rows,trackList}=musicPage;
-    const margin=W<600?12:24,span=W-2*margin;
+    const margin=mobile?(W<600?12:24):m,span=W-margin-(W<600?12:24),inset=mobile?40:0;
     const top=entity?Math.min(234,H*.45):header===5?102:kind==='recent'?Math.min(300,H*.54):72;
     const width=span/musicColumns,cover=Math.floor(width-14);
     const step=trackList?54:Math.min(cover+54,Math.max(cover+36,(H-top)/2.5));
     const available=H-top,count=Math.max(1,Math.floor(available/step));
     const items=picker?.music?picker.items.slice(header):rows.map(row=>row.title),length=Math.ceil(items.length/musicColumns);
     const first=mobile?0:Math.max(0,Math.min(Math.max(0,length-count),Math.floor(((picker?.music?option:musicPage.focus)-header)/musicColumns)-count+1));
-    const tabWidth=Math.min(145,(span-42)/4);
+    const tabWidth=Math.min(145,(span-inset-2)/4);
     const featured=entity||(kind==='recent'?rows[Math.max(0,option-header)]:null);
     const picture=(row,x,y,size,round,on)=>(
       <View style={{...frame(x,y,size,size),overflow:'hidden',borderRadius:(round?size/2:9)*scale,
@@ -2749,8 +2776,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         {label([featured.artist,+featured.year||null].filter(Boolean).join(' · '),margin+6,top-84,span,15)}
         {label('Recently Added in Music',margin+6,top-30,span,15)}
       </>}
-      {press('Back',frame(margin,8,38,44),dismiss,chevron(0,0,36,option===-1?'#ffac52':white,true),'music-back',()=>setOption(-1))}
-      {!header&&label(musicPage.title,margin+46,16,span-50,20)}
+      {mobile&&press('Back',frame(margin,8,38,44),dismiss,chevron(0,0,36,option===-1?'#ffac52':white,true),'music-back',()=>setOption(-1))}
+      {!header&&label(musicPage.title,margin+inset,16,span-inset-4,20)}
       {entity&&<>
         {picture(entity,margin,62,size,entity.type==='artist',false)}
         {label(entity.title,margin+size+18,68,span-size-20,21)}
@@ -2759,7 +2786,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       </>}
       {[...musicTabs,musicGroups[musicPage.group]].slice(0,header).map((name,i)=>{
         const on=option===i,group=i===4;
-        return press(name,{...frame(group?margin+4:margin+40+i*tabWidth,group?58:9,group?180:tabWidth-4,36),
+        return press(name,{...frame(group?margin+4:margin+inset+i*tabWidth,group?58:9,group?180:tabWidth-4,36),
           borderRadius:18*scale,backgroundColor:on?white:group||i===tab?'#33343a':'#121318',justifyContent:'center',alignItems:'center'},()=>pick(i),
           <Text numberOfLines={1} style={{fontSize:(W<600?10:14)*scale,fontWeight:'600',color:on?ink:white}}>{group?name+'  ▾':name}</Text>,i,()=>setOption(i));
       })}
@@ -2767,6 +2794,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         if(e.contentOffset.y+e.layoutMeasurement.height>=e.contentSize.height-step*scale*3)moreMusic();
       }} style={frame(margin,top,span,available)} contentContainerStyle={{height:length*step*scale}}>{cells}</ScrollView>:
         <View style={frame(margin,top,span,available)}>{cells}</View>}
+      {musicRail&&expanded&&press('Close sidebar',frame(194,0,W-194,H),closeSidebar,null,'closeMusicSidebar')}
+      {musicRail&&sidebar()}
     </View>;
   }
   const menuStart=picker&&!mobile?capacity===1?Math.max(0,option):windowStart(option,picker.items.length,capacity):0;
@@ -2889,7 +2918,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {source.scope==='seerr'&&!panel&&press('Search Seerr',{...frame(W-167,16,144,40),borderRadius:20*scale,
         backgroundColor:searchFocus?white:'#26262e',justifyContent:'center',alignItems:'center'},searchSeerr,
         <Text style={{fontSize:15*scale,color:searchFocus?ink:white}}>Search Seerr</Text>,'searchSeerr',()=>setSearchFocus(true))}
-      {(!epg||(!mobile&&(!narrow||web)))&&sidebar()}
+      {!musicRail&&(!epg||(!mobile&&(!narrow||web)))&&sidebar()}
       {web&&!epg&&!panel&&press('Toggle fullscreen',{...frame(W-47,8,36,36),backgroundColor:'rgba(0,0,0,.42)',
         borderRadius:18*scale,alignItems:'center',justifyContent:'center'},toggleScreen,
         <View pointerEvents="none" style={{width:14*scale,height:14*scale}}>

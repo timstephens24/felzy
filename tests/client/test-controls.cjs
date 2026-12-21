@@ -721,6 +721,12 @@ async function test(browser) {
   await click('Music');
   await button('Ensemble').waitFor();
   await button('Browse').waitFor();
+  assert.equal(await button('Back').count(),0);
+  await page.keyboard.press('ArrowLeft');
+  await button('Music').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await button('Music').waitFor({state:'hidden'});
+  await button('Ensemble').waitFor();
   assert.equal(await button('Next Page').count(),0);
   await click('Artists');
   await button('Ensemble').waitFor();

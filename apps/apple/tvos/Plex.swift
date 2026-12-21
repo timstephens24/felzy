@@ -2697,7 +2697,7 @@ extension FelzyPlex {
                     let base="/library/sections/"+section
                     let routes=["artists":base+"/all?type=8","albums":base+"/all?type=9",
                         "byArtist":base+"/all?type=9&sort=artist.titleSort,album.titleSort","tracks":base+"/all?type=10",
-                        "recent":base+"/all?type=9&sort=addedAt:desc","folders":base+"/folder?parent="+item,
+                        "recent":base+"/all?type=9&sort=addedAt:desc","folders":base+(item=="0" ? "/folder?includeCollections=0" : "/folder?parent="+item),
                         "collections":base+"/collections?","collection":"/library/collections/"+item+"/children?",
                         "playlists":"/playlists?playlistType=audio","playlist":"/playlists/"+item+"/items?",
                         "children":"/library/metadata/"+item+"/children?"]

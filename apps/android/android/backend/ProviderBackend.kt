@@ -213,7 +213,7 @@ internal class Feed(
             "byArtist" -> "$base/all?type=9&sort=artist.titleSort,album.titleSort"
             "tracks" -> "$base/all?type=10"
             "recent" -> "$base/all?type=9&sort=addedAt:desc"
-            "folders" -> "$base/folder?parent=$id"
+            "folders" -> if(id=="0") "$base/folder?includeCollections=0" else "$base/folder?parent=$id"
             "collections" -> "$base/collections?"
             "collection" -> "/library/collections/$id/children?"
             "playlists" -> "/playlists?playlistType=audio"
