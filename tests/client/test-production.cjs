@@ -9,6 +9,9 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
 const activityKeys=read('../android/app/src/main/java/MainActivity.kt');
 assert.match(activityKeys,/KEYCODE_MENU \|\| event.keyCode == KeyEvent.KEYCODE_INFO\) &&\s*lab.hasPlayback\(\) && !touchClient\(\)\) \{\s*if \(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0\) emitKey\("playbackInfo"\)/);
 const clip=read('../android/Clip.java.in');
+assert.match(clip,/useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& "SEI804HM".equals\(android.os.Build.PRODUCT\)\s*&& "Homatics".equalsIgnoreCase\(android.os.Build.BRAND\)/);
+assert.match(clip,/if \(useMatFrames && bitstream.contains\("truehd"\)\) \{\s*config.setOption\("audiotrack-audio-priority", "yes"\);\s*config.setOption\("audiotrack-mat-frames", "yes"\);/);
+assert.match(clip,/if \(useMatFrames && startMs > 0 && state == 1 &&\s*"spdif-truehd".equals\(player.getString\("audio-out-params\/format"\)\)\) \{\s*player.command\("seek", "0", "relative\+exact"\);/);
 assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& NativeFelControl.INSTANCE.getBackend\(\) == NativeFelBackend.ONN_DVFEL/);
 assert.ok(clip.includes('"spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"))'));
 assert.ok(clip.includes('player.setProperty("autosync", smooth ? "30" : "0")'));

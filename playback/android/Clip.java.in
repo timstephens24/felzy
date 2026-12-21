@@ -371,6 +371,7 @@ public final class Clip {
     private String startupDropPolicy;
     private boolean rateOnly;
     private String deferredAudio;
+    private boolean useMatFrames;
     private boolean smoothTrueHdClock;
     private boolean clockSmoothed;
     // Owned by the playback worker. A canceled session must never load a file.
@@ -447,6 +448,12 @@ public final class Clip {
                 if (delay>0) worker.schedule(load,delay,TimeUnit.SECONDS);
                 else load.run();
                 return;
+            }
+            // Re-anchor the resumed TrueHD stream after the HDMI switch while
+            // still paused. Do not change the resume point or a live stream.
+            if (useMatFrames && startMs > 0 && state == 1 &&
+                    "spdif-truehd".equals(player.getString("audio-out-params/format"))) {
+                player.command("seek", "0", "relative+exact");
             }
             if (deferredAudio!=null && state==1) {
                 openAudio();
@@ -1371,6 +1378,9 @@ public final class Clip {
                                 matchRate = input != null && !input.getMusic() && !mutedTrial && (legacy || prefs.optBoolean("matchRate",true)) && prefs.optDouble("speed",1)==1;
                                 smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic()
                                     && NativeFelControl.INSTANCE.getBackend() == NativeFelBackend.ONN_DVFEL;
+                                useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic()
+                                    && "SEI804HM".equals(android.os.Build.PRODUCT)
+                                    && "Homatics".equalsIgnoreCase(android.os.Build.BRAND);
                                 clockSmoothed = false;
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
@@ -1424,6 +1434,10 @@ public final class Clip {
                                         config.setOption("audio-spdif", "ac3");
                                     else if (!bitstream.isEmpty())
                                         config.setOption("audio-spdif",bitstream);
+                                    if (useMatFrames && bitstream.contains("truehd")) {
+                                        config.setOption("audiotrack-audio-priority", "yes");
+                                        config.setOption("audiotrack-mat-frames", "yes");
+                                    }
                                     if (input != null && input.getAudioTrack() > 0)
                                         config.setOption("aid", Integer.toString(input.getAudioTrack()));
                                     config.setOption("sid", input != null && input.getSubtitleTrack() > 0

@@ -39,6 +39,13 @@ apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
 apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
 apply_once "$build/platforms/android/deps/mpv" "$felzy/native/fel/0004-mpv-mediacodec-start.patch"
+apply_shared_mpv_patches() {
+    apply_once "$1" "$felzy/native/fel/0005-mpv-mediacodec-pause.patch"
+    apply_once "$1" "$felzy/native/fel/0006-mpv-audiotrack-priority.patch"
+    apply_once "$1" "$felzy/native/fel/0007-mpv-truehd-mat.patch"
+}
+apply_shared_mpv_patches "$build/platforms/android/deps/mpv"
+python3 "$felzy/native/fel/test_present_pause.py" "$build/platforms/android/deps/mpv/video/out/vo_mediacodec.c"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
@@ -91,6 +98,7 @@ base="$(cd "$base" && pwd -P)"
 test "$(source_revision "$base")" = "$(source_revision "$build")"
 # Source archives already contain the dependencies. download.sh skips them.
 bash "$base/platforms/android/download.sh"
+apply_shared_mpv_patches "$base/platforms/android/deps/mpv"
 for patch in "$felzy"/native/fel/000[1234]-*.patch; do
     component=ffmpeg
     [[ "${patch##*/}" == 000[34]-* ]] && component=mpv
