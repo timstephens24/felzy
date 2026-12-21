@@ -304,7 +304,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     private val artwork = Artwork(scope, repaint)
-    val musicSections get() = feed?.libraries?.filter { it.kind==MediaKind.ARTIST && feed?.plex!=null }?.map { it.id }.orEmpty()
+    val musicSections get() = feed?.libraries?.filter { it.kind==MediaKind.ARTIST }?.map { it.id }.orEmpty()
     val sectionKeys get() = feed?.libraries?.map { it.id }.orEmpty()
     val libraries get() = feed?.libraries?.map { it.title }.orEmpty()
     fun libraryIndex(page: LivePage) = page.section?.let { feed?.libraries?.indexOf(it) }
@@ -345,8 +345,20 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     fun preview(page: LivePage, index: Int) = artwork.request(page, index, wide = true, preview = true)
     fun logo(page: LivePage, index: Int) = artwork.request(page, index, wide = false, logo = true)
+    // Android artwork handles are integers, but Jellyfin IDs are opaque.
+    private val musicIds=mutableMapOf<String,Int>()
+    private val musicImages=mutableMapOf<Int,String>()
+    private fun musicHandle(id:String):Int = musicIds.getOrPut(id) {
+        val handle=musicIds.size+1
+        musicImages[handle]=id
+        handle
+    }
     fun musicArt(id:Int,wide:Boolean):Int {
-        if(feed?.plex==null || id<=0)return 0
+        if(id<=0)return 0
+        if(feed?.plex==null){
+            val item=musicImages[id] ?: return 0
+            return artwork.music("/Items/$item/Images/Primary",wide)
+        }
         return artwork.music("/library/metadata/$id/"+if(wide)"art" else "thumb",wide)
     }
     fun image(page: LivePage, index: Int, wide: Boolean, posterMode: String = "Series"): Int =
@@ -1924,7 +1936,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     private suspend fun directoryRequest(account:Account,path:String,body:JSONObject? = null,profile:Boolean=false,write:Boolean=false,method:String?=null):Any = withContext(Dispatchers.IO) {
         val b=account.browser
-        require(path.startsWith("/") && (profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin"))
+        require(path.startsWith("/") && (profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin" ||
+            (body==null && !write && method==null && (path.startsWith("/Artists/AlbumArtists?") || path.matches(Regex("/Playlists/[a-zA-Z0-9_-]+/Items[?].+"))))))
         val url=URI((b?.baseUrl ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
         require(b == null || mediaEndpoint(b.baseUrl))
         val c=url.toURL().openConnection() as java.net.HttpURLConnection
@@ -2145,7 +2158,24 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     }
                     key=="music" || key.startsWith("music:") -> {
                         val browser=account.browser
-                        if(browser==null && key.count { it==':' }==4)active.musicPage(key)
+                        if(browser!=null && key.count { it==':' }==4){
+                            val (_,section,request,id,offset)=key.split(':')
+                            require(section in musicSections && id.matches(Regex("[a-zA-Z0-9_-]+")) && offset.matches(Regex("[0-9]{1,8}")))
+                            val query=request.substringAfter('~',"")
+                            require(query.matches(Regex("[a-zA-Z0-9_=,&-]+")))
+                            val path=when(request.substringBefore('~')){
+                                "artists" -> "/Artists/AlbumArtists?UserId=${browser.userId}&"
+                                "playlist" -> "/Playlists/$id/Items?UserId=${browser.userId}&"
+                                "items" -> "/Users/${browser.userId}/Items?"
+                                else -> error("Invalid music route")
+                            }
+                            val data=directoryRequest(account,path+query+"&Fields=Overview&Limit=51&StartIndex=$offset") as JSONObject
+                            rows(data.optJSONArray("Items")).mapNotNull { row ->
+                                val item=row.optString("Id")
+                                if(!item.matches(Regex("[a-zA-Z0-9_-]+")))return@mapNotNull null
+                                row.put("musicArt",-musicHandle(item)).toString()
+                            }
+                        } else if(browser==null && key.count { it==':' }==4)active.musicPage(key)
                         else if(browser==null)active.recentSongs(key.substringAfter(":","").ifBlank { null }).map { it.first+"|"+it.second }
                         else {
                             val data=directoryRequest(account,"/Users/"+browser.userId+"/Items?Recursive=true&IncludeItemTypes=Audio&SortBy=DateCreated&SortOrder=Descending&Limit=100") as JSONObject

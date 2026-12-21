@@ -17,4 +17,5 @@ browser=${CHROME_BIN:-$(command -v google-chrome)}
 node test-signin.cjs "$browser"
 node test-resume.cjs "$browser"
 node test-mobile.cjs "$browser"
+node test-music.cjs "$browser"
 node test-settings.cjs

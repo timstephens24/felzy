@@ -95,7 +95,7 @@ async function serve(secret,dir,vault,native,appVersion) {
         }
         if(req.url==='/music-page'){
           let body='';
-          for await(const chunk of req){body+=chunk;if(body.length>128)return end(413);}
+          for await(const chunk of req){body+=chunk;if(body.length>512)return end(413);}
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(await media.musicPage(body)));
         }

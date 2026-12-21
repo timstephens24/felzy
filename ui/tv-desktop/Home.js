@@ -70,6 +70,38 @@ function FocusRing({style}) {
 
 // Keep decoded poster views mounted across focus changes. A new item, source
 // version or geometry still invalidates the image.
+// All clients use the same Jellyfin/Emby query and convert server rows to the
+// music grid model here. Hosts supply the authenticated user and artwork handle.
+function musicQuery(page,service){
+  const {section,id,kind,entity}=page;
+  const parent='ParentId='+section+'&Recursive=true';
+  const albums='&IncludeItemTypes=MusicAlbum&EnableUserData=false';
+  const routes={
+    artists:'artists~ParentId='+section+'&SortBy=SortName',
+    albums:'items~'+parent+albums+'&SortBy=SortName',
+    byArtist:'items~'+parent+albums+'&SortBy=AlbumArtist,SortName',
+    recent:'items~'+parent+albums+'&SortBy=DateCreated&SortOrder=Descending',
+    tracks:'items~'+parent+'&IncludeItemTypes=Audio&SortBy=SortName',
+    folders:'items~ParentId='+(id==='0'?section:id)+'&SortBy=SortName',
+    playlists:'items~Recursive=true&IncludeItemTypes=Playlist&SortBy=SortName'+(service==='Jellyfin'?'&MediaTypes=Audio':''),
+    playlist:'playlist~MediaTypes=Audio',
+    collections:'items~Recursive=true&IncludeItemTypes=BoxSet&SortBy=SortName',
+    collection:'items~ParentId='+id+'&IncludeItemTypes=Audio,MusicArtist,MusicAlbum',
+    children:entity?.type==='artist'?'items~'+parent+albums+'&AlbumArtistIds='+id+'&SortBy=ProductionYear,SortName&SortOrder=Descending':
+      'items~'+parent+'&AlbumIds='+id+'&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName'
+  };
+  return routes[kind];
+}
+function musicRow(raw){
+  const v=JSON.parse(raw);
+  if(v.id)return v;
+  const type=({MusicArtist:'artist',MusicAlbum:'album',Audio:'track',Folder:'folder',Playlist:'playlist',BoxSet:'collection'})[v.Type];
+  if(!type||!v.Name||!/^[a-zA-Z0-9_-]+$/.test(v.Id||''))return null;
+  return {id:v.Id,type,title:v.Name,year:v.ProductionYear,duration:Math.round((v.RunTimeTicks||0)/10000),
+    artist:v.AlbumArtist||v.Artists?.join(', ')||'',summary:v.Overview?.slice(0,500),art:v.musicArt};
+}
+const musicArt=row=>row.art??-Number(row.id);
+
 function sameArt(a,b) {
   const {style:left,...p}=a,{style:right,...q}=b;
   return Object.keys(p).length===Object.keys(q).length&&Object.keys(p).every(k=>p[k]===q[k])&&
@@ -925,7 +957,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   }
   function musicLoad(page,exit,append=false){
     const offset=page.rows.length;
-    const request='music:'+page.section+':'+page.kind+':'+page.id+':'+offset;
+    const kind=['Jellyfin','Emby'].includes(source.name)?musicQuery(page,source.name):page.kind;
+    const request='music:'+page.section+':'+kind+':'+page.id+':'+offset;
     musicRequest.current={request,page,exit,append};
     memory.current.set('pendingDirectory',request);
     if(page.autoPlay!=null)waitFor('music');
@@ -946,7 +979,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const current=album?index:0;
     const cover=album||row;
     memory.current.set('nowPlaying',{key:musicKey,tracks,current,album:album?.title,artist:album?.artist,
-      cover:style=><Art item={{art:-Number(cover.id),version:source.version}} style={style}/>});
+      cover:style=><Art item={{art:musicArt(cover),version:source.version}} style={style}/>});
     memory.current.set(musicKey,saved);
     savePreferences({...preferences,musicSession:preferences.resumeMusic&&source.layoutScope?JSON.stringify([source.layoutScope,row.id]):''});
     dispatch('songStart:'+row.id);
@@ -1064,9 +1097,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       const request=musicRequest.current;
       musicRequest.current=null;
       const {page,exit,append}=request;
-      const batch=labels.map(raw=>{try{return JSON.parse(raw);}catch{return null;}}).filter(Boolean);
+      const batch=labels.map(raw=>{try{return musicRow(raw);}catch{return null;}}).filter(Boolean);
       if(append&&page.autoPlay==null&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
-      const repeated=append&&batch[0]?.id===page.rows.at(-50)?.id;
+      const repeated=append&&batch.length>=50&&batch.slice(0,50).every((row,i)=>row.id===page.rows.at(i-50)?.id);
       const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50)];
       const updated={...page,rows,more:!repeated&&batch.length>50,focus:append?option:page.focus};
       if(page.autoPlay!=null)return startMusic(updated,page.autoPlay,exit);
@@ -1857,7 +1890,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i<=recent.length) return dispatch('term:'+recent[i-1]);
       patchLayout({recent:[]});
     });
-    const selectedLibrary=/^(library|section):(\d+)$/.exec(action);
+    const selectedLibrary=/^(library|section):([a-zA-Z0-9_-]+)$/.exec(action);
     if(selectedLibrary){
       const index=selectedLibrary[1]==='library'?Number(selectedLibrary[2]):source.sectionKeys?.indexOf(selectedLibrary[2]);
       if(musicSection(index))return musicLibrary(source.sectionKeys[index],()=>setPicker(null));
@@ -2750,7 +2783,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       <View style={{...frame(x,y,size,size),overflow:'hidden',borderRadius:(round?size/2:9)*scale,
         backgroundColor:'#24262d',borderColor:on?white:'transparent',borderWidth:(on?3:0)*scale,alignItems:'center',justifyContent:'center'}}>
         {label('♫',size/2-10,size/2-16,26,22,muted)}
-        {row&&+row.id>0&&<Art key={row.id} item={{art:-Number(row.id),version:source.version}} style={frame(0,0,size-(on?6:0),size-(on?6:0))}/>}
+        {row&&musicArt(row)&&<Art key={row.id} item={{art:musicArt(row),version:source.version}} style={frame(0,0,size-(on?6:0),size-(on?6:0))}/>}
       </View>);
     const cells=items.slice(first*musicColumns,mobile?undefined:(first+count+1)*musicColumns).map((name,k)=>{
       const index=first*musicColumns+k,i=header+index,on=i===option&&!mobile,row=rows[index];
@@ -2770,7 +2803,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const size=Math.max(50,top-82);
     return <View style={{...frame(0,0,W,H),backgroundColor:'#07080a'}}>
       {kind==='recent'&&featured&&<>
-        <Art key={featured.id} hero item={{art:-Number(featured.id),version:source.version}} style={frame(0,0,W,top)}/>
+        <Art key={featured.id} hero item={{art:musicArt(featured),version:source.version}} style={frame(0,0,W,top)}/>
         <View style={{...frame(0,0,W,top),backgroundColor:'rgba(0,0,0,.52)'}}/>
         {label(featured.title,margin+6,top-124,span,25)}
         {label([featured.artist,+featured.year||null].filter(Boolean).join(' · '),margin+6,top-84,span,15)}

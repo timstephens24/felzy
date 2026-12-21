@@ -216,7 +216,14 @@ async function test() {
     if(pathname==='/plugins/profiles/switch') return json({ActiveProfileToken:'saved',JellyfinUserId:'a'});
     assert.equal(headers['X-Emby-Token'],'saved');
     if(pathname.endsWith('/Views'))return json({Items:[
-      {Id:'abc',Name:'Feature'},{Id:'ddd',CollectionType:'livetv',Name:'Live TV'}]});
+      {Id:'abc',Name:'Feature'},{Id:'abe-123',CollectionType:'music',Name:'Records'},{Id:'ddd',CollectionType:'livetv',Name:'Live TV'}]});
+    if(pathname==='/Artists/AlbumArtists'){
+      const query=new URL(url).searchParams;
+      assert.equal(query.get('ParentId'),'abe-123');
+      assert.equal(query.get('Limit'),'51');
+      assert.equal(query.get('StartIndex'),'50');
+      return json({Items:[{Id:'ace-123',Name:'Band',Type:'MusicArtist'}]});
+    }
     if(pathname==='/LiveTv/Channels')return json({Items:[{Id:'ab12',Name:'ABC',Number:'7'}]});
     if(pathname==='/LiveTv/Programs/abc1')return json({Id:'abc1',IsSeries:true,EndDate:new Date(Date.now()+60000),...flags});
     if(pathname==='/LiveTv/Timers/Defaults'){
@@ -434,7 +441,12 @@ async function test() {
       await assert.rejects(server.castVideo('../abc2'));
       const result=await server.browse('/library');
       assert.equal(result.hasLiveTV,true);
-      assert.deepEqual(result.libraries,['Feature']);
+      assert.deepEqual(result.libraries,['Feature','Records']);
+      assert.deepEqual(result.musicSections,['abe-123']);
+      const artists=await server.musicPage('abe-123:artists~ParentId=abe-123&SortBy=SortName:0:50');
+      assert.equal(JSON.parse(artists[0]).musicArt,'ace-123');
+      await assert.rejects(server.musicPage('abc:artists~ParentId=abc:0:50'));
+      await assert.rejects(server.musicPage('abe-123:items~../invalid:0:0'));
       const {guide}=await server.browse('/guide/0');
       assert.equal(guide[0].title,'ABC · News');
       assert.equal(guide[0].start%1800,1799);

@@ -381,6 +381,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
     }
     private var sections = [Row]()
+    private var musicImages = [String]()
+    private var musicHandles = [String:Int]()
     private var service = Service.plex
     private var providerIndex = 0
     private var supplement:Task<Void,Never>?
@@ -2692,6 +2694,32 @@ extension FelzyPlex {
                 let parts=key.components(separatedBy:":")
                 if parts.count==5 {
                     let section=parts[1],kind=parts[2],item=parts[3],offset=parts[4]
+                    if !plex {
+                        let route=kind.components(separatedBy:"~")
+                        guard route.count==2,Library.safe(item),let start=Int(offset),start>=0,
+                              sections.contains(where: { $0["key"] as? String == section && $0["type"] as? String == "artist" }),
+                              route[1].range(of:"^[a-zA-Z0-9_=,&-]+$",options:.regularExpression) != nil else { return [] }
+                        let user=Library.escape(library.user)
+                        let prefix:String
+                        switch route[0] {
+                        case "artists": prefix="/Artists/AlbumArtists?UserId="+user+"&"
+                        case "playlist": prefix="/Playlists/"+item+"/Items?UserId="+user+"&"
+                        case "items": prefix="/Users/"+user+"/Items?"
+                        default: return []
+                        }
+                        let result=try await library.get(prefix+route[1]+"&Fields=Overview&Limit=51&StartIndex="+String(start))
+                        return (result["Items"] as? [Row] ?? []).compactMap { value in
+                            guard let id=value["Id"] as? String,Library.safe(id) else { return nil }
+                            if self.musicHandles[id]==nil {
+                                self.musicImages.append(id)
+                                self.musicHandles[id] = -self.musicImages.count
+                            }
+                            var row=value
+                            row["musicArt"]=self.musicHandles[id]
+                            guard let data=try? JSONSerialization.data(withJSONObject:row) else { return nil }
+                            return String(data:data,encoding:.utf8)
+                        }
+                    }
                     guard plex,Int(item) != nil,Int(offset) != nil,Int(section) != nil,
                         sections.contains(where: { $0["key"] as? String == section && $0["type"] as? String == "artist" }) else { return [] }
                     let base="/library/sections/"+section
@@ -3248,7 +3276,13 @@ extension FelzyPlex {
     fileprivate static func artwork(_ handle:String) async -> UIImage? {
         if let logo=lab.castLogo,logo.handle==handle { return logo.image }
         let parts = handle.split(separator:":")
-        if parts.count==2,let id=Int(parts[0]),id<0,id > -Int.max,let active=lab.library,active.service == .plex {
+        if parts.count==2,let id=Int(parts[0]),id<0,id > -Int.max,let active=lab.library {
+            if active.service != .plex {
+                let index = -id-1
+                guard lab.musicImages.indices.contains(index),
+                      let bytes=try? await active.image("/Items/"+lab.musicImages[index]+"/Images/Primary?maxWidth=600") else { return nil }
+                return UIImage(data:bytes)
+            }
             let wide=parts[1]=="hero"
             let path="/library/metadata/"+String(-id)+(wide ? "/art" : "/thumb")
             let key=("music:"+active.id+":"+path) as NSString

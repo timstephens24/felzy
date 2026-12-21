@@ -336,9 +336,9 @@ function library(account,vault,services) {
       add('Libraries',(plex?data.Directory:data.Items).flatMap(v=>{
         if(!plex&&isTV(v))return [];
         const id=plex?v.key:v.Id,title=plex?v.title:v.Name;
-        if(!safe(id)||!title||(plex?!['movie','show','artist'].includes(v.type):['music','photos','books'].includes(v.CollectionType))) return [];
+        if(!safe(id)||!title||(plex?!['movie','show','artist'].includes(v.type):['photos','books'].includes(v.CollectionType))) return [];
         sections.set(id,title);
-        sectionTypes.set(id,v.type==='artist'?10:v.type==='show'?4:1);
+        sectionTypes.set(id,(plex?v.type==='artist':v.CollectionType?.toLowerCase()==='music')?10:v.type==='show'?4:1);
         return [{title,detail:'Open library',action:'section:'+id}];
       }));
     } else if(path==='/library') {
@@ -748,7 +748,20 @@ function library(account,vault,services) {
     },
     async musicPage(request){
       const [section,kind,id,offset]=request.split(':');
-      if(!plex||sectionTypes.get(section)!==10||!/^\d+$/.test(id)||!/^\d{1,8}$/.test(offset))throw Error('Invalid music page');
+      if(sectionTypes.get(section)!==10||!safe(id)||!/^\d{1,8}$/.test(offset))throw Error('Invalid music page');
+      if(!plex){
+        const [route,query]=kind.split('~');
+        if(!query||!/^[a-zA-Z0-9_=,&-]+$/.test(query))throw Error('Invalid music query');
+        const start=route==='artists'?'/Artists/AlbumArtists?UserId='+userId+'&':route==='playlist'?'/Playlists/'+id+'/Items?UserId='+userId+'&':
+          route==='items'?user+'/Items?':null;
+        if(!start)throw Error('Invalid music route');
+        const result=await get(start+query+'&Fields=Overview&Limit=51&StartIndex='+offset);
+        return (result.Items||[]).filter(row=>safe(row.Id)).map(row=>{
+          videos.set(row.Id,row);
+          return JSON.stringify({...row,musicArt:row.Id});
+        });
+      }
+      if(!/^\d+$/.test(id))throw Error('Invalid music id');
       const base='/library/sections/'+section;
       const path=({artists:base+'/all?type=8',albums:base+'/all?type=9',byArtist:base+'/all?type=9&sort=artist.titleSort,album.titleSort',
         tracks:base+'/all?type=10',recent:base+'/all?type=9&sort=addedAt:desc',folders:base+(id==='0'?'/folder?includeCollections=0':'/folder?parent='+id),

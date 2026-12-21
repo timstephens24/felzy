@@ -283,8 +283,8 @@ struct Library {
         let body = try await get("/Users/\(user)/Views")
         return (body["Items"] as? [Row] ?? []).compactMap { item -> Row? in
             guard let key = Self.id(item["Id"]) else { return nil }
-            let live=(item["CollectionType"] as? String)?.lowercased()=="livetv"
-            return ["key":key,"title":item["Name"] as? String ?? "Library","type":live ? "livetv":"video"]
+            let kind=(item["CollectionType"] as? String)?.lowercased()
+            return ["key":key,"title":item["Name"] as? String ?? "Library","type":kind=="music" ? "artist" : (kind=="livetv" ? "livetv":"video")]
         }
     }
     var recent:String {
