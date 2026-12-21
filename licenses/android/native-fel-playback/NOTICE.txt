@@ -38,6 +38,11 @@ Felzy modified mpv's audio timestamp handling on December 21, 2026 to
 preserve sample timing across short backward DTS timestamp jumps.
 See native/fel/0009-mpv-dts-backwards-pts.patch.
 
+The Android MediaCodec decoder can request optional Fire TV AV chroma
+corrections for progressive 4K video. See native/fel/0011-mediacodec-chroma.patch
+and native/fel/mediacodec_chroma.h.
+
 Interface references
+https://github.com/signde/firetv-passthrough/blob/main/docs/CHROMA-INTERFACE.md
 https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
 ONN4k-Dolby-Vision-FEL revision c63a2094bcd14a25eaa2c8e88b7cf0114974b3f9

@@ -37,6 +37,7 @@ apply_once() {
 }
 apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
+apply_once "$ffmpeg" "$felzy/native/fel/0011-mediacodec-chroma.patch"
 mpv="$build/platforms/android/deps/mpv"
 mat_pause="$felzy/native/fel/0008-mpv-truehd-pause.patch"
 tv_pause="$felzy/native/fel/0017-mpv-tv-audio-pause.patch"
@@ -96,6 +97,7 @@ python3 "$felzy/native/fel/test_iec_start.py" "$mpv"
 python3 "$felzy/native/fel/test_mat_pause.py" "$mpv" "$ffmpeg/libavformat/spdifenc.c"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
+cp "$felzy/native/fel/mediacodec_chroma.h" "$ffmpeg/libavcodec/"
 cp "$felzy/android/mpv/src/main/cpp/include/dvfelplay.h" "$ffmpeg/libavcodec/"
 
 # The bridge state machine can run on the host without a device or compositor.
@@ -103,6 +105,9 @@ cc -std=c11 -O2 -Wall -Wextra -Werror \
   -I"$felzy/native/fel" -I"$felzy/android/mpv/src/main/cpp/include" \
   "$felzy/native/fel/session_test.c" -ldl -o "$build/fel-session-test"
 "$build/fel-session-test"
+cc -std=c11 -O2 -Wall -Wextra -Werror \
+  "$felzy/native/fel/chroma_test.c" -o "$build/fel-chroma-test"
+"$build/fel-chroma-test"
 c++ -std=c++17 -O2 -Wall -Wextra -Werror \
   -I"$felzy/android/mpv/src/main/cpp/src" \
   "$felzy/native/fel/seek_handoff_test.cpp" -o "$build/fel-seek-handoff-test"
