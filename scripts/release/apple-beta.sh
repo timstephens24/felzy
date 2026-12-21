@@ -27,6 +27,37 @@ mkdir -p "$host/generated" "$out"
 cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
+# Use the host's platform-specific storyboard header and the shared sidebar wordmark.
+python3 - "$host/ios/FelzyPortable" "$sdk" <<'PY'
+import pathlib, shutil, sys, xml.etree.ElementTree as ET
+root = pathlib.Path(sys.argv[1])
+art = root / 'Images.xcassets' / 'FelzyLaunch.imageset'
+art.mkdir(exist_ok=True)
+shutil.copyfile('felzy-wordmark.png', art / 'wordmark.png')
+(art / 'Contents.json').write_text('{"images":[{"filename":"wordmark.png","idiom":"universal","scale":"1x"}],"info":{"author":"xcode","version":1}}')
+file = root / 'LaunchScreen.storyboard'
+doc = ET.parse(file)
+view = doc.find('.//viewController/view')
+for child in list(view):
+    if child.tag not in ('rect', 'autoresizingMask'):
+        view.remove(child)
+image = ET.SubElement(ET.SubElement(view, 'subviews'), 'imageView',
+    image='FelzyLaunch', contentMode='scaleAspectFit', userInteractionEnabled='NO',
+    translatesAutoresizingMaskIntoConstraints='NO', id='FZL-wm-001')
+ET.SubElement(image, 'rect', key='frame', x='0', y='0', width='160', height='64')
+ET.SubElement(view, 'color', key='backgroundColor', white='0.035', alpha='1', colorSpace='custom', customColorSpace='genericGamma22GrayColorSpace')
+constraints = ET.SubElement(view, 'constraints')
+for i, axis in enumerate(('centerX', 'centerY', 'width', 'height')):
+    ET.SubElement(constraints, 'constraint', firstItem=image.get('id'), firstAttribute=axis,
+        secondItem=view.get('id'), secondAttribute=axis, id=f'FZL-wm-01{i}',
+        multiplier={'width':'0.25' if sys.argv[2]=='appletvos' else '0.44','height':'0.18'}.get(axis,'1'))
+resources = doc.find('resources')
+if resources is None:
+    resources = ET.SubElement(doc.getroot(), 'resources')
+if resources.find("image[@name='FelzyLaunch']") is None:
+    ET.SubElement(resources, 'image', name='FelzyLaunch', width='320', height='128')
+doc.write(file, encoding='utf-8', xml_declaration=True)
+PY
 cp tvos/{Library.swift,Plex.swift,Plex.h,PlexModule.m,MpvSurface.swift,AppDelegate.swift} "$host/ios/FelzyPortable/"
 if [[ "$sdk" == appletvos ]]; then
   shelf="$root/apps/apple/tvos/TopShelf"
