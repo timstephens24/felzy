@@ -467,7 +467,7 @@ class JellyfinBrowseTest {
         assertEquals("SortName", folderQuery["Fields"])
         assertEquals("false", folderQuery["EnableUserData"])
         assertEquals("Folder,CollectionFolder", mediaQuery["ExcludeItemTypes"])
-        assertEquals("UserData,PremiereDate,OriginalTitle,SortName,CanDelete", mediaQuery["Fields"])
+        assertEquals("ProviderIds,UserData,PremiereDate,OriginalTitle,SortName,CanDelete", mediaQuery["Fields"])
         assertEquals(listOf("folder-z", "series-a", "movie-m", "track-z"), items.map { it.id })
         assertEquals(MediaKind.FOLDER, items.first().kind)
         assertEquals(MediaKind.SHOW, items[1].kind)

@@ -31,7 +31,7 @@ class JellyfinCollectionsTest {
                 "Limit" to "36",
                 "SortBy" to "SortName",
                 "SortOrder" to "Ascending",
-                "Fields" to "RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete",
+                "Fields" to "ProviderIds,RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete",
                 "EnableImageTypes" to "Primary,Backdrop,Logo",
                 "ImageTypeLimit" to "3",
             ),

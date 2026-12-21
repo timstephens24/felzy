@@ -31,7 +31,10 @@ class ClientSeerrTest {
         client.handle(command, events::add)
         assertEquals("connected", events.last()["states"]!!.jsonObject["seerr"]!!.jsonPrimitive.content)
         valid = false
-        assertFailsWith<SeerrException> { client.handle(command, events::add) }
+        client.handle(command, events::add)
+        assertEquals("true", events.last().getValue("failed").jsonPrimitive.content)
+        assertEquals("auth", events.last().getValue("seerrStep").jsonPrimitive.content)
+        assertTrue(events.last().keys.all { it in setOf("failed", "seerrStep", "status") })
         val restored = open()
         restored.handle("list", events::add)
         assertEquals("connected", events.last()["states"]!!.jsonObject["seerr"]!!.jsonPrimitive.content)

@@ -200,7 +200,7 @@ class JellyfinSearchTest {
         assertEquals("PremiereDate,OriginalTitle,SortName,DateCreated", album["Fields"])
         assertEquals("UserData,PremiereDate,OriginalTitle,SortName", audio["Fields"])
         val movies = server.requests.single { it.path == "/Items" && it.query["ParentId"] == "lib-movies" }.query
-        assertEquals("RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete", movies["Fields"])
+        assertEquals("ProviderIds,RecursiveItemCount,ChildCount,OriginalTitle,SortName,Overview,DateCreated,CanDelete", movies["Fields"])
     }
 
     @Test
