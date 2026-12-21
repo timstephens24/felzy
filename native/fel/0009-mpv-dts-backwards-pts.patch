@@ -1,0 +1,16 @@
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -842,4 +842,12 @@
+         // Keep the interpolated timestamp if it doesn't deviate more
+         // than 1 ms from the real one. (MKV rounded timestamps.)
+-        if (p->pts == MP_NOPTS_VALUE || diff > 0.001)
++        // Some DTS streams briefly go behind the previous frame's start
++        // before returning to the sample clock. Preserve the continuous
++        // clock across those overlaps (up to 75 ms observed), for both
++        // decoded and passthrough frames. Keep forward gaps and seek resets.
++        const char *codec = p->codec->codec;
++        bool backwards_dts = dir > 0 && codec && !strcmp(codec, "dts") &&
++            p->pts != MP_NOPTS_VALUE && frame_len > 0 &&
++            frame_pts < p->pts - frame_len && diff < 0.080;
++        if (!backwards_dts && (p->pts == MP_NOPTS_VALUE || diff > 0.001))
+             p->pts = frame_pts;

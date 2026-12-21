@@ -34,6 +34,10 @@ libavformat/spdifenc.c (LGPL-2.1-or-later). Copyright Bartlomiej Wolowiec
 (2009), Anssi Hannula (2010, 2020) and Carl Eugen Hoyos (2010).
 https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/libavformat/spdifenc.c
 
+Felzy modified mpv's audio timestamp handling on December 21, 2026 to
+preserve sample timing across short backward DTS timestamp jumps.
+See native/fel/0009-mpv-dts-backwards-pts.patch.
+
 Interface references
 https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
 ONN4k-Dolby-Vision-FEL revision c63a2094bcd14a25eaa2c8e88b7cf0114974b3f9
