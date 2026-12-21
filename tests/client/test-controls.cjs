@@ -711,6 +711,8 @@ async function test(browser) {
     if(command==='presence')return r.fulfill({body:JSON.stringify({hasSeerr:true})+'\n'});
     if(command==='seerr:request:123:movie')return r.fulfill({body:JSON.stringify({requested:'pending'})+'\n'});
     feeds.push(command);
+    if(command==='seerr:browse:1:Film')return r.fulfill({body:JSON.stringify({titles:[
+      {title:'Other',type:'movie',id:126,status:'unknown'},{title:'Film',type:'movie',id:127,status:'available'}]})+'\n'});
     return r.fulfill({body:JSON.stringify({titles:[{title:'Requestable',id:123,type:'movie',status:'unknown'},
       {title:'In Flight',id:124,type:'tv',status:'processing'},{title:'On Server',id:125,type:'tv',status:'available'}]})+'\n'});
   });
@@ -758,10 +760,26 @@ async function test(browser) {
   await back();
   await page.route('**/search/On%20Server',r=>r.fulfill({json:{...plex,scope:'seerr-search',layoutScope:'test-profile',searchTerm:'On Server',
     rows:[{title:'Search results',items:[{title:'On Server',kind:'show',art:'99',action:'item:99',ratingIds:{Tmdb:125}}]}]}}));
-  await page.route('**/series/99/*',r=>r.fulfill({json:{...plex,scope:'show-99',rows:[{title:'Season',items:[{...items[0],title:'Found episode'}]}]}}));
+  await page.route('**/series/99/*',r=>r.fulfill({json:{...plex,scope:'show-99',layoutScope:'test-profile',rows:[{title:'Season',items:[{...items[0],title:'Found episode'}]}]}}));
   await button('Open On Server').first().click();
   await click('Go to Show');
   await button('Open Found episode').waitFor();
+  await back();
+  await button('Open On Server').first().waitFor();
+  await page.getByTestId('seerr-icon').waitFor();
+  await page.route('**/search/Film',r=>r.fulfill({json:{...plex,scope:'film-search',layoutScope:'test-profile',searchTerm:'Film',
+    rows:[{title:'Search results',items:[{...items[0],title:'Film',ratingIds:{Tmdb:127}}]}]}}));
+  await click('Search Seerr');
+  await page.getByRole('textbox',{name:'Search Seerr',exact:true}).fill('Film');
+  await page.keyboard.press('Enter');
+  await click('Film · Movie · available');
+  await click('Go to Movie');
+  await button('Play').waitFor();
+  await back();
+  await button('Film · Movie · available').waitFor();
+  await page.keyboard.press('Enter');
+  await button('Go to Movie').waitFor();
+  assert.equal(feeds.filter(c=>c==='seerr:browse:1:Film').length,1);
   await page.unroute('**/services');
   await page.route('**/services',r=>r.fulfill({body:JSON.stringify(r.request().postData()==='presence'?{hasSeerr:true}:{failed:true})+'\n'}));
   await page.reload();

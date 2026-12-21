@@ -52,8 +52,6 @@ function arrange(groups,prefs) {
 const detailIcons={Watched:'Visibility',Unwatched:'CheckCircle',Options:'MoreVert',Watchlist:'BookmarkBorder',
   Audio:'VolumeUp',Subtitles:'Subtitles',Remove:'Bookmark',Download:'Download',Info:'Info',Version:'VideoLibrary',Back:'ArrowBack',Play:'PlayArrow',Resume:'PlayArrow'};
 const glyphs=require('./PlayerIcons');
-// Seerr's public favicon, seerr-team/seerr (MIT, licenses/common/seerr).
-const seerrIcon=require('./seerr.png');
 const logos={
   fresh:require('./rt_fresh.png'),rotten:require('./rt_rotten.png'),
   upright:require('./rt_upright.png'),spilled:require('./rt_spilled.png'),
@@ -114,17 +112,25 @@ export default function Home(props){
   const [explore,setExplore]=useState(null);
   const {model,dispatch}=props;
   const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
-  if(!active)return <HomeScreen {...props} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  function restoreExplore(saved){
+    setExplore({...saved,owner:model.layoutScope,scope:model.scope,restored:true});
+  }
+  if(!active)return <HomeScreen {...props} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
   return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
-    model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null}}
+    restoreState={explore.restored?explore:null}
+    model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null,
+      searchTerm:null,seasons:null,seriesId:null,children:false,libraryIndex:null,shelfTitle:null}}
     dispatch={(action,...args)=>{
-      if(action==='back'||action==='home')return setExplore(null);
+      if(action==='back'||action==='home'){
+        if(explore.restored&&model.view!=='home')return dispatch('home');
+        return setExplore(null);
+      }
       // Keep the Explore screen mounted until the server replaces its model.
       if(/^(library:|search$|term:|guide$)/.test(action)&&!props.memory.current.has('seerrTarget'))setExplore(null);
       return dispatch(action,...args);
     }}/>;
 }
-function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
+function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoster,mobile=false,libraryLoading=false,model:source,Art:Artwork,dispatch,input,memory,TVEventControl}) {
   const Art=useMemo(()=>web||Platform.OS==='ios'?React.memo(Artwork,sameArt):Artwork,[Artwork]);
   const windowSize=useWindowDimensions();
   const [bounds,setBounds]=useState(null);
@@ -323,13 +329,12 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     if(source.view==='home')memory.current.delete(sectionKey);
     else if(source.libraryIndex>=0)memory.current.set(sectionKey,source.libraryIndex);
   },[sectionKey,source.view,source.libraryIndex]);
-  const seerrBadge=hasSeerr&&(source.view!=='explore'||source.scope==='seerr')?
-    (web?{uri:seerrIcon}:seerrIcon):null;
+  const seerrBadge=hasSeerr&&(source.view!=='explore'||source.scope==='seerr');
   const model={...source,seerrBadge,libraryIndex,nav,rows,grid,scope:layoutKey+":"+(source.view==="home"?"home":source.scope)};
   const currentTab=activeTab({...model,guideOpen:!!epg});
   const entryTab=currentTab<0?homeIndex:currentTab;
   const [savedCursor,setCursor]=useState(()=>{
-    const saved=memory.current.get(model.scope);
+    const saved=restoreState?.cursor||memory.current.get(model.scope);
     if(!saved&&!overview&&episodeRow&&childRow?.length) {
       const next=childRow.findIndex(v=>!v.watched||v.resumable||v.resume>0);
       return restore(model,{indices:[Math.max(0,next)]});
@@ -1197,13 +1202,15 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     },{back});
     open();
   }
-  function requestTitle(title,reload){
+  function requestTitle(title,reload,search){
     const label=[title.title,title.year,title.type==='tv'?'TV':'Movie'].filter(Boolean).join(' · ');
     const show=title.type==='tv',kind=show?'Show':'Movie';
     if(['available','partially_available'].includes(title.status)){
       return choose(label,['Go to '+kind],0,()=>{
         waitFor('title');
-        memory.current.set('seerrTarget',{title,layoutKey,expires:Date.now()+30000});
+        memory.current.delete('seerrReturn');
+        const origin={rows:source.rows,cursor:pos.current,search,layoutKey};
+        memory.current.set('seerrTarget',{title,layoutKey,origin,expires:Date.now()+30000});
         dispatch('term:'+title.title);
       },{back:reload});
     }
@@ -1228,6 +1235,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const exact=candidates.filter(t=>String(tmdb(t))===String(title.id));
     const matches=exact.length?exact:candidates.filter(t=>!tmdb(t)&&t.title.trim().toLowerCase()===title.title.trim().toLowerCase()&&
       title.year&&String(t.year)===String(title.year));
+    if(target.origin)memory.current.set('seerrReturn',{...target.origin,kind,scope:source.scope});
     if(matches.length===1){
       if(kind==='show'){waitFor('title');dispatch(matches[0].action.replace('item:','play:'));}
       else showDetails(matches[0]);
@@ -1241,9 +1249,27 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       if(term)browseSeerr(back,term);else back();
     });
   }
+  function returnToSeerr(){
+    const saved=memory.current.get('seerrReturn');
+    if(!restoreExplore||!saved||saved.layoutKey!==layoutKey)return false;
+    if(panel&&(saved.kind!=='movie'||source.scope!==saved.scope))return false;
+    memory.current.delete('seerrReturn');
+    restoreExplore(saved);
+    return true;
+  }
+  function closePanel(){if(!returnToSeerr())setPanel(null);}
+  useLayoutEffect(()=>{
+    if(!restoreState?.search)return;
+    const {query,page,feed,view,index}=restoreState.search;
+    setSearchFocus(true);
+    seerrResults(()=>setPicker(null),query,page,feed,view,index);
+  },[restoreState]);
   function browseSeerr(back,query='',page=1,feed='browse') {
+    requestService('seerr:'+feed+':'+page+':'+query,back,view=>seerrResults(back,query,page,feed,view,0));
+  }
+  function seerrResults(back,query,page,feed,view,index){
+
     const reload=()=>browseSeerr(back,query,page,feed);
-    requestService('seerr:'+feed+':'+page+':'+query,back,view=>{
       if(!view.titles)return information('Seerr',['Could not load titles.'],{back});
       if(!view.titles.length)return information('Search Seerr',['No matching titles.'],{back:searchSeerr});
       const labels=view.titles.map(t=>[t.title,t.year,t.type==='tv'?'TV':'Movie',
@@ -1251,14 +1277,13 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       const items=['Search',...labels];
       if(page>1)items.push('Previous Page');
       if(view.more)items.push('Next Page');
-      choose(query||feeds[feed],items,0,i=>{
+      choose(query||feeds[feed],items,index,i=>{
         if(!i)return promptText('Search Seerr','Movie or TV title',reload,
           value=>browseSeerr(back,value.trim().slice(0,256)));
         const title=view.titles[i-1];
         if(!title)return browseSeerr(back,query,page+(items[i]==='Next Page'?1:-1),feed);
-        requestTitle(title,reload);
+        requestTitle(title,reload,{query,page,feed,view,index:i});
       },{back});
-    });
   }
   function requestService(command,back,complete,returnTo=back) {
     const ticket=String(Date.now())+Math.random().toString(36).slice(2);
@@ -1767,6 +1792,8 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     }
   }
   function run(action,peek=false) {
+    if(action==='back'&&!picker&&!panel&&returnToSeerr())return;
+    if(!peek&&/^(home|account|library:|explore|guide|search|term:)/.test(action))memory.current.delete('seerrReturn');
     trace('Navigation · '+source.view);
     setTool(-1);
     if(!peek)setDetailTab(null);
@@ -1993,7 +2020,8 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
       if(albumAction(option,key==='context'))return;
       key='select';
     }
-    if(mobile&&key==='back'&&!configEditor&&!picker&&!epg)return panel?setPanel(null):expandedShelf?.scope===model.scope?setExpandedShelf(null):run('back');
+    if(key==='back'&&!configEditor&&!picker&&!epg&&!panel&&!expandedShelf&&returnToSeerr())return;
+    if(mobile&&key==='back'&&!configEditor&&!picker&&!epg)return panel?closePanel():expandedShelf?.scope===model.scope?setExpandedShelf(null):run('back');
     if(source.scope==='seerr'&&!configEditor&&!picker&&!panel){
       if(searchFocus){
         if(key==='select')searchSeerr();
@@ -2147,7 +2175,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     }
     if(panel&&key==='down'&&peers.length&&!narrow) {setRelated(0);return;}
     if(panel) {
-      if(key==='back') setPanel(null);
+      if(key==='back') closePanel();
       else if(key==='select') actions[Math.min(choice,actions.length-1)][1]();
       else if(['left','up','right','down'].includes(key))
         setChoice(n=>Math.max(0,Math.min(actions.length-1,n+(['left','up'].includes(key)?-1:1))));
@@ -2488,7 +2516,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
     const symbol={home:'Home',explore:'Explore',search:'Search',guide:'LiveTv',libraryServer:'VideoLibrary',edit:'Edit',libraryGroup:'VideoLibrary'}[action]||
       (/movie|film|cinema|video/i.test(title)?'Movie':'Tv');
     return <View style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
-      {action==='explore'&&seerrBadge?<Image testID="seerr-icon" source={seerrBadge} style={{width:20*scale,height:20*scale}}/>:
+      {action==='explore'&&seerrBadge?<View testID="seerr-icon">{glyph('Seerr',17,color===ink)}</View>:
         action.startsWith('library:')&&musicSection(Number(action.slice(8)))?<Text style={{color,fontSize:21*scale}}>♫</Text>:action!=='account'?glyph(symbol,17,color===ink):source.avatar?
         <Image source={{uri:source.avatar}} style={{width:22*scale,height:22*scale,borderRadius:11*scale}}/>:
         <View style={{width:22*scale,height:22*scale,backgroundColor:'#264865',borderRadius:11*scale,
@@ -2780,7 +2808,7 @@ function HomeScreen({showExplore,gridImage,warmPoster,mobile=false,libraryLoadin
         panel,record,actions,detailIcons,trackLabels,peers,openPeer,wideCard,concealed,facts,seasons,season,selectSeason,grid,posterTitle}}
         episodeIndex={episodeRow&&!overview ? cursor.indices[0]||0:0}
         guideView={epg&&guideScreen()} leaveGuide={()=>setEpg(null)}
-        headingText={heading} back={()=>panel?setPanel(null):run('back')}/>:<>
+        headingText={heading} back={()=>panel?closePanel():run('back')}/>:<>
       {header&&(!grid||panel)&&hero(header)}
       {integrated&&!panel&&active===0&&seasonTabs()}
       {web&&integrated&&!panel&&press('Back',frame(m-36,10,32,36),()=>run('back'),label('‹',6,-5,26,32),'seasonBack')}
