@@ -1536,7 +1536,7 @@ public final class Clip {
                                 // Switching after loadfile presents a paused frame on the old
                                 // HDMI mode, then invalidates its surface and audio track.
                                 Double plannedFps=input==null?null:input.getOutputFps();
-                                if (modeHold && FIRE_CUBE && input.getOutputWidth()>0 && input.getOutputHeight()>0 &&
+                                if (modeHold && (FIRE_CUBE || useMatFrames) && input.getOutputWidth()>0 && input.getOutputHeight()>0 &&
                                         (!matchRate || (plannedFps!=null && plannedFps>=10 && plannedFps<=120))) {
                                     boolean useRate=matchRate;
                                     matchResolution=matchRate=false;

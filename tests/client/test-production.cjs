@@ -16,6 +16,8 @@ assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input !=
 assert.ok(clip.includes('"spdif-truehd".equals(format) && "mediacodec".equals(player.getString("current-vo"))'));
 assert.ok(clip.includes('player.setProperty("autosync", smooth ? "30" : "0")'));
 for(const flag of ['matchRate','matchResolution'])assert.ok(clip.includes(flag+' = input != null && !input.getMusic()'));
+assert.ok(clip.includes("modeHold && (FIRE_CUBE || useMatFrames) && input.getOutputWidth()>0"));
+assert.ok(!clip.includes('config.setOption("audio-stream-silence"'));
 assert.ok(clip.includes('modeHold = tv && !input.getMusic()'));
 assert.ok(read('tvos/Plex.swift').includes('guard songRow == nil,let window'));
 assert.doesNotMatch(read('../android/provider/Providers.kt'),/AlertDialog\.Builder/);

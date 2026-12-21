@@ -29,6 +29,11 @@ Android passthrough audio priority adapts edde746's mpv-build patch 0155
 (GPL-3.0, opt-in for TrueHD in native/fel/0006-mpv-audiotrack-priority.patch).
 https://github.com/edde746/mpv-build/commit/e23dba3f6a779d353bf9bb8fae3a05b8de3b14a7
 
+TrueHD pause framing uses MAT sync words and offsets from FFmpeg
+libavformat/spdifenc.c (LGPL-2.1-or-later). Copyright Bartlomiej Wolowiec
+(2009), Anssi Hannula (2010, 2020) and Carl Eugen Hoyos (2010).
+https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/libavformat/spdifenc.c
+
 Interface references
 https://github.com/signde/firetv-passthrough/blob/main/docs/FEL-INTERFACE.md
 ONN4k-Dolby-Vision-FEL revision c63a2094bcd14a25eaa2c8e88b7cf0114974b3f9
