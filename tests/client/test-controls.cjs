@@ -702,7 +702,14 @@ async function test(browser) {
     libraries:['Music'],sectionKeys:['8'],musicSections:['8'],servicesAvailable:true,rows:[{title:'Recent',items}]}}));
   await page.route('**/music-page',r=>{
     const kind=r.request().postData().split(':')[1];
-    const data=kind==='artists'?{id:'91',title:'Ensemble',type:'artist'}:{id:'92',title:'Concert',type:'album'};
+    const data=({
+      artists:{id:'91',title:'Ensemble',type:'artist'},
+      collections:{id:'93',title:'Box Sets',type:'collection'},
+      collection:{id:'94',title:'Live Album',type:'album'},
+      playlists:{id:'95',title:'Road Trip',type:'playlist'},
+      playlist:{id:'96',title:'Opening Track',type:'track'},
+      folders:{id:'97',title:'Live Recordings',type:'folder'}
+    })[kind]||{id:'92',title:'Concert',type:'album'};
     return r.fulfill({json:[JSON.stringify(data)]});
   });
   const feeds=[];
@@ -728,6 +735,15 @@ async function test(browser) {
   await button('Music').waitFor({state:'hidden'});
   await button('Ensemble').waitFor();
   assert.equal(await button('Next Page').count(),0);
+  for(const [tab,list,child] of [['Playlists','Road Trip','Opening Track'],['Collections','Box Sets','Live Album']]){
+    await click(tab);
+    await click(list);
+    await button(child).waitFor();
+    await back();
+    await button(list).waitFor();
+  }
+  await click('Browse');
+  await button('Ensemble').waitFor();
   await click('Artists');
   await button('Ensemble').waitFor();
   for(const name of ['Albums by Artist','Tracks','Folders'])await button(name).waitFor();
