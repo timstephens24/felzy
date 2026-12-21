@@ -62,17 +62,18 @@
      p->iec_pos = 0;
      p->iec_lost = false;
      atomic_store(&p->ka_feeding, false);
-@@ -3025,7 +3027,8 @@
+@@ -3025,7 +3027,9 @@
      p->chunksize = burst;
      MP_VERBOSE(ao, "stream silence: %s on the %s track; %d byte reads; "
                 "%d s per pause\n",
 -               p->raw_passthrough ? "silent frames" : "zero stuffing",
 +               p->raw_passthrough ? "silent frames" : p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD
-+                   ? "empty MAT frames" : "zero stuffing",
++                   ? "empty MAT frames" : p->cfg_mat_frames && ao->format == AF_FORMAT_S_DTSHD
++                   ? "empty DTS-HD bursts" : "zero stuffing",
                 af_fmt_to_str(ao->format), burst, p->cfg_silence_limit);
  }
  
-@@ -3095,6 +3098,27 @@
+@@ -3095,6 +3099,40 @@
      const int64_t wait = MPCLAMP(p->ka_wait_ns, KA_POLL_NS, KA_IDLE_NS);
      mp_cond_timedwait(&p->wakeup, &p->lock, wait);
      p->ka_wait_ns = MPMIN(wait * 2, KA_IDLE_NS);
@@ -97,10 +98,23 @@
 +    memcpy(dst, header, sizeof(header));
 +    memcpy((uint8_t *)dst + 8 + 30708, middle, sizeof(middle));
 +    memcpy((uint8_t *)dst + 8 + 61424 - sizeof(end), end, sizeof(end));
++}
++
++// Keep the last DTS-HD repetition period (Pc subtype) on the IEC link.
++// The caller zeroes the entire burst. Use the DTS-HD start code followed
++// by a zero payload length and FFmpeg's 16n+8 aligned length code.
++// Never replay compressed audio or put a header inside a partial burst.
++static void fill_empty_dtshd(void *dst, const uint8_t *last)
++{
++    const uint16_t header[] = {
++        0xf872, 0x4e1f, last[4] | (last[5] << 8), 24,
++        0x0100, 0, 0, 0, 0xfefe, 0,
++    };
++    memcpy(dst, header, sizeof(header));
  }
  
  // One unit of silence to the track, blocking and whole. p->lock is held for
-@@ -3126,7 +3150,8 @@
+@@ -3126,7 +3164,8 @@
          bytes = MPMIN(bytes, p->chunksize) / ao->sstride * ao->sstride;
          // Before the first media burst, warm the HDMI carrier on the same
          // AudioTrack. IEC 61937 data type 3 signals a pause, not media data.
@@ -110,27 +124,42 @@
          const int period = (ao->format == AF_FORMAT_S_TRUEHD ? 4 : 3) *
                             ao->sstride;
          if (startup) {
-@@ -3134,6 +3159,9 @@
+@@ -3134,6 +3173,13 @@
              bytes = bytes / period * period;
          }
          memset(p->chunk, 0, bytes);
 +        if (p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD &&
 +            bytes == MAT_BURST_SIZE && !p->iec_lost && !p->iec_pos && !startup)
 +            fill_empty_mat(p->chunk);
++        if (p->cfg_mat_frames && ao->format == AF_FORMAT_S_DTSHD &&
++            !p->iec_lost && !p->iec_pos && bytes == p->iec_burst && bytes >= 32) {
++            fill_empty_dtshd(p->chunk, p->iec_header);
++        }
          if (startup) {
              for (int offset = 0; offset < bytes; offset += period) {
                  jshort *burst = (jshort *)((uint8_t *)p->chunk + offset);
-@@ -3230,7 +3258,8 @@
+@@ -3230,7 +3276,9 @@
          MP_VERBOSE(ao, "stream silence: the core has no audio; feeding %s "
                     "(%d ms queued, head %s)\n",
                     p->raw_passthrough ? (p->ka_unit_stereo ? "2.0 frames" : "5.1 frames")
 -                                      : "zero words",
 +                                      : p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD
-+                                        ? "empty MAT frames" : "zero words",
++                                        ? "empty MAT frames" : p->cfg_mat_frames && ao->format == AF_FORMAT_S_DTSHD
++                                        ? "empty DTS-HD bursts" : "zero words",
                     (int)(delay * 1000), head_still ? "still" : "moving");
      }
      if (p->raw_passthrough && (p->raw_state != RAW_SYNC_PA || p->raw_have_byte)) {
-@@ -3614,7 +3643,10 @@
+@@ -3586,7 +3634,9 @@
+     struct priv *p = ao->priv;
+     const bool raw_silence = p->raw_passthrough && p->samplerate == 48000 &&
+         p->ka_unit_20 && p->ka_unit_51 && (channels == 2 || channels == 6);
++    // DTS-HD needs the first media header before silence can be framed.
+     const bool lossless_carrier = !p->raw_passthrough &&
++        !(p->cfg_mat_frames && ao->format == AF_FORMAT_S_DTSHD) &&
+         p->format == AudioFormat.ENCODING_IEC61937 &&
+         (ao->format == AF_FORMAT_S_TRUEHD || ao->format == AF_FORMAT_S_DTSHD);
+ 
+@@ -3614,7 +3664,10 @@
      }
      mp_cond_signal(&p->wakeup);
      mp_mutex_unlock(&p->lock);
@@ -142,7 +171,7 @@
  }
  
  static MP_THREAD_VOID ao_thread(void *arg)
-@@ -3723,6 +3755,10 @@
+@@ -3723,6 +3776,10 @@
                      p->ka_head_moved_ns = mp_time_ns();
                  }
                  int ret = AudioTrack_keepAlive(ao, delay);
@@ -153,17 +182,17 @@
                  if (generation != p->write_generation)
                      continue;
                  if (ret > 0) {
-@@ -3834,7 +3870,8 @@
+@@ -3834,7 +3891,8 @@
                      mp_cond_timedwait(&p->wakeup, &p->lock, KA_POLL_NS);
                      continue;
                  }
 -                if (deferred) {
-+                if (deferred || (p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD &&
-+                                 !p->iec_burst)) {
++                if (deferred || (p->cfg_mat_frames && !p->iec_burst &&
++                                 (ao->format == AF_FORMAT_S_TRUEHD || ao->format == AF_FORMAT_S_DTSHD))) {
                      // None in front of the track's first frame, or of its
                      // next one after a stand-down.
                      AudioTrack_waitForAudio(ao);
-@@ -3842,6 +3879,9 @@
+@@ -3842,6 +3900,9 @@
                  }
                  const int64_t t_feed = mp_time_ns();
                  const unsigned units = p->ka_feed_units;
@@ -173,12 +202,12 @@
                  ret = AudioTrack_keepAlive(ao, delay);
                  // A unit went in, whole or (0) not: the step was the write.
                  // A pacing wait is meant to take its time.
-@@ -4457,6 +4497,10 @@
+@@ -4457,6 +4518,10 @@
                     p->size, buffer_size, half_second, p->chunksize);
      }
      mp_assert(p->size % bps == 0);
-+    // Only enable pause framing for the opted-in IEC TrueHD output.
-+    if (p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD &&
++    // Keep opted-in IEC lossless tracks open across pauses.
++    if (p->cfg_mat_frames && (ao->format == AF_FORMAT_S_TRUEHD || ao->format == AF_FORMAT_S_DTSHD) &&
 +        p->format == AudioFormat.ENCODING_IEC61937)
 +        ao->stream_silence = true;
      AudioTrack_initKeepAlive(ao);

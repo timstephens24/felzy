@@ -46,10 +46,18 @@ static void mp_mutex_lock(int *lock) { assert(!*lock); *lock = 1; }
 static void mp_mutex_unlock(int *lock) { assert(*lock); *lock = 0; }
 static int64_t mp_time_ns(void) { return 1000000000; }
 static const char *ao_get_name(struct ao *ao) { return "audiotrack"; }
-""" + function(driver, "static void fill_empty_mat(") + "\n" + function(
+""" + function(driver, "static void fill_empty_dtshd(") + "\n" + function(driver, "static void fill_empty_mat(") + "\n" + function(
     clock, "void ao_report_mat_end("
 ) + "\n" + function(clock, "int64_t ao_mat_lead(") + """
 int main(void) {
+    for (int subtype = 0; subtype <= 5; ++subtype) {
+        const uint8_t last[] = {0x72, 0xf8, 0x1f, 0x4e, 0x11, subtype, 0xfe, 0xff};
+        uint8_t silence[32] = {0};
+        fill_empty_dtshd(silence, last);
+        const uint8_t expected[32] = {0x72, 0xf8, 0x1f, 0x4e, 0x11, subtype, 24, 0,
+                                      0, 1, 0, 0, 0, 0, 0, 0, 0xfe, 0xfe, 0, 0};
+        assert(!memcmp(silence, expected, sizeof(silence)));
+    }
     struct buffer_state state = {0};
     struct ao ao = {0, AF_FORMAT_S_TRUEHD, &state};
     ao_report_mat_end(&ao, 1040000000);
