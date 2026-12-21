@@ -7,6 +7,8 @@ import tempfile
 
 
 source = Path(sys.argv[1]).read_text(encoding="utf-8")
+feedback = source[source.index("static void present_feedback("):]
+feedback = feedback[:feedback.index("\n}") + 2]
 stats = source[source.index("#define PRESENT_INTENTS"):source.index("static uint64_t present_failures")]
 pause = source[source.index("static void set_paused(struct vo *vo, bool paused)"):]
 # Exercise the no-OSD path without pulling in the Android OSD thread.
@@ -17,10 +19,35 @@ test = """
 #include <stdbool.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string.h>
 """ + stats + """
-struct priv { struct present_stats present; bool osd_threads_created; };
-struct vo { struct priv *priv; };
-""" + pause + """
+struct priv {
+    struct present_stats present;
+    bool osd_threads_created;
+    const char *present_source;
+    int64_t queue_period;
+    double cur_duration;
+};
+struct vo { struct priv *priv; int drops; };
+struct release_target { int64_t now, timestamp, vsync; bool late; };
+typedef struct { int64_t media_time_us, system_nano; } AVMediaCodecRendered;
+typedef struct { AVMediaCodecRendered report; bool pending; } AVMediaCodecBuffer;
+#define MP_VERBOSE(...) ((void)0)
+#define MP_ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define av_mediacodec_rendered_source(b) "jni"
+#define av_mediacodec_buffer_get_pts(b) ((b)->report.media_time_us)
+#define present_reports_on(p) true
+#define vo_increment_drop_count(v, n) ((v)->drops += (n))
+static int av_mediacodec_drain_rendered(AVMediaCodecBuffer *b,
+                                      AVMediaCodecRendered *out, int capacity)
+{
+    if (!b->pending || capacity < 1)
+        return 0;
+    b->pending = false;
+    *out = b->report;
+    return 1;
+}
+""" + feedback + pause + """
 int main(void)
 {
     struct priv p = {0};
@@ -42,6 +69,27 @@ int main(void)
     assert(!present_observe(s, 120000, 54 * frame, frame));
     assert(present_observe(s, 160000, 56 * frame, frame));
     assert(s->measured == 5 && s->missed == 2 && !s->unmatched);
+
+    const int64_t period = 16683333;
+    p.queue_period = period;
+    p.cur_duration = period;
+    set_paused(&vo, true);
+    set_paused(&vo, false);
+    // Every submission is late, but all 1,516 frames are shown on cadence.
+    for (int i = 0; i < 1516; ++i) {
+        int64_t t = (int64_t)(i + 300) * period;
+        AVMediaCodecBuffer b = {{i * 16683, t}, true};
+        present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000});
+    }
+    assert(vo.drops == 0 && s->late == 1516 && s->untimed == 1516);
+    // A real two-refresh hold still counts exactly once.
+    int64_t t = 1817 * period;
+    AVMediaCodecBuffer b = {{30000000, t}, true};
+    present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000});
+    assert(vo.drops == 1 && s->missed == 3);
+    AVMediaCodecBuffer invalid = {{30016683, 0}, true};
+    present_feedback(&vo, &invalid, (struct release_target){.late=true, .now=t+period});
+    assert(vo.drops == 1 && s->unclocked == 1);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

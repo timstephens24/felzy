@@ -50,12 +50,13 @@ apply_shared_mpv_patches() {
     apply_once "$1" "$felzy/native/fel/0006-mpv-audiotrack-priority.patch"
     apply_once "$1" "$felzy/native/fel/0007-mpv-truehd-mat.patch"
     apply_once "$1" "$felzy/native/fel/0009-mpv-dts-backwards-pts.patch"
+    apply_once "$1" "$felzy/native/fel/0010-mpv-presentation-feedback.patch"
+    python3 "$felzy/native/fel/test_present_pause.py" "$1/video/out/vo_mediacodec.c"
     python3 "$felzy/native/fel/test_dts_pts.py" "$1/filters/f_decoder_wrapper.c"
 }
 apply_shared_mpv_patches "$mpv"
 # Homatics runs the ARMv7 player with the startup hooks from 0003/0004.
 apply_once "$mpv" "$mat_pause"
-python3 "$felzy/native/fel/test_present_pause.py" "$mpv/video/out/vo_mediacodec.c"
 python3 "$felzy/native/fel/test_mat_pause.py" "$mpv" "$ffmpeg/libavformat/spdifenc.c"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"
 cp "$felzy/native/fel/mediacodec_fel.h" "$ffmpeg/libavcodec/"
