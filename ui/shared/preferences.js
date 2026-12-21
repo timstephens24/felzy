@@ -240,7 +240,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     Music:[
       field('Music quality','musicQuality',['Original','320 kbps','192 kbps','128 kbps']),
       field('Music volume','musicVolume',Array.from({length:21},(_,i)=>5*i),'%'),
-      field('Resume music on launch','resumeMusic')
+      field('Remember music position','resumeMusic')
     ],
     General:[
       {...field('Language','appLocale',Object.keys(locales)),labels:locales},

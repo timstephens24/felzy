@@ -19,17 +19,25 @@ async function test(browser){
   for(const name of ['Jellyfin','Emby']){
     const id='fab-123';
     await page.route('**/library',r=>r.fulfill({json:{nav:[],name,scope:'music',layoutScope:name,view:'home',
+      preferences:{resumeMusic:true,musicSession:JSON.stringify([name,'cf-6'])},
       libraries:['Records'],sectionKeys:[id],musicSections:[id],rows:[{title:'Recent',items}]}}));
     const requests=[];
     await page.route('**/music-page',r=>{
       const body=r.request().postData();
       requests.push(body);
+      if(body.includes('GroupItemsIntoCollections=true')){
+        const rows=body.endsWith(':0')?Array.from({length:51},(_,i)=>({Id:'a'+i,Type:'MusicAlbum',Name:'Loose Album'})):
+          [{Id:'c10',Name:'Concerts',Type:'BoxSet',musicArt:'c10'}];
+        return r.fulfill({json:rows.map(row=>JSON.stringify(row))});
+      }
       const data=body.includes('artists~')?{Id:'fa-4',Name:'Ensemble',Type:'MusicArtist'}:
         body.includes('AlbumArtistIds=fa-4')?{Id:'be-5',Name:'Live Album',Type:'MusicAlbum',AlbumArtist:'Ensemble'}:
         {Id:'cf-6',Name:'Overture',Type:'Audio',RunTimeTicks:1230000000};
       return r.fulfill({json:[JSON.stringify({...data,musicArt:data.Id})]});
     });
     await page.goto('http://localhost/jellyfin');
+    await button('Menu').waitFor();
+    assert.equal(await button('Continue Listening').count(),0);
     await click('Menu');
     await click('Records');
     await click('Ensemble');
@@ -40,6 +48,11 @@ async function test(browser){
     assert.match(requests[2],/AlbumIds=be-5&IncludeItemTypes=Audio/);
     await back();
     await button('Live Album').waitFor();
+    await back();
+    await click('Collections');
+    await button('Concerts').waitFor();
+    assert.equal(await button('Loose Album').count(),0);
+    assert.match(requests.at(-1),/ParentId=fab-123.*IncludeItemTypes=MusicAlbum.*GroupItemsIntoCollections=true.*:50$/);
   }
   assert.deepEqual(errors,[]);
   console.log('PASS Jellyfin and Emby music browsing, artist, album, tracks and Back');

@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {settings,config}=require('./native.cjs');
 for(const locale of 'es fr de it pt pt-PT nl sv da nb pl ru bg hu tr ja ko zh zh-Hant az kk uz'.split(' ')){
   const tr=require('./preferences').translator(locale);
-  for(const label of ['Manage Servers','My Lists','Home Artwork','Edit Home Sections','Custom Palette','Video & Audio']){
+  for(const label of ['Manage Servers','My Lists','Home Artwork','Edit Home Sections','Custom Palette','Video & Audio','Remember music position']){
     assert.notEqual(tr(label),label,locale+' '+label);
     assert.equal(tr(label.toLowerCase()),tr(label));
   }

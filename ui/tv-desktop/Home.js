@@ -85,7 +85,9 @@ function musicQuery(page,service){
     folders:'items~ParentId='+(id==='0'?section:id)+'&SortBy=SortName',
     playlists:'items~Recursive=true&IncludeItemTypes=Playlist&SortBy=SortName'+(service==='Jellyfin'?'&MediaTypes=Audio':''),
     playlist:'playlist~MediaTypes=Audio',
-    collections:'items~Recursive=true&IncludeItemTypes=BoxSet&SortBy=SortName',
+    // BoxSet-only searches ignore ParentId. Ask the music library to group
+    // its own albums and retain only collection rows from the result.
+    collections:'items~'+parent+albums+'&GroupItemsIntoCollections=true&SortBy=SortName',
     collection:'items~ParentId='+id+'&IncludeItemTypes=Audio,MusicArtist,MusicAlbum',
     children:entity?.type==='artist'?'items~'+parent+albums+'&AlbumArtistIds='+id+'&SortBy=ProductionYear,SortName&SortOrder=Descending':
       'items~'+parent+'&AlbumIds='+id+'&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName'
@@ -956,7 +958,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     musicLoad({section,title:name,group:0,tab:0,kind:'artists',id:'0',rows:[],focus:4},back);
   }
   function musicLoad(page,exit,append=false){
-    const offset=page.rows.length;
+    const offset=page.nextOffset??page.rows.length;
     const kind=['Jellyfin','Emby'].includes(source.name)?musicQuery(page,source.name):page.kind;
     const request='music:'+page.section+':'+kind+':'+page.id+':'+offset;
     musicRequest.current={request,page,exit,append};
@@ -1099,6 +1101,16 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       const {page,exit,append}=request;
       const batch=labels.map(raw=>{try{return musicRow(raw);}catch{return null;}}).filter(Boolean);
       if(append&&page.autoPlay==null&&(!picker?.music||musicPage?.section!==page.section||musicPage?.kind!==page.kind||musicPage?.id!==page.id))return;
+      if(page.kind==='collections'&&['Jellyfin','Emby'].includes(source.name)){
+        // Offsets count server rows, including ungrouped albums. Stop if a
+        // server ignores StartIndex and repeats a full page.
+        const first=batch[0]?.id;
+        const repeated=first&&first===page.previousFirst;
+        const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50).filter(row=>row.type==='collection')];
+        const updated={...page,rows,previousFirst:first,nextOffset:(page.nextOffset??0)+50,more:!repeated&&batch.length>50};
+        if(updated.more&&!rows.length)return musicLoad(updated,exit,true);
+        return musicShow({...updated,focus:append?option:page.focus},exit);
+      }
       const repeated=append&&batch.length>=50&&batch.slice(0,50).every((row,i)=>row.id===page.rows.at(i-50)?.id);
       const rows=repeated?page.rows:[...page.rows,...batch.slice(0,50)];
       const updated={...page,rows,more:!repeated&&batch.length>50,focus:append?option:page.focus};
@@ -1808,13 +1820,6 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(source.view!=='home'||memory.current.has('started')) return;
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');
-    if(preferences.resumeMusic&&source.layoutScope&&preferences.musicSession){
-      try{
-        const [scope,id]=JSON.parse(preferences.musicSession);
-        if(scope===source.layoutScope&&/^[a-zA-Z0-9_-]+$/.test(id))return choose('Resume Music?',['Continue Listening','Dismiss'],1,
-          i=>{if(!i)dispatch('song:'+id);},{back:()=>setPicker(null)});
-      }catch{}
-    }
     const index=libraries.indexOf(preferences.startup);
     if(index>=0&&preferences.startup!=='Home') run('library:'+index);
   },[source.scope]);
