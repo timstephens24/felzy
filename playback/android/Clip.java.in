@@ -1,6 +1,8 @@
 package com.timstephens24.felzy.lab;
 
 import @API@.MpvPlayer;
+import com.timstephens24.felzy.playback.output.DisplayMode;
+import com.timstephens24.felzy.playback.output.DisplayModeSelector;
 import @API@.GpuVoPolicy;
 import com.timstephens24.felzy.mpv.DisplayHdr;
 import com.timstephens24.felzy.mpv.DemuxerBudget;
@@ -509,6 +511,17 @@ public final class Clip {
             double error = rate && fps != null && fps >= 10 ?
                 Math.abs(hz - fps * Math.max(1, Math.round(hz/fps))) : Math.abs(hz-current.getRefreshRate());
             if (error < .12 && error < score) { best = mode; score = error; }
+        }
+        if (best == null && rate && fps != null && modeHold) {
+            List<DisplayMode> modes = new ArrayList<>();
+            for (android.view.Display.Mode mode : display.getSupportedModes())
+                modes.add(new DisplayMode(mode.getModeId(), mode.getPhysicalWidth(),
+                    mode.getPhysicalHeight(), mode.getRefreshRate()));
+            DisplayMode fallback = DisplayModeSelector.INSTANCE.filmFallback(fps, w, h, !rateOnly && exact, modes);
+            if (fallback != null) {
+                for (android.view.Display.Mode mode : display.getSupportedModes())
+                    if (mode.getModeId() == fallback.getId()) best = mode;
+            }
         }
         if (best == null || current.getModeId() == best.getModeId()) {
             releaseMode(token,best==null?"unsupported":"unchanged",0);

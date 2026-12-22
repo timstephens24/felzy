@@ -3,7 +3,6 @@ package com.timstephens24.felzy.playback.output
 import com.timstephens24.felzy.data.settings.DolbyVisionConversion
 import com.timstephens24.felzy.playback.DynamicRange
 import com.timstephens24.felzy.playback.VideoInfo
-import kotlin.math.abs
 
 /**
  * What an Apple TV asks its TV for while a video plays (`AVDisplayManager.preferredDisplayCriteria`, written by the
@@ -29,7 +28,7 @@ data class AppleDisplayCriteria(
 ) {
     companion object {
         /** The rates a TV offers modes for, in Hz. */
-        val NOMINAL_REFRESH_RATES = listOf(23.976, 24.0, 25.0, 29.97, 30.0, 48.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0)
+        val NOMINAL_REFRESH_RATES = DisplayModeSelector.NOMINAL_REFRESH_RATES
 
         /** The largest picture side and area the criteria describe; anything larger is no video's. */
         const val MAX_DIMENSION = 16_384
@@ -42,11 +41,7 @@ data class AppleDisplayCriteria(
          * default duration 23.8095), and the TV has modes for the nominal rates only; tvOS leaves the pick to the
          * system, so the request itself has to be nominal.
          */
-        fun nominalRefreshRate(fps: Double): Double {
-            if (!(fps > 0)) return 0.0
-            val nearest = NOMINAL_REFRESH_RATES.minBy { abs(it - fps) }
-            return if (abs(nearest - fps) / nearest < 0.01) nearest else fps
-        }
+        fun nominalRefreshRate(fps: Double): Double = DisplayModeSelector.nominalRefreshRate(fps)
 
         /**
          * The dynamic range of a stream without Dolby Vision, from mpv's `video-params` ([sigPeak], [gamma],

@@ -8,6 +8,36 @@ import kotlin.math.roundToInt
  * TV with resolution matching on, its size.
  */
 object DisplayModeSelector {
+    val NOMINAL_REFRESH_RATES = listOf(23.976, 24.0, 25.0, 29.97, 30.0, 48.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0)
+
+    fun nominalRefreshRate(fps: Double): Double {
+        if (!(fps > 0)) return 0.0
+        val nearest = NOMINAL_REFRESH_RATES.minBy { abs(it - fps) }
+        return if (abs(nearest - fps) / nearest < 0.01) nearest else fps
+    }
+
+    /**
+     * Only after ordinary size/rate matching fails. A 42 ms Matroska default duration
+     * can advertise 23.81 for 24000/1001 timestamps. A TV may only expose film
+     * rates above 720p. Prefer the smallest adequate size with an accurate rate.
+     */
+    fun filmFallback(
+        fps: Double,
+        width: Int,
+        height: Int,
+        allowLarger: Boolean,
+        modes: List<DisplayMode>,
+    ): DisplayMode? {
+        if (!fps.isFinite() || width <= 0 || height <= 0) return null
+        val rate = nominalRefreshRate(fps)
+        if (rate != 23.976 && rate != 24.0) return null
+        if (abs(fps - rate) > PRECISE_RATE_ERROR && abs(fps - 1000.0 / 42) > PRECISE_RATE_ERROR) return null
+        return modes.asSequence()
+            .filter { it.width == width && it.height == height || allowLarger && it.width >= width && it.height >= height }
+            .filter { abs(it.refreshRate - rate) < PRECISE_RATE_ERROR }
+            .minWithOrNull(compareBy<DisplayMode> { it.area }.thenBy { abs(it.refreshRate - rate) })
+    }
+
     /**
      * Per-multiple refresh-rate tolerance, in Hz. The comparison happens after multiplication, so the allowance scales
      * with the multiple: an NTSC fractional rate is off by 0.1 % of the content rate, which reaches 0.12 Hz at 5×

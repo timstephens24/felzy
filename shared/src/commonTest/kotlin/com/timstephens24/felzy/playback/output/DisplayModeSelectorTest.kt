@@ -45,6 +45,24 @@ class DisplayModeSelectorTest {
     // Resolution matching
 
     @Test
+    fun filmFallbackRespectsSizeAndDistinguishesFractionalRates() {
+        val integer = mode(61, 1920, 1080, 24f)
+        val modes = listOf(integer) + allModes
+        fun pick(fps: Double, larger: Boolean = true) =
+            DisplayModeSelector.filmFallback(fps, 1280, 720, larger, modes)
+        assertEquals(fhd24, pick(23.81))
+        assertEquals(fhd24, pick(1000.0 / 42))
+        assertEquals(fhd24, pick(24000.0 / 1001))
+        assertEquals(integer, pick(24.0))
+        assertNull(pick(23.81, false))
+        assertNull(pick(23.9))
+        assertNull(pick(25.0))
+        assertNull(pick(Double.NaN))
+        assertEquals(uhd24, DisplayModeSelector.filmFallback(23.81, 3840, 2160, false, modes))
+        assertNull(DisplayModeSelector.filmFallback(23.81, 1280, 720, true, listOf(hd60, integer)))
+    }
+
+    @Test
     fun resolutionMatchingPicksNativeResolutionAndRate() {
         assertEquals(fhd24, select(23.976f, videoWidth = 1920, videoHeight = 1080, matchResolution = true)?.mode)
     }
