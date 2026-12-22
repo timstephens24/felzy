@@ -11,10 +11,23 @@ route = src[src.index("        if (raw_format && ao->format == AF_FORMAT_S_DTS &
 route = route[:route.index("        if (raw_format && ao->format == AF_FORMAT_S_DTSHD")]
 pcm = src[src.index("        if (p->onn_pcm &&"):]
 pcm = pcm[:pcm.index("        delay +=")]
+clock = src[src.index("static double pcm_project_delay("):]
+clock = clock[:clock.index("\n}") + 2]
+carrier = src[src.index("    if (p->onn_dts && !playhead"):]
+carrier = carrier[:carrier.index("    return MPCLAMP")]
 test = r"""
 #include <assert.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdint.h>
+#include <math.h>
+#define MP_TIME_S_TO_NS(s) ((int64_t)((s) * 1e9))
+struct priv {
+    int64_t pcm_anchor_ns, pcm_project_ns;
+    uint32_t pcm_anchor_frames, written_frames;
+    bool timestamp_set;
+};
+""" + clock + r"""
 #define PROP_VALUE_MAX 92
 enum { AF_FORMAT_S_DTS, AF_FORMAT_S_DTSHD, ROUTE_BITSTREAM };
 static const char *board = "jarvis2", *maker = "onn";
@@ -36,7 +49,37 @@ static double provisional(bool onn, int retry, double pipeline) {
 """ + pcm + r"""
     return pipeline;
 }
+static double burst(bool enabled, uint32_t written, uint32_t playhead) {
+    struct track { int samplerate; } track = {48000}, *ao = &track;
+    struct state { bool onn_dts; uint32_t written_frames; } state = {enabled, written}, *p = &state;
+    double delay = 0;
+""" + carrier + r"""
+    return delay;
+}
 int main(void) {
+    assert(burst(true, 3848, 0) == 0.045);
+    assert(burst(false, 3848, 0) == 0);
+    assert(burst(true, 3848, 1) == 0);
+    assert(burst(true, 24000, 0) == 0);
+    struct priv p = {0};
+    int64_t t = 1000000000;
+    pcm_project_delay(&p, 48000, t, 0.048);
+    p.written_frames = 24000;
+    assert(fabs(pcm_project_delay(&p, 48000, t + 220000000, 0.290) - 0.346) < 1e-6);
+    p.timestamp_set = true;
+    assert(pcm_project_delay(&p, 48000, t + 240000000, 0.310) == 0.310);
+    assert(!p.pcm_project_ns);
+    p.timestamp_set = false;
+    p.pcm_project_ns = t + 1240000000;
+    p.pcm_anchor_ns += 1000000000;
+    p.written_frames += 4800;
+    assert(fabs(pcm_project_delay(&p, 48000, p.pcm_project_ns, 0.350) - 0.410) < 1e-6);
+    struct priv discontinuity = p;
+    assert(pcm_project_delay(&discontinuity, 48000, p.pcm_project_ns, 0.100) == 0.100);
+    assert(!discontinuity.pcm_project_ns);
+    p.written_frames += 24000;
+    assert(pcm_project_delay(&p, 48000, p.pcm_project_ns + 500000000, 0.350) == 0.350);
+    assert(!p.pcm_project_ns);
     assert(provisional(true, 0, 0.018) == 0.018 + 0.030);
     assert(provisional(false, 0, 0.018) == 0.018);
     assert(provisional(true, 1, 0.018) == 0.018);

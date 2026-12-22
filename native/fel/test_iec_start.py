@@ -16,7 +16,7 @@ test = r"""
 #include <stdbool.h>
 #include <string.h>
 enum { STATUS_SYNCING, STATUS_READY, STATUS_PLAYING };
-enum { PCM, AF_FORMAT_S_AC3, AF_FORMAT_S_EAC3, TRUEHD, DTSHD };
+enum { PCM, AF_FORMAT_S_AC3, AF_FORMAT_S_EAC3, TRUEHD, AF_FORMAT_S_DTS, DTSHD };
 #define MP_NOPTS_VALUE -1e90
 static bool onn;
 #define AF_FORMAT_S_DTSHD DTSHD
@@ -39,7 +39,7 @@ static struct driver { const char *name; } driver = {"mediacodec"};
 static struct { struct driver *driver; } out = {&driver};
 static int result, codec;
 #define ao_get_name(a) "audiotrack"
-#define ao_get_format(a,r,f,c) (*(r) = 192000, (void)(c), *(f) = *(a))
+#define ao_get_format(a,r,f,c) (*(r) = codec == AF_FORMAT_S_DTS ? 48000 : 192000, (void)(c), *(f) = *(a))
 #define mp_time_sec() 10.0
 #define ao_get_delay(a) 1.0
 #define mp_set_timeout(m,t) result = 2
@@ -71,9 +71,16 @@ int main(void) {
     onn = true;
     chain.ao_startup_preroll_until = 0;
     for (codec = PCM; codec <= DTSHD; codec++) {
+        ctx.hrseek_active = true;
+        ctx.shown_vframes = 1;
+        check(); assert(!result);
+        ctx.shown_vframes = 0;
+        ctx.video_status = STATUS_SYNCING;
+        check(); assert(result == (codec == PCM || codec == AF_FORMAT_S_DTS));
+        ctx.hrseek_active = false;
         ctx.video_status = STATUS_SYNCING;
         check();
-        assert(result == (codec == PCM || codec == DTSHD));
+        assert(result == (codec == PCM || codec == AF_FORMAT_S_DTS || codec == DTSHD));
     }
     ctx.audio_status = STATUS_PLAYING;
     chain.iec_first_pull = 10.15;
