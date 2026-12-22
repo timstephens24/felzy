@@ -18,8 +18,12 @@ test = r"""
 enum { STATUS_SYNCING, STATUS_READY, STATUS_PLAYING };
 enum { PCM, AF_FORMAT_S_AC3, AF_FORMAT_S_EAC3, TRUEHD, DTSHD };
 #define MP_NOPTS_VALUE -1e90
+static bool onn;
+#define AF_FORMAT_S_DTSHD DTSHD
+#define af_fmt_is_pcm(f) ((f) == PCM)
+#define ao_is_onn_4k_pro() onn
 struct mp_chmap { int x; };
-static struct chain { double iec_first_pull, ao_startup_preroll_until; int *ao; } chain;
+static struct chain { double iec_first_pull, ao_startup_preroll_until; int *ao; bool dts_hd_start; } chain;
 static struct picture { double pts; } picture;
 static struct context {
     int shown_vframes, video_status, audio_status;
@@ -35,7 +39,7 @@ static struct driver { const char *name; } driver = {"mediacodec"};
 static struct { struct driver *driver; } out = {&driver};
 static int result, codec;
 #define ao_get_name(a) "audiotrack"
-#define ao_get_format(a,r,f,c) ((void)(r), (void)(c), *(f) = *(a))
+#define ao_get_format(a,r,f,c) (*(r) = 192000, (void)(c), *(f) = *(a))
 #define mp_time_sec() 10.0
 #define ao_get_delay(a) 1.0
 #define mp_set_timeout(m,t) result = 2
@@ -64,6 +68,21 @@ int main(void) {
         check();
         assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3));
     }
+    onn = true;
+    chain.ao_startup_preroll_until = 0;
+    for (codec = PCM; codec <= DTSHD; codec++) {
+        ctx.video_status = STATUS_SYNCING;
+        check();
+        assert(result == (codec == PCM || codec == DTSHD));
+    }
+    ctx.audio_status = STATUS_PLAYING;
+    chain.iec_first_pull = 10.15;
+    check(); assert(result == 2);
+    ctx.paused = true;
+    check(); assert(!result);
+    ctx.paused = false;
+    chain.iec_first_pull = 10.03;
+    check(); assert(!result);
     chain.iec_first_pull = -1;
     adjust(0, 0.042);
     assert(ctx.delay == 0.042);

@@ -59,7 +59,14 @@ apply_shared_mpv_patches() {
 apply_shared_mpv_patches "$mpv"
 # Homatics runs the ARMv7 player with the startup hooks from 0003/0004.
 apply_once "$mpv" "$mat_pause"
-apply_once "$mpv" "$felzy/native/fel/0012-mpv-iec-first-frame.patch"
+# 0014 extends the 0012 video gate. Accept both prior and current source archives.
+onn_start="$felzy/native/fel/0014-mpv-onn-first-frame.patch"
+if ! git -C "$mpv" apply --reverse --check "$onn_start" 2>/dev/null; then
+    apply_once "$mpv" "$felzy/native/fel/0012-mpv-iec-first-frame.patch"
+    apply_once "$mpv" "$onn_start"
+fi
+apply_once "$mpv" "$felzy/native/fel/0013-mpv-onn-audiotrack.patch"
+python3 "$felzy/native/fel/test_onn_route.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_iec_start.py" "$mpv"
 python3 "$felzy/native/fel/test_mat_pause.py" "$mpv" "$ffmpeg/libavformat/spdifenc.c"
 cp "$felzy/native/fel/mov_fel.h" "$ffmpeg/libavformat/"

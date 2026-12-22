@@ -1,0 +1,63 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -23,4 +23,5 @@
+ 
+ #include <errno.h>
++#include <sys/system_properties.h>
+ #include <math.h>
+ #include <stdatomic.h>
+@@ -39,4 +40,6 @@
+ #include "osdep/timer.h"
+ #include "misc/jni.h"
++
++bool ao_is_onn_4k_pro(void);
+ 
+ static mp_static_mutex jni_static_lock = MP_STATIC_MUTEX_INITIALIZER;
+@@ -209,4 +212,5 @@
+     bool ts_reset_pending;     // anchor the timestamp counter on its next fetch
+     int64_t latency_warn_ns;   // rate limit for the delay tripwire
++    bool onn_pcm;
+     int track_frames;          // the PCM track's frameCount, for getLatency()
+ 
+@@ -1119,4 +1123,5 @@
+     // getLatency() folds in.
+     if (!p->raw_passthrough) {
++        p->onn_pcm = ao_is_onn_4k_pro();
+         p->track_frames = p->size / (af_fmt_to_bytes(ao->format) * ao->channels.num);
+         if (AudioTrack.getBufferSizeInFramesV23) {
+@@ -1600,4 +1605,8 @@
+         double pipeline = MP_JNI_CALL_INT(p->audiotrack, AudioTrack.getLatency) / 1000.0
+                         - p->track_frames / (double)ao->samplerate;
++        // On jarvis2 the advancing timestamp places PCM about 30 ms
++        // later than the provisional head after play and resume.
++        if (p->onn_pcm && !p->timestamp_retry_ns && pipeline >= 0 && pipeline < 0.030)
++            pipeline += 0.030;
+         delay += MPMAX(pipeline, 0.0);
+     }
+@@ -4273,4 +4282,13 @@
+ }
+ 
++bool ao_is_onn_4k_pro(void)
++{
++    char value[PROP_VALUE_MAX];
++    return __system_property_get("ro.product.device", value) > 0 &&
++           !strcmp(value, "jarvis2") &&
++           __system_property_get("ro.product.manufacturer", value) > 0 &&
++           !strcmp(value, "onn");
++}
++
+ static int init(struct ao *ao)
+ {
+@@ -4351,4 +4369,12 @@
+             raw_format = encoding == AudioFormat.ENCODING_IEC61937 ? 0 : encoding;
+         }
++        // On the onn 4K Pro the HAL accepts a raw DTS core track but
++        // sends stereo PCM to HDMI. Keep the original IEC bursts intact
++        // when the route accepts their carrier.
++        if (raw_format && ao->format == AF_FORMAT_S_DTS &&
++            AudioFormat.ENCODING_IEC61937 && ao_is_onn_4k_pro() &&
++            AudioTrack_routeSupport(ao, AudioFormat.ENCODING_IEC61937,
++                                    ao->samplerate, p->channel_config) == ROUTE_BITSTREAM)
++            raw_format = 0;
+         if (raw_format && ao->format == AF_FORMAT_S_DTSHD &&
+             AudioFormat.ENCODING_IEC61937 &&
