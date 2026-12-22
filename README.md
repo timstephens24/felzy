@@ -101,6 +101,8 @@ See the [Linux build and playback checks](scripts/release/linux.md) and [macOS a
 
 Windows is in testing. When a release includes a Windows installer, close Felzy, download the x64 file ending in `Setup.exe` and run it. Setup adds Felzy Beta to your Start menu. Select the desktop shortcut option if you want one.
 
+Starting with beta 7, Felzy Beta stores its Windows profile in `%APPDATA%\Felzy Beta`. If that folder is missing or empty, the first launch copies saved accounts, preferences, download records and cast pairings from `%APPDATA%\Felzy Home Lab`. Close older builds before upgrading. The original profile stays available for rollback. Changes made after the upgrade stay in the new profile. A populated destination takes precedence. Stable releases use `%APPDATA%\Felzy`.
+
 </details>
 
 <details>

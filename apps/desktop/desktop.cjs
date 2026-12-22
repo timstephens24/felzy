@@ -11,16 +11,25 @@ const windows=process.platform==='win32';
 if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
 if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
-// Preserve the original data directory and taskbar identity on in-place updates.
+// Keep the existing Windows taskbar identities across upgrades.
 const stable=windows&&require('./package.json').productName==='Felzy';
 const product=stable?'Felzy':'Felzy Beta';
 app.setName(product);
-const dataDir=path.join(app.getPath('appData'),stable?'Felzy':'Felzy Home Lab');
-fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
-app.setPath('userData',dataDir);
+function prepareProfile(){
+  const root=app.getPath('appData');
+  try {
+    const dataDir=windows?require('./windows-profile.cjs').windowsProfile(root,stable):path.join(root,'Felzy Home Lab');
+    fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
+    app.setPath('userData',dataDir);
+    return true;
+  } catch {
+    dialog.showErrorBox(product,'Could not prepare your profile. Close other copies of Felzy, check disk space and folder permissions, then try again.');
+    return false;
+  }
+}
 if(windows)app.setAppUserModelId(stable?'com.timstephens24.felzy.windows':'com.timstephens24.felzy.desktoplab');
 let window,host;
-if(!app.requestSingleInstanceLock()) app.quit();
+if(!prepareProfile()||!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',()=>{
     if(window?.isMinimized()) window.restore();

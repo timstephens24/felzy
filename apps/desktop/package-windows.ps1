@@ -26,7 +26,7 @@ New-Item -ItemType Directory -Path $app | Out-Null
 $version = if ($StableVersion) { $StableVersion } elseif ($BetaVersion) { $BetaVersion } else { "1.0.0-beta.6" }
 [ordered]@{name='felzy-home';productName=$product;version=$version;buildNumber=$Build;main='desktop.cjs'} | ConvertTo-Json -Compress |
     Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
-foreach ($name in 'desktop.cjs','services.cjs','downloads.cjs','accounts.cjs','library.cjs','dvr.cjs','native.cjs','preferences.js','serverAddress.js','vod.cjs','hls-license.txt','openwatchparty-license.txt','react-license.txt','live.cjs','cast.cjs','receiver.cjs','account.html') {
+foreach ($name in 'desktop.cjs','windows-profile.cjs','services.cjs','downloads.cjs','accounts.cjs','library.cjs','dvr.cjs','native.cjs','preferences.js','serverAddress.js','vod.cjs','hls-license.txt','openwatchparty-license.txt','react-license.txt','live.cjs','cast.cjs','receiver.cjs','account.html') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app
 }
 & "$PSScriptRoot/windows-branding.ps1" -Destination $Destination
