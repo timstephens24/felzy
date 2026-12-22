@@ -299,6 +299,11 @@ function Live() {
       });
       return;
     }
+    if(key==='tasks') {
+      directory(key,action).catch(()=>setPage(prev=>prev?.scope===page.scope?
+        {...prev,directory:{kind:action,failed:true,serial:Date.now()}}:prev));
+      return;
+    }
     if(key==='accountprefs') {
       directory(key,action).catch(()=>setPage(prev=>({...prev,directory:{kind:action,labels:[],serial:Date.now()}})));
       return;

@@ -10,12 +10,19 @@ async function combinedServers(browser) {
   list.push({service:'Jellyfin',label:'Jellyfin · Three',device:'test3',userId:'aa',base:'https://three.invalid',token:'fixture3'},
     {service:'Plex',label:'Plex · Four',device:'test4',userId:'server',base:'https://four.invalid',token:'fixture4'});
   const vault=accounts({active:list[0].device,list},()=>{});
+  let taskState='Idle';
   const original=global.fetch,requests=[];
   global.fetch=async(url,opts)=>{
     const {hostname,pathname,searchParams}=new URL(url);
     const source=list.find(a=>a.base==='https://'+hostname);
     if(!source||source===list[2])throw Error('Offline');
     requests.push([source,pathname,searchParams.get('ParentId'),opts.headers['X-Emby-Token']||opts.headers['X-Plex-Token']]);
+    if(pathname==='/Users/abc')return Response.json({Id:'abc',Policy:{IsAdministrator:true}});
+    if(pathname==='/ScheduledTasks')return Response.json([{Id:'abc',Name:'Library scan',State:taskState}]);
+    if(pathname==='/ScheduledTasks/Running/abc'&&source===list[0]&&opts.method==='POST'){
+      taskState='Running';
+      return new Response(null,{status:204});
+    }
     if(source.service==='Plex'){
       const movie={title:'Fourth',type:'movie',ratingKey:'123',librarySectionID:1};
       return Response.json({MediaContainer:{Directory:[{key:'1',type:'movie',title:'Films'}],Metadata:[movie],Hub:[]}});
@@ -43,6 +50,20 @@ async function combinedServers(browser) {
     await button('Open First').waitFor();
     assert.ok(requests.every(([source])=>source===list[0]));
     await click('Menu');
+    await click('One');
+    await click('Manage Servers');
+    await click('Emby · One');
+    await click('Scheduled Tasks');
+    await click('Library scan · Idle');
+    await page.getByText('Start Library scan on Emby · One?',{exact:true}).waitFor();
+    await click('Cancel');
+    assert.equal(taskState,'Idle');
+    await click('Library scan · Idle');
+    await click('Start');
+    await button('Library scan · Running').waitFor();
+    await page.reload();
+    await button('Open First').waitFor();
+    if(!await button('One').isVisible())await click('Menu');
     await click('One');
     await click('Home sources');
     await click('Combine servers · Off');

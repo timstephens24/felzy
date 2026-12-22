@@ -134,7 +134,41 @@ function accounts(state,save) {
   // A Home card can visit another account without changing the saved startup account.
   let visiting;
   const current=()=>state.list.find(a=>a.device===(visiting||state.active));
-  let serverChoices=[],portraitId;
+  let serverChoices=[],portraitId,taskMenu;
+  // Bind confirmations to a single account and snapshot. Never accept a path or task ID from the renderer.
+  async function scheduledTasks(active,kind) {
+    const previous=taskMenu;
+    taskMenu=undefined;
+    const [,key,verb,ticket,...extra]=kind.split(':');
+    if(!active?.userId||!['Jellyfin','Emby'].includes(active.service)||
+       key!==active.service+'-'+active.device||extra.length) throw Error('Invalid server');
+    const changing=verb!==undefined;
+    const selected=changing&&previous?.account===active&&previous.tasks.find(t=>t.ticket===ticket);
+    if(changing&&(!selected||!['start','stop'].includes(verb)))throw Error('Expired task');
+    const user=await (await request(active,'/Users/'+encodeURIComponent(active.userId))).json();
+    if(user?.Id!==active.userId||user.Policy?.IsAdministrator!==true||user.Policy.IsDisabled===true)
+      return {kind,denied:true};
+    const list=async()=>{
+      const rows=await (await request(active,'/ScheduledTasks')).json();
+      if(!Array.isArray(rows))throw Error('Invalid task list');
+      return rows.filter(t=>typeof t?.Id==='string'&&/^[a-z0-9_-]+$/i.test(t.Id)&&
+        typeof t.Name==='string'&&t.Name.trim()&&!t.IsHidden&&t.IsEnabled!==false);
+    };
+    let rows=await list();
+    if(changing){
+      const matches=rows.filter(t=>t.Id===selected.id);
+      const expected=verb==='start'?'Idle':'Running';
+      if(matches.length!==1||matches[0].State!==expected||selected.state!==expected||
+         matches[0].Name!==selected.name||current()!==active)throw Error('Task changed');
+      const result=await request(active,'/ScheduledTasks/Running/'+selected.id,null,null,verb==='start'?'POST':'DELETE');
+      await result.body?.cancel();
+      try { rows=await list(); } catch { return {kind,submitted:true,refreshFailed:true}; }
+    }
+    const tasks=rows.map(t=>({id:t.Id,name:t.Name,state:t.State,ticket:randomUUID(),
+      progress:Number.isFinite(t.CurrentProgressPercentage)?Math.round(t.CurrentProgressPercentage):null}));
+    taskMenu={account:active,tasks};
+    return {kind,server:active.label,submitted:changing,tasks:tasks.map(({id,...summary})=>summary)};
+  }
   function switchLayout(active,target) {
     const previous=active.profileId||(active.service==='Plex'?portraitId:active.userId);
     const layouts={...active.layouts};
@@ -158,6 +192,7 @@ function accounts(state,save) {
   function update(changes) {
     const next={...state,...changes};
     save(next);
+    taskMenu=undefined;
     state=next;
     if('active' in changes||!state.list.some(a=>a.device===visiting))visiting=undefined;
   }
@@ -173,6 +208,7 @@ function accounts(state,save) {
     const active=current();
     const isPlex=active?.service==='Plex'&&state.plex;
     switch(value('action')) {
+      case 'tasks': return scheduledTasks(active,value('index'));
       case 'accountprefs': {
         const kind=value('index'),[,field,setting]=kind.split(':');
         const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp').split(' ');
@@ -505,10 +541,12 @@ function accounts(state,save) {
           if(visiting||!config?.includes('all')||!config.includes('include:'+target)||homeKey(active)!==owner)throw Error();
           const account=this.homeAccounts().find(a=>a!==active&&homeKey(a)===target);
           if(!account)throw Error();
+          taskMenu=undefined;
           visiting=account.device;
           return {ready:true};
         }
         if(form.get('action')==='homeReturn'){
+          taskMenu=undefined;
           visiting=undefined;
           return {ready:true};
         }

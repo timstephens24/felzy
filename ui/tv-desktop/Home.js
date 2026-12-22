@@ -1093,9 +1093,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i===order.length)return choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile'});
       initial=i;
       const index=order[i],current=index===active;
-      const actions=[...current?[]:['Switch to Server'],'Refresh','Log out of Server'];
+      const actions=[...current?[]:['Switch to Server'],'Refresh',
+        ...web&&current&&/^(Jellyfin|Emby)-/.test(keys[index])?['Scheduled Tasks']:[],'Log out of Server'];
       const options=()=>choose(labels[index],actions,0,n=>{
         if(actions[n]==='Switch to Server')return dispatch('server:'+index);
+        if(actions[n]==='Scheduled Tasks')return directory('tasks:'+keys[index],options);
         if(actions[n]==='Refresh'){
           if(current)return dispatch('server:'+index);
           return directory('servers',back,true);
@@ -1112,7 +1114,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(kind==='servers'&&!refresh&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind.startsWith('tasks:')?'Scheduled Tasks':kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -1211,6 +1213,25 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
     if(data.kind.startsWith('accountprefs')) return accountPage(data);
     const back=directoryBack.current;
+    if(data.kind.startsWith('tasks:')){
+      const root=data.kind.split(':').slice(0,2).join(':');
+      const reload=()=>directory(root,back);
+      if(data.denied)return information('Scheduled Tasks',['Server administrator access required.'],{back});
+      if(data.failed||data.refreshFailed)return choose(data.refreshFailed?'Request sent. Refresh failed.':
+        'Unable to verify tasks or update status.',['Refresh','Back'],0,i=>i?back():reload(),{back});
+      const tasks=data.tasks||[];
+      const entries=tasks.map(t=>t.name+' · '+(t.state||'Unknown')+
+        (t.state==='Running'&&t.progress!=null?' '+t.progress+'%':''));
+      const open=()=>choose(data.submitted?'Task request sent':tasks.length?'Scheduled Tasks':'No scheduled tasks',
+        [...entries,'Refresh'],0,i=>{
+          const task=tasks[i];
+          if(!task||!['Idle','Running'].includes(task.state))return reload();
+          const verb=task.state==='Idle'?'Start':'Stop';
+          choose(verb+' '+task.name+' on '+data.server+'?',['Cancel',verb],0,j=>j?
+            directory(root+':'+verb.toLowerCase()+':'+task.ticket,back):open(),{back:open});
+        },{back});
+      return open();
+    }
     if(data.kind==='servers') return manageServers(labels,back,0,data.keys,data.active);
     if(data.kind==='profiles') {
       if(!labels.length&&source.name!=='Emby')return information('Switch Profile',['No profiles available'],{back});
