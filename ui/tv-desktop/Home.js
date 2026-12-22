@@ -619,8 +619,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[quick,picker]);
   const clock=t=>new Date(t*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:preferences.clockMode==='System'?undefined:preferences.clockMode==='12-hour'});
   const favorites=JSON.parse(preferences.favorites);
-  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly) {
-    setGuide({previous:source.guide,slot,channel,edit,only});
+  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false) {
+    setGuide({previous:source.guide,slot,channel,edit,only,showNow,requested:Date.now()});
     information('Live TV',['Loading TV guide…']);
     dispatch('guide:'+slot);
   }
@@ -634,7 +634,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(!channels.has(channel)) channels.set(channel,[]);
       channels.get(channel).push({...item,index});
     });
-    if(!channels.size) return information('Live TV',['No listings available'],{back:guide.edit?()=>guide.edit(preferences):undefined});
+    if(!channels.size) {
+      // A new guide response replaces the provider's index-to-program mapping.
+      setEpg(null);
+      return information('Live TV',['No listings available'],{back:guide.edit?()=>guide.edit(preferences):undefined});
+    }
     if(guide.edit) {
       const names=[...channels.keys()];
       function editor(values,index) {
@@ -653,7 +657,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const only=guide.only&&filtered.length>0;
     const listings=only?filtered:[...channels];
     setPicker(null);
-    setEpg({channels:listings,only,start:guide.slot,slot:guide.slot,channel:Math.min(guide.channel,listings.length-1)});
+    const next={channels:listings,only,start:guide.slot,slot:guide.slot,requested:guide.requested,
+      channel:Math.min(guide.channel,listings.length-1)};
+    setEpg(next);
+    if(guide.showNow)guideResults(null,next);
   },[guide,source.guide]);
   const now=Math.floor(Date.now()/1000);
   const time=Math.floor(now/1800)*1800+(epg?.slot||0)*1800;
@@ -663,9 +670,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(slot<epg.start||slot>epg.start+4) return loadGuide(slot,epg.channel);
     setEpg({...epg,slot});
   }
-  function programOptions(program) {
+  function programOptions(program,back,grid=epg) {
     if(!program) return;
-    const channel=epg.channels.findIndex(([,shows])=>shows.includes(program));
+    const now=Date.now()/1000;
+    const channel=grid.channels.findIndex(([,shows])=>shows.includes(program));
     const options=[];
     if(program.end>now) {
       if(program.recordSeries ?? (program.record&&program.episodic))options.unshift('Record Series');
@@ -673,14 +681,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
     if(program.watch&&program.start<=now&&program.end>now) options.unshift('Watch live');
     setOption(0);
-    setPicker({title:[program.number,epg.channels[channel]?.[0]].filter(Boolean).join('  ')||'Live TV',
+    setPicker({back,title:[program.number,grid.channels[channel]?.[0]].filter(Boolean).join('  ')||'Live TV',
       items:options,readOnly:!options.length,program:{title:program.title.split(' · ').slice(1).join(' · ')||program.title,episode:episodeInfo(program),summary:program.summary,
         time:clock(program.start)+' – '+clock(program.end),live:program.start<=now&&program.end>now,
         progress:100*(now-program.start)/(program.end-program.start)},apply:n=>{
       if(program.end<=Date.now()/1000) return loadGuide();
       if(options[n]==='Watch live') {
         if(preferences.onlyDirect) return information('Live TV Requires Streaming',['Turn Off Only Direct Play in Quality & Codecs']);
-        memory.current.set('guideReturn',{slot:0,channel:channel<0?epg.channel:channel});
+        memory.current.set('guideReturn',{slot:0,channel:channel<0?grid.channel:channel});
         return dispatch('live:'+program.index);
       }
       const series=options[n]==='Record Series';
@@ -698,21 +706,31 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[]);
   const guideTabs=['Guide',"What’s On",'Scheduled','Search Guide','Favorite Channels','Refresh Guide'];
   const guideIndices=source.name==='Plex'?[0,1,2,3,4,5]:[0,1,3,4,5];
-  function guideResults(term) {
-    const query=term?.trim().toLowerCase();
-    const items=epg.channels.flatMap(([,programs])=>programs)
-      .filter(v=>v.end>now&&(term==null?v.start<=now:!query||[v.number,v.title,v.episode,v.summary].join(' ').toLowerCase().includes(query)))
-      .sort((a,b)=>a.start-b.start);
+  function guideResults(term,grid=epg) {
+    const at=Date.now()/1000;
+    const normalize=value=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const words=normalize(term||'').split(/\s+/).filter(Boolean);
+    const items=grid.channels.flatMap(([,programs])=>programs).filter(v=>{
+      if(v.end<=at)return false;
+      if(term==null)return v.start<=at;
+      const text=normalize([v.number,v.title,episodeInfo(v),v.summary].join(' '));
+      return words.every(word=>text.includes(word));
+    }).sort((a,b)=>a.start-b.start);
     const heading=term==null?guideTabs[1]:'Guide Results';
     if(!items.length)return information(heading,['No matching programs']);
-    choose(heading,items.map(v=>clock(v.start)+'  '+(v.number?v.number+'  ':'')+v.title),0,i=>{
-      if(items[i]) programOptions(items[i]);
+    const labels=items.map(v=>[clock(v.start),v.number,v.title,episodeInfo(v)].filter(Boolean).join('  '));
+    const results=index=>choose(heading,labels,index,i=>{
+      if(items[i])programOptions(items[i],()=>results(i),grid);
     });
+    results(0);
   }
   function guideAction(i) {
     setEpg(prev=>({...prev,tab:null}));
     if(i===0) return guideOptions();
-    if(i===1) return guideResults(null);
+    if(i===1) {
+      if(epg.start!==0||Date.now()-epg.requested>=1800000)return loadGuide(0,epg.channel,null,epg.only,true);
+      return guideResults(null);
+    }
     if(i===2) return directory('recordings');
     if(i===3) {
       const draft={search:true,value:'',back:()=>editConfig(null)};

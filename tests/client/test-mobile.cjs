@@ -163,11 +163,20 @@ window.screenFor('home');`;
      await button('Dismiss').tap({position:{x:100,y:20}});
      await tap('Live TV');
      await page.evaluate(()=>window.screenFor('home','Plex',Array.from({length:80},(_,i)=>({
-       title:'Station '+i+' · News',station:-1-i,start:Date.now()/1000-600,end:Date.now()/1000+3600
+       title:'Station '+i+' · News',station:-1-i,start:Date.now()/1000+(i===2?600:-600),end:Date.now()/1000+(i===1?-30:3600)
      }))));
      const list=page.getByTestId('guide-channels');
      await list.waitFor();
      await button('Channel Station 0').getByTestId('channel-logo').waitFor();
+     await tap('What’s On');
+     const current=page.getByRole('button',{name:/^\d.*Station 0 · News$/});
+     await current.waitFor();
+     assert.equal(await page.getByRole('button',{name:/^\d.*Station [12] · News$/}).count(),0);
+     await current.tap();
+     await page.getByTestId('info-panel').getByRole('button',{name:'Back',exact:true}).tap();
+     await current.waitFor();
+     await page.evaluate(()=>window.homeKey('back'));
+     await current.waitFor({state:'hidden'});
      await list.evaluate(el=>el.scrollTop=720);
      await page.waitForFunction(()=>document.querySelector('[data-testid=guide-channels]').scrollTop>600);
      await tap('Home');

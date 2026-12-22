@@ -239,6 +239,8 @@ async function test(browser) {
   await page.route('**/*',route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/recordings') return route.fulfill({json:['rules','42|Film']});
+    if(path==='/guide/5')return route.fulfill({json:{guide:[{title:'Later · Future show',
+      start:Date.now()/1000+7200,end:Date.now()/1000+14400}]}});
     if(path==='/guide/0') return route.fulfill({json:{guide:[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
       {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}]}});
     if(path==='/accounts') return route.fulfill({json:{kind:'servers',labels:['Plex · One','Jellyfin']}});
@@ -314,7 +316,7 @@ async function test(browser) {
   await button('Search').last().click();
   await page.getByText('Guide Results',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  for(const term of ['829','Pilot']){
+  for(const term of ['829','Pilot','pilot 829 S2E3']){
     await click('Search Guide');
     await page.locator('input').last().fill(term);
     await button('Search').last().click();
@@ -326,10 +328,15 @@ async function test(browser) {
     if(term==='829')await program.getByRole('button',{name:'Back',exact:true}).click();
     else await page.keyboard.press('Escape');
     await program.waitFor({state:'hidden'});
+    await page.getByText('Guide Results',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await button('Channel Channel One').waitFor();
   }
-  await click('Channel Channel One');
-  await click('What’s On');
+  for(let i=0;i<5;i++)await click('Next half hour');
+  await button('Channel Later').waitFor();
+  await Promise.all([page.waitForRequest(r=>r.url().endsWith('/guide/0')),click('What’s On')]);
+  await page.getByRole('button',{name:/829.*Channel Two.*Pilot/}).waitFor();
+  assert.equal(await button('Channel Later').count(),0);
   await page.keyboard.press('Escape');
   await click('Next half hour');
   await click('Jump to now');
