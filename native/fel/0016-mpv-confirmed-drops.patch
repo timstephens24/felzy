@@ -1,0 +1,60 @@
+--- a/video/out/vo_mediacodec.c
++++ b/video/out/vo_mediacodec.c
+@@ -3284,11 +3284,16 @@
+ // dropped lands in unmatched, by design.
+ //
+-// A late submission can still make the next display slot. Keep it in
+-// diagnostics, and charge the overlay only for observed cadence misses.
+-// Core and decoder drops are accounted for independently.
++// A render callback describes timing, not whether the compositor discarded
++// a picture. Keep irregular holds in video-present diagnostics. Only a failed
++// submission of an actual video frame adds a drop here.
+ static void present_feedback(struct vo *vo, AVMediaCodecBuffer *buffer,
+-                             struct release_target target)
++                             struct release_target target, int result)
+ {
+     struct priv *p = vo->priv;
++    if (result < 0) {
++        if (!p->cur_synthetic)
++            vo_increment_drop_count(vo, 1);
++        return;
++    }
+     const char *source = av_mediacodec_rendered_source(buffer);
+     if (!p->present_source || strcmp(source, p->present_source)) {
+@@ -3300,5 +3305,4 @@
+     else if (target.timestamp && !target.vsync)
+         p->present.unsnapped++;
+-    int missed = 0;
+     if (present_reports_on(p)) {
+         struct present_intent *intent = present_record(
+@@ -3313,12 +3317,9 @@
+         {
+             for (int i = 0; i < n; i++) {
+-                if (present_observe(&p->present, reports[i].media_time_us,
+-                                    reports[i].system_nano, p->queue_period))
+-                    missed++;
++                present_observe(&p->present, reports[i].media_time_us,
++                                reports[i].system_nano, p->queue_period);
+             }
+         }
+     }
+-    if (missed)
+-        vo_increment_drop_count(vo, missed);
+ }
+ 
+@@ -3430,5 +3431,5 @@
+         p->submitted_frame_id = p->cur_frame_id;
+     log_frame_timing(vo, buffer, target);
+-    present_feedback(vo, buffer, target);
++    present_feedback(vo, buffer, target, ret);
+     mp_image_unrefp(&p->cur_image);
+     p->cur_pts = 0;
+@@ -3585,6 +3586,6 @@
+     .description = "Android (Timed MediaCodec Surface with OSD plane)",
+     .name = "mediacodec",
+-    // This VO never drops: a late frame is released untimed and shown at
+-    // the next vsync, and present_feedback counts what the viewer lost.
++    // Submit even late frames. A missed refresh alone is not proof that
++    // a decoded picture was lost.
+     // Declaring the cap keeps the core's own late-frame drop (vo.c
+     // render_frame, "degrade to 10 FPS") off this path: the frames it

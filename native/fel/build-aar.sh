@@ -50,7 +50,13 @@ apply_shared_mpv_patches() {
     apply_once "$1" "$felzy/native/fel/0006-mpv-audiotrack-priority.patch"
     apply_once "$1" "$felzy/native/fel/0007-mpv-truehd-mat.patch"
     apply_once "$1" "$felzy/native/fel/0009-mpv-dts-backwards-pts.patch"
-    apply_once "$1" "$felzy/native/fel/0010-mpv-presentation-feedback.patch"
+    # 0016 revises 0010's feedback loop. A fully patched archive can no
+    # longer pass the standalone reverse check for 0010.
+    local confirmed="$felzy/native/fel/0016-mpv-confirmed-drops.patch"
+    if ! git -C "$1" apply --reverse --check "$confirmed" 2>/dev/null; then
+        apply_once "$1" "$felzy/native/fel/0010-mpv-presentation-feedback.patch"
+        apply_once "$1" "$confirmed"
+    fi
     apply_once "$1" "$felzy/native/fel/0011-mpv-resume-clock.patch"
     python3 "$felzy/native/fel/test_resume_clock.py" "$1/audio/out/buffer.c"
     python3 "$felzy/native/fel/test_present_pause.py" "$1/video/out/vo_mediacodec.c"
