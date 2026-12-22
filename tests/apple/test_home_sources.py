@@ -1,0 +1,60 @@
+"""Compile the real Apple provider and serve synthetic catalogs on loopback."""
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+from urllib.parse import urlsplit, parse_qs
+
+
+class Catalog(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        _, label, path = url.path.split("/", 2)
+        service, user = label.split("-")
+        plex = service == "Plex"
+        token = self.headers.get("X-Plex-Token" if plex else "X-Emby-Token")
+        if token != "test-" + label or (path.startswith("Users/") and path.split("/")[1] != user):
+            self.server.mismatch = True
+            self.send_error(403)
+            return
+        ids = ["1", "2"]
+        if plex:
+            if path == "library/sections":
+                result = {"Directory": [{"key": i, "type": "movie", "title": i} for i in ids]}
+            else:
+                result = {"Metadata": [{"ratingKey": str(122 + int(i)), "type": "movie",
+                                        "title": label, "librarySectionID": int(i)} for i in ids]}
+            result = {"MediaContainer": result}
+        elif path.endswith("/Views"):
+            result = {"Items": [{"Id": i, "Name": i, "CollectionType": "movies"} for i in ids]}
+        elif path.startswith(("DisplayPreferences/", "Shows/")):
+            result = {"Items": []}
+        else:
+            parents = parse_qs(url.query).get("ParentId", ids)
+            result = {"Items": [{"Id": str(122 + int(i)), "Name": label, "Type": "Movie"} for i in parents]}
+        data = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Catalog) as server:
+        program = Path(folder) / "home-test"
+        subprocess.run(["xcrun", "swiftc", root / "apps/apple/tvos/Library.swift",
+                        root / "tests/apple/HomeSourcesTest.swift", "-o", program], check=True)
+        server.mismatch = False
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            subprocess.run([program, f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
+            assert not server.mismatch
+        finally:
+            server.shutdown()

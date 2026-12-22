@@ -7,13 +7,23 @@ async function combinedServers(browser) {
   const {serve}=require('./live.cjs');
   const list=['One','Two','Offline'].map((label,i)=>({service:'Emby',label:'Emby · '+label,
     device:'test'+i,userId:'abc',base:'https://'+label.toLowerCase()+'.invalid',token:'fixture'+i}));
+  list.push({service:'Jellyfin',label:'Jellyfin · Three',device:'test3',userId:'aa',base:'https://three.invalid',token:'fixture3'},
+    {service:'Plex',label:'Plex · Four',device:'test4',userId:'server',base:'https://four.invalid',token:'fixture4'});
   const vault=accounts({active:list[0].device,list},()=>{});
   const original=global.fetch,requests=[];
   global.fetch=async(url,opts)=>{
     const {hostname,pathname,searchParams}=new URL(url);
     const source=list.find(a=>a.base==='https://'+hostname);
     if(!source||source===list[2])throw Error('Offline');
-    requests.push([source,pathname,searchParams.get('ParentId'),opts.headers['X-Emby-Token']]);
+    requests.push([source,pathname,searchParams.get('ParentId'),opts.headers['X-Emby-Token']||opts.headers['X-Plex-Token']]);
+    if(source.service==='Plex'){
+      const movie={title:'Fourth',type:'movie',ratingKey:'123',librarySectionID:1};
+      return Response.json({MediaContainer:{Directory:[{key:'1',type:'movie',title:'Films'}],Metadata:[movie],Hub:[]}});
+    }
+    if(source.service==='Jellyfin'){
+      if(pathname.endsWith('/Views'))return Response.json({Items:[{Id:'a',Name:'Films'}]});
+      return Response.json({Items:[{Id:'123',Name:'Third',Type:'Movie',UserData:{}}]});
+    }
     const item={Name:source===list[0]?'First':'Second',Id:'123',Type:'Movie',UserData:{}};
     if(pathname.endsWith('/Views'))return Response.json({Items:[{Id:'a',Name:'Movies'},{Id:'b',Name:'Kids'}]});
     if(pathname.endsWith('/Items/123'))return Response.json(item);
@@ -38,6 +48,15 @@ async function combinedServers(browser) {
     await click('Combine servers · Off');
     await click('Apply');
     await button('Open Second').waitFor();
+    await button('Open Third').waitFor();
+    await button('Open Fourth').waitFor();
+    const snapshot=await (await page.request.get(origin+'/library')).json();
+    assert.ok(!JSON.stringify(snapshot).includes('fixture'));
+    assert.ok(snapshot.homeServers.some(s=>s.unavailable));
+    const stale=await page.request.post(origin+'/accounts',{headers:{Origin:origin},
+      form:{action:'homeVisit',index:'stale:'+snapshot.homeServers[1].key}});
+    assert.equal(stale.status(),400);
+    assert.equal(vault.active.device,list[0].device);
     if(await button('Close sidebar').isVisible())await click('Close sidebar');
     await Promise.all([page.waitForResponse(r=>r.url().endsWith('/lookup/123')),click('Open Second')]);
     await button('Play').waitFor();

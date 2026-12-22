@@ -27,6 +27,19 @@ internal class AccountVault(context: Context, profile: String? = null) {
         if(saved==null)prefs.edit().putString(key,member).apply()
         return if(saved==null || saved==member) "linked-v1$suffix" else fallback
     }
+    // The source selection belongs to this unlocked vault and exact server member.
+    fun homeIdentity(account:Account)=account.homeIdentity(suffix)
+    fun primaryHome(account:Account):Boolean {
+        val provider=account.browser?.dialect?.productName ?: "Plex"
+        val member=account.browser?.userId ?: account.token
+        if(member.isBlank())return false
+        val linked=prefs.getString("service-member-$provider",null)
+        if(account.browser!=null&&linked!=null&&linked!=member)return false
+        val key="home-primary-$provider"
+        val id=UUID.nameUUIDFromBytes(member.toByteArray()).toString()
+        if(!prefs.contains(key))prefs.edit().putString(key,id).apply()
+        return prefs.getString(key,null)==id
+    }
     val hasSession get() = prefs.contains("session")
     val deviceId = device.getString("device", null) ?: UUID.randomUUID().toString().also {
         device.edit().putString("device", it).apply()

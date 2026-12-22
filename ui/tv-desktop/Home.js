@@ -176,7 +176,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const scale=mobile?width/W:Math.min(width/W,height/(narrow?660:520));
   const H=mobile?height/scale:Math.min(height/scale,narrow?930:720);
 
-  const layoutKey='homeLayout:'+(source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
+  const layoutKey='homeLayout:'+(source.homeProfile||source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
   const layout=memory.current.get(layoutKey)||source.layout||{};
   const artKeys=['heroArt','logos','seasonPosters','spoilers'];
   const [artVersion,refreshArt]=useState(0);
@@ -887,7 +887,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }});
   }
   function homeSources() {
-    const selected=new Set(layout.homeSources||[]);
+    const selected=new Set(source.layout?.homeSources||[]);
     if(![...selected].some(value=>value.startsWith('include:'))){
       for(const s of source.homeServers)selected.add('include:'+s.key);
     }
@@ -896,6 +896,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(selected.has('all')&&!source.homeServers.some(s=>selected.has('include:'+s.key))){
         return choose('Select at least one server',['Back'],0,()=>open(),{back:()=>open()});
       }
+      memory.current.delete(model.scope);
       patchLayout({homeSources:[...selected]});
       dispatch('refreshHomeSources');
     };
@@ -1857,7 +1858,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
-    if(source.homeVisit&&source.scope.startsWith('/lookup/')&&source.rows[0]?.items[0]&&!panel){
+    if(source.homeVisit&&(source.homeLookup||source.scope.startsWith('/lookup/'))&&source.rows[0]?.items[0]&&!panel&&
+       memory.current.get('openedHomeLookup')!== (source.homeLookup||source.scope)){
+      if(source.homeLookup)memory.current.set('openedHomeLookup',source.homeLookup);
       activate(source.rows[0].items[0]);
       return;
     }

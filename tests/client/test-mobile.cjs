@@ -46,6 +46,16 @@ window.explorePage=()=>{
  root.render(<Home key="explore" mobile model={model} input={input} memory={memory} dispatch={issue}
    Art={({hero})=>hero?<span data-testid="explore-art"/>:null}/>);
 };
+window.homeKey=key=>input.current(key);
+window.multiHome=(platform,profile,mobile=true)=>{
+ const item={title:'Other Film',art:platform==='android'?1000000:'snapshot:0',routeId:0,mediaId:'1',kind:'movie'};
+ const model={name:'Plex',scope:platform,version:7,view:'home',libraries:[],rows:[],profileName:profile,
+   layoutScope:'same-display-name',homeProfile:platform+profile,homeOwner:platform+'Parent',layout:{homeSources:['all','include:b']},
+   homeServers:[{label:'Emby',ticket:'snapshot',key:'b',sectionKeys:['a'],libraries:['Kids'],
+     rows:[{title:'Recently Added',items:[item]}]}]};
+ root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
+   Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
+};
 window.mixedShelf=()=>{
  const items=['show','season','episode'].map((kind,i)=>({kind,title:'Sample '+kind,art:i,action:'item:'+i}));
  const model={name:'Plex',scope:'mixed',view:'home',libraries:[],rows:[{title:'Recently Added TV Shows',items}]};
@@ -78,6 +88,30 @@ window.screenFor('home');`;
      const tap=name=>button(name).tap();
      await button('Explore').waitFor();
      await button('Libraries').waitFor();
+     for(const platform of ['android','apple']){
+       await page.evaluate(p=>window.multiHome(p,'Parent'),platform);
+       await button('Other Film').waitFor();
+       assert.equal(await page.getByTestId('remote-art').first().textContent(),platform==='android'?'1000000':'snapshot:0');
+       await tap('Other Film');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
+       await tap('Kids');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+       await page.evaluate(p=>window.multiHome(p,'Child'),platform);
+       await button('Child').waitFor();
+       assert.equal(await button('Other Film').count(),0);
+       if(viewport.width===1024&&viewport.height===600){
+         await page.evaluate(p=>{window.commands=[];window.multiHome(p,'Parent',false);},platform);
+         await button('Open Other Film').waitFor();
+         await page.evaluate(()=>window.homeKey('select'));
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
+         await page.evaluate(()=>window.homeKey('down'));
+         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+         await page.evaluate(()=>window.homeKey('select'));
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+       }
+     }
+     await page.evaluate(()=>{window.commands=[];window.screenFor('home');});
+     await button('Explore').waitFor();
      const progress=page.getByTestId('poster-progress').first();
      assert.equal((await progress.boundingBox()).height,4);
      assert.equal((await progress.locator('div').first().boundingBox()).width,4);

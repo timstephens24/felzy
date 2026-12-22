@@ -149,6 +149,8 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson=null }
                     repaint()
                 }
+                action == "refreshHomeSources" && page===live -> source.refreshHomeSources()
+                action.startsWith("visit:") -> source.visitHome(page,action)
                 action == "syncWatched" -> source.refreshWatched(page)
                 action == "refreshLibraries" -> source.refreshLibraries {
                     synchronized(this@ClientHost) { homeJson = null }
@@ -170,7 +172,7 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                 }
                 action.startsWith("layout:") -> {
-                    source.saveLayout(action.removePrefix("layout:"))
+                    if(page===live)source.saveLayout(action.removePrefix("layout:"))
                     synchronized(this@ClientHost) { homeJson = null }
                 }
                 action.startsWith("sidebar:") -> {
@@ -273,6 +275,8 @@ class ClientHost(private val host: Activity) {
                     .put("action","play:$handle").put("version",revision))
             }
             org.json.JSONObject().put("extras",clips).put("owner",page.extras?.first).put("scope","$name/$view/${page.heading}/${page.query}/${page.seasons.getOrNull(page.seasonIndex)?.first}")
+                .put("homeServers",page.homeServers).put("homeOwner",page.homeOwner)
+                .put("homeProfile",source.homeProfile).put("homeVisit",source.homeVisit).put("homeLookup",page.homeLookup)
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
                 .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverKeys",org.json.JSONArray(source.serverKeys)).put("currentServerKey",source.currentServerKey).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)

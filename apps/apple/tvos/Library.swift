@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#else
+import Foundation
+#endif
 import Security
 import CryptoKit
 import ImageIO
@@ -290,6 +294,58 @@ struct Library {
     var recent:String {
         "/Users/\(user)/Items?Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DateCreated&SortOrder=Descending"
     }
+    var homeIdentity:String {
+        let fields=[service.rawValue,id,user,token].joined(separator:"\u{0}")
+        return SHA256.hash(data:Data(fields.utf8)).map { String(format:"%02x",$0) }.joined()
+    }
+
+    func combinedRows(_ views:[Row],_ excluded:Set<String>) async throws -> ([Row],Int) {
+        var progress=[Row](),recent=[Row]()
+        if excluded.isEmpty || self.service == .plex {
+            async let resume=try? self.resume()
+            let path=self.service == .plex ? "/library/recentlyAdded?includeGuids=1" : self.recent
+            let additions=try? await self.page("Recently Added",path)
+            let watching=await resume
+            guard additions != nil || watching != nil else { throw Problem.offline }
+            func allowed(_ row:Row)->Bool {
+                if excluded.isEmpty { return true }
+                guard let raw=row["librarySectionID"] else { return false }
+                return !excluded.contains(String(describing:raw))
+            }
+            progress=(watching?.items ?? []).filter(allowed)
+            recent=(additions?.items ?? []).filter(allowed)
+        } else {
+            // Global MediaBrowser feeds do not reliably identify the top-level library.
+            for section in views where section["type"] as? String == "video" {
+                guard let id=section["key"] as? String,Library.safe(id),!excluded.contains(id) else { continue }
+                let parent="&ParentId="+id
+                let path="/Users/"+self.user+"/Items/Resume?MediaTypes=Video"+parent
+                async let resume=try? self.page("Continue Watching",path)
+                let additions=try? await self.page("Recently Added",self.recent+parent)
+                recent += additions?.items ?? []
+                progress += await resume?.items ?? []
+                if self.service == .jellyfin {
+                    let next=try? await self.page("Next Up","/Shows/NextUp?UserId="+self.user+parent)
+                    progress += next?.items ?? []
+                }
+                try Task.checkCancellation()
+            }
+        }
+        var offsets=[String:Int](),watching=[Row]()
+        for row in progress {
+            guard let id=row["ratingKey"] as? String,!id.isEmpty else {continue}
+            let series=(row["grandparentRatingKey"] ?? row["seriesId"]) as? String ?? ""
+            let key=series.isEmpty ? "item:"+id:"series:"+series
+            if let i=offsets[key] {
+                if (watching[i]["viewOffset"] as? Int ?? 0)==0 && (row["viewOffset"] as? Int ?? 0)>0 {watching[i]=row}
+            } else {
+                offsets[key]=watching.count
+                watching.append(row)
+            }
+        }
+        return (watching+recent,watching.count)
+    }
+
     func firstShelf(_ views:[Row]) async throws -> Shelf {
         // Keep either successful shelf. If both fail, preserve the network error
         // so a slow catalog does not invalidate a verified server address.
@@ -1064,6 +1120,7 @@ struct Library {
     }
 }
 
+#if canImport(UIKit)
 @MainActor final class TVPoster {
     private let view = UIImageView()
     private var task:Task<Void,Never>?
@@ -1104,3 +1161,4 @@ struct Library {
         }
     }
 }
+#endif

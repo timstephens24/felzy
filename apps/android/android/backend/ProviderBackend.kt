@@ -66,7 +66,7 @@ private suspend fun <T> homeRows(fetch: suspend () -> List<T>): List<T> = try {
 internal const val CLIENT_NAME = "Felzy Beta"
 
 private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
-    val result = getWithFailover(path, mapOf("X-Plex-Container-Size" to 24, "X-Plex-Container-Start" to 0),
+    val result = getWithFailover(path, mapOf("includeGuids" to 1, "X-Plex-Container-Size" to 24, "X-Plex-Container-Start" to 0),
         timeout = 2400.milliseconds, allowEndpointFailover = false)
     val rows = result.data.mediaContainer()?.get("Metadata") as? JsonArray ?: return emptyList()
     return rows.mapNotNull { raw ->
@@ -76,7 +76,7 @@ private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
     }
 }
 
-internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = coroutineScope {
+internal suspend fun Feed.loadHome(globalHubs: Boolean = true, combined:Boolean=false): HomeResult = coroutineScope {
     val server = plex
     val promoted = async {
         if (server == null) home()
@@ -120,11 +120,15 @@ internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = cor
     val (primaryHubs, recent) = shelves.await()
     // Keep the mobile section fallback when both Plex hub routes are unavailable.
     val hubs = if (server != null && primaryHubs.isEmpty() && recent.isEmpty()) plexHomeFallback() else primaryHubs
+    // Promoted hubs are customized and can omit recent items altogether.
+    val additions=if(combined&&server!=null&&recent.isEmpty())
+        homeRows { server.homeVideos("/library/recentlyAdded") } else recent
     val cards = watching.map { it.card("Continue Watching") } + hubs.flatMap { hub ->
+        if(combined&&additions.isNotEmpty()&&hub.title.startsWith("Recently Added",true))return@flatMap emptyList()
         if (watching.isNotEmpty() && (hub.title.equals("Continue Watching", true) ||
             hub.title.equals("On Deck", true))) emptyList()
         else hub.items.map { it.card(hub.title) }
-    } + if (hubs.isEmpty()) recent.map { it.card("Recently Added") } else emptyList()
+    } + if (combined||hubs.isEmpty()) additions.map { it.card("Recently Added") } else emptyList()
     HomeResult(cards, cards.isNotEmpty() && primaryHubs.isNotEmpty() && alternate.isEmpty())
 }
 
@@ -143,6 +147,12 @@ private suspend fun PlexClient.searchVideos(query: String): List<MediaItem> {
 
 /** One active user. Only a successfully opened connection replaces the saved one. */
 internal class Account(val token: String, val server: String, val label: String, val browser: JellyfinConnection? = null) {
+    fun homeIdentity(vault:String):String {
+        val identity=browser?.userId ?: token
+        val fields=listOf(vault,browser?.dialect?.productName ?: "Plex",server,identity)
+        return java.util.UUID.nameUUIDFromBytes(fields.joinToString("\u0000").toByteArray()).toString()
+    }
+
     fun encode() = buildJsonObject {
         put("token", token)
         put("server", server)

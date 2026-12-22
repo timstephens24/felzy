@@ -30,6 +30,32 @@ const {restore,navigate,windowStart}=require('./home-state');
   const recent=combinedHome({...home,rows:[{title:'Recently Added',items:[card('4',2)]}],
     layout:{homeSources:['all','include:a']}});
   assert.deepEqual(recent.rows.map(r=>r.title),['Recently Added','One · Libraries']);
+  for(const platform of ['android','apple']){
+    const streams=['Plex','Jellyfin','Emby'].map((label,i)=>{
+      const item=card('123',10+i,'tt123');
+      const ticket='snapshot-'+i;
+      Object.assign(item,{mediaId:'123',art:platform==='android'?1000000+i:ticket+':0',routeId:i,
+        ratingIds:i?{Imdb:'tt123'}:[{id:'imdb://tt123'}]});
+      return {key:label,label,ticket,current:i===0,...sections,
+        rows:[shelf(item),{title:'Recently Added Movies',items:[{...item,facets:{added:12-i}}]}]};
+    });
+    const model={view:'home',layoutScope:'parent',homeOwner:'parent',version:27,rows:[],homeServers:streams,
+      layout:{homeSources:['all',...streams.map(s=>'include:'+s.key)]}};
+    const combined=combinedHome(model);
+    assert.equal(combined.rows[0].items.length,1);
+    const copies=combined.rows[0].items[0].copies;
+    assert.deepEqual(copies.map(c=>c.sourceLabel),['Emby','Jellyfin','Plex']);
+    assert.equal(copies[0].action,'visit:snapshot-2:lookup:2');
+    assert.equal(copies[0].art,platform==='android'?1000002:'snapshot-2:0');
+    assert.equal(copies[0].version,27);
+    assert.equal(combined.rows[1].items[0].sourceLabel,'Plex');
+    assert.equal(combined.rows[3].items[0].action,'visit:snapshot-1:section:2');
+    const switched={...model,layoutScope:'child'};
+    switched.rows=[shelf(first)];
+    assert.equal(combinedHome(switched).homeServers,undefined);
+    assert.deepEqual(combinedHome(switched).rows,[]);
+    assert.deepEqual(combinedHome({...model,layout:{}}).rows,[]);
+  }
   console.log('PASS Home opt-in, ordering, duplicate versions, source isolation and exclusions');
 }
 const library={view:'collection',libraryIndex:0,nav:['home','library:2','library:0'].map(action=>({action})),rows:[{items:[{}]}]};

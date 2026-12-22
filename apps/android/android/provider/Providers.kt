@@ -44,6 +44,11 @@ import java.util.concurrent.Executor
 
 /** No secrets, URLs or raw server responses cross into a renderer. */
 class LivePage(val tab: Int, val heading: String, labels: List<String>, cards: List<LiveCard>, val nested: Boolean) {
+    internal var combined:HomeSources?=null
+    internal val homeArt get()=combined?.art.orEmpty()
+    val homeServers get()=combined?.servers
+    val homeOwner get()=combined?.owner
+    var homeLookup:String?=null
     @Volatile var labels = labels
         private set
     @Volatile var cards = cards
@@ -221,9 +226,20 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     private fun homeKey(account: Account? = feed?.account, name: String? = profile) =
         "layout-"+visibilityKey(account)+"-"+(account?.browser?.userId ?: name.orEmpty())
-    val layout get() = prefs.getString(homeKey(),null)?.let { JSONObject(it) }
+    // Keep existing layout and checkpoint keys intact. Combined feeds require a
+    // stronger binding than a display name, particularly in a PIN-unlocked vault.
+    val homeProfile get()=feed?.account?.let { vault.homeIdentity(it) }
+    val layout:JSONObject? get() {
+        val old=prefs.getString(homeKey(),null)?.let { JSONObject(it) }
+        val selected=prefs.getString("home-sources-"+homeProfile,null) ?: return old
+        return (old ?: JSONObject()).put("homeSources",JSONArray(selected))
+    }
     fun saveLayout(data:String) {
-        prefs.edit().putString(homeKey(),data).apply()
+        val values=JSONObject(data)
+        val editor=prefs.edit()
+        val selected=values.remove("homeSources") as? JSONArray
+        if(selected!=null)editor.putString("home-sources-"+homeProfile,selected.toString())
+        editor.putString(homeKey(),values.toString()).apply()
     }
     fun saveSidebar(data:String) {
         val ids = data.split(',').mapNotNull { it.toIntOrNull()?.let { i -> feed?.libraries?.getOrNull(i)?.id } }
@@ -379,6 +395,53 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private var operation: Job? = null
     private var dialog: Dialog? = null
     private var selections = listOf<() -> Unit>()
+    private var visitOrigin:Account?=null
+    val homeVisit get()=visitOrigin!=null
+    private var combined:HomeSources?=null
+    private fun releaseHome() {
+        combined?.close()
+        combined=null
+    }
+
+    private suspend fun combinedPage(active:Feed,original:List<LiveCard>) {
+        val snapshot=HomeSources(homeProfile ?: return)
+        try {
+            val global=JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true)
+            val cards=snapshot.load(active,original,vault,backend,layout.homeConfig(),global)
+            currentCoroutineContext().ensureActive()
+            if(active!==feed||snapshot.owner!=homeProfile){
+                if(active===feed)navigate(0)
+                return
+            }
+            releaseHome()
+            combined=snapshot
+            display(0,active.account.label,cards.map(::entry),cards,home=snapshot)
+        }finally{if(combined!==snapshot)snapshot.close()}
+    }
+
+    fun visitHome(page:LivePage,action:String) {
+        val parts=action.split(':')
+        val snapshot=page.combined ?: return
+        if(parts.size!=4||page!==current||snapshot!==combined||snapshot.owner!=homeProfile||homeVisit)return
+        val target=snapshot.feeds[parts[1]] ?: return
+        val origin=feed?.account ?: return
+        val config=layout.homeConfig()
+        val key=vault.homeIdentity(target.account)
+        if("all" !in config||"include:$key" !in config)return
+        val id=parts[3]
+        val item=when(parts[2]){
+            "lookup" -> snapshot.art[id.toIntOrNull() ?: return]?.takeIf { it.first===target }?.second ?: return
+            "section" -> {
+                if("$key:$id" in config||target.libraries.none { it.id==id&&it.kind!=MediaKind.ARTIST })return
+                null
+            }
+            else -> return
+        }
+        runTask("Opening server…"){
+            connect(target.account,origin=origin,visitItem=item?.mediaId,visitSection=if(item==null)id else null)
+        }
+    }
+
     private var homePage: Pair<LivePage,List<() -> Unit>>? = null
     private var current: LivePage? = null
 
@@ -1375,6 +1438,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun close() {
+        releaseHome()
         revokeExternal()
         downloadNetwork?.let { connectivity.unregisterNetworkCallback(it) }
         approval?.dismiss()
@@ -2055,6 +2119,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             return
         }
         if(key.startsWith("member:")) {
+            if(homeVisit)return
             val member=members.getOrNull(index) ?: return
             fun change(pin:String?) = runTask("Switching profile…",retry={ if(active===feed) directory(page,key,refresh) }) {
                 if(active!==feed) return@runTask
@@ -2256,7 +2321,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             val cards=listOfNotNull(active.lookup(id)?.card("Saved Title"))
             if(active===feed) {
                 parents.clear()
-                display(2,"Saved Title",cards.map(::entry),cards)
+                display(2,"Saved Title",cards.map(::entry),cards,lookup=homeVisit)
             }
         }
     }
@@ -2346,6 +2411,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             signOut(provider)
         } else {
             vault.remove(provider,false)
+            releaseHome()
+            homePage=null
+            navigate(0)
             prepareServers(active)
             refreshProfile()
         }
@@ -2363,6 +2431,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun signOut(provider:String?=null) {
+        releaseHome()
+        visitOrigin=null
         resetCast()
         runTask("Signing out…") {
             if(provider==null)vault.clear() else vault.remove(provider,true)
@@ -2451,11 +2521,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         access("credentials",dialect.productName,labels=listOf(initial,username)) {}
     }
 
-    private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null) {
+    private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null,
+        origin:Account?=null,visitItem:String?=null,visitSection:String?=null,returning:Boolean=false) {
         val next = backend.open(account, server)
         try {
             currentCoroutineContext().ensureActive()
-            vault.save(account)
+            if(origin==null&&!returning)vault.save(account)
+            releaseHome()
+            visitOrigin=origin
             serviceJob?.cancel()
             serviceView=null
             services=null
@@ -2490,6 +2563,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
         prepareServers(next)
         prefetchAccount(account)
+        if(origin!=null){
+            display(2,account.label,emptyList())
+            if(visitItem!=null)lookup(visitItem)
+            else openLibrary(next.libraries.indexOfFirst { it.id==visitSection }) ?: returnHome()
+            return
+        }
         if (next.plex != null) access("busy","Loading Home…")
         display(0, account.label, emptyList())
         navigate(0)
@@ -2547,9 +2626,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } else selections.getOrNull(index)?.invoke()
     }
 
-    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false) {
+    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false) {
         selections = entries.map { it.second }
         current = LivePage(tab, heading, entries.map { it.first }, cards, parents.isNotEmpty()).also { it.section = section; it.query = query; it.seasons=seasons; it.seasonIndex=seasonIndex; it.seasonWatched=seasonWatched
+            it.combined=home
+            if(lookup)it.homeLookup=java.util.UUID.randomUUID().toString()
             if (filling) {
                 it.filling = true
                 it.extrasStart = Int.MAX_VALUE / 2
@@ -2637,6 +2718,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     fun refreshWatched(page: LivePage) {
         val active = feed ?: return
         if (current !== page || page.tab != 0) return
+        if("all" in layout.homeConfig()){homePage=null;navigate(0);return}
         val directory = page.directory
         watchedRefresh?.cancel()
         watchedRefresh = scope.launch {
@@ -2645,7 +2727,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 currentCoroutineContext().ensureActive()
                 if (feed !== active || current !== page || page.directory !== directory ||
                     viewing != null || operation?.isActive == true || result.cards.isEmpty()) return@launch
-                display(0, active.account.label, result.cards.map(::entry), result.cards)
+                combinedPage(active,result.cards)
                 homePage = if (result.reusable) current?.let { it to selections } else null
             } catch (e: CancellationException) {
                 throw e
@@ -2672,7 +2754,16 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
+    fun refreshHomeSources() {
+        homePage=null
+        navigate(0)
+    }
+
     fun returnHome() {
+        visitOrigin?.let { origin ->
+            runTask("Returning Home…"){connect(origin,returning=true)}
+            return
+        }
         val home = homePage ?: return navigate(0)
         parents.clear()
         selections = home.second
@@ -2682,20 +2773,29 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun navigate(tab: Int) {
+        if(tab==0&&homeVisit){returnHome();return}
         if (tab != 3) parents.clear()
         val active = feed ?: return
         when (tab) {
             0 -> runTask("Loading Home…",panel=accessPage!=null) {
-                val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
+                val config=layout.homeConfig()
+                val combinedMode="all" in config
+                val result = try {
+                    if(combinedMode && "include:"+homeProfile !in config) HomeResult(emptyList(),false)
+                    else active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true),combinedMode)
+                } catch(e:CancellationException){throw e} catch(e:Exception){
+                    if(!combinedMode)throw e
+                    HomeResult(emptyList(),false)
+                }
                 currentCoroutineContext().ensureActive()
                 if (active !== feed) return@runTask
                 val cards = result.cards
-                if (cards.isEmpty() && homePage != null) {
+                if (cards.isEmpty() && homePage != null && !combinedMode) {
                     returnHome()
                 } else {
-                    display(0, active.account.label, cards.map(::entry), cards)
+                    combinedPage(active,cards)
                     homePage = if (result.reusable) current?.let { it to selections } else null
-                    if (!mobile && active.plex != null && cards.isEmpty()) {
+                    if (!combinedMode && !mobile && active.plex != null && cards.isEmpty()) {
                         // A cold server can time out on both routes. Let the user browse while we retry once.
                         val emptyPage = current
                         val initial = operation
@@ -2705,7 +2805,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             val retry = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                             if (operation !== initial || feed !== active || current !== emptyPage ||
                                 retry.cards.isEmpty() || !playerIdle()) return@launch
-                            display(0, active.account.label, retry.cards.map(::entry), retry.cards)
+                            combinedPage(active,retry.cards)
                             homePage = if (retry.reusable) current?.let { it to selections } else null
                         }
                     }

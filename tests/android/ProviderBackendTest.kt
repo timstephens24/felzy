@@ -16,6 +16,81 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun homeSourceIdsSeparateProvidersMembersAndLocalVaults() {
+        fun account(dialect:MediaBrowserDialect,user:String)=Account("","srv","Same",
+            com.timstephens24.felzy.jellyfin.JellyfinConnection(id="connection",baseUrl="https://server.invalid",
+                serverName="Same",serverMachineId="srv",userId=user,userName="Same",accessToken="sample",
+                deviceId="test",dialect=dialect,createdAt=0))
+        val jelly=account(MediaBrowserDialect.JELLYFIN,"parent")
+        val emby=account(MediaBrowserDialect.EMBY,"parent")
+        val child=account(MediaBrowserDialect.JELLYFIN,"child")
+        val plex=Account("parent","srv","Same")
+        val ids=listOf(jelly,emby,child,plex,Account("child","srv","Same"),Account("parent","other","Same"))
+            .map { it.homeIdentity("first") }+jelly.homeIdentity("second")
+        assertEquals(7,ids.toSet().size)
+        assertEquals(jelly.homeIdentity("first"),Account.decode(jelly.encode()).homeIdentity("first"))
+        assertTrue(ids.none { "parent" in it||"sample" in it })
+    }
+
+    @Test fun mixedHomeKeepsSameLocalIdOnItsOwnFeed() = runTest {
+        val http=FakeHttp(this,handler={ request ->
+            val host=request.url.host
+            val path=request.url.encodedPath
+            val label=host.substringBefore('.')
+            val body=when {
+                path=="/api/v2/resources" ->
+                    """[{"name":"Plex","provides":"server","clientIdentifier":"srv","accessToken":"server-token",
+                       "connections":[{"protocol":"https","address":"plex.invalid","port":443,"uri":"https://plex.invalid","local":true,"relay":false,"IPv6":false}]}]"""
+                host=="plex.invalid" -> {
+                    assertFalse(request.headers["Authorization"].orEmpty().contains("browser-token"))
+                    when(path){
+                        "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Movies","type":"movie"}]}}"""
+                        "/hubs/promoted","/hubs" -> """{"MediaContainer":{"Hub":[{"title":"Featured","Metadata":[{"ratingKey":"7","type":"movie","title":"Featured"}]}]}}"""
+                        "/library/recentlyAdded","/hubs/continueWatching/items","/library/metadata/123" ->
+                            """{"MediaContainer":{"Metadata":[{"ratingKey":"123","title":"plex","type":"movie","librarySectionID":1,"Guid":[{"id":"imdb://tt123"}]}]}}"""
+                        else -> """{"MediaContainer":{}}"""
+                    }
+                }
+                else -> {
+                    assertTrue(label in setOf("jellyfin","emby"),"$host $path")
+                    assertNull(request.headers["X-Plex-Token"])
+                    val item="""{"Id":"123","Name":"$label","Type":"Movie","ProviderIds":{"Imdb":"tt123"}}"""
+                    when {
+                        path.endsWith("/Views") -> """{"Items":[{"Id":"1","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"}]}"""
+                        path.endsWith("/Items/Latest") -> "[$item]"
+                        path.endsWith("/Items/123") -> item
+                        else -> """{"Items":[$item],"TotalRecordCount":1}"""
+                    }
+                }
+            }
+            jsonResponse(body)
+        })
+        val backend=ProviderBackend("device",this,"test","1.2.3",http.client)
+        val feeds=mutableListOf<Feed>()
+        try {
+            feeds.add(backend.open(Account("account-token","srv","Plex")))
+            for(dialect in listOf(MediaBrowserDialect.JELLYFIN,MediaBrowserDialect.EMBY)){
+                val name=dialect.productName.lowercase()
+                val browser=com.timstephens24.felzy.jellyfin.JellyfinConnection(id=name,baseUrl="https://$name.invalid",
+                    serverName="Same",serverMachineId="srv",userId="parent",userName="Reader",
+                    accessToken="browser-token-$name",deviceId="device",dialect=dialect,createdAt=0)
+                feeds.add(backend.open(Account("","srv","Same",browser)))
+            }
+            val labels=listOf("plex","jellyfin","emby")
+            for((i,feed) in feeds.withIndex()){
+                val home=feed.loadHome(combined=true)
+                val card=home.cards.first { it.section.startsWith("Recently Added") }
+                assertEquals("123",card.mediaId)
+                assertEquals(labels[i],card.title)
+                assertTrue(card.ratingIds.orEmpty().contains("tt123"),labels[i])
+                assertEquals(labels[i],feed.lookup("123")?.title)
+            }
+        }finally{
+            feeds.forEach { it.close() }
+            backend.close()
+        }
+    }
+
     @Test fun laterMigrationRespectsExplicitChoices() {
         val old = mapOf("specials_ordering" to "\"airDate\"", "hdr_sdr_conversion" to "\"player\"",
             "video_player_navigation_enabled" to "false")
@@ -333,6 +408,8 @@ class ProviderBackendTest {
                 val fallback = feed.plexHomeFallback().single()
                 assertEquals(listOf("43", "44", "45"), fallback.items.map { it.id })
                 assertEquals("addedAt:desc", http.requests.last { it.url.encodedPath == "/library/sections/1/all" }.url.parameters["sort"])
+                val merged=feed.loadHome(combined=true)
+                assertEquals(listOf("Continue Watching","Recently Added"),merged.cards.map { it.section })
                 val home = kotlinx.coroutines.withTimeout(6000L) { feed.loadHome() }
                 assertEquals(listOf("Continue Watching", "Recently Added"), home.cards.map { it.section })
                 assertFalse(home.reusable)

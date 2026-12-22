@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Session-scoped decoded art. Only opaque positive handles reach JS. */
 internal class Artwork(private val scope: CoroutineScope, private val repaint: () -> Unit) {
-    private data class Key(val path: String, val wide: Boolean, val logo: Boolean, val preview: Boolean)
+    private data class Key(val owner:Account,val path: String, val wide: Boolean, val logo: Boolean, val preview: Boolean)
     private val handles = mutableMapOf<Key, Int>()
     private val images = object : LruCache<Int, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
@@ -48,7 +48,8 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
     @Synchronized fun request(page: LivePage, index: Int, wide: Boolean, logo: Boolean = false, preview: Boolean = false, posterMode: String = "Series", speculative: Boolean = false): Int {
         if (page !== current) return 0
         val station = if(logo && index<0) page.stations.getOrNull(-index-1) else null
-        val card = if(station!=null) null else page.card(index) ?: return 0
+        val remote=page.homeArt[index]
+        val card = if(station!=null) null else remote?.second ?: page.card(index) ?: return 0
         if (logo && card?.mediaId?.startsWith("discover-")==true && card.item.clearLogoPath==null) return 0
         val path = (if (card==null) station else if (logo) card.item.clearLogoPath ?: card.item.id
             else if (preview && (index >= page.labels.size || card.kind == "episode")) card.item.thumbPath ?: card.backdrop
@@ -60,8 +61,8 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
                 else -> EpisodePosterMode.SERIES_POSTER
             }) ?: card.poster ?: card.backdrop
             else card.poster ?: card.backdrop) ?: return 0
-        val handle = fetch(page,path,wide,logo,preview,station!=null,card?.item)
-        if (!speculative && !wide && !logo && page.tab == 0 && card != null) {
+        val handle = fetch(page,path,wide,logo,preview,station!=null,card?.item,owner=remote?.first)
+        if (remote==null && !speculative && !wide && !logo && page.tab == 0 && card != null) {
             // Only prime the next few cards in shelves that have actually been displayed.
             ahead.remove(index)
             for (i in index+1..index+3) {
@@ -94,9 +95,9 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
         return fetch(current ?: return 0,path,false,false,true,false,null)
     }
 
-    private fun fetch(page:LivePage,path:String,wide:Boolean,logo:Boolean,preview:Boolean,stationIcon:Boolean,item:com.timstephens24.felzy.model.MediaItem?,square:Boolean=false):Int {
-        val feed = active ?: return 0
-        val key = Key(path, wide, logo, preview)
+    private fun fetch(page:LivePage,path:String,wide:Boolean,logo:Boolean,preview:Boolean,stationIcon:Boolean,item:com.timstephens24.felzy.model.MediaItem?,square:Boolean=false,owner:Feed?=null):Int {
+        val feed = owner ?: active ?: return 0
+        val key = Key(feed.account,path, wide, logo, preview)
         handles[key]?.let { if (bitmap(it) != null) return it }
         if (key in requests || key in failed) return 0
         // Keep a complete visible shelf plus the focused backdrop inside the decoded cache.
