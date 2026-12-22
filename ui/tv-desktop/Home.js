@@ -7,7 +7,7 @@ import {themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,valid
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
+import {combinedHome,activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
 
 const ink='#000000',tile='#1d1d1e',white='#ffffff',muted='#bcbcbc';
 const web=Platform.OS==='web';
@@ -144,12 +144,13 @@ function providerIds(ids){
 }
 export default function Home(props){
   const [explore,setExplore]=useState(null);
-  const {model,dispatch}=props;
+  const {dispatch}=props;
+  const model=useMemo(()=>combinedHome(props.model),[props.model]);
   const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
   function restoreExplore(saved){
     setExplore({...saved,owner:model.layoutScope,scope:model.scope,restored:true});
   }
-  if(!active)return <HomeScreen {...props} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  if(!active)return <HomeScreen {...props} model={model} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
   return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
     restoreState={explore.restored?explore:null}
     model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null,
@@ -429,6 +430,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
   const trackChoice=(tracks,pref)=>preferences.followServer||pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
+    if(item.copies)return choose('Choose a server',item.copies.map(v=>v.sourceLabel),0,i=>activate(item.copies[i]));
+    if(item.remoteHome)return dispatch(item.action);
     if(item.seerr)return requestTitle(item.seerr,()=>setPicker(null));
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
@@ -882,6 +885,43 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       save(next.map(r=>r.name),list,c);
       editRows(title,next,list,j,c,back,save,{...props,peek:false});
     }});
+  }
+  function homeSources() {
+    const selected=new Set(layout.homeSources||[]);
+    if(![...selected].some(value=>value.startsWith('include:'))){
+      for(const s of source.homeServers)selected.add('include:'+s.key);
+    }
+    const back=()=>run('account');
+    const apply=()=>{
+      if(selected.has('all')&&!source.homeServers.some(s=>selected.has('include:'+s.key))){
+        return choose('Select at least one server',['Back'],0,()=>open(),{back:()=>open()});
+      }
+      patchLayout({homeSources:[...selected]});
+      dispatch('refreshHomeSources');
+    };
+    const toggle=key=>selected.has(key)?selected.delete(key):selected.add(key);
+    const open=(index=0)=>{
+      const enabled=selected.has('all');
+      const servers=enabled?source.homeServers:[];
+      choose('Home sources',['Combine servers · '+(enabled?'On':'Off'),
+        ...servers.map(s=>s.label+' · '+(!selected.has('include:'+s.key)?'Off':s.unavailable?'Unavailable':'On')),
+        'Apply'],index,i=>{
+          if(!i){toggle('all');return open();}
+          const server=servers[i-1];
+          if(!server)return apply();
+          const {key,label,sectionKeys=[],libraries=[]}=server;
+          const ids=sectionKeys.filter(id=>!server.musicSections?.includes(id));
+          const show=(n=0)=>choose(label,['Include server · '+(selected.has('include:'+key)?'On':'Off'),
+            ...ids.map(id=>libraries[sectionKeys.indexOf(id)]+' · '+(selected.has(key+':'+id)?'Off':'On')),
+            'Done'],n,j=>{
+              if(j>ids.length)return open(i);
+              toggle(j?key+':'+ids[j-1]:'include:'+key);
+              show(j);
+            },{back:()=>open(i)});
+          show();
+        },{back});
+    };
+    open();
   }
   function editHome(list,index,titles=[...(memory.current.get('homeTitles:'+layoutKey)||[])].sort((a,b)=>rank(a)-rank(b)),column=0,back) {
     if(!titles.length)return information(tr('Edit Home Sections'),[tr('Open Home to load sections')],{back});
@@ -1817,6 +1857,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
+    if(source.homeVisit&&source.scope.startsWith('/lookup/')&&source.rows[0]?.items[0]&&!panel){
+      activate(source.rows[0].items[0]);
+      return;
+    }
     if(source.view!=='home'||memory.current.has('started')) return;
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');
@@ -1850,7 +1894,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
       const options=['Switch Profile','Watch Together','Downloads','Edit Home Sections','Manage Servers','Settings','My Lists'];
+      if(source.homeServers)options.push('Home sources');
+      if(source.homeVisit)options.splice(options.indexOf('Switch Profile'),1);
       const selectProfileOption=item=>{
+      if(item==='Home sources')return homeSources();
       if(item==='My Lists') return lists();
       if(item==='Edit Home Sections') return editHome(sections,0,undefined,0,()=>run('account'));
       if(item==='Settings') return run('settings');
@@ -1919,7 +1966,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(action==='explore'&&source.scope==='seerr')return setPicker(null);
     if(action==='explore'&&hasSeerr)return exploreSeerr(()=>setPicker(null));
     if(action==='settings') return settingsPage();
-    if(action.startsWith('item:')) {
+    if(action.startsWith('item:')||action.startsWith('visit:')) {
       const item=rows.flatMap(group=>group.items).find(v=>v.action===action);
       if(item) return activate(item);
     }
@@ -2470,6 +2517,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const posterTitle=item=>episodeRow?(concealed(item)?'Episode':item.caption||item.title):item.kind==='episode'?item.title.split(' · ')[0]:item.title;
   const concealed=item=>preferences.spoilers&&item.kind==='episode'&&!item.watched;
   function caption(item) {
+    if(item.sourceLabel)return item.copies?item.copies.length+' servers · '+item.sourceLabel:item.sourceLabel;
     if(concealed(item)||episodeRow) return '';
     if(item.kind==='episode') return !preferences.episode?'':item.caption||item.title.split(' · ').slice(1).join(' · ');
     return [details&&item.kind==='episode'&&item.caption,preferences.showYear&&item.year,item.edition].filter(Boolean).join(' · ');

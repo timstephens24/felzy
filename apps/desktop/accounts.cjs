@@ -126,7 +126,14 @@ function previousDevice(file){
     return convert(rows,'web');
   }finally{db.close();}
 }
+function homeKey(account){
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([
+    account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
+}
 function accounts(state,save) {
+  // A Home card can visit another account without changing the saved startup account.
+  let visiting;
+  const current=()=>state.list.find(a=>a.device===(visiting||state.active));
   let serverChoices=[],portraitId;
   function switchLayout(active,target) {
     const previous=active.profileId||(active.service==='Plex'?portraitId:active.userId);
@@ -152,6 +159,7 @@ function accounts(state,save) {
     const next={...state,...changes};
     save(next);
     state=next;
+    if('active' in changes||!state.list.some(a=>a.device===visiting))visiting=undefined;
   }
   function select(account) {
     const list=state.list.filter(a=>!(a.service===account.service&&a.base===account.base&&a.userId===account.userId));
@@ -162,7 +170,7 @@ function accounts(state,save) {
     const value=k=>form.get(k);
     const index=Number(value('index'));
     const selected=state.list[index];
-    const active=state.list.find(a=>a.device===state.active);
+    const active=current();
     const isPlex=active?.service==='Plex'&&state.plex;
     switch(value('action')) {
       case 'accountprefs': {
@@ -210,7 +218,7 @@ function accounts(state,save) {
             });
           }).catch(()=>{});
         }
-        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===state.active),
+        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===active?.device),
           keys:serverChoices.map(c=>{
             const a=state.list.find(v=>v.device===c.device);
             return a?(a.service==='Plex'?'Plex-'+a.userId:a.service+'-'+a.device):'Plex-'+servers[c.index].clientIdentifier;
@@ -460,7 +468,27 @@ function accounts(state,save) {
       if(JSON.stringify(members)!==JSON.stringify(state.serviceMembers))update({serviceMembers:members});
       return allowed.some(row=>row.device===account.device)?allowed:[];
     },
-    get active(){return state.list.find(a=>a.device===state.active);},
+    get active(){return current();},
+    get visiting(){return !!visiting;},
+    homeKey,
+    homeAccounts(){
+      const active=current();
+      if(!active||visiting)return [];
+      // Plex userId identifies the server. Compare profile IDs instead.
+      // A switched, restricted profile must never inherit another user's feeds.
+      const permitted=a=>{
+        if(a.service==='Plex')return !a.profileId||
+          (active.service==='Plex'&&active.profileId===a.profileId);
+        const member=state.serviceMembers?.[a.service+'@'+a.base];
+        return member?member===(a.profileId||a.userId||a.device):!a.profileId;
+      };
+      if(!permitted(active))return [active];
+      return [active,...state.list.filter(a=>{
+        if(a===active||!permitted(a))return false;
+        if(active.service==='Plex'&&active.profileId)return a.service==='Plex'&&a.profileId===active.profileId;
+        return a.service!==active.service||a.base!==active.base;
+      })];
+    },
     cancelQuick(attempt){
       if(!quick||quick.account.device!==attempt)return;
       quick.controller.abort();
@@ -469,7 +497,23 @@ function accounts(state,save) {
     async run(form) {
       if(busy) throw Error('Busy');
       busy=true;
-      try {return await command(form);} finally {busy=false;}
+      try {
+        if(visiting&&form.get('action')==='member')throw Error('Return Home before switching profiles');
+        if(form.get('action')==='homeVisit'){
+          const [owner,target]=String(form.get('index')).split(':');
+          const active=current(),config=active?.layout?.homeSources;
+          if(visiting||!config?.includes('all')||!config.includes('include:'+target)||homeKey(active)!==owner)throw Error();
+          const account=this.homeAccounts().find(a=>a!==active&&homeKey(a)===target);
+          if(!account)throw Error();
+          visiting=account.device;
+          return {ready:true};
+        }
+        if(form.get('action')==='homeReturn'){
+          visiting=undefined;
+          return {ready:true};
+        }
+        return await command(form);
+      } finally {busy=false;}
     }
   };
 }

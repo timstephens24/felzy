@@ -78,7 +78,34 @@ function Live() {
   const [tuning,setTuning]=useState(false);
   const [search,setSearch]=useState(false);
   const input=useRef(null),memory=useRef(new Map()),stack=useRef([]);
-  const returning=useRef(null);
+  const returning=useRef(null),visiting=useRef(false),switching=useRef(false);
+  async function visit(target,type,item){
+    if(switching.current)return;
+    switching.current=true;
+    setPage(null);
+    try{
+      await writes.current;
+      const action=target?'homeVisit':'homeReturn';
+      const index=target?page.layoutScope+':'+target:'';
+      const result=await fetch('/accounts',{method:'POST',body:new URLSearchParams({action,index})});
+      if(!result.ok)throw Error();
+      visiting.current=!!target;
+      stack.current=[];
+      memory.current.clear();
+      memory.current.set('started',true);
+      setProfile({});
+      setRoom(null);
+      const portrait=await fetch('/portrait').then(r=>r.json()).catch(()=>null);
+      if(portrait)setProfile(portrait);
+      if(target){
+        const sections=await fetch('/libraries');
+        if(!sections.ok)throw Error();
+        go(type==='lookup'?'/lookup/'+item:'/section/'+item+'/0',true);
+      }else go('/library',true);
+    }catch{
+      setPage({error:'network',homeVisit:visiting.current});
+    }finally{switching.current=false;}
+  }
   useEffect(()=>{
     if(returning.current?.path===path) {
       setPage(returning.current.page);
@@ -216,6 +243,13 @@ function Live() {
       if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
     }).catch(()=>window.alert('External player unavailable.'));
     if(key==='cast')return fetch('/cast/'+encodeURIComponent(id),{method:'POST'});
+    if(key==='refreshHomeSources')return writes.current.then(()=>{
+      memory.current.delete('homeLayout:'+page.layoutScope);
+      memory.current.delete('homeLayout:'+page.layoutScope+':home');
+      go('/library',true);
+    });
+    if(key==='visit'&&parts.length===4)return visit(parts[1],parts[2],parts[3]);
+    if((visiting.current||page?.homeVisit)&&(key==='home'||key==='back'&&!stack.current.length))return visit();
     if(key==='lookup') return go('/lookup/'+encodeURIComponent(id));
     if(key==='goShow'||key==='goSeason')return go('/series/'+id+'/'+(key==='goSeason'?'season':preferences.showStart==='Show Overview'?'overview':'show'));
     if(key==='season'&&page.seasons?.[id]!=null) return go('/series/'+(page.seriesId||path.split('/')[2])+'/'+id,true);
@@ -421,7 +455,7 @@ function Live() {
     <Text style={{color:'white',fontSize:22,textAlign:'center'}}>{!page?'Loading…':page.error==='auth'?'Sign in again to access this server':page.error==='timeout'?'The server took too long to respond':'Could not reach the server'}</Text>
     {page?.error&&navigator.userAgent.includes('Electron/')&&<Button name="Downloads" action={()=>savedVideos()}/>}
     {page && <><Button name="Retry" action={()=>reload(n=>n+1)}/>
-      {path!=='/library'&&<Button name="Home" action={()=>dispatch('home')}/>}
+      {(path!=='/library'||page.homeVisit)&&<Button name="Home" action={()=>dispatch('home')}/>}
       <Button name="Account" action={()=>dispatch('account')}/></>}
   </View>;
   if(tuning) return <View style={{flex:1,justifyContent:'center',alignItems:'center'}}>

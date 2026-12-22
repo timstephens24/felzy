@@ -2,6 +2,77 @@
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 
+async function combinedServers(browser) {
+  const {accounts}=require('./accounts.cjs');
+  const {serve}=require('./live.cjs');
+  const list=['One','Two','Offline'].map((label,i)=>({service:'Emby',label:'Emby · '+label,
+    device:'test'+i,userId:'abc',base:'https://'+label.toLowerCase()+'.invalid',token:'fixture'+i}));
+  const vault=accounts({active:list[0].device,list},()=>{});
+  const original=global.fetch,requests=[];
+  global.fetch=async(url,opts)=>{
+    const {hostname,pathname,searchParams}=new URL(url);
+    const source=list.find(a=>a.base==='https://'+hostname);
+    if(!source||source===list[2])throw Error('Offline');
+    requests.push([source,pathname,searchParams.get('ParentId'),opts.headers['X-Emby-Token']]);
+    const item={Name:source===list[0]?'First':'Second',Id:'123',Type:'Movie',UserData:{}};
+    if(pathname.endsWith('/Views'))return Response.json({Items:[{Id:'a',Name:'Movies'},{Id:'b',Name:'Kids'}]});
+    if(pathname.endsWith('/Items/123'))return Response.json(item);
+    return Response.json({Items:searchParams.get('ParentId')==='b'?[]:[item]});
+  };
+  const secret='a'.repeat(48),server=await serve(secret,'build/web',vault);
+  const page=await browser.newPage({viewport:{width:1440,height:810}});
+  const origin='http://127.0.0.1:'+server.port;
+  const button=name=>page.getByRole('button',{name,exact:true}).first();
+  const click=name=>button(name).click();
+  page.setDefaultTimeout(4500);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    await page.context().addCookies([{name:'lab',value:secret,url:origin}]);
+    await page.goto(origin+'/jellyfin');
+    await button('Open First').waitFor();
+    assert.ok(requests.every(([source])=>source===list[0]));
+    await click('Menu');
+    await click('One');
+    await click('Home sources');
+    await click('Combine servers · Off');
+    await click('Apply');
+    await button('Open Second').waitFor();
+    if(await button('Close sidebar').isVisible())await click('Close sidebar');
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/lookup/123')),click('Open Second')]);
+    await button('Play').waitFor();
+    assert.equal(vault.active.device,list[1].device);
+    assert.ok(requests.some(([a,path])=>a===list[1]&&path.endsWith('/Items/123')));
+    const write=await page.request.post(origin+'/media/seen/123',{headers:{Origin:origin}});
+    assert.equal(write.status(),204);
+    assert.deepEqual(requests.filter(([,path])=>path.endsWith('/PlayedItems/123')).map(([a])=>a.label),['Emby · Two']);
+    assert.ok(requests.every(([a,,,token])=>a.token===token));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await button('Open First').waitFor();
+    assert.equal(vault.active.device,list[0].device);
+    await click('Menu');
+    await click('One');
+    await click('Home sources');
+    await click('Emby · Two · On');
+    await click('Movies · On');
+    await click('Done');
+    await click('Apply');
+    await button('Open First').waitFor();
+    assert.equal(await button('Open Second').count(),0);
+    assert.ok(requests.some(([a,,parent])=>a===list[1]&&parent==='b'));
+    assert.deepEqual(errors,[]);
+    console.log('PASS multi-server Home, offline fallback, scoped lookup and watched write, return and library exclusion');
+  }catch(error){
+    console.error(errors,await page.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')).slice(0,24)));
+    throw error;
+  }finally{
+    global.fetch=original;
+    await page.close();
+    await server.close();
+  }
+}
+
 async function scrollHome(browser) {
   const page=await browser.newPage({viewport:{width:1440,height:810}});
   page.setDefaultTimeout(5000);
@@ -877,5 +948,5 @@ async function test(browser) {
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.argv[2]});
-  try {await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
+  try {await combinedServers(browser);await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

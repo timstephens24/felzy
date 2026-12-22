@@ -161,7 +161,7 @@ function library(account,vault,services) {
         captions:streams.filter(s=>s.streamType===3).map(s=>s.language),added:v.addedAt??seconds(v.DateCreated),played:v.lastViewedAt??seconds(v.UserData?.LastPlayedDate),plays:v.viewCount??v.UserData?.PlayCount,release:v.originallyAvailableAt||v.PremiereDate,
         score:plex?v.rating:ratings.community,userRating:v.userRating??(Number.isFinite(v.UserData?.Rating)&&v.UserData.Rating>=0&&v.UserData.Rating<=10?v.UserData.Rating:undefined),studio:v.studio??v.Studios?.[0]?.Name,directors:tags('Director')||v.People?.filter(p=>p.Type==='Director').map(p=>p.Name),countries:tags('Country')??v.ProductionLocations,
         actors:tags('Role')||v.People?.filter(p=>p.Type==='Actor').map(p=>p.Name),collections:tags('Collection'),bitrate:media.bitrate||video?.BitRate/1000||undefined};
-      return [{versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,ratingIds:v.ProviderIds??v.Guid,
+      return [{homeSection:v.librarySectionID==null?undefined:String(v.librarySectionID),versions,sortName:v.titleSort||v.SortName,facets,title:series?series+' · '+title:title,action:'item:'+id,kind,art:id,resume,ratings,ratingIds:v.ProviderIds??v.Guid,
         runtime:duration,edition:v.editionTitle,certificate:v.contentRating||v.OfficialRating,
         year:v.year||v.ProductionYear,unwatchedCount:remaining,
         watched:remaining!=null?remaining===0:!!(v.viewCount||v.UserData?.Played),
@@ -177,7 +177,7 @@ function library(account,vault,services) {
     });
   }
   const items=data=>plex?data.Metadata:data.Items;
-  async function browse(path) {
+  async function browse(path,home) {
     const rows=[];
     let seriesTitle,seriesId,seasons,seasonIndex,shelfTitle;
     const detailed=path.startsWith('/streams/');
@@ -358,12 +358,22 @@ function library(account,vault,services) {
         }
         return {Hub};
       }
+      // MediaBrowser global feeds don't reliably carry a top-level library ID.
+      // When filtering, request only the allowed parents rather than guessing.
+      async function scoped(url){
+        if(plex||!home?.excluded.length)return get(url);
+        await directory;
+        const ids=[...sections.keys()].filter(id=>sectionTypes.get(id)!==10&&!home.excluded.includes(id));
+        const results=await Promise.allSettled(ids.map(id=>get(url+'&ParentId='+id)));
+        if(ids.length&&results.every(r=>r.status==='rejected'))throw Error('Home unavailable');
+        return {Items:results.flatMap((r,i)=>(r.value?.Items||[]).map(item=>({...item,librarySectionID:ids[i]})))};
+      }
       const [watching,latest,promoted,next]=await Promise.allSettled([
-        get(plex?'/hubs/continueWatching/items?X-Plex-Container-Size=100':user+'/Items/Resume?MediaTypes=Video&'+fields),
-        get(plex?'/library/recentlyAdded?X-Plex-Container-Size=40':recent),
+        scoped(plex?'/hubs/continueWatching/items?X-Plex-Container-Size=100'+(home?'&includeGuids=1':''):user+'/Items/Resume?MediaTypes=Video&'+fields),
+        scoped(plex?'/library/recentlyAdded?X-Plex-Container-Size=40'+(home?'&includeGuids=1':''):recent),
         plex?homeHubs():null,
         name==='Jellyfin'?Promise.resolve().then(()=>nextUpPreference(account)).catch(()=>false).then(enabled=>
-          get('/Shows/NextUp?UserId='+userId+(enabled?'&EnableRewatching=true':'')+'&'+fields)):null,directory]);
+          scoped('/Shows/NextUp?UserId='+userId+(enabled?'&EnableRewatching=true':'')+'&'+fields)):null,directory]);
       if(watching.status==='rejected'&&latest.status==='rejected'&&!promoted.value) throw Error('Home unavailable');
       if(watching.value) {
         const unique=new Map();
@@ -376,10 +386,11 @@ function library(account,vault,services) {
       }
       const before=rows.length;
       for(const hub of (promoted.value?.Hub||[]).slice(0,16)) {
-        if(!hub.title||/^(continue watching|on deck)$/i.test(hub.title)) continue;
+        if(!hub.title||/^(continue watching|on deck)$/i.test(hub.title)||
+           (home&&latest.value&&/^recently added/i.test(hub.title)))continue;
         add(hub.title,cards(hub.Metadata));
       }
-      if(rows.length===before&&latest.value) add('Recently added',cards(items(latest.value)).slice(0,40));
+      if((home||rows.length===before)&&latest.value) add('Recently added',cards(items(latest.value)).slice(0,40));
     } else if(path.startsWith('/lookup/')) {
       const id=path.slice(8);
       if(!safe(id)) throw Error('Invalid title');
@@ -541,6 +552,9 @@ function library(account,vault,services) {
         if(!child&&!plex) currentLibrary={id,items:list};
         add(child?(parent.Name||parent.title):sections.get(id),list);
       }
+    }
+    if(home?.excluded.length&&plex){
+      for(const row of rows)row.items=row.items.filter(item=>item.homeSection&&!home.excluded.includes(item.homeSection));
     }
     const sectionKeys=[...sections.keys()];
     const libraryIndex=/^\/(section|recommended|collections)\//.test(path)?sectionKeys.indexOf(path.split('/')[2]):undefined;

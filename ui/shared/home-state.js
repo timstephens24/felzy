@@ -97,4 +97,63 @@ function letterIndex(rows) {
   return [...entries.values()].sort((a,b)=>a.letter.localeCompare(b.letter));
 }
 
-module.exports={activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};
+// Stable catalog IDs are safe to merge across providers. Local IDs, titles and
+// episode numbers alone are not. Keep distinct editions and all source choices.
+function catalogKeys(item) {
+  const ids=item.ratingIds||{};
+  const values=Array.isArray(ids)?ids.map(v=>v.id):Object.entries(ids).map(([k,v])=>k+'://'+v);
+  return values.filter(v=>/^(imdb|tmdb|tvdb):\/\/[a-z0-9]+$/i.test(v))
+    .map(v=>JSON.stringify([item.kind,item.edition||'',v.toLowerCase()]));
+}
+
+function combinedHome(model) {
+  const config=model.layout?.homeSources;
+  if(model.view!=='home'||!config?.includes('all')||!model.homeServers)return model;
+  const watching=[],recent=[],extra=[],libraries=[];
+  for(const server of model.homeServers) {
+    const {key,label,current}=server;
+    if(!config.includes('include:'+key)||server.unavailable)continue;
+    const excluded=id=>config.includes(key+':'+id);
+    const route=(type,id)=>'visit:'+key+':'+type+':'+id;
+    const sections=server.sectionKeys||[];
+    const items=sections.flatMap((id,i)=>excluded(id)||server.musicSections?.includes(id)?[]:[{
+      title:server.libraries[i],sourceLabel:label,action:current?'library:'+i:route('section',id)
+    }]);
+    if(items.length){
+      if(model.preferences?.groupServers===false){
+        if(!libraries.length)libraries.push({title:'Libraries',items:[]});
+        libraries[0].items.push(...items);
+      }else libraries.push({title:label+' · Libraries',items});
+    }
+    for(const row of current?model.rows:server.rows||[]) {
+      const cards=row.items.filter(item=>!excluded(item.homeSection)).map(item=>({
+        ...item,sourceLabel:label,...(current?{}:{
+          mediaId:key+':'+item.art,art:key+'/'+item.art,action:route('lookup',item.art),remoteHome:true
+        })
+      }));
+      if(/^(continue watching|on deck)$/i.test(row.title))watching.push(...cards);
+      else if(/^recently added$/i.test(row.title))recent.push(...cards);
+      else if(cards.length)extra.push({title:label+' · '+row.title,items:cards});
+    }
+  }
+  function merge(title,cards,field) {
+    const seen=new Map(),items=[];
+    cards.sort((a,b)=>(b.facets?.[field]||0)-(a.facets?.[field]||0));
+    for(const item of cards) {
+      const keys=catalogKeys(item);
+      const match=keys.map(key=>seen.get(key)).find(Boolean);
+      if(match){
+        if(!match.copies)match.copies=[{...match}];
+        if(!match.copies.some(v=>v.action===item.action))match.copies.push(item);
+      }else{
+        items.push(item);
+        for(const key of keys)seen.set(key,item);
+      }
+    }
+    return {title,items};
+  }
+  return {...model,rows:[merge('Continue Watching',watching,'played'),merge('Recently Added',recent,'added'),
+    ...libraries,...extra].filter(row=>row.items.length)};
+}
+
+module.exports={combinedHome,activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};

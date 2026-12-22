@@ -303,6 +303,7 @@ async function test() {
     assert.deepEqual(await run('member',{index:0,pin:'1234'}),{ready:true});
     assert.equal(vault.active.userId,'a');
     assert.deepEqual(vault.serviceGroup(vault.active),[]);
+    assert.deepEqual(vault.homeAccounts(),[vault.active]);
     assert.equal(vault.active.layout,undefined);
     assert.deepEqual(vault.active.layouts['user:abc'],parentLayout);
     assert.deepEqual(vault.active.hidden,[]);

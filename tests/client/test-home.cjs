@@ -1,5 +1,37 @@
 const assert=require('node:assert/strict');
 const {restore,navigate,windowStart}=require('./home-state');
+{
+  const {combinedHome}=require('./home-state');
+  const card=(art,played,id,edition)=>({art,action:'item:'+art,kind:'movie',title:'A',
+    ratingIds:id?{Imdb:id}:{},facets:{played},edition,homeSection:'2'});
+  const first=card('1',10,'tt123'),second=card('1',20);
+  second.ratingIds=[{id:'imdb://tt123'}];
+  const shelf=(...items)=>({title:'Continue Watching',items});
+  const sections={sectionKeys:['2'],libraries:['Movies']};
+  const home={view:'home',rows:[shelf(first,card('2',5))],homeServers:[
+    {...sections,key:'a',label:'One',current:true},
+    {...sections,key:'b',label:'Two',rows:[shelf(second,card('2',6),card('3',2,'tt123','Extended'))]},
+    {key:'c',label:'Offline',unavailable:true}]};
+  assert.equal(combinedHome(home),home);
+  const combine=(...exclusions)=>combinedHome({...home,layout:{homeSources:['all',...['a','b','c'].filter(k=>!exclusions.includes(k)).map(k=>'include:'+k),...exclusions]}}).rows;
+  const [row,one,two]=combine();
+  assert.equal(row.items.length,4);
+  assert.deepEqual(row.items[0].copies.map(v=>v.action),['visit:b:lookup:1','item:1']);
+  assert.equal(row.items[1].mediaId,'b:2');
+  assert.equal(one.items[0].action,'library:0');
+  assert.equal(two.items[0].action,'visit:b:section:2');
+  assert.deepEqual(combine('b'),combine('b:2'));
+  assert.equal(combine('a','b').length,0);
+  assert.equal(first.sourceLabel,undefined);
+  const flat=combinedHome({...home,preferences:{groupServers:false},
+    layout:{homeSources:['all','include:a','include:b']}});
+  assert.equal(flat.rows[1].title,'Libraries');
+  assert.deepEqual(flat.rows[1].items.map(item=>item.sourceLabel),['One','Two']);
+  const recent=combinedHome({...home,rows:[{title:'Recently Added',items:[card('4',2)]}],
+    layout:{homeSources:['all','include:a']}});
+  assert.deepEqual(recent.rows.map(r=>r.title),['Recently Added','One · Libraries']);
+  console.log('PASS Home opt-in, ordering, duplicate versions, source isolation and exclusions');
+}
 const library={view:'collection',libraryIndex:0,nav:['home','library:2','library:0'].map(action=>({action})),rows:[{items:[{}]}]};
 assert.equal(navigate(library,restore(library),'left').cursor.tab,2);
 assert.equal(restore({...library,nav:[{action:'home'},{action:'libraryGroup'}]}).tab,1);
