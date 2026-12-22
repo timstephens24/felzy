@@ -619,8 +619,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[quick,picker]);
   const clock=t=>new Date(t*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:preferences.clockMode==='System'?undefined:preferences.clockMode==='12-hour'});
   const favorites=JSON.parse(preferences.favorites);
-  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false) {
-    setGuide({previous:source.guide,slot,channel,edit,only,showNow,requested:Date.now()});
+  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false,selection=null) {
+    setGuide({previous:source.guide,slot,channel,edit,only,showNow,selection,requested:Date.now()});
     information('Live TV',['Loading TV guide…']);
     dispatch('guide:'+slot);
   }
@@ -637,7 +637,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(!channels.size) {
       // A new guide response replaces the provider's index-to-program mapping.
       setEpg(null);
-      return information('Live TV',['No listings available'],{back:guide.edit?()=>guide.edit(preferences):undefined});
+      if(guide.selection)return information('Guide Results',['Unable to verify this airing.'],{back:guide.selection.back});
+      if(!guide.edit)return choose('No listings available',['Refresh Guide','Scheduled'],0,i=>i?directory('recordings'):loadGuide());
+      return information('Live TV',['No listings available'],{back:()=>guide.edit(preferences)});
     }
     if(guide.edit) {
       const names=[...channels.keys()];
@@ -660,6 +662,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const next={channels:listings,only,start:guide.slot,slot:guide.slot,requested:guide.requested,
       channel:Math.min(guide.channel,listings.length-1)};
     setEpg(next);
+    if(guide.selection){
+      const {item,back}=guide.selection;
+      const matches=listings.flatMap(([,shows])=>shows).filter(v=>sameAiring(v,item));
+      if(matches.length!==1||matches[0].end<=Date.now()/1000)return information('Guide Results',['This airing has changed. Search again.'],{back});
+      return programOptions(matches[0],back,next);
+    }
     if(guide.showNow)guideResults(null,next);
   },[guide,source.guide]);
   const now=Math.floor(Date.now()/1000);
@@ -705,24 +713,65 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
   },[]);
   const guideTabs=['Guide',"What’s On",'Scheduled','Search Guide','Favorite Channels','Refresh Guide'];
-  const guideIndices=source.name==='Plex'?[0,1,2,3,4,5]:[0,1,3,4,5];
+  const guideIndices=[0,1,2,3,4,5];
+  const guideSearch=useRef(null);
+  const sameAiring=(a,b)=>a.start===b.start&&a.end===b.end&&a.title===b.title&&(!b.number||String(a.number)===String(b.number))&&
+    (a.episode||'')===(b.episode||'');
   function guideResults(term,grid=epg) {
-    const at=Date.now()/1000;
+    const live=term==null,at=Date.now()/1000;
     const normalize=value=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     const words=normalize(term||'').split(/\s+/).filter(Boolean);
-    const items=grid.channels.flatMap(([,programs])=>programs).filter(v=>{
-      if(v.end<=at)return false;
-      if(term==null)return v.start<=at;
+    if(!live&&!words.length)return information('Search Guide',['Enter a program or channel.']);
+    const found=new Map();
+    const add=v=>{
+      if(!v.title||!Number.isFinite(v.start)||!(v.end>at&&v.end>v.start)||v.start>at+7*86400)return;
+      if(live&&v.start>at)return;
+      if(grid.only&&!favorites.includes(v.title.split(' · ')[0]))return;
       const text=normalize([v.number,v.title,episodeInfo(v),v.summary].join(' '));
-      return words.every(word=>text.includes(word));
-    }).sort((a,b)=>a.start-b.start);
-    const heading=term==null?guideTabs[1]:'Guide Results';
-    if(!items.length)return information(heading,['No matching programs']);
-    const labels=items.map(v=>[clock(v.start),v.number,v.title,episodeInfo(v)].filter(Boolean).join('  '));
-    const results=index=>choose(heading,labels,index,i=>{
-      if(items[i])programOptions(items[i],()=>results(i),grid);
-    });
-    results(0);
+      if(words.every(word=>text.includes(word)))found.set(JSON.stringify([v.title,v.number,v.start,v.end,v.episode]),v);
+    };
+    const finish=partial=>{
+      guideSearch.current=null;
+      const items=[...found.values()].sort((a,b)=>a.start-b.start);
+      const heading=live?guideTabs[1]:partial?'Guide Results · Incomplete':'Guide Results';
+      if(!items.length)return information(heading,[partial?'Some listings could not be loaded. Try again.':'No matching programs']);
+      const labels=items.map(v=>[live?'':new Date(v.start*1000).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}),
+        clock(v.start),v.number,v.title,episodeInfo(v)].filter(Boolean).join('  '));
+      const results=index=>choose(heading,labels,index,i=>{
+        const item=items[i],back=()=>results(i);
+        if(!item)return;
+        if(live)return programOptions(item,back,grid);
+        // The provider indexes only the displayed window. Resolve the exact airing again before acting.
+        const slot=Math.min(336,Math.max(0,Math.floor(item.start/1800)-Math.floor(Date.now()/1800000)));
+        loadGuide(slot,0,null,grid.only,false,{item,back});
+      });
+      results(0);
+    };
+    if(live){
+      grid.channels.forEach(([,shows])=>shows.forEach(add));
+      return finish(false);
+    }
+    const id=Date.now();
+    let slot=0,partial=false;
+    const next=()=>{
+      if(slot>336)return finish(partial);
+      const kind='guidefind:'+id+':'+slot;
+      guideSearch.current={kind,receive:labels=>{
+        if(labels[0]!=='guide'){
+          if(partial)return finish(true);
+          partial=true;
+        }
+        for(const raw of labels.slice(1)){
+          try {add(JSON.parse(raw));}catch {partial=true;}
+        }
+        slot+=24;
+        next();
+      }};
+      memory.current.set('pendingDirectory',kind);
+      information('Search Guide',['Searching listings… '+(slot/24+1)+' / 15'],{back:()=>{guideSearch.current=null;setPicker(null);}});
+      dispatch(kind);
+    };
+    next();
   }
   function guideAction(i) {
     setEpg(prev=>({...prev,tab:null}));
@@ -1144,16 +1193,34 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     memory.current.delete('pendingDirectory');
     memory.current.set('previousDirectory',data.serial);
     const labels=data.labels||[];
+    if(data.kind.startsWith('guidefind:')){
+      if(guideSearch.current?.kind===data.kind)guideSearch.current.receive(labels);
+      return;
+    }
     if(data.kind==='recordings'||data.kind.startsWith('cancelrule:')) {
       if(labels[0]==='removed') return directory('recordings');
-      if(labels[0]!=='rules') return choose('Plex DVR',['Unable to update schedule. Select to retry.'],0,()=>directory('recordings'));
-      const rules=labels.slice(1).map(v=>({id:v.split('|')[0],name:v.slice(v.indexOf('|')+1)}));
-      return choose(rules.length?'Scheduled':'No scheduled recordings',rules.map(v=>v.name).concat('Refresh Schedule'),0,i=>{
-        if(i===rules.length)return directory('recordings');
+      if(data.kind.startsWith('cancelrule:')&&labels[0]!=='denied')
+        return choose('Cancellation not confirmed',['Refresh Schedule'],0,()=>directory('recordings'));
+      if(labels[0]==='denied')return information('Scheduled',['Recording management is unavailable for this account.']);
+      const refresh=()=>directory('recordings');
+      if(labels[0]!=='rules')return choose('Schedule unavailable',['Refresh Schedule'],0,refresh);
+      let rules;
+      try {
+        rules=labels.slice(1).map(raw=>JSON.parse(raw));
+        if(rules.some(r=>!r?.ticket||!r.name||!['air','series','rule'].includes(r.type)))throw Error();
+      } catch {return choose('Schedule unavailable',['Refresh Schedule'],0,refresh);}
+      rules.sort((a,b)=>(a.start||Infinity)-(b.start||Infinity));
+      const names=rules.map(r=>[r.type==='air'?r.status:r.type==='series'?'Series':'Rule',
+        r.start?new Date(r.start*1000).toLocaleDateString([],{month:'short',day:'numeric'})+' '+clock(r.start):'',r.name].filter(Boolean).join(' · '));
+      const open=index=>choose(rules.length?'Scheduled':'No scheduled recordings',[...names,'Refresh Schedule'],index,i=>{
         const rule=rules[i];
-        if(rule) choose('Remove recording rule? '+rule.name,['Keep Recording','Remove Rule and Future Airings'],0,j=>
-          directory(j?'cancelrule:'+rule.id:'recordings'),{back:()=>directory('recordings')});
+        if(!rule)return refresh();
+        const air=rule.type==='air',back=()=>open(i);
+        choose(air?'Cancel this airing? '+names[i]:'Remove recording rule? '+rule.name,
+          ['Keep Recording',air?'Cancel This Airing':'Remove Rule and Future Airings'],0,
+          j=>j?directory('cancelrule:'+rule.ticket):back(),{back});
       });
+      return open(0);
     }
     if(data.kind==='playlists'&&!labels.length)return information('Playlists',['No video playlists']);
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{

@@ -236,13 +236,23 @@ async function test(browser) {
   const titles=['One','Two','3','Zenith','Orange','Amber','Fine','End'];
   const items=titles.map((title,i)=>({title,kind:'movie',action:'item:'+i,art:String(i),ratings:{upright:9.5,imdb:7,fresh:8.3,spilled:5.7,tmdb:7.4},genres:[i?'Drama':'Comedy'],resolution:i?'1080':'4K',
     audioTracks:['English','French'],subtitleTracks:['Spanish'],serverSubtitle:1,serverAudio:2,watched:i===1}));
+  let missingWindow=true;
+  const guideRows=[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
+      {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}];
+  const later={title:'Later · Future show',start:Math.floor(Date.now()/1800000)*1800+96*1800,end:Date.now()/1000+97*1800,record:true};
   await page.route('**/*',route=>{
     const path=new URL(route.request().url()).pathname;
-    if(path==='/recordings') return route.fulfill({json:['rules','42|Film']});
+    if(path==='/recordings') return route.fulfill({json:['rules',JSON.stringify({type:'rule',ticket:'42',name:'Film'})]});
+    if(path.startsWith('/guidefind/')){
+      const slot=Number(path.split('/').pop());
+      if(missingWindow&&slot===48)return route.fulfill({status:503,body:''});
+      const rows=slot===0?guideRows:slot===96?[later]:[];
+      return route.fulfill({json:['guide',...rows.map(v=>JSON.stringify(v))]});
+    }
+    if(path==='/guide/96'||path==='/guide/95')return route.fulfill({json:{guide:[later]}});
     if(path==='/guide/5')return route.fulfill({json:{guide:[{title:'Later · Future show',
       start:Date.now()/1000+7200,end:Date.now()/1000+14400}]}});
-    if(path==='/guide/0') return route.fulfill({json:{guide:[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
-      {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}]}});
+    if(path==='/guide/0')return route.fulfill({json:{guide:guideRows}});
     if(path==='/accounts') return route.fulfill({json:{kind:'servers',labels:['Plex · One','Jellyfin']}});
     if(route.request().method()==='POST') {
       if(path==='/preferences') {
@@ -306,11 +316,22 @@ async function test(browser) {
   assert.equal(await logoBox.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 22, 24)');
   await click('Scheduled');
   await Promise.all([page.waitForRequest(r=>r.url().endsWith('/recordings')),click('Refresh Schedule')]);
-  await click('Film');
+  await click('Rule · Film');
   await page.getByText('Remove recording rule? Film',{exact:true}).waitFor();
   await click('Keep Recording');
-  await button('Film').waitFor();
+  await button('Rule · Film').waitFor();
   await page.keyboard.press('Escape');
+  await click('Search Guide');
+  await page.locator('input').last().fill('Future show');
+  await button('Search').last().click();
+  await page.getByText('Guide Results · Incomplete',{exact:true}).waitFor();
+  missingWindow=false;
+  await page.getByRole('button',{name:/Later · Future show/}).click();
+  await page.getByTestId('info-panel').getByText('Record once',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await click('Jump to now');
+  await button('Channel Channel One').waitFor();
   await click('Search Guide');
   await page.locator('input').last().fill('News');
   await button('Search').last().click();

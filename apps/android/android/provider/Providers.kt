@@ -147,6 +147,24 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     val hasLiveTV get() = feed?.liveTv != null
+    private suspend fun guideWindow(active:Feed,slot:Int):List<String> {
+        require(slot in 0..336 && slot%24==0)
+        val tv=requireNotNull(active.liveTv)
+        val from=kotlin.time.Instant.fromEpochSeconds((Clock.System.now().epochSeconds/1800+slot)*1800)
+        val channels=if(active.plex==null)tv.fetchChannels(null).associateBy { it.key } else emptyMap()
+        val programs=if(tv is com.timstephens24.felzy.plex.PlexLiveTvSupport)
+            tv.fetchGrid(from,from+720.minutes,strict=true) else tv.fetchSchedule(from,from+720.minutes)
+        return listOf("guide")+programs.mapNotNull { show ->
+            val station=channels[show.channelIdentifier]
+            if(active.plex==null && station==null)return@mapNotNull null
+            val name=station?.let { it.callSign ?: it.title ?: it.number ?: it.key } ?: show.channelCallSign
+            JSONObject().put("title",listOfNotNull(name,show.grandparentTitle ?: show.title).joinToString(" · "))
+                .put("episode",show.grandparentTitle?.let { show.title })
+                .put("number",station?.number).put("seasonNumber",show.parentIndex).put("episodeNumber",show.index)
+                .put("summary",show.summary?.take(480)).put("start",show.beginsAt).put("end",show.endsAt).toString()
+        }
+    }
+
     fun guide(page: LivePage, slot: Int, refresh: () -> Unit) {
         val active = feed ?: return
         val tv = active.liveTv ?: return
@@ -2167,21 +2185,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             fun rows(a:JSONArray?)=List(a?.length() ?: 0) { a!!.getJSONObject(it) }
             val labels=try {
                 when {
+                    key.startsWith("guidefind:") -> guideWindow(active,key.substringAfterLast(':').toInt())
                     key=="recordings" || key.startsWith("cancelrule:") -> {
-                        val recorder=requireNotNull(active.plex?.liveTv?.dvr)
-                        val rules=recorder.fetchRecordingRules()
-                        if(key=="recordings") listOf("rules")+rules.filter { it.key.toLongOrNull()!=null }.map {
-                            val media=it.video ?: it.directory ?: it.playlist
-                            val title=it.title ?: media?.get("title")?.jsonPrimitive?.content
-                            it.key+"|"+(title ?: "Recording "+it.key)
-                        } else {
-                            val id=key.substringAfter(':')
-                            require(id.toLongOrNull()!=null && rules.any { it.key==id })
-                            recorder.deleteRecordingRule(id)
-                            check(recorder.fetchRecordingRules().none { it.key==id })
-                            recording.clear()
-                            listOf("removed")
+                        val ticket=if(key=="recordings")null else key.substringAfter(':')
+                        val result=active.recordingMenu.run(requireNotNull(active.liveTv?.dvr),active.plex!=null,ticket) {
+                            feed===active && current===page
                         }
+                        if(result.first()=="removed")recording.clear()
+                        result
                     }
                     key.startsWith("media:") -> {
                         val item=page.cards[key.substringAfterLast(':').toInt()].item
@@ -2294,7 +2305,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     }
                     else -> emptyList()
                 }
-            } catch(e:CancellationException) { throw e } catch(_:Exception) { emptyList<String>() }
+            } catch(e:CancellationException) { throw e }
+            catch(_:MediaServerAuthException) { if(key=="recordings")listOf("denied") else emptyList() }
+            catch(_:Exception) { emptyList<String>() }
             val icons=if(key=="profiles") members.map { m -> async {
                 try {
                     if(!m.thumb.isNullOrEmpty()) publicImage(m.thumb)

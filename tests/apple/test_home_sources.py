@@ -23,7 +23,42 @@ class Catalog(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         ids = ["1", "2"]
-        if path == "library":
+        if path == "media/providers":
+            result = {"MediaContainer": {"MediaProvider": [{"protocols": "livetv",
+                      "Feature": [{"type": "grid", "key": "/fixture-grid"}]}]}}
+        elif path == "fixture-grid":
+            args = parse_qs(url.query)
+            start = int(args["endsAt>"][0])
+            assert int(args["beginsAt<"][0])-start == 43200
+            result = {"MediaContainer": {"Metadata": [{"title": "News", "guid": "private",
+                      "Media": [{"channelCallSign": "Channel", "beginsAt": start, "endsAt": start+3600}]}]}}
+        elif path == "LiveTv/Channels":
+            result = {"Items": [{"Id": "abc", "Name": "Channel"}]}
+        elif path == "LiveTv/Programs":
+            result = {"Items": [{"ChannelId": "abc", "Name": "News", "Id": "private",
+                      "StartDate": "2027-01-01T12:00:00Z", "EndDate": "2027-01-01T13:00:00Z"}]}
+        elif path.startswith(("media/subscriptions", "media/grabbers", "LiveTv/Timers", "LiveTv/SeriesTimers")):
+            if user == "child":
+                if not plex or self.command != "GET":
+                    self.server.mismatch = True
+                self.send_error(403)
+                return
+            if self.command == "DELETE":
+                self.server.cancellations.append((label, path))
+                self.send_response(204)
+                self.end_headers()
+                return
+            if plex:
+                if path.endswith("scheduled"):
+                    rows = [] if (label, "media/grabbers/operations/7") in self.server.cancellations else [
+                        {"key": "/media/grabbers/operations/7", "Metadata": {"title": "News"}}]
+                    result = {"MediaContainer": {"MediaGrabOperation": rows}}
+                else:
+                    result = {"MediaContainer": {"MediaSubscription": [{"key": "9", "title": "Series"}]}}
+            else:
+                result = {"Items": [] if (label, path+"/key") in self.server.cancellations else [
+                          {"Id": "key", "Name": "News", "Status": "New"}]}
+        elif path == "library":
             if user != "parent":
                 self.send_error(403)
                 return
@@ -36,7 +71,7 @@ class Catalog(BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif path == "Users/" + user:
-            result = {"Id": user, "Policy": {"IsAdministrator": user == "parent"}}
+            result = {"Id": user, "Policy": {"IsAdministrator": user == "parent", "EnableLiveTvManagement": user == "parent"}}
         elif path == "ScheduledTasks":
             result = [{"Id": "test", "Name": "Scan", "State": "Idle"},
                       {"Id": "../bad", "Name": "Bad", "State": "Idle"}]
@@ -74,10 +109,15 @@ if __name__ == "__main__":
                         root / "tests/apple/HomeSourcesTest.swift", "-o", program], check=True)
         server.mismatch = False
         server.writes = []
+        server.cancellations = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run([program, f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
             assert not server.mismatch
+            assert sorted(server.cancellations) == [
+                ("Emby-parent", "LiveTv/Timers/key"), ("Jellyfin-parent", "LiveTv/Timers/key"),
+                ("Plex-parent", "media/grabbers/operations/7")]
+            print("PASS Apple guide search, recording permissions, single-airing cancellation and preserved rules")
             assert sorted(server.writes) == [
                 ("Emby-parent", "POST", "ScheduledTasks/Running/test"),
                 ("Jellyfin-parent", "POST", "ScheduledTasks/Running/test"),

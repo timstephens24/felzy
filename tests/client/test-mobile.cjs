@@ -56,6 +56,24 @@ window.multiHome=(platform,profile,mobile=true)=>{
  root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
    Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
 };
+window.dvrHome=(name,restricted)=>{
+ const scope='dvr'+name+restricted;
+ const guide=[{title:'Station · News',start:Date.now()/1000-60,end:Date.now()/1000+120}];
+ let serial=0;
+ function dispatch(kind){
+   issue(kind);
+   if(kind==='guide:0')return draw(guide);
+   const labels=kind.startsWith('cancelrule:')?[]:restricted?['denied']:['rules',
+     JSON.stringify({type:'air',ticket:'one',name:'Pilot',status:'Scheduled'}),
+     JSON.stringify({type:'series',ticket:'show',name:'Film'})];
+   draw(guide,{kind,labels,serial:scope+ ++serial});
+ }
+ function draw(list,directory){
+   const model={name,scope,profileName:'Reader',hasLiveTV:true,view:'home',libraries:[],rows:[],guide:list,directory};
+   root.render(<Home key={scope} mobile model={model} input={input} memory={memory} dispatch={dispatch} Art={()=>null}/>);
+ }
+ draw();
+};
 window.adminHome=(platform,restricted)=>{
  const model={name:'Emby',scope:'admin'+platform+restricted,view:'home',profileName:'Reader',libraries:[],rows:[]};
  const servers={labels:['Emby · Test'],keys:['Emby'],active:0};
@@ -125,6 +143,25 @@ window.screenFor('home');`;
          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
          await page.evaluate(()=>window.homeKey('select'));
          assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+       }
+     }
+     for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){
+       await page.evaluate(([n,r])=>window.dvrHome(n,r),[name,restricted]);
+       await tap('Live TV');
+       await tap('Scheduled');
+       if(restricted){
+         await page.getByText('Recording management is unavailable for this account.',{exact:true}).waitFor();
+         assert.equal(await button('Cancel This Airing').count(),0);
+       }else{
+         await tap('Series · Film');
+         await tap('Keep Recording');
+         assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'recordings');
+         await tap('Scheduled · Pilot');
+         await tap('Cancel This Airing');
+         await page.getByText('Cancellation not confirmed',{exact:true}).waitFor();
+         await tap('Refresh Schedule');
+         await button('Scheduled · Pilot').waitFor();
+         assert.equal(await page.evaluate(()=>commands.filter(([v])=>v==='cancelrule:one').length),1);
        }
      }
      for(const platform of ['ios','android'])for(const restricted of [true,false]){
@@ -268,7 +305,7 @@ window.screenFor('home');`;
        episodic:false,record:true,recordSeries:false
      }]));
      await list.waitFor();
-     assert.equal(await button('Scheduled').count(),0);
+     await button('Scheduled').waitFor();
      await button('Channel Station').getByTestId('channel-logo').waitFor();
      assert.equal(await button('Channel Film').getByTestId('channel-logo').count(),0);
      await tap('Station');

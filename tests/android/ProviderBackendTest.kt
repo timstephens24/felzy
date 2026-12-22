@@ -16,6 +16,24 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun plexScheduleVerifiesRemovalAndDoesNotDeleteTheRule() = runTest {
+        val menu=RecordingMenu()
+        val dvr=com.timstephens24.felzy.livetv.FakeLiveTv()
+        var active=true
+        dvr.rules={ _,_-> listOf(com.timstephens24.felzy.livetv.MediaSubscription(key="8",title="Show")) }
+        dvr.scheduled={ if(active)listOf(com.timstephens24.felzy.livetv.MediaGrabOperation(id="7")) else emptyList() }
+        dvr.cancel={ assertEquals("7",it) }
+        suspend fun run(ticket:String?=null)=menu.run(dvr,true,ticket){true}
+        suspend fun ticket()=(kotlinx.serialization.json.Json.parseToJsonElement(run()[1]) as kotlinx.serialization.json.JsonObject)
+            .getValue("ticket").toString().trim('"')
+        assertFails { run(ticket()) }
+        dvr.cancel={ active=false }
+        assertEquals(listOf("removed"),run(ticket()))
+        assertEquals(2,run().size)
+        dvr.scheduled={ error("offline") }
+        assertFails { run() }
+    }
+
     @Test fun adminActionsRequireCurrentPermissionAndSingleUseTicket() = runTest {
         for(server in listOf("Plex-test","Jellyfin","Emby")) {
             val admin=ServerAdmin()
@@ -546,6 +564,9 @@ class ProviderBackendTest {
 
     @Test fun mediaBrowserLoginAndRestore() = runTest {
         for (dialect in listOf(MediaBrowserDialect.JELLYFIN, MediaBrowserDialect.EMBY)) {
+            var manage=false
+            var cancelled=false
+            val deletes=mutableListOf<String>()
             val http = FakeHttp(this, handler = { request ->
                 if (request.url.encodedPath.endsWith("/Users/AuthenticateByName")) {
                     assertTrue(request.headers["Authorization"].orEmpty().contains("Client=\"Felzy%20Beta\""))
@@ -570,6 +591,16 @@ class ProviderBackendTest {
                         """{"PlaySessionId":"session","MediaSources":[{"Id":"m1","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[]}]}"""
                     request.url.encodedPath.endsWith("/Items/movie") ->
                         """{"Id":"movie","Name":"Orbit","Type":"Movie","MediaSources":[{"Id":"m1","Container":"mp4","MediaStreams":[]}]}"""
+                    request.url.encodedPath.endsWith("/Users/user") -> """{"Id":"user","Policy":{"EnableLiveTvManagement":$manage}}"""
+                    request.method.value=="DELETE" -> {
+                        deletes+=request.url.encodedPath
+                        cancelled=true
+                        "{}"
+                    }
+                    request.url.encodedPath.endsWith("/LiveTv/Timers",true) ->
+                        if(cancelled) """{"Items":[]}""" else """{"Items":[{"Id":"one","Name":"Pilot","SeriesTimerId":"series","Status":"New"}]}"""
+                    request.url.encodedPath.endsWith("/LiveTv/SeriesTimers",true) ->
+                        """{"Items":[{"Id":"series","Name":"Show"}]}"""
                     request.url.encodedPath.endsWith("/LiveTv/Channels",ignoreCase=true) ->
                         """{"Items":[{"Id":"ch1","Name":"News","Number":"1"}],"TotalRecordCount":1}"""
                     request.url.encodedPath.endsWith("/Views") ->
@@ -590,6 +621,26 @@ class ProviderBackendTest {
                     val library = feed.libraries.single()
                     assertEquals("Movies", library.title)
                     assertEquals("ch1", assertNotNull(feed.liveTv).fetchChannels(null).single().key)
+                    val recorder=assertNotNull(feed.liveTv?.dvr)
+                    suspend fun schedule(ticket:String?=null)=feed.recordingMenu.run(recorder,false,ticket){true}
+                    assertEquals(listOf("denied"),schedule())
+                    manage=true
+                    suspend fun ticket():String {
+                        val rows=schedule()
+                        assertEquals(3,rows.size)
+                        assertTrue(rows[1].contains("Pilot") && rows[2].contains("Show"))
+                        return (kotlinx.serialization.json.Json.parseToJsonElement(rows[1]) as kotlinx.serialization.json.JsonObject)
+                            .getValue("ticket").toString().trim('"')
+                    }
+                    val revoked=ticket()
+                    manage=false
+                    assertEquals(listOf("denied"),schedule(revoked))
+                    assertTrue(deletes.isEmpty())
+                    manage=true
+                    val valid=ticket()
+                    assertEquals(listOf("removed"),schedule(valid))
+                    assertFails { schedule(valid) }
+                    assertTrue(deletes.single().endsWith("/LiveTv/Timers/one",true))
                     val home = feed.home()
                     assertEquals(listOf("Recently Added Movies", "Recently Added TV"), home.map { it.title })
                     assertEquals(listOf("film", "pilot"), home.flatMap { it.items }.map { it.id })

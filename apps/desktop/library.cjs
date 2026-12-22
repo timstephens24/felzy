@@ -177,7 +177,7 @@ function library(account,vault,services) {
     });
   }
   const items=data=>plex?data.Metadata:data.Items;
-  async function browse(path,home) {
+  async function browse(path,home,searchGuide=false) {
     const rows=[];
     let seriesTitle,seriesId,seasons,seasonIndex,shelfTitle;
     const detailed=path.startsWith('/streams/');
@@ -186,14 +186,14 @@ function library(account,vault,services) {
     if(/^\/guide(?:\/\d{1,3})?$/.test(path)) {
       const now=Math.floor(Date.now()/1800000)*1800+Math.min(336,Number(path.split('/')[2]||0))*1800;
       if(!plex) {
-        const end=now+14400;
+        const end=now+(searchGuide?43200:14400);
         const stamp=t=>new Date(t*1000).toISOString();
         const [channels,programs,permitted]=await Promise.all([
           get('/LiveTv/Channels?UserId='+userId),
           get('/LiveTv/Programs?UserId='+userId+'&'+new URLSearchParams({
             MinEndDate:stamp(now),MaxStartDate:stamp(end),Fields:'Overview'
-          })).catch(()=>null),
-          require('./dvr.cjs').canManage(account).catch(()=>false)
+          })).catch(error=>{if(searchGuide)throw error;return null;}),
+          !searchGuide&&require('./dvr.cjs').canManage(account).catch(()=>false)
         ]);
         const schedule=new Map();
         for(const p of programs?.Items||[]){
@@ -205,22 +205,25 @@ function library(account,vault,services) {
             record:recordable&&!p.TimerId,recordSeries:recordable&&p.IsSeries===true&&!p.SeriesTimerId,name:p.Name,episode:p.EpisodeTitle,summary:p.Overview,
             seasonNumber:p.ParentIndexNumber,episodeNumber:p.IndexNumber,start,end:finish});
         }
-        listings=(channels.Items||[]).flatMap(c=>{
+        if(searchGuide&&(!Array.isArray(programs?.Items)||!Array.isArray(channels.Items)))throw Error('Guide unavailable');
+        const rows=(channels.Items||[]).flatMap(c=>{
           if(!safe(c.Id))return [];
           const shows=schedule.get(c.Id)||[{start:now,end,record:false,recordSeries:false}];
           return shows.sort((a,b)=>a.start-b.start).map(({name,...show})=>({...show,
             title:(c.Name||c.Number||'Live TV')+' · '+(name||'No program information'),
             number:c.Number,channel:c.Id,watch:true}));
         });
+        if(searchGuide)return rows.filter(r=>r.guid);
+        listings=rows;
         return {guide:listings.map(({channel,guid,...show},i)=>({...show,station:String(i)}))};
       }
       const providers=(await get('/media/providers')).MediaProvider||[];
       const programs=new Map(),stations=new Map();
-      const dvrs=(await get('/livetv/dvrs').catch(()=>null))?.Dvr||[];
+      const dvrs=searchGuide?[]:(await get('/livetv/dvrs').catch(()=>null))?.Dvr||[];
       const dvr=dvrs.length===1&&dvrs[0].key;
       for(const provider of providers.filter(p=>p.protocols?.includes('livetv'))) {
         const id=provider.identifier;
-        if(id&&/^[a-zA-Z0-9_.:-]+$/.test(id)&&!id.includes('..')) {
+        if(!searchGuide&&id&&/^[a-zA-Z0-9_.:-]+$/.test(id)&&!id.includes('..')) {
           const paths=['/'+id+'/lineups/dvr/channels'];
           if(id.startsWith('tv.plex.providers.epg')) paths.unshift('/lineups/plex/channels');
           for(const path of paths) {
@@ -233,7 +236,7 @@ function library(account,vault,services) {
         }
         for(const feature of provider.Feature||[]) {
           if(feature.type!=='grid'||!/^\/[a-zA-Z0-9_./:-]+$/.test(feature.key)||feature.key.includes('..')) continue;
-          const guide=await get(feature.key+'?endsAt%3E='+now+'&beginsAt%3C='+(now+14400)).catch(()=>null);
+          const guide=await get(feature.key+'?endsAt%3E='+now+'&beginsAt%3C='+(now+(searchGuide?43200:14400))).catch(error=>{if(searchGuide)throw error;return null;});
           if(!guide) continue;
           const entries=[...(guide.Metadata||[]),...(guide.Hub||[]).flatMap(h=>h.Metadata||[])];
           for(const m of entries) if(m.title) for(const airing of m.Media?.length?m.Media:[{}]) {
@@ -243,6 +246,7 @@ function library(account,vault,services) {
           }
         }
       }
+      if(searchGuide)return [...programs.values()];
       listings=[...programs.values()];
       return {guide:programs.size?listings.map(({channel,guid,dvr,icon,...rest},i)=>icon?{...rest,station:String(i)}:rest):[{title:'No current listings'}]};
     }
@@ -746,6 +750,12 @@ function library(account,vault,services) {
     return item;
   }
   return {castVideo,browse,asset,downloadStream,broadcast,stop,change,track,
+    async guideWindow(slot){
+      if(!Number.isInteger(slot)||slot<0||slot>336||slot%24)throw Error('Invalid guide window');
+      const rows=await browse('/guide/'+slot,null,true);
+      return ['guide',...rows.map(({title,number,episode,seasonNumber,episodeNumber,summary,start,end})=>
+        JSON.stringify({title,number,episode,seasonNumber,episodeNumber,summary,start,end}))];
+    },
     async selectedTracks(id,version) {
       if(!safe(id)||!videos.has(id))return [0,0];
       const detail=await get(plex?'/library/metadata/'+id:user+'/Items/'+id);

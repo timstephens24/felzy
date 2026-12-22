@@ -10,6 +10,28 @@ import Foundation
                 let label=service.rawValue+"-"+user
                 let source=Library(service:service,base:base+"/"+label,token:"test-"+label,
                                    user:user,id:"same-server-id",client:"fixture")
+                let window=try await source.guideWindow(96)
+                precondition(window.count==2 && window[1].contains("Channel · News") && !window[1].contains("private"))
+                let dvr=RecordingMenu()
+                func schedule(_ ticket:String?=nil) async throws -> [String] {
+                    try await dvr.run(source,ticket,current:{true})
+                }
+                if user=="child" {
+                    do { _=try await schedule();fatalError("Unexpected DVR access") }
+                    catch Problem.denied {}
+                } else {
+                    let entries=try await schedule().dropFirst().map {
+                        try JSONSerialization.jsonObject(with:Data($0.utf8)) as! Row
+                    }
+                    precondition(entries.count==2)
+                    let ticket=entries.first { $0["type"] as? String=="air" }!["ticket"] as! String
+                    let removed=try await schedule(ticket)
+                    precondition(removed==["removed"])
+                    do { _=try await schedule(ticket);fatalError("Replayed cancellation") }
+                    catch Problem.expired {}
+                    let remaining=try await schedule()
+                    precondition(remaining.count==2)
+                }
                 let admin=ServerAdmin()
                 let root="tasks:"+(service == .plex ? "Plex-"+source.id : service.rawValue)
                 func run(_ key:String) async -> Row { await admin.run(source,key,current:{true}) }

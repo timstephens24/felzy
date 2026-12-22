@@ -247,10 +247,15 @@ async function serve(secret,dir,vault,native,appVersion) {
           account=vault.active;
           return end(204);
         }
-        if(req.url==='/recordings'||/^\/cancelrule\/\d+$/.test(req.url)) {
+        if(/^\/guidefind\/\d{1,3}$/.test(req.url)){
+          const labels=await media.guideWindow(Number(req.url.split('/')[2]));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(labels));
+        }
+        if(req.url==='/recordings'||/^\/cancelrule\/[a-f0-9-]{36}$/.test(req.url)) {
           const owner=media,id=req.url.split('/')[2];
-          const labels=await require('./dvr.cjs').recordings(account,id);
-          if(labels[0]==='removed')owner.canceledRule(id);
+          const labels=await require('./dvr.cjs').recordings(account,id,()=>owner===media);
+          if(labels[0]==='removed')owner.canceledRule(labels.pop());
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(labels));
         }

@@ -258,6 +258,11 @@ function Live() {
     if(key==='favorites') return go('/favorites');
     if(key==='history') return go('/history');
     if(key==='term') return go('/search/'+encodeURIComponent(action.slice(5)));
+    if(key==='guidefind'){
+      fetch('/guidefind/'+parts[2],{method:'POST'}).then(r=>r.ok?r.json():[]).catch(()=>[])
+        .then(labels=>setPage(prev=>prev?.scope===page.scope?{...prev,directory:{kind:action,labels,serial:Date.now()}}:prev));
+      return;
+    }
     if(key==='music'||key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
       const musicPage=key==='music'&&parts.length===5;
       fetch(musicPage?'/music-page':'/'+action.replace(':','/'),{method:'POST',body:musicPage?action.slice(6):undefined}).then(r=>r.ok?r.json():[]).catch(()=>[])
@@ -342,9 +347,10 @@ function Live() {
     }
     if(key==='live'||key==='record'||key==='recordseries') {
       setTuning(key==='live');
-      fetch('/'+key+'/'+id,{method:'POST'}).then(r=>r.json()).then(data=>{
+      fetch('/'+key+'/'+id,{method:'POST'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
         if(data.stream) setSelected(data);
-        else window.alert('Recording scheduled');
+        else if(data.scheduled)window.alert('Recording scheduled');
+        else throw Error();
       }).catch(()=>window.alert(key==='live'?'Channel unavailable':'Recording not confirmed. Check your DVR.')).finally(()=>setTuning(false));
       return;
     }

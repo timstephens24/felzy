@@ -209,6 +209,7 @@ internal class Feed(
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
 ) {
     val admin=ServerAdmin()
+    val recordingMenu=RecordingMenu()
     // Album rows carry track identity. Playback still fetches the current stream and quality.
     private val recentTracks=object:LinkedHashMap<String,MediaItem>(128,0.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,MediaItem>?)=size>128

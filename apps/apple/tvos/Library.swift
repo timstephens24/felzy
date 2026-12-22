@@ -119,6 +119,42 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct RecordingEntry: Equatable {
+    let id,type,name,status:String
+    let start:Int
+}
+
+@MainActor final class RecordingMenu {
+    private var tickets=[String:RecordingEntry]()
+    private var busy=false
+    func run(_ library:Library,_ ticket:String?,current:()->Bool) async throws -> [String] {
+        guard !busy,current() else { throw Problem.expired }
+        busy=true
+        defer { busy=false }
+        let previous=tickets
+        tickets=[:]
+        let rows=try await library.recordingRows()
+        guard current() else { throw Problem.expired }
+        if let ticket {
+            guard let entry=previous[ticket],
+                  rows.filter({ $0.type==entry.type && $0.id==entry.id }) == [entry] else { throw Problem.expired }
+            let path=library.service == .plex ?
+                (entry.type=="air" ? "/media/grabbers/operations/" : "/media/subscriptions/") :
+                (entry.type=="air" ? "/LiveTv/Timers/" : "/LiveTv/SeriesTimers/")
+            _=try await library.get(path+entry.id,adminMethod:"DELETE")
+            let updated=try await library.recordingRows()
+            guard !updated.contains(where:{ $0.type==entry.type && $0.id==entry.id }) else { throw Problem.rejected }
+            return ["removed"]
+        }
+        return ["rules"] + (try rows.map { entry in
+            let key=UUID().uuidString
+            tickets[key]=entry
+            let item:Row=["ticket":key,"type":entry.type,"name":entry.name,"status":entry.status,"start":entry.start]
+            return String(decoding:try JSONSerialization.data(withJSONObject:item),as:UTF8.self)
+        })
+    }
+}
+
 // Each app keeps its own server sessions. Never persist a password or use
 // one server's authorization header for another host.
 struct Library {
@@ -606,41 +642,63 @@ struct Library {
         return list
     }
 
-    func recordingRules(_ cancel:String?) async throws -> [String] {
-        guard service == .plex else { throw Problem.empty }
-        func rules() async throws -> [Row] {
-            let box = try await get("/media/subscriptions")
-            return box["MediaSubscription"] as? [Row] ?? []
-        }
-        let list = try await rules()
-        func identifier(_ row:Row) -> String {
-            (row["key"] as? String) ?? (row["key"] as? Int).map { String($0) } ?? ""
-        }
-        guard let id=cancel else {
-            return ["rules"] + list.compactMap { row -> String? in
-                let key=identifier(row)
-                guard Int(key) != nil else { return nil }
-                let media = row["Video"] ?? row["Directory"] ?? row["Playlist"]
-                let detail = (media as? Row) ?? (media as? [Row])?.first
-                let title = (row["title"] as? String) ?? (detail?["title"] as? String)
-                return key+"|"+(title ?? "Recording "+key)
+    func recordingRows() async throws -> [RecordingEntry] {
+        var entries=[RecordingEntry]()
+        if service != .plex {
+            let profile=try await get("/Users/"+user)
+            guard permitsRecording(profile) else { throw Problem.denied }
+            let iso=ISO8601DateFormatter(),fractional=ISO8601DateFormatter()
+            fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+            for type in ["air","series"] {
+                let box=try await get(type=="air" ? "/LiveTv/Timers" : "/LiveTv/SeriesTimers")
+                guard let rows=box["Items"] as? [Row] else { throw Problem.offline }
+                for row in rows {
+                    let status=row["Status"] as? String ?? "Scheduled"
+                    guard let id=Self.id(row["Id"]),!["Completed","Cancelled","Canceled"].contains(status) else { continue }
+                    let date=row["StartDate"] as? String ?? ""
+                    let start=(fractional.date(from:date) ?? iso.date(from:date))?.timeIntervalSince1970 ?? 0
+                    entries.append(RecordingEntry(id:id,type:type,name:row["Name"] as? String ?? "Recording "+id,
+                                                  status:status,start:type=="air" ? Int(start):0))
+                }
             }
+            return entries
         }
-        guard Int(id) != nil,list.contains(where:{identifier($0)==id}),
-              let url=URL(string:base+"/media/subscriptions/"+id) else { throw Problem.empty }
-        var request=URLRequest(url:url,timeoutInterval:15)
-        request.httpMethod="DELETE"
-        request.allHTTPHeaderFields=headers
-        let (_,reply)=try await Self.http.data(for:request)
-        guard let http=reply as? HTTPURLResponse,(200...299).contains(http.statusCode) else { throw Problem.offline }
-        let updated=try await rules()
-        guard !updated.contains(where:{identifier($0)==id}) else { throw Problem.offline }
-        return ["removed"]
+        func detail(_ value:Any?) -> Row {
+            (value as? Row) ?? (value as? [Row])?.first ?? [:]
+        }
+        let rules=try await get("/media/subscriptions")
+        let scheduled=try await get("/media/subscriptions/scheduled")
+        guard rules["MediaSubscription"] is [Row] || rules["size"] as? Int == 0,
+              scheduled["MediaGrabOperation"] is [Row] || scheduled["size"] as? Int == 0 else { throw Problem.offline }
+        for row in rules["MediaSubscription"] as? [Row] ?? [] {
+            guard let key=Self.id(row["key"]),Int(key) != nil else { continue }
+            let media=detail(row["Video"] ?? row["Directory"] ?? row["Playlist"])
+            let name=(row["title"] ?? media["title"]) as? String ?? "Recording "+key
+            entries.append(RecordingEntry(id:key,type:"rule",name:name,status:"",start:0))
+        }
+        for row in scheduled["MediaGrabOperation"] as? [Row] ?? [] {
+            let status=row["status"] as? String ?? "scheduled"
+            let key=(row["key"] as? String) ?? Self.id(row["id"]) ?? ""
+            let id=key.replacingOccurrences(of:"^/?media/grabbers/operations/",with:"",options:.regularExpression)
+            guard Self.safe(id),!["complete","completed","cancelled","canceled"].contains(status) else { continue }
+            let media=detail(row["Metadata"] ?? row["Video"])
+            let airings=media["Media"] as? [Row] ?? []
+            let i=row["mediaIndex"] as? Int ?? 0
+            let start=media["beginsAt"] as? Int ?? (airings.indices.contains(i) ? airings[i]["beginsAt"] as? Int : nil)
+            entries.append(RecordingEntry(id:id,type:"air",name:media["title"] as? String ?? "Recording "+id,
+                                          status:status,start:start ?? 0))
+        }
+        return entries
+    }
+    private func permitsRecording(_ profile:Row) -> Bool {
+        guard profile["Id"] as? String == user,let policy=profile["Policy"] as? Row,
+              let flag=policy["EnableLiveTvManagement"] as? NSNumber,CFGetTypeID(flag)==CFBooleanGetTypeID()
+        else { return false }
+        return flag.boolValue && policy["IsDisabled"] as? Bool != true && policy["EnableLiveTvAccess"] as? Bool != false
     }
     private func canManageRecordings() async -> Bool {
-        guard let profile = try? await get("/Users/"+user),
-              let policy = profile["Policy"] as? Row else { return false }
-        return policy["EnableLiveTvManagement"] as? Bool == true
+        guard let profile = try? await get("/Users/"+user) else { return false }
+        return permitsRecording(profile)
     }
 
     // Match JellyfinLiveTvDvr. A series rule may skip an individual airing.
@@ -684,7 +742,15 @@ struct Library {
         let result = try await get("/media/subscriptions?"+query+"&prefs%5BoneShot%5D="+(series ? "false":"true"),post:[:])
         guard (result["MediaSubscription"] as? [Row])?.first?["key"] != nil else { throw Problem.offline }
     }
-    func nowPlayingGuide(_ slot:Int) async throws -> [Row] {
+    func guideWindow(_ slot:Int) async throws -> [String] {
+        guard (0...336).contains(slot),slot%24==0 else { throw Problem.rejected }
+        let rows=try await nowPlayingGuide(slot,search:true)
+        let fields=["title","episode","number","start","end","summary","seasonNumber","episodeNumber"]
+        return ["guide"] + (try rows.filter { $0["start"] != nil }.map { row in
+            String(decoding:try JSONSerialization.data(withJSONObject:row.filter { fields.contains($0.key) }),as:UTF8.self)
+        })
+    }
+    func nowPlayingGuide(_ slot:Int,search:Bool=false) async throws -> [Row] {
         // Query the same half-hour boundary that the guide draws, not the cursor.
         let windowStart=(Int(Date().timeIntervalSince1970)/1800+slot)*1800
         if service != .plex {
@@ -696,10 +762,14 @@ struct Library {
                 guard let date=value as? String else { return nil }
                 return (fractional.date(from:date) ?? iso.date(from:date)).map { Int($0.timeIntervalSince1970) }
             }
-            async let permission = canManageRecordings()
-            let channels=try await get("/LiveTv/Channels?UserId="+user)["Items"] as? [Row] ?? []
-            let query="&MinEndDate="+stamp(windowStart)+"&MaxStartDate="+stamp(windowStart+7200)+"&Fields=Overview"
-            let programs=(try? await get("/LiveTv/Programs?UserId="+user+query)["Items"] as? [Row]) ?? []
+            async let permission = search ? false : canManageRecordings()
+            guard let channels=try await get("/LiveTv/Channels?UserId="+user)["Items"] as? [Row] else { throw Problem.offline }
+            let query="&MinEndDate="+stamp(windowStart)+"&MaxStartDate="+stamp(windowStart+(search ? 43200:14400))+"&Fields=Overview"
+            let programs:[Row]
+            do {
+                guard let items=try await get("/LiveTv/Programs?UserId="+user+query)["Items"] as? [Row] else { throw Problem.offline }
+                programs=items
+            } catch { if search { throw error }; programs=[] }
             let canRecord = await permission
             let grouped=Dictionary(grouping:programs) { $0["ChannelId"] as? String ?? "" }
             var rows=[Row]()
@@ -708,12 +778,15 @@ struct Library {
                 let name=channel["Name"] as? String ?? "Live TV"
                 let tag = (channel["ImageTags"] as? Row)?["Primary"] as? String
                 let station = tag.map { "/Items/"+id+"/Images/Primary?maxWidth=180&maxHeight=154&tag="+Self.escape($0) }
-                for item in grouped[id] ?? [[:]] {
+                for item in grouped[id] ?? (search ? [] : [[:]]) {
                     let title=item["Name"] as? String ?? "No program information"
                     let end = seconds(item["EndDate"])
                     var row:Row = ["title":name+" · "+title,"number":channel["Number"] ?? "",
                                  "start":seconds(item["StartDate"]) ?? windowStart,"end":end ?? windowStart+7200,
                                  "summary":item["Overview"] ?? "","tune":id,"episodic":item["IsSeries"] as? Bool == true]
+                    row["episode"]=item["EpisodeTitle"]
+                    row["seasonNumber"]=item["ParentIndexNumber"]
+                    row["episodeNumber"]=item["IndexNumber"]
                     row["stationPath"] = station
                     if canRecord, let program = Self.id(item["Id"]), end != nil {
                         let options = Self.recordingOptions(item)
@@ -726,14 +799,14 @@ struct Library {
             }
             return rows
         }
-        let dvrs = (try? await get("/livetv/dvrs")["Dvr"] as? [Row]) ?? []
+        let dvrs:[Row] = search ? [] : (try? await get("/livetv/dvrs")["Dvr"] as? [Row]) ?? []
         let dvr = dvrs.count == 1 ? dvrs.first?["key"] as? String:nil
         let providers = try await get("/media/providers")["MediaProvider"] as? [Row] ?? []
         var programs = [Row]()
         var stations=[String:String]()
         var seen = Set<String>()
         for provider in providers where (provider["protocols"] as? String)?.contains("livetv") == true {
-            if let id=provider["identifier"] as? String,!id.contains(".."),id.range(of:"^[a-zA-Z0-9_.:-]+$",options:.regularExpression) != nil {
+            if !search,let id=provider["identifier"] as? String,!id.contains(".."),id.range(of:"^[a-zA-Z0-9_.:-]+$",options:.regularExpression) != nil {
                 var paths=["/"+id+"/lineups/dvr/channels"]
                 if id.hasPrefix("tv.plex.providers.epg") { paths.insert("/lineups/plex/channels",at:0) }
                 for path in paths {
@@ -748,8 +821,10 @@ struct Library {
             }
             for feature in provider["Feature"] as? [Row] ?? [] {
                 guard feature["type"] as? String == "grid",let path = feature["key"] as? String,
-                      path.range(of:"^/[a-zA-Z0-9_./:-]+$",options:.regularExpression) != nil,!path.contains(".."),
-                      let guide = try? await get(path+"?endsAt%3E=\(windowStart)&beginsAt%3C=\(windowStart+14400)") else { continue }
+                      path.range(of:"^/[a-zA-Z0-9_./:-]+$",options:.regularExpression) != nil,!path.contains("..") else { continue }
+                let guide:Row
+                do { guide=try await get(path+"?endsAt%3E=\(windowStart)&beginsAt%3C=\(windowStart+(search ? 43200:14400))") }
+                catch { if search { throw error }; continue }
                 let hubs = guide["Hub"] as? [Row] ?? []
                 for group in [guide]+hubs {
                     for row in group["Metadata"] as? [Row] ?? [] {

@@ -159,7 +159,7 @@ async function test() {
   const profile={autoSelectAudio:true,autoSelectSubtitle:1,defaultAudioLanguage:'en',privateData:'never forward'};
   const mutations=[];
   const tuned=[],timers=[];
-  let permission=true,flags={};
+  let permission=true,flags={},guideHours=4;
   const config={DisplayMissingEpisodes:false,Unrelated:22};
   let display={Id:'usersettings',CustomPrefs:{unrelated:'preserved'}};
   global.fetch=async(url,{headers,redirect,method,body})=>{
@@ -287,7 +287,7 @@ async function test() {
       if(method==='POST')display=JSON.parse(body);
       return json(display);
     }
-    if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
+    if(['/Users/abc','/Users/a'].includes(pathname)) return json({Id:pathname.split('/').pop(),Configuration:config,Policy:{EnableLiveTvManagement:permission}});
     if(pathname==='/Users/abc/Configuration') {
       assert.equal(method,'POST');
       const next=JSON.parse(body);
@@ -323,7 +323,7 @@ async function test() {
       const params=new URL(url).searchParams;
       const first=Date.parse(params.get('MinEndDate'));
       assert.equal(first%1800000,0);
-      assert.equal(Date.parse(params.get('MaxStartDate'))-first,14400000);
+      assert.equal(Date.parse(params.get('MaxStartDate'))-first,guideHours*3600000);
       return json({Items:[{ChannelId:'ab12',Id:'abc1',IsSeries:true,...flags,Name:'News',StartDate:new Date(first-1000).toISOString(),
         EndDate:new Date(first+3600000).toISOString()}]});
     }
@@ -533,6 +533,13 @@ async function test() {
       await assert.rejects(server.musicPage('abe-123:items~../invalid:0:0'));
       const {guide}=await server.browse('/guide/0');
       assert.equal(guide[0].title,'ABC · News');
+      guideHours=12;
+      const search=await server.guideWindow(0);
+      guideHours=4;
+      assert.equal(search[0],'guide');
+      assert.equal(JSON.parse(search[1]).title,guide[0].title);
+      assert.ok(!search[1].includes('abc1'));
+      await assert.rejects(server.guideWindow(337));
       assert.equal(guide[0].start%1800,1799);
       assert.equal(guide[0].channel,undefined);
       assert.equal(guide[0].guid,undefined);

@@ -371,9 +371,11 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         if preferences["allowCasting"] as? Bool != false { receiver.start() }
     }
+    private var recordingMenu=RecordingMenu()
     private var admin=ServerAdmin()
     private var library: Library? {
         willSet {
+            recordingMenu=RecordingMenu()
             admin=ServerAdmin()
             #if os(tvOS) && canImport(FelzyKit)
             if library != nil { resetShelf() }
@@ -3236,11 +3238,18 @@ extension FelzyPlex {
         case "history": fetch { try await library.history(self.sections) }
         case _ where key.hasPrefix("term:"):
             fetch { try await library.search(String(key.dropFirst(5))) }
-        case _ where key=="recordings" || key.hasPrefix("cancelrule:"):
+        case _ where key=="recordings" || key.hasPrefix("cancelrule:") || key.hasPrefix("guidefind:"):
+            let menu=recordingMenu,scope=shelf.scope
             Task { @MainActor in
-                let id = key=="recordings" ? nil : String(key.dropFirst(11))
-                let labels = (try? await library.recordingRules(id)) ?? []
-                guard self.page=="dashboard",self.library?.id==library.id else { return }
+                let current={ self.page=="dashboard" && self.recordingMenu === menu && self.shelf.scope==scope }
+                let id=key.hasPrefix("cancelrule:") ? String(key.dropFirst(11)) : nil
+                let labels:[String]
+                do {
+                    if key.hasPrefix("guidefind:") { labels=try await library.guideWindow(index) }
+                    else { labels=try await menu.run(library,id,current:current) }
+                } catch Problem.denied { labels=["denied"] }
+                catch { labels=[] }
+                guard current() else { return }
                 if labels.first=="removed" { self.scheduled.removeAll() }
                 self.directory=["kind":key,"labels":labels,"serial":UUID().uuidString]
                 self.displayDashboard()
