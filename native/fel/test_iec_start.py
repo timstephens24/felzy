@@ -1,0 +1,84 @@
+"""Check the Android IEC startup gates from the patched mpv sources."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+root = Path(sys.argv[1]) / "player"
+video = (root / "video.c").read_text(encoding="utf8")
+audio = (root / "audio.c").read_text(encoding="utf8")
+gates = video[video.index("    // Give the audio synchronizer"):]
+gates = gates[:gates.index("    mpctx->time_frame -=")]
+offset = audio[audio.index("    // A small initial offset"):]
+offset = offset[:offset.index("    if (pts != MP_NOPTS_VALUE")]
+test = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <string.h>
+enum { STATUS_SYNCING, STATUS_READY, STATUS_PLAYING };
+enum { PCM, AF_FORMAT_S_AC3, AF_FORMAT_S_EAC3, TRUEHD, DTSHD };
+#define MP_NOPTS_VALUE -1e90
+struct mp_chmap { int x; };
+static struct chain { double iec_first_pull, ao_startup_preroll_until; int *ao; } chain;
+static struct picture { double pts; } picture;
+static struct context {
+    int shown_vframes, video_status, audio_status;
+    bool paused, hrseek_active;
+    struct chain *ao_chain;
+    int *ao;
+    double video_speed, delay, video_pts;
+    struct picture *next_frames[1];
+} ctx;
+static struct { bool is_sparse; } vc;
+static struct { bool untimed, initial_audio_sync; double audio_delay; } options;
+static struct driver { const char *name; } driver = {"mediacodec"};
+static struct { struct driver *driver; } out = {&driver};
+static int result, codec;
+#define ao_get_name(a) "audiotrack"
+#define ao_get_format(a,r,f,c) ((void)(r), (void)(c), *(f) = *(a))
+#define mp_time_sec() 10.0
+#define ao_get_delay(a) 1.0
+#define mp_set_timeout(m,t) result = 2
+#define mp_wakeup_core(m) result = 1
+static void check(void) {
+    struct context *mpctx = &ctx;
+    __typeof__(out) *vo = &out;
+    __typeof__(options) *opts = &options;
+    __typeof__(vc) *vo_c = &vc;
+    result = 0;
+""" + gates + r"""
+}
+static void adjust(double pts, double apts) {
+    struct context *mpctx = &ctx;
+    struct chain *ao_c = &chain;
+""" + offset + r"""
+}
+int main(void) {
+    options.initial_audio_sync = true;
+    for (codec = PCM; codec <= DTSHD; codec++) {
+        chain = (struct chain){0, 12, &codec};
+        ctx = (struct context){.ao_chain=&chain, .ao=&codec, .video_speed=1, .next_frames={&picture}};
+        ctx.hrseek_active = true;
+        check(); assert(!result);
+        ctx.hrseek_active = false;
+        check();
+        assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3));
+    }
+    chain.iec_first_pull = -1;
+    adjust(0, 0.042);
+    assert(ctx.delay == 0.042);
+    adjust(0, 0.2);
+    assert(chain.iec_first_pull == 0 && ctx.delay == 0.042);
+    ctx.audio_status = STATUS_PLAYING;
+    ctx.delay = 1;
+    chain.iec_first_pull = 10.1;
+    check(); assert(result == 2);
+    chain.iec_first_pull = 10;
+    check(); assert(result == 0);
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    binary = Path(tmp) / "first-frame"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-x", "c", "-", "-o", str(binary)],
+                   input=test, text=True, check=True)
+    subprocess.run([str(binary)], check=True)
