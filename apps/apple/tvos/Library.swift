@@ -19,6 +19,106 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+// A session is replaced on every account change. Never take paths or task IDs from UI input.
+@MainActor final class ServerAdmin {
+    private struct Entry {
+        let id,name,state:String
+        let progress:Int?
+    }
+    private var tickets=[String:Entry]()
+    private var busy=false
+
+    func run(_ library:Library,_ key:String,current:()->Bool) async -> Row {
+        guard !busy else { return ["failed":true] }
+        busy=true
+        defer { busy=false }
+        let previous=tickets
+        tickets=[:]
+        var submitted=false
+        do {
+            let parts=key.components(separatedBy:":")
+            let plex=library.service == .plex
+            let server=plex ? "Plex-"+library.id : library.service.rawValue
+            guard current(),[2,4].contains(parts.count),parts[0]=="tasks" else { throw Problem.expired }
+            let butler=plex && parts[1]=="Butler-"+library.id
+            guard parts[1]==server || butler else { throw Problem.expired }
+            if plex {
+                // /library/sections alone is also readable by shared users.
+                let root=try await library.get("/library")
+                guard root["Directory"] is [Row] else { throw Problem.denied }
+            } else {
+                guard Library.safe(library.user) else { throw Problem.denied }
+                let account=try await library.get("/Users/"+library.user)
+                guard account["Id"] as? String == library.user,let policy=account["Policy"] as? Row,
+                      let admin=policy["IsAdministrator"] as? NSNumber,
+                      CFGetTypeID(admin)==CFBooleanGetTypeID(),admin.boolValue,
+                      policy["IsDisabled"] as? Bool != true else { throw Problem.denied }
+            }
+            func list() async throws -> [Entry] {
+                if butler {
+                    let response=try await library.get("/butler")
+                    let supported=["BackupDatabase","OptimizeDatabase","RefreshLibraries","RefreshEpgGuides","GenerateChapterThumbs","DeepMediaAnalysis"]
+                    return (response["ButlerTask"] as? [Row] ?? []).compactMap { row in
+                        guard let name=row["name"] as? String,supported.contains(name) else { return nil }
+                        return Entry(id:name,name:row["title"] as? String ?? name,state:"Butler",progress:nil)
+                    }
+                }
+                let response=try await library.get(plex ? "/library/sections" : "/ScheduledTasks")
+                guard let rows=response[plex ? "Directory":"Items"] as? [Row] else { throw Problem.offline }
+                return rows.compactMap { row in
+                    guard let name=row[plex ? "title":"Name"] as? String,!name.isEmpty else { return nil }
+                    if plex {
+                        guard let raw=row["key"] else { return nil }
+                        let id=String(describing:raw)
+                        guard !id.isEmpty,id.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                        return Entry(id:id,name:name,state:"",progress:nil)
+                    }
+                    guard let id=row["Id"] as? String,Library.safe(id),
+                          row["IsHidden"] as? Bool != true,row["IsEnabled"] as? Bool != false else { return nil }
+                    return Entry(id:id,name:name,state:row["State"] as? String ?? "",
+                                 progress:(row["CurrentProgressPercentage"] as? NSNumber)?.intValue)
+                }
+            }
+            var rows=try await list()
+            if parts.count==4 {
+                let verb=parts[2]
+                guard let item=previous[parts[3]],current(),
+                      rows.filter({ $0.id==item.id }).count==1,
+                      rows.contains(where:{ $0.id==item.id && $0.name==item.name && $0.state==item.state })
+                else { throw Problem.expired }
+                if butler {
+                    guard ["start","stop"].contains(verb) else { throw Problem.rejected }
+                    _=try await library.get("/butler/"+item.id,adminMethod:verb=="start" ? "POST":"DELETE")
+                } else if plex {
+                    guard let suffix=["scan":"refresh","analyze":"analyze","metadata":"refresh?force=1"][verb]
+                    else { throw Problem.rejected }
+                    _=try await library.get("/library/sections/"+item.id+"/"+suffix,adminMethod:"GET")
+                } else {
+                    guard (verb=="start" && item.state=="Idle") || (verb=="stop" && item.state=="Running")
+                    else { throw Problem.rejected }
+                    _=try await library.get("/ScheduledTasks/Running/"+item.id,adminMethod:verb=="start" ? "POST":"DELETE")
+                }
+                submitted=true
+                if !plex { rows=try await list() }
+            }
+            guard current() else { throw Problem.expired }
+            let tasks:[Row]=rows.map { item in
+                let ticket=UUID().uuidString
+                tickets[ticket]=item
+                var summary:Row=["ticket":ticket,"name":item.name,"state":item.state]
+                if let progress=item.progress { summary["progress"]=progress }
+                return summary
+            }
+            return ["server":library.service.rawValue+" · "+(URL(string:library.base)?.host ?? library.id),
+                    "submitted":submitted,"tasks":tasks]
+        } catch {
+            if submitted { return ["refreshFailed":true] }
+            if case Problem.denied=error { return ["denied":true] }
+            return ["failed":true]
+        }
+    }
+}
+
 // Each app keeps its own server sessions. Never persist a password or use
 // one server's authorization header for another host.
 struct Library {
@@ -216,13 +316,14 @@ struct Library {
         if !token.isEmpty { h["X-Emby-Token"] = token }
         return h
     }
-    func get(_ path:String,post:Row? = nil,timeout:Double? = nil) async throws -> Row {
+    func get(_ path:String,post:Row? = nil,timeout:Double? = nil,adminMethod:String? = nil) async throws -> Row {
         guard path.hasPrefix("/"),let url = URL(string:base+path) else { throw Problem.offline }
         // Large Jellyfin library reads can exceed 15 seconds even on the LAN.
         let libraryRead = service == .jellyfin && post == nil && path.hasPrefix("/Users/")
         var request = URLRequest(url:url,timeoutInterval:timeout ?? ((libraryRead || path.contains("/tune?") || path.contains("/PlaybackInfo?")) ? 45:15))
         request.allHTTPHeaderFields = headers
         request.setValue("application/json",forHTTPHeaderField:"Accept")
+        if let adminMethod { request.httpMethod=adminMethod }
         if post?.isEmpty == true { request.httpMethod = "POST" } else if let post {
             request.httpMethod = "POST"
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -232,10 +333,10 @@ struct Library {
         try Task.checkCancellation()
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 401 || status == 403 { throw Problem.denied }
-        if let status,(200...299).contains(status),data.isEmpty { return [:] }
+        if let status,(200...299).contains(status),data.isEmpty || adminMethod != nil { return [:] }
         guard status == 200 else { throw Problem.offline }
         let decoded=try JSONSerialization.jsonObject(with:data)
-        if path.contains("/Ancestors?"),let list=decoded as? [Row] { return ["Items":list] }
+        if path.contains("/Ancestors?") || path=="/ScheduledTasks",let list=decoded as? [Row] { return ["Items":list] }
         guard let result=decoded as? Row else { throw Problem.offline }
         return result["MediaContainer"] as? Row ?? result
     }

@@ -1093,11 +1093,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i===order.length)return choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile'});
       initial=i;
       const index=order[i],current=index===active;
+      const plex=current&&keys[index]?.startsWith('Plex-');
       const actions=[...current?[]:['Switch to Server'],'Refresh',
-        ...web&&current&&/^(Jellyfin|Emby)-/.test(keys[index])?['Scheduled Tasks']:[],'Log out of Server'];
+        ...plex?['Manage Libraries','Scheduled Tasks']:current&&/^(Jellyfin|Emby)(-|$)/.test(keys[index])?['Scheduled Tasks']:[],
+        'Log out of Server'];
       const options=()=>choose(labels[index],actions,0,n=>{
         if(actions[n]==='Switch to Server')return dispatch('server:'+index);
-        if(actions[n]==='Scheduled Tasks')return directory('tasks:'+keys[index],options);
+        if(actions[n]==='Manage Libraries')return directory('tasks:'+keys[index],options);
+        if(actions[n]==='Scheduled Tasks')return directory('tasks:'+(plex?keys[index].replace(/^Plex-/,'Butler-'):keys[index]),options);
         if(actions[n]==='Refresh'){
           if(current)return dispatch('server:'+index);
           return directory('servers',back,true);
@@ -1114,7 +1117,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(kind==='servers'&&!refresh&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind.startsWith('tasks:')?'Scheduled Tasks':kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind.startsWith('tasks:Plex-')?'Manage Libraries':kind.startsWith('tasks:')?'Scheduled Tasks':kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -1216,15 +1219,26 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(data.kind.startsWith('tasks:')){
       const root=data.kind.split(':').slice(0,2).join(':');
       const reload=()=>directory(root,back);
-      if(data.denied)return information('Scheduled Tasks',['Server administrator access required.'],{back});
+      const plex=root.startsWith('tasks:Plex-'),butler=root.startsWith('tasks:Butler-');
+      const title=plex?'Manage Libraries':'Scheduled Tasks';
+      if(data.denied)return information(title,[plex||butler?'Server owner access required.':'Server administrator access required.'],{back});
       if(data.failed||data.refreshFailed)return choose(data.refreshFailed?'Request sent. Refresh failed.':
-        'Unable to verify tasks or update status.',['Refresh','Back'],0,i=>i?back():reload(),{back});
+        'Unable to verify server status.',['Refresh','Back'],0,i=>i?back():reload(),{back});
       const tasks=data.tasks||[];
-      const entries=tasks.map(t=>t.name+' · '+(t.state||'Unknown')+
+      const entries=tasks.map(t=>plex||butler?t.name:t.name+' · '+(t.state||'Unknown')+
         (t.state==='Running'&&t.progress!=null?' '+t.progress+'%':''));
-      const open=()=>choose(data.submitted?'Task request sent':tasks.length?'Scheduled Tasks':'No scheduled tasks',
+      const open=()=>choose(data.submitted?'Request sent':tasks.length?title:plex?'No libraries':'No scheduled tasks',
         [...entries,'Refresh'],0,i=>{
           const task=tasks[i];
+          if((plex||butler)&&task){
+            const controls=butler?[['Start','start'],['Stop or Remove from Queue','stop']]:[['Scan Library Files','scan'],['Analyze Library','analyze'],['Refresh All Metadata','metadata']];
+            const options=()=>choose(task.name,controls.map(c=>c[0]),0,n=>{
+              const [label,verb]=controls[n];
+              choose(label+(butler?' ':' in ')+task.name+' on '+data.server+'?',['Cancel',label],0,j=>j?
+                directory(root+':'+verb+':'+task.ticket,back):options(),{back:options});
+            },{back:open});
+            return options();
+          }
           if(!task||!['Idle','Running'].includes(task.state))return reload();
           const verb=task.state==='Idle'?'Start':'Stop';
           choose(verb+' '+task.name+' on '+data.server+'?',['Cancel',verb],0,j=>j?

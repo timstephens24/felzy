@@ -56,6 +56,23 @@ window.multiHome=(platform,profile,mobile=true)=>{
  root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
    Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
 };
+window.adminHome=(platform,restricted)=>{
+ const model={name:'Emby',scope:'admin'+platform+restricted,view:'home',profileName:'Reader',libraries:[],rows:[]};
+ const servers={labels:['Emby · Test'],keys:['Emby'],active:0};
+ if(platform==='android')Object.assign(model,{serverLabels:servers.labels,serverKeys:servers.keys,currentServerKey:'Emby'});
+ let serial=0;
+ function dispatch(kind){
+   issue(kind);
+   const result=kind==='servers'?servers:restricted?{denied:true}:
+     {server:'Test',tasks:[{name:'Scan',ticket:'test',state:'Running',progress:23}]};
+   draw({kind,serial:model.scope+ ++serial,...result});
+ }
+ function draw(directory){
+   root.render(<Home key={model.scope} mobile model={{...model,directory}} input={input}
+     memory={memory} dispatch={dispatch} Art={()=>null}/>);
+ }
+ draw();
+};
 window.mixedShelf=()=>{
  const items=['show','season','episode'].map((kind,i)=>({kind,title:'Sample '+kind,art:i,action:'item:'+i}));
  const model={name:'Plex',scope:'mixed',view:'home',libraries:[],rows:[{title:'Recently Added TV Shows',items}]};
@@ -108,6 +125,21 @@ window.screenFor('home');`;
          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
          await page.evaluate(()=>window.homeKey('select'));
          assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+       }
+     }
+     for(const platform of ['ios','android'])for(const restricted of [true,false]){
+       await page.evaluate(([p,r])=>window.adminHome(p,r),[platform,restricted]);
+       await tap('Reader');
+       await tap('Manage Servers');
+       await tap('Emby · Test');
+       await tap('Scheduled Tasks');
+       if(restricted){
+         await page.getByText('Server administrator access required.',{exact:true}).waitFor();
+         assert.equal(await button('Stop').count(),0);
+       } else {
+         await tap('Scan · Running 23%');
+         await tap('Stop');
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'tasks:Emby:stop:test');
        }
      }
      await page.evaluate(()=>{window.commands=[];window.screenFor('home');});

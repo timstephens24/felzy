@@ -23,6 +23,7 @@ async function combinedServers(browser) {
       taskState='Running';
       return new Response(null,{status:204});
     }
+    if(pathname==='/butler')return Response.json({MediaContainer:{ButlerTask:[{name:'BackupDatabase',title:'Back up database'}]}});
     if(source.service==='Plex'){
       const movie={title:'Fourth',type:'movie',ratingKey:'123',librarySectionID:1};
       return Response.json({MediaContainer:{Directory:[{key:'1',type:'movie',title:'Films'}],Metadata:[movie],Hub:[]}});
@@ -101,6 +102,31 @@ async function combinedServers(browser) {
     await button('Open First').waitFor();
     assert.equal(await button('Open Second').count(),0);
     assert.ok(requests.some(([a,,parent])=>a===list[1]&&parent==='b'));
+    const switched=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action:'switch',index:4}});
+    assert.equal(switched.status(),200);
+    await page.reload();
+    await button('Open Fourth').waitFor();
+    await click('Menu');
+    await click('Plex');
+    await click('Manage Servers');
+    await click('Plex · Four');
+    await click('Scheduled Tasks');
+    await click('Back up database');
+    await click('Start');
+    await click('Start');
+    await button('Back up database').waitFor();
+    assert.equal(requests.filter(([a,path])=>a===list[4]&&path==='/butler/BackupDatabase').length,1);
+    await click('Back to previous menu');
+    await click('Manage Libraries');
+    const films=page.getByRole('button',{name:'Films',exact:true}).nth(1);
+    await films.click();
+    await click('Analyze Library');
+    await click('Cancel');
+    assert.ok(!requests.some(([,path])=>path.endsWith('/analyze')));
+    await click('Scan Library Files');
+    await click('Scan Library Files');
+    await films.waitFor();
+    assert.equal(requests.filter(([a,path])=>a===list[4]&&path==='/library/sections/1/refresh').length,1);
     assert.deepEqual(errors,[]);
     console.log('PASS multi-server Home, offline fallback, scoped lookup and watched write, return and library exclusion');
   }catch(error){

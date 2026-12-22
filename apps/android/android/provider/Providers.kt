@@ -1998,11 +1998,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     private var titles = listOf<String>()
 
-    private suspend fun directoryRequest(account:Account,path:String,body:JSONObject? = null,profile:Boolean=false,write:Boolean=false,method:String?=null):Any = withContext(Dispatchers.IO) {
+    private suspend fun directoryRequest(account:Account,path:String,body:JSONObject? = null,profile:Boolean=false,write:Boolean=false,method:String?=null,adminServer:Feed?=null):Any = withContext(Dispatchers.IO) {
         val b=account.browser
-        require(path.startsWith("/") && (profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin" ||
+        require(path.startsWith("/") && (adminServer!=null || profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin" ||
             (body==null && !write && method==null && (path.startsWith("/Artists/AlbumArtists?") || path.matches(Regex("/Playlists/[a-zA-Z0-9_-]+/Items[?].+"))))))
-        val url=URI((b?.baseUrl ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
+        val localPlex=if(adminServer!=null && b==null)requireNotNull(adminServer.plex) else null
+        val url=URI((b?.baseUrl ?: localPlex?.baseUrl?.trimEnd('/') ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
         require(b == null || mediaEndpoint(b.baseUrl))
         val c=url.toURL().openConnection() as java.net.HttpURLConnection
         try {
@@ -2011,7 +2012,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             c.readTimeout=12000
             c.setRequestProperty("Accept","application/json")
             if(b==null) {
-                c.setRequestProperty("X-Plex-Token",account.token)
+                c.setRequestProperty("X-Plex-Token",if(localPlex==null)account.token else requireNotNull(localPlex.config.token))
                 c.setRequestProperty("X-Plex-Product",CLIENT_NAME)
                 c.setRequestProperty("X-Plex-Platform","Android")
                 c.setRequestProperty("X-Plex-Version",appVersion)
@@ -2025,6 +2026,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 c.setRequestProperty("Content-Type","application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
+            if(adminServer!=null && c.responseCode in listOf(401,403))throw SecurityException()
             check(c.responseCode in 200..299)
             if(method!=null || write || body!=null && profile) return@withContext JSONObject()
             if(path.startsWith("/plugins/profiles/image/")) {
@@ -2142,6 +2144,21 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     val value=pin.text.toString()
                     pin.text.clear()
                     if(it==0)change(value)
+                }
+            }
+            return
+        }
+        if(key.startsWith("tasks:")) {
+            val controller=active.admin
+            val server=currentServerKey ?: return
+            scope.launch {
+                val result=controller.run(key,server,account.label,account.browser?.userId,{feed===active && current===page}) { path,method ->
+                    val data=directoryRequest(account,path,method=method,adminServer=active)
+                    kotlinx.serialization.json.Json.parseToJsonElement(data.toString())
+                }
+                if(feed===active && current===page) {
+                    page.directory=JSONObject(result.toString()).put("kind",key).put("serial",System.nanoTime().toString())
+                    refresh()
                 }
             }
             return

@@ -140,11 +140,45 @@ function accounts(state,save) {
     const previous=taskMenu;
     taskMenu=undefined;
     const [,key,verb,ticket,...extra]=kind.split(':');
-    if(!active?.userId||!['Jellyfin','Emby'].includes(active.service)||
-       key!==active.service+'-'+active.device||extra.length) throw Error('Invalid server');
+    const plex=active?.service==='Plex',butler=plex&&key?.startsWith('Butler-');
+    if(!active?.userId||!['Jellyfin','Emby','Plex'].includes(active.service)||
+       key!==(butler?'Butler':active.service)+'-'+(plex?active.userId:active.device)||extra.length) throw Error('Invalid server');
     const changing=verb!==undefined;
-    const selected=changing&&previous?.account===active&&previous.tasks.find(t=>t.ticket===ticket);
-    if(changing&&(!selected||!['start','stop'].includes(verb)))throw Error('Expired task');
+    const selected=changing&&previous?.account===active&&previous.key===key&&previous.tasks.find(t=>t.ticket===ticket);
+    const verbs=plex&&!butler?['scan','analyze','metadata']:['start','stop'];
+    if(changing&&(!selected||!verbs.includes(verb)))throw Error('Expired task');
+    if(plex){
+      // PMS restricts /library to owners. Shared users can still read /library/sections.
+      try{
+        const root=(await (await request(active,'/library')).json()).MediaContainer;
+        if(!Array.isArray(root?.Directory))return {kind,denied:true};
+      }catch(error){
+        if(error.message==='Unauthorized')return {kind,denied:true};
+        throw error;
+      }
+      const list=async()=>{
+        if(butler){
+          const supported=['BackupDatabase','OptimizeDatabase','RefreshLibraries','RefreshEpgGuides','GenerateChapterThumbs','DeepMediaAnalysis'];
+          const {MediaContainer}=await (await request(active,'/butler')).json();
+          return (MediaContainer.ButlerTask||[]).filter(t=>supported.includes(t.name))
+            .map(t=>({id:t.name,name:t.title||t.name,ticket:randomUUID()}));
+        }
+        const {MediaContainer}=await (await request(active,'/library/sections')).json();
+        return (MediaContainer.Directory||[]).filter(t=>typeof t.title==='string'&&t.title&&
+          /^[0-9]+$/.test(t.key))
+          .map(t=>({id:String(t.key),name:t.title,ticket:randomUUID()}));
+      };
+      const tasks=await list();
+      if(changing){
+        if(current()!==active||tasks.filter(t=>t.id===selected.id&&t.name===selected.name).length!==1)throw Error('Library changed');
+        const path={scan:'refresh',analyze:'analyze',metadata:'refresh?force=1'}[verb];
+        const result=butler?await request(active,'/butler/'+selected.id,null,null,verb==='start'?'POST':'DELETE'):
+          await request(active,'/library/sections/'+selected.id+'/'+path);
+        await result.body?.cancel();
+      }
+      taskMenu={account:active,key,tasks};
+      return {kind,server:active.label,submitted:changing,tasks:tasks.map(({id,...summary})=>summary)};
+    }
     const user=await (await request(active,'/Users/'+encodeURIComponent(active.userId))).json();
     if(user?.Id!==active.userId||user.Policy?.IsAdministrator!==true||user.Policy.IsDisabled===true)
       return {kind,denied:true};
@@ -166,7 +200,7 @@ function accounts(state,save) {
     }
     const tasks=rows.map(t=>({id:t.Id,name:t.Name,state:t.State,ticket:randomUUID(),
       progress:Number.isFinite(t.CurrentProgressPercentage)?Math.round(t.CurrentProgressPercentage):null}));
-    taskMenu={account:active,tasks};
+    taskMenu={account:active,key,tasks};
     return {kind,server:active.label,submitted:changing,tasks:tasks.map(({id,...summary})=>summary)};
   }
   function switchLayout(active,target) {

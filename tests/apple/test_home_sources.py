@@ -23,7 +23,24 @@ class Catalog(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         ids = ["1", "2"]
-        if plex:
+        if path == "library":
+            if user != "parent":
+                self.send_error(403)
+                return
+            result = {"MediaContainer": {"Directory": []}}
+        elif path == "butler":
+            result = {"MediaContainer": {"ButlerTask": [{"name": "BackupDatabase"}, {"name": "AutomaticUpdates"}]}}
+        elif path in ("library/sections/1/analyze", "ScheduledTasks/Running/test", "butler/BackupDatabase"):
+            self.server.writes.append((label, self.command, path))
+            self.send_response(204)
+            self.end_headers()
+            return
+        elif path == "Users/" + user:
+            result = {"Id": user, "Policy": {"IsAdministrator": user == "parent"}}
+        elif path == "ScheduledTasks":
+            result = [{"Id": "test", "Name": "Scan", "State": "Idle"},
+                      {"Id": "../bad", "Name": "Bad", "State": "Idle"}]
+        elif plex:
             if path == "library/sections":
                 result = {"Directory": [{"key": i, "type": "movie", "title": i} for i in ids]}
             else:
@@ -45,6 +62,10 @@ class Catalog(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+    do_POST = do_GET
+    do_DELETE = do_GET
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Catalog) as server:
@@ -52,9 +73,18 @@ if __name__ == "__main__":
         subprocess.run(["xcrun", "swiftc", root / "apps/apple/tvos/Library.swift",
                         root / "tests/apple/HomeSourcesTest.swift", "-o", program], check=True)
         server.mismatch = False
+        server.writes = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run([program, f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
             assert not server.mismatch
+            assert sorted(server.writes) == [
+                ("Emby-parent", "POST", "ScheduledTasks/Running/test"),
+                ("Jellyfin-parent", "POST", "ScheduledTasks/Running/test"),
+                ("Plex-parent", "DELETE", "butler/BackupDatabase"),
+                ("Plex-parent", "GET", "library/sections/1/analyze"),
+                ("Plex-parent", "POST", "butler/BackupDatabase"),
+            ]
+            print("PASS Apple owner, administrator, restricted accounts and replay protection")
         finally:
             server.shutdown()

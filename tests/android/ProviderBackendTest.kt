@@ -16,6 +16,57 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun adminActionsRequireCurrentPermissionAndSingleUseTicket() = runTest {
+        for(server in listOf("Plex-test","Jellyfin","Emby")) {
+            val admin=ServerAdmin()
+            val plex=server.startsWith("Plex")
+            var allowed=false
+            var online=true
+            val writes=mutableListOf<String>()
+            var menu=server
+            suspend fun run(suffix:String="")=admin.run("tasks:$menu$suffix",server,"Example","abc",{true}) { path,method ->
+                check(online)
+                val data=when(path) {
+                    "/butler" -> """{"MediaContainer":{"ButlerTask":[{"name":"BackupDatabase"},{"name":"AutomaticUpdates"}]}}"""
+                    "/library" -> if(allowed)"""{"MediaContainer":{"Directory":[]}}""" else throw SecurityException()
+                    "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Films"}]}}"""
+                    "/Users/abc" -> """{"Id":"abc","Policy":{"IsAdministrator":$allowed}}"""
+                    "/ScheduledTasks" -> """[{"Id":"z","Name":"Scan","State":"Idle"},{"Id":"../bad","Name":"Bad"}]"""
+                    else -> { writes.add("$method $path"); "{}" }
+                }
+                kotlinx.serialization.json.Json.parseToJsonElement(data)
+            }
+            assertTrue("denied" in run())
+            allowed=true
+            suspend fun ticket():String {
+                val rows=run()["tasks"] as kotlinx.serialization.json.JsonArray
+                return (rows.single() as kotlinx.serialization.json.JsonObject).getValue("ticket").toString().trim('"')
+            }
+            val verb=if(plex)"scan" else "start"
+            val stale=":$verb:${ticket()}"
+            allowed=false
+            assertTrue("denied" in run(stale))
+            allowed=true
+            assertTrue("failed" in run(stale))
+            val valid=":$verb:${ticket()}"
+            assertTrue("tasks" in run(valid))
+            assertTrue("failed" in run(valid))
+            assertTrue("failed" in run(":bad:${ticket()}"))
+            online=false
+            assertTrue("failed" in run())
+            if(plex) {
+                online=true
+                menu="Butler-test"
+                val revoked=":start:${ticket()}"
+                allowed=false
+                assertTrue("denied" in run(revoked))
+                allowed=true
+                for(action in listOf("start","stop"))assertTrue("tasks" in run(":$action:${ticket()}"))
+                assertEquals(listOf("GET /library/sections/1/refresh","POST /butler/BackupDatabase","DELETE /butler/BackupDatabase"),writes)
+            } else assertEquals(listOf("POST /ScheduledTasks/Running/z"),writes)
+        }
+    }
+
     @Test fun homeSourceIdsSeparateProvidersMembersAndLocalVaults() {
         fun account(dialect:MediaBrowserDialect,user:String)=Account("","srv","Same",
             com.timstephens24.felzy.jellyfin.JellyfinConnection(id="connection",baseUrl="https://server.invalid",

@@ -371,8 +371,10 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         if preferences["allowCasting"] as? Bool != false { receiver.start() }
     }
+    private var admin=ServerAdmin()
     private var library: Library? {
         willSet {
+            admin=ServerAdmin()
             #if os(tvOS) && canImport(FelzyKit)
             if library != nil { resetShelf() }
             #endif
@@ -3326,6 +3328,17 @@ extension FelzyPlex {
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
             else { service=target;credentials() }
+        case _ where key.hasPrefix("tasks:"):
+            let scope=shelf.scope, controller=admin
+            Task { @MainActor in
+                let current={ self.admin === controller && self.shelf.scope==scope && self.page=="dashboard" }
+                var result=await controller.run(library,key,current:current)
+                guard current() else { return }
+                result["kind"]=key
+                result["serial"]=UUID().uuidString
+                self.directory=result
+                self.displayDashboard()
+            }
         case _ where key=="music" || key.hasPrefix("music:") || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
