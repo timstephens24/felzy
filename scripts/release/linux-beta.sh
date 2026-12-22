@@ -69,6 +69,9 @@ CONTROL
     # the UI in software while leaving native mpv rendering and decoding on GPU.
     cat > "$root/launch" <<'LAUNCH'
 #!/bin/sh
+if [ -n "$WAYLAND_DISPLAY" ] && { [ "$FELZY_WAYLAND" = 1 ] || [ -z "$DISPLAY" ]; }; then
+  exec "$(dirname "$(readlink -f "$0")")/felzy-beta" --ozone-platform=wayland "$@"
+fi
 exec "$(dirname "$(readlink -f "$0")")/felzy-beta" --ozone-platform=x11 --disable-gpu-compositing "$@"
 LAUNCH
     chmod 755 "$root/launch"

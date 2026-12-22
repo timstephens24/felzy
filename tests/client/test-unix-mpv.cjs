@@ -282,3 +282,139 @@ test('desktop track and display labels use readable separators',async t=>{
   assert.equal(s.audio[0].name,'en \u00b7 aac');
   assert.equal(s.diagnostics.display,'1920 \u00d7 1080');
 });
+
+test('HDR transition removes SDR shaders even while an apply is in flight',async t=>{
+  const {child,commands,event,property,sample}=playerFixture(t);
+  event({event:'file-loaded'});await sample();
+  child.control('shader',6);
+  const first=commands.at(-1).request_id;
+  property('video-params/gamma','pq');
+  await sample();
+  const reset=commands.at(-1);
+  assert.deepEqual(reset.command,['set_property','glsl-shaders',[]]);
+  event({request_id:reset.request_id,error:'success'});
+  event({request_id:first,error:'success'});
+  const result=await sample();
+  assert.equal(result.effect,0);
+  assert.match(result.effectError,/SDR/);
+});
+
+test('restoring windowed mode immediately releases a refresh delay pause',async t=>{
+  const {EventEmitter}=require('node:events');
+  let full=true;
+  const job=Object.assign(new EventEmitter(),{pid:123,stdin:{end(){}},stdout:new EventEmitter()});
+  const {commands,event,property,sample}=playerFixture(t,{isFullscreen:()=>full,size:true,delay:5},()=>job);
+  property('width',1280);property('height',720);event({event:'file-loaded'});
+  await sample();job.stdout.emit('data');
+  assert.deepEqual(commands.at(-1).command,['set_property','pause',true]);
+  full=false;await sample();
+  assert.deepEqual(commands.at(-1).command,['set_property','pause',false]);
+});
+
+test('restore only the same display while the requested mode is still active',()=>{
+  const {canRestore}=require('./unix-mpv.cjs');
+  const modes=[60,24,50].map((refreshRate,id)=>({id,refreshRate,size:{width:1920,height:1080}}));
+  const display={id:1,name:'HDMI',uuid:'first',currentModeId:0,modes};
+  const matched={...display,currentModeId:1};
+  assert(canRestore(display,modes[1],matched));
+  for(const current of [undefined,{...matched,uuid:'new'},{...matched,currentModeId:2},
+    {...matched,modes:modes.slice(1)},{...matched,modes:[{...modes[0],refreshRate:59},modes[1]]}])
+    assert(!canRestore(display,modes[1],current));
+});
+
+test('advanced information reports HDR input, SDR target and actual audio format',async t=>{
+  const {child,event,property,sample}=playerFixture(t);
+  child.control('diagnostics',1);
+  const values={'video-params/pixelformat':'yuv420p10le','video-params/gamma':'pq',
+    'video-target-params/gamma':'bt.1886','audio-out-params/format':'spdif-truehd',
+    'current-tracks/audio/demux-channel-count':8,'current-tracks/audio/demux-samplerate':48000};
+  for(const [name,value] of Object.entries(values))property(name,value);
+  event({event:'file-loaded'});
+  const state=await sample();
+  for(const [name,value] of Object.entries(values))assert.equal(state.diagnostics[name],value);
+  property('audio-out-params/format','float');
+  assert.equal((await sample()).output,'float');
+});
+
+test('native Wayland is optional on mixed sessions and uses no XID',()=>{
+  const {nativeWayland}=require('./unix-mpv.cjs');
+  const env={WAYLAND_DISPLAY:'wayland-0'};
+  assert(nativeWayland(env));
+  env.DISPLAY=':0';
+  assert(!nativeWayland(env));
+  env.FELZY_WAYLAND='1';
+  assert(nativeWayland(env));
+  const o=options({...config(settings({}),{},false,false),wayland:true},false,false);
+  assert.equal(o['gpu-context'],'wayland');
+  assert.equal(o.wid,undefined);
+});
+
+test('HDR mapping and passthrough honor SDR and PCM constraints',()=>{
+  const prefs={channels:'5.1',passthrough:true,volume:100,normalize:false,loudness:false,speed:1};
+  const build=over=>config({...settings({}),...prefs,...over},{},false,false);
+  const mapped=build({hdr:true,hdrMapping:'Player'});
+  assert.equal(mapped.options['target-trc'],'bt.1886');
+  assert.equal(mapped.options['target-colorspace-hint'],'no');
+  assert.deepEqual(build({autoFormats:true}).formats,['ac3','eac3','truehd','dts','dts-hd']);
+  for(const over of [{channels:'Stereo'},{normalize:true},{loudness:true},{volume:95},{speed:1.25},{passthrough:false}]){
+    assert.deepEqual(build(over).formats,[]);
+    assert.equal(options(build(over),false,false)['audio-spdif'],undefined);
+  }
+});
+
+for(const service of ['Plex','Jellyfin','Emby']){
+  test(service+' retries offline progress once and respects account and remote changes',async t=>{
+    const fs=require('node:fs'),{library}=require('./library.cjs');
+    const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-sync-'));
+    const original=global.fetch;
+    t.after(()=>{global.fetch=original;fs.rmSync(folder,{recursive:true,force:true});});
+    const storage={encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()};
+    const open=()=>require('./downloads.cjs').progress(folder,storage);
+    const a={service,userId:'a',device:'device',profileId:'one',base:'https://fixture.invalid',token:'secret'};
+    const progress=open(),media=library(a,{progress});
+    global.fetch=async()=>{throw Error('Offline');};
+    const tracker=await media.offlineTracker('7');
+    tracker.sample({status:'playing',position:10,duration:120});
+    tracker.finish();
+    assert.equal((await library(a,{progress:open()}).offlineTracker('7')).resume,10);
+    assert.equal(progress.list({...a,profileId:'two'}).length,0);
+    assert.equal(progress.list({...a,base:'https://other.invalid'}).length,0);
+    assert(!fs.readFileSync(path.join(folder,'progress.bin'),'utf8').includes(a.token));
+    let newer=false,fail=true;
+    const events=[];
+    global.fetch=async(url,{body})=>{
+      const {pathname,searchParams}=new URL(url);
+      const stamp=Date.now()+(newer?60000:-60000);
+      if(pathname==='/library/metadata/7')return Response.json({MediaContainer:{Metadata:[{ratingKey:'7',type:'movie',title:'Test',lastViewedAt:stamp/1000}]}});
+      if(pathname==='/Users/a/Items/7')return Response.json({Id:'7',Type:'Movie',Name:'Test',UserData:{LastPlayedDate:new Date(stamp).toISOString()}});
+      if(fail)return new Response('',{status:503});
+      events.push(body?JSON.parse(body):Number(searchParams.get('time')));
+      return new Response(null,{status:204});
+    };
+    const sync=()=>media.replay(()=>true);
+    await sync();
+    assert.equal(progress.list(a).length,1);
+    fail=false;
+    await Promise.all([sync(),sync()]);
+    assert.equal(progress.list(a).length,0);
+    if(service==='Plex')assert.deepEqual(events,[10000]);
+    else{
+      assert.equal(events.length,2);
+      assert.equal(events[0].PlaySessionId,events[1].PlaySessionId);
+      assert.equal(events[1].PositionTicks,100000000);
+    }
+    assert.equal(progress.lookup(a,'7').synced,true);
+    events.length=0;
+    fail=true;
+    await media.castVideo('7');
+    const online=media.track('7',false);
+    online.sample({status:'playing',position:20,duration:120});
+    online.finish();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(progress.list(a)[0].position,20);
+    newer=true;fail=false;
+    await sync();
+    assert.deepEqual(events,[]);
+    assert.equal(progress.list(a).length,0);
+  });
+}

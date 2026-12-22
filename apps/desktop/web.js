@@ -167,16 +167,69 @@ function Live() {
   const checkedRelease=useRef(false);
   const [newRelease,setNewRelease]=useState('');
   useEffect(()=>{
-    if(checkedRelease.current||!page?.appVersion)return;
-    checkedRelease.current=true;
-    if(preferences.checkAtStartup!==true)return;
-    fetch('/releases').then(async response=>{
-      if(!response.ok)return;
-      const {available,newer}=releaseInfo(await response.json(),page.appVersion);
-      if(newer)setNewRelease(available[0].version);
-    }).catch(()=>{});
-  },[page?.appVersion]);
+    if(!page?.appVersion||preferences.checkAtStartup!==true){setNewRelease('');return;}
+    const task=new AbortController();
+    let busy=false;
+    async function check(){
+      if(checkedRelease.current||busy||navigator.onLine===false)return;
+      busy=true;
+      try{
+        const response=await fetch('/releases',{signal:task.signal});
+        if(!response.ok)return;
+        const {available,newer}=releaseInfo(await response.json(),page.appVersion);
+        if(task.signal.aborted)return;
+        checkedRelease.current=true;
+        if(newer)setNewRelease(available[0].version);
+      }catch{}finally{busy=false;}
+    }
+    check();
+    window.addEventListener('online',check);
+    const timer=setInterval(check,15*60*1000);
+    return ()=>{task.abort();clearInterval(timer);window.removeEventListener('online',check);};
+  },[page?.appVersion,preferences.checkAtStartup]);
   const [downloads,setDownloads]=useState(null);
+  useEffect(()=>{
+    if(!page||selected||room||downloads||search||tuning||page.directory||page.homeVisit)return;
+    const retry=['network','timeout'].includes(page.error);
+    if(!retry&&page.view!=='home')return;
+    const task=new AbortController();
+    let busy=false;
+    async function refreshHome(){
+      if(busy||switching.current||navigator.onLine===false||document.hidden)return;
+      if(retry){reload(n=>n+1);return;}
+      busy=true;
+      try{
+        const result=await fetch('/library',{cache:'no-store',signal:task.signal});
+        if(!result.ok)return;
+        const fresh=await result.json();
+        if(!task.signal.aborted&&fresh.view==='home'&&fresh.rows?.some(row=>row.items.length))
+          setPage(prev=>prev===page?{...prev,...fresh}:prev);
+      }catch{}finally{busy=false;}
+    }
+    const timer=setInterval(refreshHome,60000);
+    window.addEventListener('online',refreshHome);
+    window.addEventListener('focus',refreshHome);
+    return ()=>{
+      task.abort();clearInterval(timer);
+      window.removeEventListener('online',refreshHome);
+      window.removeEventListener('focus',refreshHome);
+    };
+  },[page,selected,room,downloads,search,tuning]);
+  useEffect(()=>{
+    if(!navigator.userAgent.includes('Electron/'))return;
+    async function reconnect(){
+      if(switching.current)return;
+      const run=downloadRun.current;
+      try{
+        const response=await fetch('/downloads',{method:'POST',body:JSON.stringify({action:'reconnect'})});
+        if(!response.ok)return;
+        const rows=await response.json();
+        if(run===downloadRun.current&&Array.isArray(rows))setDownloads(current=>current?rows:current);
+      }catch{ /* The manual Resume action remains available. */ }
+    }
+    window.addEventListener('online',reconnect);
+    return ()=>window.removeEventListener('online',reconnect);
+  },[]);
   const downloadRun=useRef(0),pollBusy=useRef(false);
   const polling=downloads?.some(d=>['Queued','Downloading','Saving'].includes(d.status));
   useEffect(()=>{

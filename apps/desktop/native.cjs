@@ -152,7 +152,7 @@ function controller(getWindow,screen) {
     await stop();
     const item=data.item;
     const offline=local&&item.art===local.id?local.url:null;
-    const completed=offline&&local.completed;
+    const completed=offline&&local.completed,offlineTracker=offline&&local.tracker;
     if(offline)local=null;
     const live=!offline&&typeof item.stream==='string';
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
@@ -202,7 +202,8 @@ function controller(getWindow,screen) {
         const win=getWindow();
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
-        if(win.getNativeWindowHandle){
+        init.wayland=process.platform==='linux'&&require('./unix-mpv.cjs').nativeWayland();
+        if(!init.wayland&&win.getNativeWindowHandle){
           const handle=win.getNativeWindowHandle();
           init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
           if(!init.surface)throw Error('Missing playback surface');
@@ -218,7 +219,8 @@ function controller(getWindow,screen) {
       if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
     }
     if(offline||song)s.context={};
-    if(!offline&&!live)s.tracker=media.track(item.art,!!vod);
+    if(offline)s.tracker=offlineTracker;
+    else if(!live)s.tracker=media.track(item.art,!!vod);
     if(!offline&&!song&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
     let markers=[];
     if(!offline&&!song&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
@@ -260,9 +262,9 @@ function controller(getWindow,screen) {
     stopPresence:()=>active?.presence?.close(),
     idle:()=>!active,
     playbackDisplays,
-    authorizeFile(file,completed) {
+    authorizeFile(file,completed,tracker) {
       // Only a native picker can grant access. The renderer receives a single-use handle.
-      local={completed,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
+      local={completed,tracker,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
       return local.id;
     },
     close:()=>{local=null;return serialize(stop);},

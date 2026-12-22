@@ -10,7 +10,7 @@ const {accounts}=require('./accounts.cjs');
 const windows=process.platform==='win32';
 if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
-if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
+if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform',require('./unix-mpv.cjs').nativeWayland()?'wayland':'x11');
 // Keep the existing Windows taskbar identities across upgrades.
 const stable=windows&&require('./package.json').productName==='Felzy';
 const product=stable?'Felzy':'Felzy Beta';
@@ -110,6 +110,7 @@ async function castMenu(message,buttons,transport) {
 
 function desktopServices(vault,state) {
   const native=require('./native.cjs').controller(()=>window,require('electron').screen);
+  vault.progress=require('./downloads.cjs').progress(app.getPath('userData'),safeStorage);
   const catalog=require('./downloads.cjs').catalog(app.getPath('userData'),safeStorage);
   native.downloads=async(account,action,key)=>{
     if(action==='play'){
@@ -119,8 +120,12 @@ function desktopServices(vault,state) {
         if(vault.active===account&&vault.preferences.removeWatched===true)
           await catalog.completed(account,key,file=>require('electron').shell.trashItem(file));
       };
-      return {title:row.title,art:native.authorizeFile(row.target,completed),offline:true};
+      const tracker=row.id&&await require('./library.cjs').library(account,vault)
+        .offlineTracker(row.id,()=>vault.active===account&&native.idle());
+      if(vault.active!==account)throw Error('Account changed');
+      return {title:row.title,resume:tracker?.resume,art:native.authorizeFile(row.target,completed,tracker),offline:true};
     }
+    if(action==='reconnect'&&vault.active===account)transfers.reconnect(account);
     if(action==='forget')catalog.forget(account,key);
     if(['pause','resume','cancel','first'].includes(action))transfers.update(account,action,key);
     return [...transfers.list(account),...catalog.list(account)];

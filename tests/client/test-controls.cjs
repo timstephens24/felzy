@@ -139,6 +139,38 @@ async function combinedServers(browser) {
   }
 }
 
+async function recovery(browser){
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  let reads=0,checks=0;
+  await page.route('**/*',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/jellyfin')return route.fulfill({contentType:'text/html',path:'build/web/index.html'});
+    if(path==='/app.js')return route.fulfill({contentType:'text/javascript',path:process.argv[3]||'build/web/app.js'});
+    if(path==='/releases')return route.fulfill(++checks===1?{status:503}:{json:[{tag_name:'v1.0.0-beta.8',prerelease:true}]});
+    if(path==='/library'){
+      if(++reads===1)return route.fulfill({status:503});
+      const title=reads===2?'Before':'Remote';
+      return route.fulfill({json:{name:'Plex',scope:path,view:'home',nav:[],libraries:['TV'],
+        appVersion:'1.0.0-beta.7',preferences:{checkAtStartup:true},rows:[{title:'Continue Watching',
+          items:[{title,art:'7',mediaId:'7',kind:'movie',action:'item:7',resume:reads*10}]}]}});
+    }
+    return route.fulfill({status:404});
+  });
+  const online=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.goto('http://localhost/jellyfin');
+  await page.getByText('Could not reach the server').waitFor();
+  await Promise.all([page.waitForResponse('**/releases'),online()]);
+  await page.getByRole('button',{name:'Open Before'}).waitFor();
+  await online();
+  await page.getByText(/beta.8 available/).waitFor();
+  await page.getByRole('button',{name:'Open Remote'}).waitFor();
+  await Promise.all([page.waitForResponse('**/library'),online()]);
+  assert.equal(checks,2);
+  await page.close();
+  console.log('PASS offline recovery, remote Home refresh and update retry');
+}
+
 async function scrollHome(browser) {
   const page=await browser.newPage({viewport:{width:1440,height:810}});
   page.setDefaultTimeout(5000);
@@ -1042,5 +1074,5 @@ async function test(browser) {
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.argv[2]});
-  try {await combinedServers(browser);await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
+  try {await combinedServers(browser);await recovery(browser);await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

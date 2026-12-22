@@ -292,6 +292,7 @@ async function serve(secret,dir,vault,native,appVersion) {
       }
       if(/^\/guide(?:\/\d{1,3})?$/.test(req.url)||req.url==='/explore'||req.url==='/favorites'||req.url==='/history'||req.url==='/playlists'||/^\/playlist\/\d+$/.test(req.url)||req.url==='/library'||req.url==='/libraries'||/^\/(series|recommended|collections|streams|section|children|search|details|metadata|lookup)\//.test(req.url)) {
         const owner=account;
+        if(req.url==='/library'&&native?.idle?.())void media.replay(()=>vault.active===owner&&native.idle());
         const model=req.url==='/library'&&vault.homeKey?await browseHome(owner,media):await media.browse(req.url);
         if(owner!==account)return end(409);
         if(vault.visiting)model.homeVisit=true;

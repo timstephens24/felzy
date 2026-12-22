@@ -689,10 +689,78 @@ function library(account,vault,services) {
     const response=await request(account,path,null,null,plex?'PUT':op==='seen'?'POST':'DELETE');
     await response.body?.cancel();
     const item=videos.get(id);
-    if(action)history(item,op==='seen',true);
+    if(action){discard(id);history(item,op==='seen',true);}
     if(!action) item.userRating=Number(op);
     else if(plex) {item.viewCount=op==='seen'?1:0;item.viewOffset=0;}
     else item.UserData={...item.UserData,Played:op==='seen',PlaybackPositionTicks:0};
+  }
+  const journal=vault?.progress;
+  function discard(id,key){
+    try{journal?.clear(account,id,key);}catch{ /* Storage may be locked. */ }
+  }
+  function checkpoint(id,sample){
+    try{return journal?.save(account,id,sample);}catch{return null;}
+  }
+  async function remoteProgress(id,signal){
+    const path=plex?'/library/metadata/'+id:user+'/Items/'+id;
+    const data=await (await request(account,path,null,null,'GET',signal)).json();
+    const item=plex?data?.MediaContainer?.Metadata?.[0]:data;
+    if(!item||(plex?item.ratingKey:item.Id)!==id)throw Error('Unknown remote item');
+    const stamp=plex?Number(item.lastViewedAt)*1000:Date.parse(item.UserData?.LastPlayedDate);
+    const position=plex?item.viewOffset/1000:item.UserData?.PlaybackPositionTicks/1e7;
+    return {stamp,resume:Number.isFinite(position)&&position>0?Math.floor(position):0};
+  }
+  async function offlineTracker(id,active){
+    if(!safe(id)||!journal)return;
+    let last;
+    let resume=0;
+    try{
+      const local=journal.lookup(account,id);
+      if(local&&local.position<local.duration-2)resume=Math.floor(local.position);
+      const remote=await remoteProgress(id,AbortSignal.timeout(1200));
+      if(!local||local.synced||remote.stamp>local.at)resume=remote.resume;
+    }catch{ /* Opening a download must work offline. */ }
+    return {resume,sample(m){
+      if(m.status==='ended'&&last)last.position=last.duration;
+      if(m.status==='playing'&&Number.isFinite(m.duration)&&m.duration>0&&m.position>0)
+        last={position:Math.min(m.duration,m.position),duration:m.duration,download:true};
+    },finish(){
+      if(last&&checkpoint(id,last)&&active)void replay(active);
+    }};
+  }
+  async function transmit(id,state,last,session,started,transcoding){
+      const {position,duration,paused}=last;
+      const time=Math.round(Math.min(duration,position)*1000);
+      const route=plex?'/:/timeline?ratingKey='+id+'&key=/library/metadata/'+id+'&state='+state+
+        '&time='+time+'&duration='+Math.round(duration*1000):'/Sessions/Playing'+
+        (state==='stopped'?'/Stopped':started?'/Progress':'');
+      const body=plex?null:{ItemId:id,PlaySessionId:session,PositionTicks:time*10000,
+        IsPaused:!!paused,CanSeek:true,PlayMethod:transcoding?'Transcode':'DirectPlay'};
+      const response=await request(account,route,body);
+      await response.body?.cancel();
+  }
+  async function replay(active){
+    if(!journal)return;
+    let rows;
+    try{rows=journal.list(account);}catch{return;}
+    for(const row of rows){
+      const {id,key}=row;
+      if(!active())return;
+      if(!safe(id)||journal.busy.has(key))continue;
+      journal.busy.add(key);
+      try{
+        const {stamp}=await remoteProgress(id);
+        const current=()=>active()&&journal.list(account).some(r=>r.key===key);
+        if(!current())continue;
+        if(stamp>row.at){discard(id);continue;}
+        const session=require('node:crypto').randomUUID().replaceAll('-','');
+        if(!plex)await transmit(id,'playing',row,session,false,false);
+        if(!current())continue;
+        await transmit(id,'stopped',row,session,true,false);
+        discard(id,key);
+      }catch{ /* Retry on the next successful connection. */ }
+      finally{journal.busy.delete(key);}
+    }
   }
   function track(id,transcoding) {
     if(music.has(id)){
@@ -708,17 +776,13 @@ function library(account,vault,services) {
     let last,started=false,ended=false;
     let reports=Promise.resolve();
     function report(state) {
-      const {position,duration,paused}=last;
-      const time=Math.round(Math.min(duration,position)*1000);
-      const route=plex?'/:/timeline?ratingKey='+id+'&key=/library/metadata/'+id+'&state='+state+
-        '&time='+time+'&duration='+Math.round(duration*1000):'/Sessions/Playing'+
-        (state==='stopped'?'/Stopped':started?'/Progress':'');
-      const body=plex?null:{ItemId:id,PlaySessionId:session,PositionTicks:time*10000,
-        IsPaused:!!paused,CanSeek:true,PlayMethod:transcoding?'Transcode':'DirectPlay'};
+      const sample=last,wasStarted=started;
+      const pending=state==='stopped'&&checkpoint(id,last);
+      if(pending)journal.busy.add(pending.key);
       reports=reports.then(async()=>{
-        const response=await request(account,route,body);
-        await response.body?.cancel();
-      }).catch(()=>{});
+        await transmit(id,state,sample,session,wasStarted,transcoding);
+        if(pending)discard(id,pending.key);
+      }).catch(()=>{}).finally(()=>{if(pending)journal.busy.delete(pending.key);});
       started=true;
     }
     return {
@@ -749,7 +813,7 @@ function library(account,vault,services) {
     if(!item||item.art!==id||!['movie','episode'].includes(item.kind))throw Error('Invalid video');
     return item;
   }
-  return {castVideo,browse,asset,downloadStream,broadcast,stop,change,track,
+  return {castVideo,browse,asset,downloadStream,broadcast,stop,change,track,offlineTracker,replay,
     async guideWindow(slot){
       if(!Number.isInteger(slot)||slot<0||slot>336||slot%24)throw Error('Invalid guide window');
       const rows=await browse('/guide/'+slot,null,true);
