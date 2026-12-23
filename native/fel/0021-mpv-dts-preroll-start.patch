@@ -1,0 +1,9 @@
+--- a/player/video.c
++++ b/player/video.c
+@@ -1317,5 +1317,5 @@
+         if (((initial || (!mpctx->hrseek_active && dts_hd)) && ao_is_onn_4k_pro()) ||
+             (!mpctx->hrseek_active && mpctx->ao_chain->ao_startup_preroll_until > 0 &&
+-             (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))) {
++             (core || format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))) {
+             mpctx->ao_chain->iec_first_pull = -1;
+             mpctx->ao_chain->dts_hd_start = dts_hd;

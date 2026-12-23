@@ -79,7 +79,10 @@ fi
 # 0015 extends both the AudioTrack and first-frame changes. Source
 # archives may already include them, or stop at an earlier patch.
 onn_clock="$felzy/native/fel/0015-mpv-onn-start-resume.patch"
-if ! git -C "$mpv" apply --reverse --check "$onn_clock" 2>/dev/null; then
+# 0021 extends the same video gate as 0015 in patched source archives.
+core_start="$felzy/native/fel/0021-mpv-dts-preroll-start.patch"
+if ! git -C "$mpv" apply --reverse --check "$core_start" 2>/dev/null &&
+   ! git -C "$mpv" apply --reverse --check "$onn_clock" 2>/dev/null; then
     onn_start="$felzy/native/fel/0014-mpv-onn-first-frame.patch"
     if ! git -C "$mpv" apply --reverse --check "$onn_start" 2>/dev/null; then
         apply_once "$mpv" "$felzy/native/fel/0012-mpv-iec-first-frame.patch"
@@ -88,6 +91,7 @@ if ! git -C "$mpv" apply --reverse --check "$onn_clock" 2>/dev/null; then
     apply_once "$mpv" "$felzy/native/fel/0013-mpv-onn-audiotrack.patch"
     apply_once "$mpv" "$onn_clock"
 fi
+apply_once "$mpv" "$core_start"
 apply_once "$mpv" "$tv_pause"
 apply_once "$mpv" "$tv_preroll"
 apply_once "$mpv" "$felzy/native/fel/0020-mpv-homatics-carrier.patch"

@@ -66,7 +66,7 @@ int main(void) {
         check(); assert(!result);
         ctx.hrseek_active = false;
         check();
-        assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3));
+        assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3 || codec == AF_FORMAT_S_DTS));
     }
     onn = true;
     chain.ao_startup_preroll_until = 0;
