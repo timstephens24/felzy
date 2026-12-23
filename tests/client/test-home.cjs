@@ -1,5 +1,87 @@
 const assert=require('node:assert/strict');
 const {restore,navigate,windowStart}=require('./home-state');
+{
+  const {combinedHome}=require('./home-state');
+  const card=(art,played,id,edition)=>({art,action:'item:'+art,kind:'movie',title:'A',
+    ratingIds:id?{Imdb:id}:{},facets:{played},edition,homeSection:'2'});
+  const first=card('1',10,'tt123'),second=card('1',20);
+  second.ratingIds=[{id:'imdb://tt123'}];
+  const shelf=(...items)=>({title:'Continue Watching',items});
+  const sections={sectionKeys:['2'],libraries:['Movies']};
+  const home={view:'home',rows:[shelf(first,card('2',5))],homeServers:[
+    {...sections,key:'a',label:'One',current:true},
+    {...sections,key:'b',label:'Two',rows:[shelf(second,card('2',6),card('3',2,'tt123','Extended'))]},
+    {key:'c',label:'Offline',unavailable:true}]};
+  assert.equal(combinedHome(home),home);
+  const many=Array.from({length:52},(_,i)=>({...card(String(i),i),mediaId:'id'+i,facets:{played:i,added:i}}));
+  const large={...home,rows:[shelf(...many),{title:'Recently Added',items:many}],
+    layout:{homeSources:['all','include:a','include:b']},
+    homeServers:[{...home.homeServers[0],provider:'Plex'},
+      {...home.homeServers[1],label:'Jellyfin · Private · Zeus',serverName:'Zeus',ticket:'t',hasLiveTV:true,rows:[]}]};
+  const start=combinedHome(large);
+  assert.deepEqual(start.serverGroups.map(g=>g.items.at(-1).action),['guide','visit:t:guide:0']);
+  assert.equal(start.serverGroups[1].title,'Zeus');
+  assert.equal(start.serverGroups[1].label,'Jellyfin · Zeus');
+  for(const r of start.rows){
+    assert.equal(r.items.length,41);
+    assert.equal(r.items.at(-1).title,'More');
+    assert.equal(r.allItems.length,52);
+  }
+  many[0].facets={played:999,added:999};
+  const refresh=combinedHome(large,start);
+  assert.deepEqual(refresh.rows.map(r=>r.items[0].mediaId),['id51','id51']);
+  const combine=(...exclusions)=>combinedHome({...home,layout:{homeSources:['all',...['a','b','c'].filter(k=>!exclusions.includes(k)).map(k=>'include:'+k),...exclusions]}}).rows;
+  const [row]=combine();
+  assert.equal(combine().length,1);
+  assert.equal(row.items.length,4);
+  assert.deepEqual(row.items[0].copies.map(v=>v.action),['visit:b:lookup:1','item:1']);
+  assert.equal(row.items[1].mediaId,'b:2');
+
+  assert.deepEqual(combine('b'),combine('b:2'));
+  assert.equal(combine('a','b').length,0);
+  assert.equal(first.sourceLabel,undefined);
+  const flat=combinedHome({...home,preferences:{groupServers:false},
+    layout:{homeSources:['all','include:a','include:b']}});
+  assert.equal(flat.rows.length,1);
+  assert.deepEqual(flat.serverGroups.map(g=>g.items[0].action),['library:0','visit:b:section:2']);
+  assert.deepEqual(flat.optionalSections.map(r=>r.title),['One · Continue Watching','One · Movies · Continue Watching',
+    'Two · Continue Watching','Two · Movies · Continue Watching']);
+  assert.ok(flat.optionalSections.every(row=>row.items.every(item=>!item.copies)));
+  assert.equal(flat.optionalSections.at(-1).items[0].action,'visit:b:lookup:1');
+  const excluded=combinedHome({...home,layout:{homeSources:['all','include:a','include:b','include:c','b:2']}});
+  assert.deepEqual(excluded.serverGroups.map(g=>g.label),['One']);
+  assert.ok(excluded.optionalSections.every(r=>r.title.startsWith('One · ')));
+  const recent=combinedHome({...home,rows:[{title:'Recently Added',items:[card('4',2)]}],
+    layout:{homeSources:['all','include:a']}});
+  assert.deepEqual(recent.rows.map(r=>r.title),['Recently Added']);
+  for(const platform of ['android','apple']){
+    const streams=['Plex','Jellyfin','Emby'].map((label,i)=>{
+      const item=card('123',10+i,'tt123');
+      const ticket='snapshot-'+i;
+      Object.assign(item,{mediaId:'123',art:platform==='android'?1000000+i:ticket+':0',routeId:i,
+        ratingIds:i?{Imdb:'tt123'}:[{id:'imdb://tt123'}]});
+      return {key:label,label,ticket,current:i===0,...sections,
+        rows:[shelf(item),{title:'Recently Added Movies',items:[{...item,facets:{added:12-i}}]}]};
+    });
+    const model={view:'home',layoutScope:'parent',homeOwner:'parent',version:27,rows:[],homeServers:streams,
+      layout:{homeSources:['all',...streams.map(s=>'include:'+s.key)]}};
+    const combined=combinedHome(model);
+    assert.equal(combined.rows[0].items.length,1);
+    const copies=combined.rows[0].items[0].copies;
+    assert.deepEqual(copies.map(c=>c.sourceLabel),['Emby','Jellyfin','Plex']);
+    assert.equal(copies[0].action,'visit:snapshot-2:lookup:2');
+    assert.equal(copies[0].art,platform==='android'?1000002:'snapshot-2:0');
+    assert.equal(copies[0].version,27);
+    assert.equal(combined.rows[1].items[0].sourceLabel,'Plex');
+    assert.equal(combined.serverGroups[1].items[0].action,'visit:snapshot-1:section:2');
+    const switched={...model,layoutScope:'child'};
+    switched.rows=[shelf(first)];
+    assert.equal(combinedHome(switched).homeServers,undefined);
+    assert.deepEqual(combinedHome(switched).rows,[]);
+    assert.deepEqual(combinedHome({...model,layout:{}}).rows,[]);
+  }
+  console.log('PASS Home opt-in, ordering, duplicate versions, source isolation and exclusions');
+}
 const library={view:'collection',libraryIndex:0,nav:['home','library:2','library:0'].map(action=>({action})),rows:[{items:[{}]}]};
 assert.equal(navigate(library,restore(library),'left').cursor.tab,2);
 assert.equal(restore({...library,nav:[{action:'home'},{action:'libraryGroup'}]}).tab,1);

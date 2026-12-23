@@ -1,0 +1,86 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -2934,2 +2934,4 @@
+ 
++static void AudioTrack_noteLayout(struct ao *ao, const uint8_t *f, int len);
++
+ // Follow the bursts in the carrier bytes as they go to the track, so that
+@@ -2976,2 +2978,10 @@
+         }
++        // Carrier payloads swap each pair of bytes. Read the layout only
++        // from a complete media header, never from the padding.
++        if (p->iec_pos == 8 && !p->raw_passthrough && p->ka_unit_51 && len - i >= 10) {
++            uint8_t header[10];
++            for (int j = 0; j < 10; j++)
++                header[j] = buf[i + (j ^ 1)];
++            AudioTrack_noteLayout(ao, header, sizeof(header));
++        }
+         const int step = MPMIN(len - i, p->iec_burst - p->iec_pos);
+@@ -3006,2 +3016,28 @@
+                    stereo ? "2.0" : "5.1");
++    }
++}
++
++// Match a TV characteristic token, not the model or manufacturer.
++static bool tv_audio_device(void)
++{
++    char value[PROP_VALUE_MAX];
++    if (__system_property_get("ro.build.characteristics", value) <= 0)
++        return false;
++    char *rest = value;
++    for (char *part; (part = strsep(&rest, ",")); )
++        if (!strcmp(part, "tv") || !strcmp(part, "television"))
++            return true;
++    return false;
++}
++
++static bool tv_pause_format(int format, int rate, bool raw)
++{
++    switch (format) {
++    case AF_FORMAT_S_AC3:
++    case AF_FORMAT_S_DTS:
++        return rate == 48000;
++    case AF_FORMAT_S_EAC3:
++        return rate == (raw ? 48000 : 192000);
++    default:
++        return false;
+     }
+@@ -3029,4 +3065,4 @@
+     }
+-    if (p->raw_passthrough) {
+-        if (p->samplerate != 48000) {
++    if (p->raw_passthrough || tv_pause) {
++        if (p->raw_passthrough && p->samplerate != 48000) {
+             // The silent frames are 48 kHz ones. One on a track at another
+@@ -3064,3 +3100,4 @@
+         }
+-        p->ka_unit_frames = codec_frames * p->raw_rate_mult;
++        p->ka_unit_frames = p->raw_passthrough ? codec_frames * p->raw_rate_mult
++                                               : burst / ao->sstride;
+         p->ka_unit_stereo = false;
+@@ -3184,2 +3221,25 @@
+ 
++// Wrap the same encoded silence used by the direct track. Pd is a
++// byte count for E-AC-3 and a bit count for AC-3 and DTS. A DTS silence
++// frame spans 512 samples, including on 1024/2048-sample media routes.
++static void fill_tv_silence(uint8_t *dst, int bytes, int format,
++                            const uint8_t *unit, int size)
++{
++    int type = format == AF_FORMAT_S_DTS ? IEC61937_DTS1 :
++               format == AF_FORMAT_S_AC3 ? IEC61937_AC3 : IEC61937_EAC3;
++    int period = iec_burst_bytes(type);
++    int pd = type == IEC61937_EAC3 ? size : size * 8;
++    if (!period || bytes % period || size > period - 8 || size % 2)
++        return;
++    for (int i = 0; i < bytes; i += period) {
++        memcpy(dst + i, iec_preamble, 4);
++        dst[i + 4] = type;
++        dst[i + 5] = 0;
++        dst[i + 6] = pd & 255;
++        dst[i + 7] = pd >> 8;
++        for (int j = 0; j < size; j++)
++            dst[i + 8 + j] = unit[j ^ 1];
++    }
++}
++
+ // One unit of silence to the track, blocking and whole. p->lock is held for

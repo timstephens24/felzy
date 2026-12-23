@@ -1,0 +1,54 @@
+--- a/player/core.h
++++ b/player/core.h
+@@ -216,4 +216,5 @@
+     // 0 inactive, negative awaiting start, positive first-pull deadline.
+     double iec_first_pull;
++    bool dts_hd_start;
+ };
+ 
+--- a/player/video.c
++++ b/player/video.c
+@@ -1296,7 +1296,8 @@
+     }
+ 
++    extern bool ao_is_onn_4k_pro(void);
+     // Give the audio synchronizer the first decoded PTS, but keep that
+     // picture queued until the pull clock starts. Do not wait on audio
+-    // after a seek, for a paused preview, or on the lossless IEC path.
++    // after a seek, for a paused preview, or on the TrueHD path.
+     if (!mpctx->shown_vframes && mpctx->video_status == STATUS_SYNCING &&
+         mpctx->audio_status == STATUS_SYNCING && mpctx->ao_chain &&
+@@ -1305,5 +1306,4 @@
+         mpctx->video_speed == 1.0 && !opts->audio_delay &&
+         mpctx->next_frames[0]->pts != MP_NOPTS_VALUE &&
+-        mpctx->ao_chain->ao_startup_preroll_until > 0 &&
+         !strcmp(vo->driver->name, "mediacodec") &&
+         !strcmp(ao_get_name(mpctx->ao_chain->ao), "audiotrack")) {
+@@ -1311,6 +1311,10 @@
+         struct mp_chmap channels;
+         ao_get_format(mpctx->ao_chain->ao, &rate, &format, &channels);
+-        if (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3) {
++        bool dts_hd = format == AF_FORMAT_S_DTSHD && rate == 192000;
++        if (((af_fmt_is_pcm(format) || dts_hd) && ao_is_onn_4k_pro()) ||
++            (mpctx->ao_chain->ao_startup_preroll_until > 0 &&
++             (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))) {
+             mpctx->ao_chain->iec_first_pull = -1;
++            mpctx->ao_chain->dts_hd_start = dts_hd;
+             mpctx->video_pts = mpctx->next_frames[0]->pts;
+             mpctx->video_status = STATUS_READY;
+@@ -1321,8 +1325,13 @@
+     // AudioTrack can return from start before its first pull. Recheck
+     // without blocking the player thread. Never extend the deadline.
+-    if (!mpctx->shown_vframes && mpctx->ao_chain &&
++    // On jarvis2 a 192 kHz DTS-HD track accepts writes while the head
++    // is stationary. Allow 160 ms of the existing 200 ms pull timeout
++    // for the carrier to fill before scheduling the first picture.
++    if (!mpctx->shown_vframes && !mpctx->paused && mpctx->ao_chain &&
+         mpctx->ao_chain->iec_first_pull > mp_time_sec() &&
+         mpctx->audio_status == STATUS_PLAYING && mpctx->ao &&
+-        ao_get_delay(mpctx->ao) - mpctx->delay / mpctx->video_speed < 0.010) {
++        ((mpctx->ao_chain->dts_hd_start &&
++          mpctx->ao_chain->iec_first_pull - mp_time_sec() > 0.040) ||
++         ao_get_delay(mpctx->ao) - mpctx->delay / mpctx->video_speed < 0.010)) {
+         mp_set_timeout(mpctx, 0.002);
+         return;

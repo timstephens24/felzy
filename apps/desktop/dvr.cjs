@@ -4,7 +4,8 @@ const {request}=require('./accounts.cjs');
 
 async function canManage(account) {
   const user=await (await request(account,'/Users/'+encodeURIComponent(account.userId))).json();
-  return user.Policy?.EnableLiveTvManagement===true;
+  return user.Id===account.userId&&user.Policy?.IsDisabled!==true&&
+    user.Policy?.EnableLiveTvAccess!==false&&user.Policy?.EnableLiveTvManagement===true;
 }
 
 async function recordMediaBrowser(account,guid,series) {
@@ -112,16 +113,69 @@ async function tune(account,{dvr,channel}) {
     return {stop,relay,stream:stream+0};
   } catch(e) {await stop();throw e;}
 }
-async function recordings(account,id) {
-  if(account.service!=='Plex') throw Error('No Plex DVR');
-  const read=async()=> (await (await request(account,'/media/subscriptions')).json()).MediaContainer.MediaSubscription||[];
-  const rules=await read();
-  if(id!==undefined) {
-    if(!/^\d+$/.test(id)||!rules.some(r=>String(r.key)===id)) throw Error('Unknown rule');
-    await (await request(account,'/media/subscriptions/'+id,null,null,'DELETE')).body?.cancel();
-    if((await read()).some(r=>String(r.key)===id))throw Error('Rule still scheduled');
-    return ['removed'];
+// Never accept a provider path or an unverified recording ID from the renderer.
+const schedules=new WeakMap();
+async function recordings(account,ticket,current=()=>true) {
+  const plex=account.service==='Plex';
+  const previous=schedules.get(account);
+  schedules.delete(account);
+  const selected=ticket===undefined?null:previous?.get(ticket);
+  if(ticket!==undefined&&!selected)throw Error('Expired recording');
+  const get=async path=>(await request(account,path)).json();
+  const read=async()=>{
+    const result=[];
+    if(plex){
+      const rules=(await get('/media/subscriptions')).MediaContainer;
+      const airings=(await get('/media/subscriptions/scheduled')).MediaContainer;
+      if(!Array.isArray(rules.MediaSubscription)&&rules.size!==0||
+         !Array.isArray(airings.MediaGrabOperation)&&airings.size!==0)throw Error('Invalid DVR response');
+      for(const r of rules.MediaSubscription||[]){
+        if(!/^\d+$/.test(r.key))continue;
+        const media=r.Video||r.Directory||r.Playlist;
+        result.push({id:String(r.key),type:'rule',name:r.title||(media?.[0]||media)?.title||'Recording '+r.key});
+      }
+      for(const r of airings.MediaGrabOperation||[]){
+        const id=String(r.key||r.id||'').replace(/^\/?media\/grabbers\/operations\//,'');
+        if(!/^[\w-]+$/.test(id)||['complete','completed','cancelled','canceled'].includes(r.status))continue;
+        const m=r.Metadata||r.Video,show=m?.[0]||m||{};
+        result.push({id,type:'air',name:show.title||'Recording '+id,status:r.status||'Scheduled',
+          start:Number(show.beginsAt||show.Media?.[r.mediaIndex||0]?.beginsAt)||0});
+      }
+    }else{
+      if(!['Emby','Jellyfin'].includes(account.service)||!await canManage(account))return null;
+      for(const type of ['air','series']){
+        const rows=(await get(type==='air'?'/LiveTv/Timers':'/LiveTv/SeriesTimers')).Items;
+        if(!Array.isArray(rows))throw Error('Invalid schedule');
+        for(const r of rows){
+          if(typeof r.Id!=='string'||!(/^[\w-]+$/).test(r.Id)||['Cancelled','Canceled','Completed'].includes(r.Status))continue;
+          result.push({id:r.Id,type,name:r.Name||'Recording '+r.Id,status:r.Status||'Scheduled',
+            start:type==='air'?Math.floor(Date.parse(r.StartDate)/1000)||0:0});
+        }
+      }
+    }
+    return result;
+  };
+  try{
+    const rows=await read();
+    if(!rows)return ['denied'];
+    if(!current())throw Error('Account changed');
+    if(selected){
+      const matches=r=>r.id===selected.id&&r.type===selected.type;
+      const found=rows.filter(matches);
+      if(found.length!==1||JSON.stringify(found[0])!==JSON.stringify(selected))throw Error('Schedule changed');
+      const path=plex?(selected.type==='air'?'/media/grabbers/operations/':'/media/subscriptions/'):
+        (selected.type==='air'?'/LiveTv/Timers/':'/LiveTv/SeriesTimers/');
+      await (await request(account,path+selected.id,null,null,'DELETE')).body?.cancel();
+      const updated=await read();
+      if(!updated||updated.some(matches))throw Error('Cancellation not confirmed');
+      return ['removed',selected.type==='rule'?selected.id:''];
+    }
+    const menu=new Map(rows.map(row=>[randomUUID(),row]));
+    schedules.set(account,menu);
+    return ['rules',...Array.from(menu,([ticket,{id,...row}])=>JSON.stringify({ticket,...row}))];
+  }catch(error){
+    if(!selected&&error.message==='Unauthorized')return ['denied'];
+    throw error;
   }
-  return ['rules',...rules.filter(r=>/^\d+$/.test(r.key)).map(r=>r.key+'|'+(r.title||r.Video?.title||r.Directory?.title||'Recording '+r.key))];
 }
 module.exports={record,tune,recordings,canManage,recordMediaBrowser};

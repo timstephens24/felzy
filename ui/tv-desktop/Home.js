@@ -3,11 +3,11 @@ import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,val
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {isHexColor,subtitleColor,themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
+import {combinedHome,activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
 
 const ink='#000000',tile='#1d1d1e',white='#ffffff',muted='#bcbcbc';
 const web=Platform.OS==='web';
@@ -142,14 +142,57 @@ function providerIds(ids){
     return match?[[match[1],match[2]]]:[];
   }));
 }
+function EditorTitle({title,width,scale,color,active}){
+  const [length,setLength]=useState(0);
+  const offset=useRef(new Animated.Value(0)).current;
+  useLayoutEffect(()=>{
+    offset.setValue(0);
+    const distance=length-width;
+    if(!active||distance<=1)return;
+    const move=value=>Animated.timing(offset,{toValue:value,duration:Math.max(900,32*distance/scale),useNativeDriver:!web});
+    const animation=Animated.loop(Animated.sequence([Animated.delay(650),move(-distance),Animated.delay(1100),move(0)]));
+    animation.start();
+    return ()=>animation.stop();
+  },[active,length,width,scale,title]);
+  return <View style={{position:'absolute',left:12*scale,top:10*scale,width,overflow:'hidden',flexDirection:'row'}}>
+    <View style={{width:Math.max(width,title.length*22*scale),alignItems:'flex-start'}}>
+    <Animated.Text numberOfLines={1} onLayout={e=>setLength(e.nativeEvent.layout.width)}
+      style={{flexShrink:0,fontWeight:'600',fontSize:15*scale,color,transform:[{translateX:offset}]}}>{title}</Animated.Text>
+    </View>
+  </View>;
+}
 export default function Home(props){
   const [explore,setExplore]=useState(null);
-  const {model,dispatch}=props;
+  const {dispatch}=props;
+  const [more,setMore]=useState(null);
+  const previous=useRef(null);
+  const owner=JSON.stringify([props.model.layoutScope,props.model.homeProfile,props.model.layout?.homeSources]);
+  const model=useMemo(()=>combinedHome(props.model,previous.current?.owner===owner?previous.current.model:null),[props.model,owner]);
+  useLayoutEffect(()=>{
+    previous.current=model.serverGroups?{owner,model}:null;
+    if(!model.serverGroups||more&&more.owner!==owner)setMore(null);
+  },[model,owner]);
+  const full=more?.owner===owner&&model.rows.find(r=>r.title===more.title);
+  if(full)return <HomeScreen {...props} key={more.title} restoreExplore={restoreExplore} showExplore={rows=>{setMore(null);setExplore({owner:model.layoutScope,scope:model.scope,rows});}}
+    model={{...model,view:'libraries',scope:'more:'+full.title,shelfTitle:full.title,combinedGrid:true,
+      rows:[{title:full.title,items:full.allItems||full.items}]}}
+    dispatch={(action,...args)=>{
+      if(action==='back'||action==='home')return setMore(null);
+      return dispatch(action,...args);
+    }}/>;
+  function homeAction(action,...args){
+    if(action.startsWith('combinedMore:')){
+      const row=model.rows.find(r=>r.items.some(item=>item.action===action));
+      if(row)return setMore({title:row.title,owner});
+      return;
+    }
+    return dispatch(action,...args);
+  }
   const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
   function restoreExplore(saved){
     setExplore({...saved,owner:model.layoutScope,scope:model.scope,restored:true});
   }
-  if(!active)return <HomeScreen {...props} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  if(!active)return <HomeScreen {...props} dispatch={homeAction} model={model} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
   return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
     restoreState={explore.restored?explore:null}
     model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null,
@@ -175,7 +218,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const scale=mobile?width/W:Math.min(width/W,height/(narrow?660:520));
   const H=mobile?height/scale:Math.min(height/scale,narrow?930:720);
 
-  const layoutKey='homeLayout:'+(source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
+  const layoutKey='homeLayout:'+(source.homeProfile||source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
   const layout=memory.current.get(layoutKey)||source.layout||{};
   const artKeys=['heroArt','logos','seasonPosters','spoilers'];
   const [artVersion,refreshArt]=useState(0);
@@ -240,10 +283,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   // server snapshot. Bridge that short window, scoped to this profile.
   const [changes,setChanges]=useState(()=>Object.fromEntries(
     Object.entries(memory.current.get(watchKey)||{}).filter(([,v])=>v.until>Date.now())));
+  const homeRows=useMemo(()=>source.view==='home'&&source.optionalSections?.length
+    ?[...source.rows,...source.optionalSections]:source.rows,[source.view,source.rows,source.optionalSections]);
   const updated=useMemo(()=>{
-    if(!Object.keys(changes).length)return source.rows;
-    return source.rows.map(group=>{
-      const watching=source.view==='home'&&/^(continue watching|on deck)$/i.test(group.title);
+    if(!Object.keys(changes).length)return homeRows;
+    return homeRows.map(group=>{
+      const watching=source.view==='home'&&/(?:^| · )(continue watching|on deck)$/i.test(group.title);
       const items=group.items.flatMap(item=>{
         const change=changes[mediaKey(item)];
         if(!change)return [item];
@@ -253,13 +298,16 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       });
       return {...group,items};
     }).filter(group=>group.items.length);
-  },[source.rows,source.view,changes]);
+  },[homeRows,source.view,changes]);
   const [order,setOrder]=useState(()=>layout.order||[]);
   const [sections,setSections]=useState(()=>layout.hidden||[]);
   useLayoutEffect(()=>{
     setOrder(layout.order||[]);
     setSections(layout.hidden||[]);
   },[layoutKey]);
+  // Combined shelves stay merged until their individual sources are enabled.
+  const excludedSections=useMemo(()=>[...sections,...(source.optionalSections||[])
+    .map(row=>row.title).filter(title=>!order.includes(title))],[sections,order,source.optionalSections]);
   const filter=Object.keys(prefs.filters).length;
   const [tool,setTool]=useState(source.query&&!source.rows.length?1:-1);
   useLayoutEffect(()=>{
@@ -343,16 +391,21 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     setPresence({key:presenceKey,connected});
   },[source.serviceView]);
   const hasSeerr=presence?.key===presenceKey?presence.connected:memory.current.get(presenceKey);
-  const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
+  const groups=source.serverGroups;
+  const serverNav=groups?.map((g,i)=>({
+    title:g.title,
+    provider:g.provider,action:'serverGroup:'+i
+  }));
+  const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(serverNav||(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
     ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
-  ]:shortcuts)];
+  ]:shortcuts))];
   const homeIndex=nav.findIndex(v=>v.action==='home');
-  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:tr('Live TV'),action:'guide'});
-  if(libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
-  const rows=useMemo(()=>grid?gridRows(arrange(updated,prefs),columns,0,0):
-    source.view!=='home'?updated:updated.filter(r=>!sections.includes(r.title))
-      .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,sections,order]);
+  if(!groups&&(source.name==='Plex'||source.hasLiveTV)) nav.push({title:tr('Live TV'),action:'guide'});
+  if(!groups&&libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
+  const rows=useMemo(()=>grid?gridRows(source.combinedGrid?updated:arrange(updated,prefs),columns,0,0):
+    source.view!=='home'?updated:updated.filter(r=>!excludedSections.includes(r.title))
+      .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,excludedSections,order]);
   const letters=grid&&source.view!=='libraries'?alphabet:[];
   useLayoutEffect(()=>{if(grid&&!rows.length&&tool<0&&!panel) setTool(1);},[grid,rows.length,panel]);
   const targets=useMemo(()=>grid?letterIndex(rows):[],[rows,grid]);
@@ -401,11 +454,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   function startMode(item,start) {
     if(preferences.externalPlayer!=='Felzy'&&['movie','episode'].includes(item.kind)&&
        /^item:[a-zA-Z0-9_-]+$/.test(item.action)&&!memory.current.get('roomIntent')){
-      const external=item.action.replace('item:','external:');
+      const external=item.action.replace('item:',Platform.OS==='android'&&restart?'externalStart:':'external:');
       return choose('Open in another player?',[preferences.externalPlayer,'Play in Felzy','Cancel'],0,i=>{
         if(i===0)return dispatch(external);
         if(i===1)start(partial(item)&&!restart?'resume':'play');
-      },{rule:Platform.OS==='ios'?'Requires an existing download.':'Plays the original file. Felzy cannot track progress.'});
+      },{rule:Platform.OS==='ios'?'Requires an existing download.':Platform.OS==='android'?undefined:'Plays the original file. Felzy cannot track progress.'});
     }
     if(source.view==='home'&&item.mediaId!=null){
       const here=pos.current;
@@ -429,6 +482,8 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   // -1 resolves against the actual playback version. Zero explicitly disables subtitles.
   const trackChoice=(tracks,pref)=>preferences.followServer||pref==='Server Selected'?-1:trackIndex(tracks||[],pref);
   function activate(item) {
+    if(item.copies)return choose('Choose a server',item.copies.map(v=>v.sourceLabel),0,i=>activate(item.copies[i]));
+    if(item.remoteHome)return dispatch(item.action);
     if(item.seerr)return requestTitle(item.seerr,()=>setPicker(null));
     if(item.art==null||item.action?.startsWith('discover:')) return dispatch(item.action);
     if(item.kind==='collection'||(item.kind==='show'&&source.providerTools)) return dispatch(item.action.replace('item:','play:'));
@@ -616,8 +671,19 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[quick,picker]);
   const clock=t=>new Date(t*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:preferences.clockMode==='System'?undefined:preferences.clockMode==='12-hour'});
   const favorites=JSON.parse(preferences.favorites);
-  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly) {
-    setGuide({previous:source.guide,slot,channel,edit,only});
+  useLayoutEffect(()=>{
+    if(source.homeVisit&&source.homeGuide&&memory.current.get('openedGuide')!==source.homeGuide){
+      memory.current.set('openedGuide',source.homeGuide);
+      loadGuide();
+    }
+  },[source.homeVisit,source.homeGuide]);
+  function leaveGuide(){
+    setEpg(null);
+    // A server-menu guide has no underlying library to return to.
+    if(source.homeVisit&&source.homeGuide)dispatch('back');
+  }
+  function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false,selection=null) {
+    setGuide({previous:source.guide,slot,channel,edit,only,showNow,selection,requested:Date.now()});
     information('Live TV',['Loading TV guide…']);
     dispatch('guide:'+slot);
   }
@@ -631,7 +697,13 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(!channels.has(channel)) channels.set(channel,[]);
       channels.get(channel).push({...item,index});
     });
-    if(!channels.size) return information('Live TV',['No listings available'],{back:guide.edit?()=>guide.edit(preferences):undefined});
+    if(!channels.size) {
+      // A new guide response replaces the provider's index-to-program mapping.
+      setEpg(null);
+      if(guide.selection)return information('Guide Results',['Unable to verify this airing.'],{back:guide.selection.back});
+      if(!guide.edit)return choose('No listings available',['Refresh Guide','Scheduled'],0,i=>i?directory('recordings'):loadGuide(),source.homeGuide?{back:leaveGuide}:{});
+      return information('Live TV',['No listings available'],{back:()=>guide.edit(preferences)});
+    }
     if(guide.edit) {
       const names=[...channels.keys()];
       function editor(values,index) {
@@ -650,7 +722,16 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const only=guide.only&&filtered.length>0;
     const listings=only?filtered:[...channels];
     setPicker(null);
-    setEpg({channels:listings,only,start:guide.slot,slot:guide.slot,channel:Math.min(guide.channel,listings.length-1)});
+    const next={channels:listings,only,start:guide.slot,slot:guide.slot,requested:guide.requested,
+      channel:Math.min(guide.channel,listings.length-1)};
+    setEpg(next);
+    if(guide.selection){
+      const {item,back}=guide.selection;
+      const matches=listings.flatMap(([,shows])=>shows).filter(v=>sameAiring(v,item));
+      if(matches.length!==1||matches[0].end<=Date.now()/1000)return information('Guide Results',['This airing has changed. Search again.'],{back});
+      return programOptions(matches[0],back,next);
+    }
+    if(guide.showNow)guideResults(null,next);
   },[guide,source.guide]);
   const now=Math.floor(Date.now()/1000);
   const time=Math.floor(now/1800)*1800+(epg?.slot||0)*1800;
@@ -660,9 +741,10 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(slot<epg.start||slot>epg.start+4) return loadGuide(slot,epg.channel);
     setEpg({...epg,slot});
   }
-  function programOptions(program) {
+  function programOptions(program,back,grid=epg) {
     if(!program) return;
-    const channel=epg.channels.findIndex(([,shows])=>shows.includes(program));
+    const now=Date.now()/1000;
+    const channel=grid.channels.findIndex(([,shows])=>shows.includes(program));
     const options=[];
     if(program.end>now) {
       if(program.recordSeries ?? (program.record&&program.episodic))options.unshift('Record Series');
@@ -670,14 +752,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
     if(program.watch&&program.start<=now&&program.end>now) options.unshift('Watch live');
     setOption(0);
-    setPicker({title:[program.number,epg.channels[channel]?.[0]].filter(Boolean).join('  ')||'Live TV',
+    setPicker({back,title:[program.number,grid.channels[channel]?.[0]].filter(Boolean).join('  ')||'Live TV',
       items:options,readOnly:!options.length,program:{title:program.title.split(' · ').slice(1).join(' · ')||program.title,episode:episodeInfo(program),summary:program.summary,
         time:clock(program.start)+' – '+clock(program.end),live:program.start<=now&&program.end>now,
         progress:100*(now-program.start)/(program.end-program.start)},apply:n=>{
       if(program.end<=Date.now()/1000) return loadGuide();
       if(options[n]==='Watch live') {
         if(preferences.onlyDirect) return information('Live TV Requires Streaming',['Turn Off Only Direct Play in Quality & Codecs']);
-        memory.current.set('guideReturn',{slot:0,channel:channel<0?epg.channel:channel});
+        memory.current.set('guideReturn',{slot:0,channel:channel<0?grid.channel:channel});
         return dispatch('live:'+program.index);
       }
       const series=options[n]==='Record Series';
@@ -694,22 +776,73 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
   },[]);
   const guideTabs=['Guide',"What’s On",'Scheduled','Search Guide','Favorite Channels','Refresh Guide'];
-  const guideIndices=source.name==='Plex'?[0,1,2,3,4,5]:[0,1,3,4,5];
-  function guideResults(term) {
-    const query=term?.trim().toLowerCase();
-    const items=epg.channels.flatMap(([,programs])=>programs)
-      .filter(v=>v.end>now&&(term==null?v.start<=now:!query||[v.number,v.title,v.episode,v.summary].join(' ').toLowerCase().includes(query)))
-      .sort((a,b)=>a.start-b.start);
-    const heading=term==null?guideTabs[1]:'Guide Results';
-    if(!items.length)return information(heading,['No matching programs']);
-    choose(heading,items.map(v=>clock(v.start)+'  '+(v.number?v.number+'  ':'')+v.title),0,i=>{
-      if(items[i]) programOptions(items[i]);
-    });
+  const guideIndices=[0,1,2,3,4,5];
+  const guideSearch=useRef(null);
+  const sameAiring=(a,b)=>a.start===b.start&&a.end===b.end&&a.title===b.title&&(!b.number||String(a.number)===String(b.number))&&
+    (a.episode||'')===(b.episode||'');
+  function guideResults(term,grid=epg) {
+    const live=term==null,at=Date.now()/1000;
+    const normalize=value=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const words=normalize(term||'').split(/\s+/).filter(Boolean);
+    if(!live&&!words.length)return information('Search Guide',['Enter a program or channel.']);
+    const found=new Map();
+    const add=v=>{
+      if(!v.title||!Number.isFinite(v.start)||!(v.end>at&&v.end>v.start)||v.start>at+7*86400)return;
+      if(live&&v.start>at)return;
+      if(grid.only&&!favorites.includes(v.title.split(' · ')[0]))return;
+      const text=normalize([v.number,v.title,episodeInfo(v),v.summary].join(' '));
+      if(words.every(word=>text.includes(word)))found.set(JSON.stringify([v.title,v.number,v.start,v.end,v.episode]),v);
+    };
+    const finish=partial=>{
+      guideSearch.current=null;
+      const items=[...found.values()].sort((a,b)=>a.start-b.start);
+      const heading=live?guideTabs[1]:partial?'Guide Results · Incomplete':'Guide Results';
+      if(!items.length)return information(heading,[partial?'Some listings could not be loaded. Try again.':'No matching programs']);
+      const labels=items.map(v=>[live?'':new Date(v.start*1000).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}),
+        clock(v.start),v.number,v.title,episodeInfo(v)].filter(Boolean).join('  '));
+      const results=index=>choose(heading,labels,index,i=>{
+        const item=items[i],back=()=>results(i);
+        if(!item)return;
+        if(live)return programOptions(item,back,grid);
+        // The provider indexes only the displayed window. Resolve the exact airing again before acting.
+        const slot=Math.min(336,Math.max(0,Math.floor(item.start/1800)-Math.floor(Date.now()/1800000)));
+        loadGuide(slot,0,null,grid.only,false,{item,back});
+      });
+      results(0);
+    };
+    if(live){
+      grid.channels.forEach(([,shows])=>shows.forEach(add));
+      return finish(false);
+    }
+    const id=Date.now();
+    let slot=0,partial=false;
+    const next=()=>{
+      if(slot>336)return finish(partial);
+      const kind='guidefind:'+id+':'+slot;
+      guideSearch.current={kind,receive:labels=>{
+        if(labels[0]!=='guide'){
+          if(partial)return finish(true);
+          partial=true;
+        }
+        for(const raw of labels.slice(1)){
+          try {add(JSON.parse(raw));}catch {partial=true;}
+        }
+        slot+=24;
+        next();
+      }};
+      memory.current.set('pendingDirectory',kind);
+      information('Search Guide',['Searching listings… '+(slot/24+1)+' / 15'],{back:()=>{guideSearch.current=null;setPicker(null);}});
+      dispatch(kind);
+    };
+    next();
   }
   function guideAction(i) {
     setEpg(prev=>({...prev,tab:null}));
     if(i===0) return guideOptions();
-    if(i===1) return guideResults(null);
+    if(i===1) {
+      if(epg.start!==0||Date.now()-epg.requested>=1800000)return loadGuide(0,epg.channel,null,epg.only,true);
+      return guideResults(null);
+    }
     if(i===2) return directory('recordings');
     if(i===3) {
       const draft={search:true,value:'',back:()=>editConfig(null)};
@@ -725,7 +858,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i===0) loadGuide();
       if(i===1) choose('Choose day',Array.from({length:8},(_,d)=>new Date((now+d*86400)*1000).toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'})),0,d=>loadGuide(d*48,epg.channel));
       if(i===2) loadGuide(epg.slot,epg.channel);
-      if(i===3) setEpg(null);
+      if(i===3) leaveGuide();
       if(i===4) loadGuide(epg.slot,0,null,!epg.only);
     });
   }
@@ -803,7 +936,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         renderItem={({item,index})=>channelRow(item,index)}/>:
         epg.channels.slice(start,start+visible).map((item,j)=>channelRow(item,start+j))}
       {time<=now&&<View pointerEvents="none" style={{...frame(left+(now-time)/1800*unit,top-5,2,mobile?Math.max(0,H-top-86/scale):visible*rowHeight+5),backgroundColor:'#ff9624'}}/>}
-      {!mobile&&press('Back to sidebar',frame(7,H-28,75,27),()=>setEpg(null),label('‹  Back',9,6,110,14),'return')}
+      {!mobile&&press('Back to sidebar',frame(7,H-28,75,27),leaveGuide,label('‹  Back',9,6,110,14),'return')}
     </View>;
   }
   function dismiss() {
@@ -883,6 +1016,44 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       editRows(title,next,list,j,c,back,save,{...props,peek:false});
     }});
   }
+  function homeSources() {
+    const selected=new Set(source.layout?.homeSources||[]);
+    if(![...selected].some(value=>value.startsWith('include:'))){
+      for(const s of source.homeServers)selected.add('include:'+s.key);
+    }
+    const back=()=>run('account');
+    const apply=()=>{
+      if(selected.has('all')&&!source.homeServers.some(s=>selected.has('include:'+s.key))){
+        return choose('Select at least one server',['Back'],0,()=>open(),{back:()=>open()});
+      }
+      memory.current.delete(model.scope);
+      patchLayout({homeSources:[...selected]});
+      dispatch('refreshHomeSources');
+    };
+    const toggle=key=>selected.has(key)?selected.delete(key):selected.add(key);
+    const open=(index=0)=>{
+      const enabled=selected.has('all');
+      const servers=enabled?source.homeServers:[];
+      choose('Home sources',['Combine servers · '+(enabled?'On':'Off'),
+        ...servers.map(s=>s.label+' · '+(!selected.has('include:'+s.key)?'Off':s.unavailable?'Unavailable':'On')),
+        'Apply'],index,i=>{
+          if(!i){toggle('all');return open();}
+          const server=servers[i-1];
+          if(!server)return apply();
+          const {key,label,sectionKeys=[],libraries=[]}=server;
+          const ids=sectionKeys;
+          const show=(n=0)=>choose(label,['Include server · '+(selected.has('include:'+key)?'On':'Off'),
+            ...ids.map(id=>libraries[sectionKeys.indexOf(id)]+' · '+(selected.has(key+':'+id)?'Off':'On')),
+            'Done'],n,j=>{
+              if(j>ids.length)return open(i);
+              toggle(j?key+':'+ids[j-1]:'include:'+key);
+              show(j);
+            },{back:()=>open(i)});
+          show();
+        },{back});
+    };
+    open();
+  }
   function editHome(list,index,titles=[...(memory.current.get('homeTitles:'+layoutKey)||[])].sort((a,b)=>rank(a)-rank(b)),column=0,back) {
     if(!titles.length)return information(tr('Edit Home Sections'),[tr('Open Home to load sections')],{back});
     editRows('Edit Home Sections',titles.map(name=>({name,id:name})),list,index,column,back,(next,hidden)=>{
@@ -891,7 +1062,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       setSections(hidden);
     });
   }
-  useLayoutEffect(()=>{if(source.view==='home') memory.current.set('homeTitles:'+layoutKey,source.rows.map(r=>r.title));},[source.rows,source.view,layoutKey]);
+  useLayoutEffect(()=>{if(source.view==='home') memory.current.set('homeTitles:'+layoutKey,[...new Set(homeRows.map(r=>r.title))]);},[homeRows,source.view,layoutKey]);
   function editLibraries(list,index,back,peek=false) {
     if(!libraries.length)return information(tr('Edit Libraries'),[tr('No libraries available')],{back});
     const rows=libraries.map((name,id)=>({name,id})).sort((a,b)=>libraryRank(a.name)-libraryRank(b.name));
@@ -1052,9 +1223,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i===order.length)return choose('Add Server',['Plex','Jellyfin','Emby'],0,j=>dispatch('addserver:'+j),{back:open,anchor:'profile'});
       initial=i;
       const index=order[i],current=index===active;
-      const actions=[...current?[]:['Switch to Server'],'Refresh','Log out of Server'];
+      const plex=current&&keys[index]?.startsWith('Plex-');
+      const actions=[...current?[]:['Switch to Server'],'Refresh',
+        ...plex?['Manage Libraries','Scheduled Tasks']:current&&/^(Jellyfin|Emby)(-|$)/.test(keys[index])?['Scheduled Tasks']:[],
+        'Log out of Server'];
       const options=()=>choose(labels[index],actions,0,n=>{
         if(actions[n]==='Switch to Server')return dispatch('server:'+index);
+        if(actions[n]==='Manage Libraries')return directory('tasks:'+keys[index],options);
+        if(actions[n]==='Scheduled Tasks')return directory('tasks:'+(plex?keys[index].replace(/^Plex-/,'Butler-'):keys[index]),options);
         if(actions[n]==='Refresh'){
           if(current)return dispatch('server:'+index);
           return directory('servers',back,true);
@@ -1071,7 +1247,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(kind==='servers'&&!refresh&&source.serverLabels) return manageServers(source.serverLabels,back);
     directoryBack.current=back;
     memory.current.set('pendingDirectory',kind);
-    information(kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
+    information(kind.startsWith('tasks:Plex-')?'Manage Libraries':kind.startsWith('tasks:')?'Scheduled Tasks':kind.startsWith('music')?tr('Music'):kind.startsWith('sub')?'Subtitles':kind==='recordings'||kind.startsWith('cancelrule:')?'Scheduled':kind==='playlists'?'Playlists':kind.startsWith('media:')?'Saving':kind==='servers'?'Manage Servers':kind.startsWith('accountprefs')?'Account Preferences':kind==='profiles'?'Switch Profile':'Plex Watchlist',['Loading…'],{back});
     dispatch(kind);
   }
   useLayoutEffect(()=>{
@@ -1080,16 +1256,34 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     memory.current.delete('pendingDirectory');
     memory.current.set('previousDirectory',data.serial);
     const labels=data.labels||[];
+    if(data.kind.startsWith('guidefind:')){
+      if(guideSearch.current?.kind===data.kind)guideSearch.current.receive(labels);
+      return;
+    }
     if(data.kind==='recordings'||data.kind.startsWith('cancelrule:')) {
       if(labels[0]==='removed') return directory('recordings');
-      if(labels[0]!=='rules') return choose('Plex DVR',['Unable to update schedule. Select to retry.'],0,()=>directory('recordings'));
-      const rules=labels.slice(1).map(v=>({id:v.split('|')[0],name:v.slice(v.indexOf('|')+1)}));
-      return choose(rules.length?'Scheduled':'No scheduled recordings',rules.map(v=>v.name).concat('Refresh Schedule'),0,i=>{
-        if(i===rules.length)return directory('recordings');
+      if(data.kind.startsWith('cancelrule:')&&labels[0]!=='denied')
+        return choose('Cancellation not confirmed',['Refresh Schedule'],0,()=>directory('recordings'));
+      if(labels[0]==='denied')return information('Scheduled',['Recording management is unavailable for this account.']);
+      const refresh=()=>directory('recordings');
+      if(labels[0]!=='rules')return choose('Schedule unavailable',['Refresh Schedule'],0,refresh);
+      let rules;
+      try {
+        rules=labels.slice(1).map(raw=>JSON.parse(raw));
+        if(rules.some(r=>!r?.ticket||!r.name||!['air','series','rule'].includes(r.type)))throw Error();
+      } catch {return choose('Schedule unavailable',['Refresh Schedule'],0,refresh);}
+      rules.sort((a,b)=>(a.start||Infinity)-(b.start||Infinity));
+      const names=rules.map(r=>[r.type==='air'?r.status:r.type==='series'?'Series':'Rule',
+        r.start?new Date(r.start*1000).toLocaleDateString([],{month:'short',day:'numeric'})+' '+clock(r.start):'',r.name].filter(Boolean).join(' · '));
+      const open=index=>choose(rules.length?'Scheduled':'No scheduled recordings',[...names,'Refresh Schedule'],index,i=>{
         const rule=rules[i];
-        if(rule) choose('Remove recording rule? '+rule.name,['Keep Recording','Remove Rule and Future Airings'],0,j=>
-          directory(j?'cancelrule:'+rule.id:'recordings'),{back:()=>directory('recordings')});
+        if(!rule)return refresh();
+        const air=rule.type==='air',back=()=>open(i);
+        choose(air?'Cancel this airing? '+names[i]:'Remove recording rule? '+rule.name,
+          ['Keep Recording',air?'Cancel This Airing':'Remove Rule and Future Airings'],0,
+          j=>j?directory('cancelrule:'+rule.ticket):back(),{back});
       });
+      return open(0);
     }
     if(data.kind==='playlists'&&!labels.length)return information('Playlists',['No video playlists']);
     if(data.kind==='playlists') return choose('Playlists',labels,0,i=>{
@@ -1170,6 +1364,36 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     }
     if(data.kind.startsWith('accountprefs')) return accountPage(data);
     const back=directoryBack.current;
+    if(data.kind.startsWith('tasks:')){
+      const root=data.kind.split(':').slice(0,2).join(':');
+      const reload=()=>directory(root,back);
+      const plex=root.startsWith('tasks:Plex-'),butler=root.startsWith('tasks:Butler-');
+      const title=plex?'Manage Libraries':'Scheduled Tasks';
+      if(data.denied)return information(title,[plex||butler?'Server owner access required.':'Server administrator access required.'],{back});
+      if(data.failed||data.refreshFailed)return choose(data.refreshFailed?'Request sent. Refresh failed.':
+        'Unable to verify server status.',['Refresh','Back'],0,i=>i?back():reload(),{back});
+      const tasks=data.tasks||[];
+      const entries=tasks.map(t=>plex||butler?t.name:t.name+' · '+(t.state||'Unknown')+
+        (t.state==='Running'&&t.progress!=null?' '+t.progress+'%':''));
+      const open=()=>choose(data.submitted?'Request sent':tasks.length?title:plex?'No libraries':'No scheduled tasks',
+        [...entries,'Refresh'],0,i=>{
+          const task=tasks[i];
+          if((plex||butler)&&task){
+            const controls=butler?[['Start','start'],['Stop or Remove from Queue','stop']]:[['Scan Library Files','scan'],['Analyze Library','analyze'],['Refresh All Metadata','metadata']];
+            const options=()=>choose(task.name,controls.map(c=>c[0]),0,n=>{
+              const [label,verb]=controls[n];
+              choose(label+(butler?' ':' in ')+task.name+' on '+data.server+'?',['Cancel',label],0,j=>j?
+                directory(root+':'+verb+':'+task.ticket,back):options(),{back:options});
+            },{back:open});
+            return options();
+          }
+          if(!task||!['Idle','Running'].includes(task.state))return reload();
+          const verb=task.state==='Idle'?'Start':'Stop';
+          choose(verb+' '+task.name+' on '+data.server+'?',['Cancel',verb],0,j=>j?
+            directory(root+':'+verb.toLowerCase()+':'+task.ticket,back):open(),{back:open});
+        },{back});
+      return open();
+    }
     if(data.kind==='servers') return manageServers(labels,back,0,data.keys,data.active);
     if(data.kind==='profiles') {
       if(!labels.length&&source.name!=='Emby')return information('Switch Profile',['No profiles available'],{back});
@@ -1185,7 +1409,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName,source.fireCube3);
   const serviceRequest=useRef(null);
   function languagePicker(title,choices,index,select,props) {
     function show(query=''){
@@ -1538,6 +1762,20 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         savePreferences(next);
         again(next);
       };
+      if(key==='text'){
+        const custom=isHexColor(current.text);
+        const selected=custom?choices.length:Math.max(0,choices.indexOf(current.text));
+        const labels=[...choices.map(localize),localize('Custom color')+(custom?' · '+current.text:'')];
+        const open=()=>choose(localize(title),labels,selected,n=>{
+          if(n<choices.length)return save(choices[n]);
+          promptText(localize(title),'#RRGGBB',open,raw=>{
+            const color='#'+raw.trim().replace(/^#/,'').toUpperCase();
+            if(!isHexColor(color))return information(localize('Invalid color'),['#RRGGBB'],{back:open});
+            save(color);
+          });
+        },{anchor:'profile',back:()=>again(),checked:selected,swatches:[...choices.map(subtitleColor),custom?current.text:null]});
+        return open();
+      }
       if(key==='audio'||key==='subtitle'||key==='subtitleSearch')return languagePicker(title,choices,choices.indexOf(current[key]),
         n=>save(choices[n]),{anchor:'profile',back:()=>again()});
       if(key==='volume')return choose(title,choices.filter(v=>v<=current.maxVolume).map(v=>v+'%'),Math.max(0,choices.indexOf(current.volume)),n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:choices.indexOf(current.volume)});
@@ -1790,7 +2028,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         again(n?reset:current);
       },{anchor:'profile',back:()=>again()});
       if(go==='back') return back();
-      if(go==='editHome') return editHome(sections,0,undefined,0,()=>again());
+      if(go==='editHome') return editHome(excludedSections,0,undefined,0,()=>again());
       if(go==='edit') return editLibraries(hidden,0,()=>again());
       if(go==='offline') return dispatch('offline');
       if(go==='downloadFolder') return download();
@@ -1817,12 +2055,25 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
+    if(source.linkedDetails&&source.homeLookup&&source.rows[0]?.items[0]&&
+       memory.current.get('openedHomeLookup')!==source.homeLookup){
+      memory.current.set('openedHomeLookup',source.homeLookup);
+      setPicker(null);
+      showDetails(source.rows[0].items[0]);
+      return;
+    }
+    if(source.homeVisit&&(source.homeLookup||source.scope.startsWith('/lookup/'))&&source.rows[0]?.items[0]&&!panel&&
+       memory.current.get('openedHomeLookup')!== (source.homeLookup||source.scope)){
+      if(source.homeLookup)memory.current.set('openedHomeLookup',source.homeLookup);
+      activate(source.rows[0].items[0]);
+      return;
+    }
     if(source.view!=='home'||memory.current.has('started')) return;
     memory.current.set('started',true);
     if(preferences.ask) return directory('profiles');
     const index=libraries.indexOf(preferences.startup);
     if(index>=0&&preferences.startup!=='Home') run('library:'+index);
-  },[source.scope]);
+  },[source.scope,source.homeLookup]);
   function trace(event) {
     if(!preferences.debug) return;
     const log=memory.current.get('events')||[];
@@ -1850,9 +2101,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
       const options=['Switch Profile','Watch Together','Downloads','Edit Home Sections','Manage Servers','Settings','My Lists'];
+      if(source.homeServers)options.push('Home sources');
+      if(source.homeVisit)options.splice(options.indexOf('Switch Profile'),1);
       const selectProfileOption=item=>{
+      if(item==='Home sources')return homeSources();
       if(item==='My Lists') return lists();
-      if(item==='Edit Home Sections') return editHome(sections,0,undefined,0,()=>run('account'));
+      if(item==='Edit Home Sections') return editHome(excludedSections,0,undefined,0,()=>run('account'));
       if(item==='Settings') return run('settings');
       if(item==='Watch Together'&&source.nativePlayer)return dispatch('watchRoom');
       if(item==='Watch Together'&&!web){
@@ -1901,6 +2155,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(musicSection(index))return musicLibrary(source.sectionKeys[index],()=>setPicker(null));
     }
     if(action==='libraryServer')return directory('servers');
+    if(action.startsWith('serverGroup:')){
+      const group=groups?.[Number(action.split(':')[1])];
+      if(!group)return;
+      return choose(group.label,group.items.map(v=>v.title),0,i=>run(group.items[i].action),
+        {anchor:'profile',peek,libraryPicker:mobile,back:mobile?()=>run('libraryGroup'):undefined});
+    }
+    if(action==='libraryGroup'&&serverNav?.length)
+      return choose('Servers',serverNav.map(g=>g.title),0,i=>run(serverNav[i].action),{libraryPicker:mobile});
     if(action==='libraryGroup') {
       const active=mobile&&!epg&&source.view==='collection'
         ?shortcuts.find(v=>v.action==='library:'+source.libraryIndex):null;
@@ -1919,7 +2181,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(action==='explore'&&source.scope==='seerr')return setPicker(null);
     if(action==='explore'&&hasSeerr)return exploreSeerr(()=>setPicker(null));
     if(action==='settings') return settingsPage();
-    if(action.startsWith('item:')) {
+    if(action.startsWith('item:')||action.startsWith('visit:')) {
       const item=rows.flatMap(group=>group.items).find(v=>v.action===action);
       if(item) return activate(item);
     }
@@ -2175,7 +2437,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         if(key==='up'||key==='down')commit({...cursor,row:-1,tab:Math.max(0,Math.min(nav.length-1,tab+(key==='up'?-1:1)))});
         return;
       }
-      if(key==='back') return setEpg(null);
+      if(key==='back') return leaveGuide();
       if(epg.tab!=null) {
         if(key==='select') return guideAction(guideIndices[epg.tab]);
         if(key==='down') setEpg({...epg,tab:null});
@@ -2449,9 +2711,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const sidebarAction=expanded?nav[tab]?.action:null;
   useLayoutEffect(()=>{
     if(picker&&!picker.peek)return;
-    if(sidebarAction==='account'||sidebarAction==='edit')run(sidebarAction,true);
+    if(sidebarAction==='account'||sidebarAction==='edit'||sidebarAction?.startsWith('serverGroup:'))run(sidebarAction,true);
     else if(picker?.peek)setPicker(null);
-  },[sidebarAction]);
+  },[sidebarAction,groups]);
   const systemBack=expanded&&source.view==='home'&&!picker&&!epg;
   useLayoutEffect(()=>{
     if(Platform.OS!=='ios'||!Platform.isTV||!TVEventControl) return;
@@ -2470,6 +2732,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const posterTitle=item=>episodeRow?(concealed(item)?'Episode':item.caption||item.title):item.kind==='episode'?item.title.split(' · ')[0]:item.title;
   const concealed=item=>preferences.spoilers&&item.kind==='episode'&&!item.watched;
   function caption(item) {
+    if(item.sourceLabel)return item.copies?item.copies.length+' servers · '+item.sourceLabel:item.sourceLabel;
     if(concealed(item)||episodeRow) return '';
     if(item.kind==='episode') return !preferences.episode?'':item.caption||item.title.split(' · ').slice(1).join(' · ');
     return [details&&item.kind==='episode'&&item.caption,preferences.showYear&&item.year,item.edition].filter(Boolean).join(' · ');
@@ -2487,6 +2750,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const progress=item.progress||0;
     const started=progress>0||(mobile&&item.resumable&&item.runtime>0);
     return <>
+        {item.more&&<View style={{...box(0,0,w,h),backgroundColor:'#29292e',alignItems:'center',justifyContent:'center'}}><Text style={{color:white,fontSize:18*scale}}>More →</Text></View>}
         {!concealed(item)&&item.art!=null&&<ImageArt key={String(item.art)+modeFor(item)} preview={item.kind==='episode'&&modeFor(item)==='Thumbnail'} posterMode={modeFor(item)} item={item} style={box(0,0,w,h)}/>}
         {preferences.progress&&started&&<>
           {mobile&&<View pointerEvents="none" style={{...box(0,h*.7,w,h*.3),experimental_backgroundImage:'linear-gradient(to bottom, transparent, rgba(0,0,0,0.6))'}}/>}
@@ -2573,6 +2837,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     return <Image source={{uri:glyphs[dark?name+'Dark':name]}} resizeMode="contain" style={{width:size*scale,height:size*scale}}/>;
   }
   function icon(action,color,title) {
+    if(action.startsWith('serverGroup:')){
+      const provider=serverNav[Number(action.split(':')[1])]?.provider;
+      return <View pointerEvents="none" style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
+        {glyph(['Plex','Emby','Jellyfin'].includes(provider)?provider:'VideoLibrary',19,color===ink)}
+      </View>;
+    }
     const symbol={home:'Home',explore:'Explore',search:'Search',guide:'LiveTv',libraryServer:'VideoLibrary',edit:'Edit',libraryGroup:'VideoLibrary'}[action]||
       (/movie|film|cinema|video/i.test(title)?'Movie':'Tv');
     return <View style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
@@ -2615,7 +2885,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {press('Menu',frame(6,6,open?110:44,44),()=>musicRail?setMusicTab(expanded?null:entryTab):epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
         <Image source={mark} resizeMode="contain" style={open?frame(10,9,78,28):frame(8,12,22,22)}/>,'menu')}
       {open&&preferences.serverLabel&&label(source.name,24,58,160,13,muted)}
-      {open&&offset===0&&<>{label('Libraries',26,126+34*homeIndex,72,11,muted,'600')}
+      {open&&offset===0&&<>{label(groups?'Servers':'Libraries',26,126+34*homeIndex,72,11,muted,'600')}
         <View style={{...frame(88,133+34*homeIndex,90,1),backgroundColor:'#353535'}}/></>}
       {visible.map(({title,action},i)=>{
         const index=i+(open?offset:0);
@@ -2623,7 +2893,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         const selected=index===currentTab;
         const y=navY+i*34+(index>homeIndex&&offset===0?22:0);
         const nameStart=open?55:42;
-        const nameEnd=!open?130:['account','edit'].includes(action)?139:164;
+        const nameEnd=!open?130:(['account','edit'].includes(action)||action.startsWith('serverGroup:'))?139:164;
         const box=open?frame(16,y,168,34):frame(12,y,width,34);
         return press(title,{...box,borderRadius:18*scale,backgroundColor:on?white:selected?(compact?'#202020':'#383838'):'transparent'},
           ()=>{
@@ -2647,7 +2917,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
               <Text numberOfLines={1} ellipsizeMode="tail" style={{color,fontSize:12*scale,fontWeight:'500',
                 includeFontPadding:false,textAlign:'left'}}>{title}</Text>
             </View>}
-            {open&&(action==='account'||action==='edit')&&chevron(141,5,24,color)}
+            {open&&(action==='account'||action==='edit'||action.startsWith('serverGroup:'))&&chevron(141,5,24,color)}
 </>,action,
           open?()=>musicRail?setMusicTab(index):panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
           web?{'aria-current':selected?'page':undefined}:{accessibilityState:{selected}});
@@ -2851,7 +3121,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   function editorRow(title,i,k) {
     const y=(mobile?0:60)+k*44,active=i===option;
     return <View key={title+i} style={{...frame(12,y,menuW-24,40),backgroundColor:active?'#333337':'#212124',borderRadius:12*scale}}>
-      {label(title,12,10,menuW-220,15,picker.isHidden(i)?muted:white)}
+      <EditorTitle title={title} width={(menuW-220)*scale} scale={scale} color={picker.isHidden(i)?muted:white} active={active}/>
       {[picker.isHidden(i)?'Show':'Hide','Move up','Move down'].map((name,c)=>{
         const enabled=picker.available(i,c),on=active&&button===c;
         return press(tr(name)+' '+title,{...frame(menuW-192+[0,72,118][c],3,c?42:68,34),borderRadius:16*scale,
@@ -2874,7 +3144,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {mobile?<MobileHome {...{palette,model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
         panel,record,actions,detailIcons,trackLabels,peers,openPeer,wideCard,concealed,facts,seasons,season,selectSeason,grid,posterTitle}}
         episodeIndex={episodeRow&&!overview ? cursor.indices[0]||0:0}
-        guideView={epg&&guideScreen()} leaveGuide={()=>setEpg(null)}
+        guideView={epg&&guideScreen()} leaveGuide={leaveGuide}
         headingText={heading} back={()=>panel?closePanel():run('back')}/>:<>
       {header&&(!grid||panel)&&hero(header)}
       {integrated&&!panel&&active===0&&seasonTabs()}
@@ -2925,7 +3195,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         {grid&&<>
           {source.searchTerm&&!narrow&&label(rows.reduce((sum,r)=>sum+r.items.length,0)+' results for “'+source.searchTerm+'”',toolX(2)+toolbarW[2]+12,20,Math.max(1,toolX(3)-toolX(2)-toolbarW[2]-20),13,muted)}
           {web&&press('Back',frame(m-33,9,32,38),()=>run('back'),label('‹',6,-5,26,32),'back')}
-          {libraryList?label('Libraries',m,16,span,23):tools.map(([name],i)=>press(name,
+          {libraryList?label(source.combinedGrid?source.shelfTitle:'Libraries',m,16,span,23):tools.map(([name],i)=>press(name,
             {...frame(toolX(i),8,toolbarW[i],40),backgroundColor:i===tool?white:'#1d1d1e',borderRadius:21*scale,
               justifyContent:'center',alignItems:'center',flexDirection:'row'},()=>applyTool(i),
             <>{i>=3?glyph(i===3?'Shuffle':'Refresh',20,i===tool):<>

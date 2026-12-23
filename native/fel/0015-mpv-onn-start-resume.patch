@@ -1,0 +1,115 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -212,5 +212,7 @@
+     bool ts_reset_pending;     // anchor the timestamp counter on its next fetch
+     int64_t latency_warn_ns;   // rate limit for the delay tripwire
+-    bool onn_pcm;
++    bool onn_pcm, onn_dts;
++    int64_t pcm_anchor_ns, pcm_pause_ns, pcm_project_ns;
++    uint32_t pcm_anchor_frames;
+     int track_frames;          // the PCM track's frameCount, for getLatency()
+ 
+@@ -1177,4 +1179,5 @@
+     p->write_generation++;
+     p->input_gap_started_ns = 0;
++    p->pcm_anchor_ns = p->pcm_pause_ns = p->pcm_project_ns = 0;
+     p->written_frames = 0;
+     p->head_offset = 0;
+@@ -1573,4 +1576,34 @@
+ 
+ // Pair the delay with the instant its selected playhead represents, in mpv time.
++// Before the first advancing timestamp the mixer head can jump ahead
++// by two periods. Project from the first write, or across a pause from
++// the last trusted deadline, using only the newly written samples.
++// Stop on a discontinuity, a stale anchor, or a fresh hardware clock.
++static double pcm_project_delay(struct priv *p, int rate, int64_t now, double delay)
++{
++    if (!p->written_frames && !p->pcm_anchor_ns && !p->timestamp_set &&
++        delay > 0 && delay < 0.100) {
++        // Cold PCM starts on jarvis2 run about one mixer period later
++        // than pause recovery. Apply this only before the first write.
++        delay += 0.018;
++        p->pcm_project_ns = now;
++        p->pcm_anchor_ns = now + MP_TIME_S_TO_NS(delay);
++        p->pcm_anchor_frames = 0;
++    }
++    if (p->timestamp_set) {
++        p->pcm_anchor_ns = now + MP_TIME_S_TO_NS(delay);
++        p->pcm_anchor_frames = p->written_frames;
++        p->pcm_project_ns = 0;
++    } else if (p->pcm_project_ns) {
++        double projected = (p->pcm_anchor_ns - now) / 1e9 +
++            (uint32_t)(p->written_frames - p->pcm_anchor_frames) / (double)rate;
++        if (now >= p->pcm_project_ns && now - p->pcm_project_ns < 500000000 &&
++            projected > 0 && fabs(projected - delay) < 0.100)
++            return projected;
++        p->pcm_anchor_ns = p->pcm_project_ns = 0;
++    }
++    return delay;
++}
++
+ static double AudioTrack_getLatency(struct ao *ao, int64_t *sample_time)
+ {
+@@ -1623,4 +1656,9 @@
+         }
+     }
++    if (p->onn_pcm && !passthrough)
++        delay = pcm_project_delay(p, ao->samplerate, *sample_time, delay);
++    // The initial DTS core carrier fills before the first head advance.
++    if (p->onn_dts && !playhead && p->written_frames < (uint32_t)ao->samplerate / 2)
++        delay += 0.045;
+     return MPCLAMP(delay, 0.0, 2.0);
+ }
+@@ -4400,4 +4438,6 @@
+             raw_format = 0;
+         }
++        p->onn_dts = !raw_format && ao->format == AF_FORMAT_S_DTS &&
++                     ao->samplerate == 48000 && ao_is_onn_4k_pro();
+         if (raw_format && AudioTrack.writeBufferV21) {
+             p->format = raw_format;
+@@ -4767,4 +4807,13 @@
+         const bool await = passthrough && !p->ka_enabled &&
+                            AudioTrack_readHead(ao, &head);
++        if (!passthrough) {
++            mp_mutex_lock(&p->lock);
++            if (p->pcm_pause_ns && p->pcm_anchor_ns) {
++                p->pcm_project_ns = mp_time_ns();
++                p->pcm_anchor_ns += p->pcm_project_ns - p->pcm_pause_ns;
++                p->pcm_pause_ns = 0;
++            }
++            mp_mutex_unlock(&p->lock);
++        }
+         start(ao);
+         if (await)
+@@ -4793,4 +4842,6 @@
+     p->timestamp_set = false;
+     p->timestamp_stable = 0;
++    if (p->onn_pcm && p->pcm_anchor_ns)
++        p->pcm_pause_ns = mp_time_ns();
+     AudioTrack_resetPlayheadSmoothing(p);
+     p->step_anchored = false;
+--- a/player/video.c
++++ b/player/video.c
+@@ -1299,8 +1299,9 @@
+     // Give the audio synchronizer the first decoded PTS, but keep that
+     // picture queued until the pull clock starts. Do not wait on audio
+-    // after a seek, for a paused preview, or on the TrueHD path.
++    // for a paused preview or on the TrueHD path. A saved position
++    // is a precise seek before the first picture, unlike a later seek.
+     if (!mpctx->shown_vframes && mpctx->video_status == STATUS_SYNCING &&
+         mpctx->audio_status == STATUS_SYNCING && mpctx->ao_chain &&
+-        mpctx->ao_chain->ao && !mpctx->paused && !mpctx->hrseek_active &&
++        mpctx->ao_chain->ao && !mpctx->paused &&
+         !vo_c->is_sparse && !opts->untimed && opts->initial_audio_sync &&
+         mpctx->video_speed == 1.0 && !opts->audio_delay &&
+@@ -1312,6 +1313,8 @@
+         ao_get_format(mpctx->ao_chain->ao, &rate, &format, &channels);
+         bool dts_hd = format == AF_FORMAT_S_DTSHD && rate == 192000;
+-        if (((af_fmt_is_pcm(format) || dts_hd) && ao_is_onn_4k_pro()) ||
+-            (mpctx->ao_chain->ao_startup_preroll_until > 0 &&
++        bool core = format == AF_FORMAT_S_DTS && rate == 48000;
++        bool initial = af_fmt_is_pcm(format) || core;
++        if (((initial || (!mpctx->hrseek_active && dts_hd)) && ao_is_onn_4k_pro()) ||
++            (!mpctx->hrseek_active && mpctx->ao_chain->ao_startup_preroll_until > 0 &&
+              (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))) {
+             mpctx->ao_chain->iec_first_pull = -1;

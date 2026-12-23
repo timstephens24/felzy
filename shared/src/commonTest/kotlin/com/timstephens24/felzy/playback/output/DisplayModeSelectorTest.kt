@@ -10,6 +10,16 @@ class DisplayModeSelectorTest {
     /** A mode as Android reports it: its refresh rate a float. */
     private fun mode(id: Int, width: Int, height: Int, rate: Float) = DisplayMode(id, width, height, rate.toDouble())
 
+    @Test
+    fun smallCropUsesSupportedRasterOnly() {
+        assertEquals(uhd60, DisplayModeSelector.matchingRaster(3836, 2156, allModes))
+        val exact = mode(9, 3836, 2156, 24f)
+        assertEquals(exact, DisplayModeSelector.matchingRaster(3836, 2156, allModes + exact))
+        assertNull(DisplayModeSelector.matchingRaster(3840, 1600, allModes))
+        assertNull(DisplayModeSelector.matchingRaster(3836, 2156, listOf(fhd24)))
+        assertNull(DisplayModeSelector.matchingRaster(3842, 2160, allModes))
+    }
+
     // A typical 4K TV: panel-native modes plus lower-resolution HDMI modes.
     private val uhd60 = mode(1, 3840, 2160, 60f)
     private val uhd50 = mode(2, 3840, 2160, 50f)
@@ -43,6 +53,24 @@ class DisplayModeSelectorTest {
     ) = DisplayModeSelector.findBestMode(fps.toDouble(), current, modes, videoWidth, videoHeight, matchResolution)
 
     // Resolution matching
+
+    @Test
+    fun filmFallbackRespectsSizeAndDistinguishesFractionalRates() {
+        val integer = mode(61, 1920, 1080, 24f)
+        val modes = listOf(integer) + allModes
+        fun pick(fps: Double, larger: Boolean = true) =
+            DisplayModeSelector.filmFallback(fps, 1280, 720, larger, modes)
+        assertEquals(fhd24, pick(23.81))
+        assertEquals(fhd24, pick(1000.0 / 42))
+        assertEquals(fhd24, pick(24000.0 / 1001))
+        assertEquals(integer, pick(24.0))
+        assertNull(pick(23.81, false))
+        assertNull(pick(23.9))
+        assertNull(pick(25.0))
+        assertNull(pick(Double.NaN))
+        assertEquals(uhd24, DisplayModeSelector.filmFallback(23.81, 3840, 2160, false, modes))
+        assertNull(DisplayModeSelector.filmFallback(23.81, 1280, 720, true, listOf(hd60, integer)))
+    }
 
     @Test
     fun resolutionMatchingPicksNativeResolutionAndRate() {

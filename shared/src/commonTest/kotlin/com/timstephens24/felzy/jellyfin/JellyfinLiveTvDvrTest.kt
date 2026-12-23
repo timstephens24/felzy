@@ -40,7 +40,7 @@ class JellyfinLiveTvDvrTest {
         for (allowed in listOf(true, false, null)) {
             val server = JellyfinTestServer { request ->
                 assertTrue(request.path.startsWith("/Users/"))
-                FakeResponse(body = """{"Policy":{"EnableLiveTvManagement":$allowed}}""")
+                FakeResponse(body = """{"Id":"${request.path.substringAfterLast('/')}","Policy":{"EnableLiveTvManagement":$allowed}}""")
             }
             assertEquals(allowed == true, server.liveTv(this).canManageRecordings())
         }

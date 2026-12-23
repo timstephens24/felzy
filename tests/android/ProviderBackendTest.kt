@@ -16,6 +16,225 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun combinedShelfUpgradeMatchesOnlyIncludedAccountPrefixes() {
+        val aliases=mapOf("Jellyfin · Reader · Zeus" to "Jellyfin · Zeus")
+        val title="Jellyfin · Reader · Zeus · Recently Added TV"
+        val expected="Jellyfin · Zeus · Recently Added TV"
+        assertEquals(expected,homeShelfTitle(title,aliases))
+        assertEquals(expected,homeShelfTitle(expected,aliases))
+        assertEquals(title,homeShelfTitle(title,emptyMap()))
+        for(other in listOf("Emby · Reader · Zeus", "Jellyfin · Child · Zeus", "Jellyfin · Reader · Zeus II")){
+            val row=other+" · Continue Watching"
+            assertEquals(row,homeShelfTitle(row,aliases))
+        }
+    }
+
+    @Test fun launcherLinksKeepServerAndActionSeparate() {
+        val play = LauncherLink(com.timstephens24.felzy.links.DeepLink.Play(com.timstephens24.felzy.links.PlayTarget.Item(com.timstephens24.felzy.model.ServerId("plex-1"), "123")))
+        assertEquals(play, LauncherLink.parse("felzy://play?server=plex-1&id=123"))
+        assertEquals(play.copy(details=true), LauncherLink.parse("felzy://details?id=123&server=plex-1"))
+        assertEquals(play, LauncherLink.parse("felzy://play?content_id=felzy_plex-1_123"))
+        for (url in listOf("https://play?server=x&id=123", "felzy://details?id=123", "felzy://play?server=x&id=",
+            "felzy://play?server=x&id=1&id=2", "felzy://play?server=x&id=..%2Fsecret",
+            "felzy://play?server=x&id=1&profile=owner&pin=1234", "felzy://play/path?server=x&id=1")) {
+            assertNull(LauncherLink.parse(url), url)
+        }
+    }
+
+    @Test fun launcherCatalogDetailsAndBetaFiveRoutes() {
+        for (type in listOf("movie", "show")) for (id in listOf("tmdb=18823", "imdb=tt1234567", "tvdb=43", "plex=abcd123")) {
+            val query = "type=$type&$id&profile=Tim%20Test&mode=shuffle"
+            val play = requireNotNull(LauncherLink.parse("felzy://play?$query"))
+            assertEquals("Tim Test", play.request.profile)
+            assertEquals(play.copy(details = true), LauncherLink.parse("felzy://details?$query"))
+            assertEquals(com.timstephens24.felzy.links.PlayMode.SHUFFLE,
+                (play.request as com.timstephens24.felzy.links.DeepLink.Play).mode)
+        }
+        for (route in listOf("open", "open?profile=Tim", "live?channel=ABC&server=host&start=live",
+            "live?channel=7&start=beginning", "external-player/success/123?position=20", "external-player/cancel/123",
+            "external-player/error/123", "play?server=x&id=1&profile=owner&mode=next")) {
+            val url = "felzy://$route"
+            assertEquals(requireNotNull(com.timstephens24.felzy.links.DeepLink.parse(url)), requireNotNull(LauncherLink.parse(url)).request)
+        }
+        for (route in listOf("play?type=movie&tmdb=no", "details?type=show&imdb=invalid", "play?type=movie&tmdb=2&id=3&server=x",
+            "open?profile=", "live?channel=7&start=bad", "external-player/success", "open?profile=a&profile=b",
+            "play?server=x&id=1&mode=bad", "details?server=x&id=1&content_id=felzy_x_1"))
+            assertNull(LauncherLink.parse("felzy://$route"))
+    }
+
+    @Test fun launcherProfileSelectionDoesNotGuess() {
+        data class User(val id: String, val name: String, val locked: Boolean)
+        val users = listOf(User("one", "Tim", true), User("two", "Tim", false))
+        fun select(ref: String) = com.timstephens24.felzy.links.matchLinkProfile(users, ref, { it.id }, { it.id }, { it.name })
+        assertNull(select("TIM"))
+        assertNull(select("missing"))
+        assertEquals(users.first(), select("ONE"))
+        assertEquals(true, select("one")?.locked)
+    }
+
+    @Test fun launcherReturnsRequireTheExactPlayerSession() {
+        val service = com.timstephens24.felzy.playback.players.ExternalPlayerService
+        val links = service.returnLinks("unique-session")
+        fun result(url:String) = service.pendingResult(url, "unique-session", 90000L, false)
+        assertNull(result(links.success + "-other"))
+        assertNull(result(links.success + "/extra"))
+        assertNull(result("felzy://play?server=one&id=2"))
+        assertEquals(12000L, result(links.cancel + "?position=12&duration=90")?.positionMs)
+        assertEquals(false, result(links.success)?.completed)
+        assertEquals(true, result(links.error)?.error)
+    }
+
+    @Test fun subtitleColorMigrationOnlyAcceptsRgb() {
+        fun color(hex:String) = PreviousSettings.convert(mapOf("subtitle_text_color" to "\"$hex\""))["text"]?.toString()
+        assertEquals("\"Medium Grey\"",color("#808080"))
+        assertEquals("\"#ABCDEF\"",color("#abcdef"))
+        assertNull(color("#12345678"))
+    }
+
+    @Test fun plexScheduleVerifiesRemovalAndDoesNotDeleteTheRule() = runTest {
+        val menu=RecordingMenu()
+        val dvr=com.timstephens24.felzy.livetv.FakeLiveTv()
+        var active=true
+        dvr.rules={ _,_-> listOf(com.timstephens24.felzy.livetv.MediaSubscription(key="8",title="Show")) }
+        dvr.scheduled={ if(active)listOf(com.timstephens24.felzy.livetv.MediaGrabOperation(id="7")) else emptyList() }
+        dvr.cancel={ assertEquals("7",it) }
+        suspend fun run(ticket:String?=null)=menu.run(dvr,true,ticket){true}
+        suspend fun ticket()=(kotlinx.serialization.json.Json.parseToJsonElement(run()[1]) as kotlinx.serialization.json.JsonObject)
+            .getValue("ticket").toString().trim('"')
+        assertFails { run(ticket()) }
+        dvr.cancel={ active=false }
+        assertEquals(listOf("removed"),run(ticket()))
+        assertEquals(2,run().size)
+        dvr.scheduled={ error("offline") }
+        assertFails { run() }
+    }
+
+    @Test fun adminActionsRequireCurrentPermissionAndSingleUseTicket() = runTest {
+        for(server in listOf("Plex-test","Jellyfin","Emby")) {
+            val admin=ServerAdmin()
+            val plex=server.startsWith("Plex")
+            var allowed=false
+            var online=true
+            val writes=mutableListOf<String>()
+            var menu=server
+            suspend fun run(suffix:String="")=admin.run("tasks:$menu$suffix",server,"Example","abc",{true}) { path,method ->
+                check(online)
+                val data=when(path) {
+                    "/butler" -> """{"ButlerTasks":{"ButlerTask":[{"name":"BackupDatabase"},{"name":"AutomaticUpdates"}]}}"""
+                    "/library" -> if(allowed)"""{"MediaContainer":{"Directory":[]}}""" else throw SecurityException()
+                    "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Films"}]}}"""
+                    "/Users/abc" -> """{"Id":"abc","Policy":{"IsAdministrator":$allowed}}"""
+                    "/ScheduledTasks" -> """[{"Id":"z","Name":"Scan","State":"Idle"},{"Id":"../bad","Name":"Bad"}]"""
+                    else -> { writes.add("$method $path"); "{}" }
+                }
+                kotlinx.serialization.json.Json.parseToJsonElement(data)
+            }
+            assertTrue("denied" in run())
+            allowed=true
+            suspend fun ticket():String {
+                val rows=run()["tasks"] as kotlinx.serialization.json.JsonArray
+                return (rows.single() as kotlinx.serialization.json.JsonObject).getValue("ticket").toString().trim('"')
+            }
+            val verb=if(plex)"scan" else "start"
+            val stale=":$verb:${ticket()}"
+            allowed=false
+            assertTrue("denied" in run(stale))
+            allowed=true
+            assertTrue("failed" in run(stale))
+            val valid=":$verb:${ticket()}"
+            assertTrue("tasks" in run(valid))
+            assertTrue("failed" in run(valid))
+            assertTrue("failed" in run(":bad:${ticket()}"))
+            online=false
+            assertTrue("failed" in run())
+            if(plex) {
+                online=true
+                menu="Butler-test"
+                val revoked=":start:${ticket()}"
+                allowed=false
+                assertTrue("denied" in run(revoked))
+                allowed=true
+                for(action in listOf("start","stop"))assertTrue("tasks" in run(":$action:${ticket()}"))
+                assertEquals(listOf("GET /library/sections/1/refresh","POST /butler/BackupDatabase","DELETE /butler/BackupDatabase"),writes)
+            } else assertEquals(listOf("POST /ScheduledTasks/Running/z"),writes)
+        }
+    }
+
+    @Test fun homeSourceIdsSeparateProvidersMembersAndLocalVaults() {
+        fun account(dialect:MediaBrowserDialect,user:String)=Account("","srv","Same",
+            com.timstephens24.felzy.jellyfin.JellyfinConnection(id="connection",baseUrl="https://server.invalid",
+                serverName="Same",serverMachineId="srv",userId=user,userName="Same",accessToken="sample",
+                deviceId="test",dialect=dialect,createdAt=0))
+        val jelly=account(MediaBrowserDialect.JELLYFIN,"parent")
+        val emby=account(MediaBrowserDialect.EMBY,"parent")
+        val child=account(MediaBrowserDialect.JELLYFIN,"child")
+        val plex=Account("parent","srv","Same")
+        val ids=listOf(jelly,emby,child,plex,Account("child","srv","Same"),Account("parent","other","Same"))
+            .map { it.homeIdentity("first") }+jelly.homeIdentity("second")
+        assertEquals(7,ids.toSet().size)
+        assertEquals(jelly.homeIdentity("first"),Account.decode(jelly.encode()).homeIdentity("first"))
+        assertTrue(ids.none { "parent" in it||"sample" in it })
+    }
+
+    @Test fun mixedHomeKeepsSameLocalIdOnItsOwnFeed() = runTest {
+        val http=FakeHttp(this,handler={ request ->
+            val host=request.url.host
+            val path=request.url.encodedPath
+            val label=host.substringBefore('.')
+            val body=when {
+                path=="/api/v2/resources" ->
+                    """[{"name":"Plex","provides":"server","clientIdentifier":"srv","accessToken":"server-token",
+                       "connections":[{"protocol":"https","address":"plex.invalid","port":443,"uri":"https://plex.invalid","local":true,"relay":false,"IPv6":false}]}]"""
+                host=="plex.invalid" -> {
+                    assertFalse(request.headers["Authorization"].orEmpty().contains("browser-token"))
+                    when(path){
+                        "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Movies","type":"movie"}]}}"""
+                        "/hubs/promoted","/hubs" -> """{"MediaContainer":{"Hub":[{"title":"Featured","Metadata":[{"ratingKey":"7","type":"movie","title":"Featured"}]}]}}"""
+                        "/library/recentlyAdded","/hubs/continueWatching/items","/library/metadata/123" ->
+                            """{"MediaContainer":{"Metadata":[{"ratingKey":"123","title":"plex","type":"movie","librarySectionID":1,"Guid":[{"id":"imdb://tt123"}]}]}}"""
+                        else -> """{"MediaContainer":{}}"""
+                    }
+                }
+                else -> {
+                    assertTrue(label in setOf("jellyfin","emby"),"$host $path")
+                    assertNull(request.headers["X-Plex-Token"])
+                    val item="""{"Id":"123","Name":"$label","Type":"Movie","ProviderIds":{"Imdb":"tt123"}}"""
+                    when {
+                        path.endsWith("/Views") -> """{"Items":[{"Id":"1","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"}]}"""
+                        path.endsWith("/Items/Latest") -> "[$item]"
+                        path.endsWith("/Items/123") -> item
+                        else -> """{"Items":[$item],"TotalRecordCount":1}"""
+                    }
+                }
+            }
+            jsonResponse(body)
+        })
+        val backend=ProviderBackend("device",this,"test","1.2.3",http.client)
+        val feeds=mutableListOf<Feed>()
+        try {
+            feeds.add(backend.open(Account("account-token","srv","Plex")))
+            for(dialect in listOf(MediaBrowserDialect.JELLYFIN,MediaBrowserDialect.EMBY)){
+                val name=dialect.productName.lowercase()
+                val browser=com.timstephens24.felzy.jellyfin.JellyfinConnection(id=name,baseUrl="https://$name.invalid",
+                    serverName="Same",serverMachineId="srv",userId="parent",userName="Reader",
+                    accessToken="browser-token-$name",deviceId="device",dialect=dialect,createdAt=0)
+                feeds.add(backend.open(Account("","srv","Same",browser)))
+            }
+            val labels=listOf("plex","jellyfin","emby")
+            for((i,feed) in feeds.withIndex()){
+                val home=feed.loadHome(combined=true)
+                val card=home.cards.first { it.section.startsWith("Recently Added") }
+                assertEquals("123",card.mediaId)
+                assertEquals(labels[i],card.title)
+                assertTrue(card.ratingIds.orEmpty().contains("tt123"),labels[i])
+                assertEquals(labels[i],feed.lookup("123")?.title)
+            }
+        }finally{
+            feeds.forEach { it.close() }
+            backend.close()
+        }
+    }
+
     @Test fun laterMigrationRespectsExplicitChoices() {
         val old = mapOf("specials_ordering" to "\"airDate\"", "hdr_sdr_conversion" to "\"player\"",
             "video_player_navigation_enabled" to "false")
@@ -333,6 +552,8 @@ class ProviderBackendTest {
                 val fallback = feed.plexHomeFallback().single()
                 assertEquals(listOf("43", "44", "45"), fallback.items.map { it.id })
                 assertEquals("addedAt:desc", http.requests.last { it.url.encodedPath == "/library/sections/1/all" }.url.parameters["sort"])
+                val merged=feed.loadHome(combined=true)
+                assertEquals(listOf("Continue Watching","Recently Added"),merged.cards.map { it.section })
                 val home = kotlinx.coroutines.withTimeout(6000L) { feed.loadHome() }
                 assertEquals(listOf("Continue Watching", "Recently Added"), home.cards.map { it.section })
                 assertFalse(home.reusable)
@@ -418,6 +639,9 @@ class ProviderBackendTest {
 
     @Test fun mediaBrowserLoginAndRestore() = runTest {
         for (dialect in listOf(MediaBrowserDialect.JELLYFIN, MediaBrowserDialect.EMBY)) {
+            var manage=false
+            var cancelled=false
+            val deletes=mutableListOf<String>()
             val http = FakeHttp(this, handler = { request ->
                 if (request.url.encodedPath.endsWith("/Users/AuthenticateByName")) {
                     assertTrue(request.headers["Authorization"].orEmpty().contains("Client=\"Felzy%20Beta\""))
@@ -442,6 +666,16 @@ class ProviderBackendTest {
                         """{"PlaySessionId":"session","MediaSources":[{"Id":"m1","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[]}]}"""
                     request.url.encodedPath.endsWith("/Items/movie") ->
                         """{"Id":"movie","Name":"Orbit","Type":"Movie","MediaSources":[{"Id":"m1","Container":"mp4","MediaStreams":[]}]}"""
+                    request.url.encodedPath.endsWith("/Users/user") -> """{"Id":"user","Policy":{"EnableLiveTvManagement":$manage}}"""
+                    request.method.value=="DELETE" -> {
+                        deletes+=request.url.encodedPath
+                        cancelled=true
+                        "{}"
+                    }
+                    request.url.encodedPath.endsWith("/LiveTv/Timers",true) ->
+                        if(cancelled) """{"Items":[]}""" else """{"Items":[{"Id":"one","Name":"Pilot","SeriesTimerId":"series","Status":"New"}]}"""
+                    request.url.encodedPath.endsWith("/LiveTv/SeriesTimers",true) ->
+                        """{"Items":[{"Id":"series","Name":"Show"}]}"""
                     request.url.encodedPath.endsWith("/LiveTv/Channels",ignoreCase=true) ->
                         """{"Items":[{"Id":"ch1","Name":"News","Number":"1"}],"TotalRecordCount":1}"""
                     request.url.encodedPath.endsWith("/Views") ->
@@ -462,6 +696,26 @@ class ProviderBackendTest {
                     val library = feed.libraries.single()
                     assertEquals("Movies", library.title)
                     assertEquals("ch1", assertNotNull(feed.liveTv).fetchChannels(null).single().key)
+                    val recorder=assertNotNull(feed.liveTv?.dvr)
+                    suspend fun schedule(ticket:String?=null)=feed.recordingMenu.run(recorder,false,ticket){true}
+                    assertEquals(listOf("denied"),schedule())
+                    manage=true
+                    suspend fun ticket():String {
+                        val rows=schedule()
+                        assertEquals(3,rows.size)
+                        assertTrue(rows[1].contains("Pilot") && rows[2].contains("Show"))
+                        return (kotlinx.serialization.json.Json.parseToJsonElement(rows[1]) as kotlinx.serialization.json.JsonObject)
+                            .getValue("ticket").toString().trim('"')
+                    }
+                    val revoked=ticket()
+                    manage=false
+                    assertEquals(listOf("denied"),schedule(revoked))
+                    assertTrue(deletes.isEmpty())
+                    manage=true
+                    val valid=ticket()
+                    assertEquals(listOf("removed"),schedule(valid))
+                    assertFails { schedule(valid) }
+                    assertTrue(deletes.single().endsWith("/LiveTv/Timers/one",true))
                     val home = feed.home()
                     assertEquals(listOf("Recently Added Movies", "Recently Added TV"), home.map { it.title })
                     assertEquals(listOf("film", "pilot"), home.flatMap { it.items }.map { it.id })

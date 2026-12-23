@@ -1,6 +1,8 @@
 package com.timstephens24.felzy.lab;
 
 import @API@.MpvPlayer;
+import com.timstephens24.felzy.playback.output.DisplayMode;
+import com.timstephens24.felzy.playback.output.DisplayModeSelector;
 import @API@.GpuVoPolicy;
 import com.timstephens24.felzy.mpv.DisplayHdr;
 import com.timstephens24.felzy.mpv.DemuxerBudget;
@@ -95,10 +97,12 @@ public final class Clip {
         } catch (org.json.JSONException ignored) { return new org.json.JSONObject(); }
     }
     private static String color(String name) {
+        if (name.matches("#[a-fA-F0-9]{6}")) return name.substring(1);
         switch(name) {
             case "Yellow": return "ffe467";
             case "Cyan": return "80eeff";
             case "Grey": return "777777";
+            case "Medium Grey": return "808080";
             case "Black": return "000000";
             default: return "ffffff";
         }
@@ -204,7 +208,11 @@ public final class Clip {
             android.view.Display.Mode mode=host.getWindowManager().getDefaultDisplay().getMode();
             d.put("display",mode.getPhysicalWidth()+" × "+mode.getPhysicalHeight());
             d.put("refresh",mode.getRefreshRate());
-            if(source!=null)d.put("profile",source.getDoviProfile());
+            PlaySource playing=source;
+            if(playing!=null) {
+                d.put("profile",playing.getDoviProfile());
+                d.put("sourceTransfer",playing.getSourceTransfer());
+            }
             d.put("policy",dvPolicy);
             if(felActive && snapshot!=null) {
                 d.put("backend",NativeFelControl.INSTANCE.getBackend()==NativeFelBackend.FIRE_TV_AV?"Fire TV AV":"Onn dvfel");
@@ -291,6 +299,9 @@ public final class Clip {
 
     private String decoderOptions(Activity host, PlaySource input, boolean plane, org.json.JSONObject prefs) {
         String base = "ndk_codec=0,priority=0";
+        // Fire TV AV owns the filter choices. Only opt in on its supported Cube decoder.
+        if (FIRE_CUBE && "gazelle".equals(android.os.Build.DEVICE) && plane && prefs.optBoolean("fireTvChroma", false))
+            base += ",ftav_chroma=1";
         if (input == null || input.getDoviProfile() == null) return base;
         String mode;
         switch (prefs.optString("dvProcessing","Auto")) {
@@ -493,12 +504,15 @@ public final class Clip {
         if (token != generation || view == null || view.getDisplay() == null) return;
         android.view.Display display = view.getDisplay();
         android.view.Display.Mode current = display.getMode(), best = null;
-        // Cinemascope files often have no matching HDMI dimensions. Keep the
-        // current output resolution in that case and still match cadence.
-        boolean exact=false;
+        List<DisplayMode> modes = new ArrayList<>();
         for (android.view.Display.Mode mode : display.getSupportedModes())
-            if (mode.getPhysicalWidth()==w && mode.getPhysicalHeight()==h) exact=true;
-        if (rateOnly || (!exact && rate && modeHold)) {
+            modes.add(new DisplayMode(mode.getModeId(), mode.getPhysicalWidth(),
+                mode.getPhysicalHeight(), mode.getRefreshRate()));
+        DisplayMode raster = rateOnly ? null : DisplayModeSelector.INSTANCE.matchingRaster(w, h, modes);
+        if (raster != null) {
+            w=raster.getWidth();
+            h=raster.getHeight();
+        } else if (rateOnly || (rate && modeHold)) {
             w=current.getPhysicalWidth();
             h=current.getPhysicalHeight();
         }
@@ -509,6 +523,13 @@ public final class Clip {
             double error = rate && fps != null && fps >= 10 ?
                 Math.abs(hz - fps * Math.max(1, Math.round(hz/fps))) : Math.abs(hz-current.getRefreshRate());
             if (error < .12 && error < score) { best = mode; score = error; }
+        }
+        if (best == null && rate && fps != null && modeHold) {
+            DisplayMode fallback = DisplayModeSelector.INSTANCE.filmFallback(fps, w, h, raster != null, modes);
+            if (fallback != null) {
+                for (android.view.Display.Mode mode : display.getSupportedModes())
+                    if (mode.getModeId() == fallback.getId()) best = mode;
+            }
         }
         if (best == null || current.getModeId() == best.getModeId()) {
             releaseMode(token,best==null?"unsupported":"unchanged",0);
@@ -622,7 +643,14 @@ public final class Clip {
                 position = (int)roomPosition;
             }
             if (length != null) duration = Math.max(0, length.intValue());
+            boolean wasPaused = paused;
             paused = Boolean.TRUE.equals(player.getFlag("pause"));
+            // Let the TV's own idle timer run while paused. Never update a replacement surface.
+            if (paused != wasPaused && !touchClient(host)) {
+                host.runOnUiThread(() -> {
+                    if (generation == token && view != null) view.setKeepScreenOn(!paused);
+                });
+            }
             ended = Boolean.TRUE.equals(player.getFlag("eof-reached"));
             boolean waiting = Boolean.TRUE.equals(player.getFlag("paused-for-cache"));
             if (waiting != buffering) android.util.Log.d("FelzyPlayback", waiting ? "cache-wait" : "cache-ready");
@@ -1379,7 +1407,7 @@ public final class Clip {
                                 smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic()
                                     && NativeFelControl.INSTANCE.getBackend() == NativeFelBackend.ONN_DVFEL;
                                 useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic()
-                                    && (("SEI804HM".equals(android.os.Build.PRODUCT)
+                                    && (FIRE_CUBE || ("SEI804HM".equals(android.os.Build.PRODUCT)
                                         && "Homatics".equalsIgnoreCase(android.os.Build.BRAND))
                                         || ("jarvis2".equals(android.os.Build.PRODUCT)
                                         && "onn".equalsIgnoreCase(android.os.Build.BRAND)));
@@ -1434,8 +1462,14 @@ public final class Clip {
                                     // The muted test uses only its AC-3 fixture. Real media uses route-checked formats.
                                     if (probe)
                                         config.setOption("audio-spdif", "ac3");
-                                    else if (!bitstream.isEmpty())
+                                    else if (!bitstream.isEmpty()) {
                                         config.setOption("audio-spdif",bitstream);
+                                        // On Cube 3 the 60s silence timeout flushes the direct track.
+                                        // Keep its clock through long pauses. Native format checks
+                                        // still control silence and stop feeding on HDMI stalls.
+                                        if (FIRE_CUBE && !live && input != null && !input.getMusic())
+                                            config.setOption("audiotrack-stream-silence-limit", "0");
+                                    }
                                     if (useMatFrames && bitstream.contains("truehd")) {
                                         config.setOption("audiotrack-audio-priority", "yes");
                                         config.setOption("audiotrack-mat-frames", "yes");

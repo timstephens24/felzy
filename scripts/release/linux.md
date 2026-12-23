@@ -93,7 +93,11 @@ DISPLAY is set. When launching a development build manually pass
 display so the video surface becomes a child of the Electron window.
 Chromium composites the interface in software to prevent a replacement
 GPU surface from covering mpv during resize. Native mpv still uses GPU
-rendering and hardware decoding when available. Fullscreen belongs to the parent. Native Wayland embedding is unavailable.
+rendering and hardware decoding when available. Fullscreen belongs to the parent. For native Wayland, launch with `FELZY_WAYLAND=1 felzy-beta`. The launcher
+also uses this path when only WAYLAND_DISPLAY is set. mpv opens its own
+Wayland window with standard controls and communicates with Felzy over IPC.
+Native embedding is unavailable. For embedded playback, leave the variable
+unset and enable XWayland.
 
 To test on a logged-in, unlocked Linux desktop, use the package matching the host CPU.
 The smoke test needs Python 3, libX11, FFmpeg with libx264, mpv and an

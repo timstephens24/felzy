@@ -1,0 +1,39 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -3051,6 +3051,11 @@
+     struct priv *p = ao->priv;
+     p->ka_enabled = false;
+     p->ka_pad_silence = ao->stream_silence && !af_fmt_is_spdif(ao->format);
++    const bool tv_pause = tv_pause_format(ao->format, p->samplerate, p->raw_passthrough) &&
++        (p->raw_passthrough || p->format == AudioFormat.ENCODING_IEC61937) &&
++        tv_audio_device();
++    if (tv_pause)
++        ao->stream_silence = true;
+     // Load matching raw silence even with pause/seek keep-alive disabled.
+     const bool can_preroll = p->raw_passthrough &&
+         (ao->format == AF_FORMAT_S_AC3 || ao->format == AF_FORMAT_S_EAC3 ||
+@@ -3280,6 +3285,10 @@
+             bytes = bytes / period * period;
+         }
+         memset(p->chunk, 0, bytes);
++        if (p->ka_unit_51 && !startup && !p->iec_lost && !p->iec_pos && bytes == p->iec_burst)
++            fill_tv_silence(p->chunk, bytes, ao->format,
++                            p->ka_unit_stereo ? p->ka_unit_20 : p->ka_unit_51,
++                            p->ka_unit_stereo ? p->ka_unit_20_len : p->ka_unit_51_len);
+         if (p->cfg_mat_frames && ao->format == AF_FORMAT_S_TRUEHD &&
+             bytes == MAT_BURST_SIZE && !p->iec_lost && !p->iec_pos && !startup)
+             fill_empty_mat(p->chunk);
+@@ -3364,8 +3373,12 @@
+     // Until the head has stood still for KA_HEAD_STILL_NS, or 0 once it has.
+     const int64_t still_in = KA_HEAD_STILL_NS - (now - p->ka_head_moved_ns);
+     const bool head_still = still_in <= 0;
++    // A 32 KiB direct buffer holds 347 ms of the 1008-byte DTS silence
++    // frames. Allow a complete buffer plus scheduling slack during pause.
++    const bool raw_dts = p->raw_passthrough && ao->format == AF_FORMAT_S_DTS &&
++                         !p->startup_preroll_until;
+     const int64_t ahead_ns = p->startup_preroll_until && !p->raw_passthrough
+-        ? MP_TIME_MS_TO_NS(40) : KA_AHEAD_NS;
++        ? MP_TIME_MS_TO_NS(40) : raw_dts ? MP_TIME_MS_TO_NS(450) : KA_AHEAD_NS;
+     if (!head_still && delay * 1e9 >= ahead_ns) {
+         // Sleep half the way to the queue draining to KA_AHEAD_NS, or to
+         // the head counting as still, whichever comes first: the queue is

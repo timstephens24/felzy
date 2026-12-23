@@ -139,9 +139,10 @@ class ClientHost(private val host: Activity) {
                 }
                 action.startsWith("songStart:") -> source.song(action.substringAfter(':'),resume=false)
                 action.startsWith("song:") -> source.song(action.substringAfter(':'))
-                action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
+                (action.startsWith("external:") || action.startsWith("externalStart:")) && index!=null ->
+                    source.externalVideo(page,index,action.startsWith("externalStart:")) { video,choice,duration,returned ->
                     source.revokeExternal={ ExternalVideo.clear() }
-                    ExternalVideo.open(host,url,choice)
+                    ExternalVideo.open(host,video,choice,duration,returned)
                 }
                 action=="castPicker" -> source.castVideo(page)
                 action.startsWith("cast:") && index!=null -> source.castVideo(page,index)
@@ -149,6 +150,8 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson=null }
                     repaint()
                 }
+                action == "refreshHomeSources" && page===live -> source.refreshHomeSources()
+                action.startsWith("visit:") -> source.visitHome(page,action)
                 action == "syncWatched" -> source.refreshWatched(page)
                 action == "refreshLibraries" -> source.refreshLibraries {
                     synchronized(this@ClientHost) { homeJson = null }
@@ -170,7 +173,7 @@ class ClientHost(private val host: Activity) {
                     synchronized(this@ClientHost) { homeJson = null }
                 }
                 action.startsWith("layout:") -> {
-                    source.saveLayout(action.removePrefix("layout:"))
+                    if(page===live)source.saveLayout(action.removePrefix("layout:"))
                     synchronized(this@ClientHost) { homeJson = null }
                 }
                 action.startsWith("sidebar:") -> {
@@ -200,8 +203,8 @@ class ClientHost(private val host: Activity) {
                 }
                 action.startsWith("playlist:") && index!=null -> source.selectPlaylist(page,index)
                 action=="explore" -> source.explore(page)
-                action=="recordings" || action.startsWith("cancelrule:") || action.startsWith("media:") || action=="servers" || action.startsWith("server:") || action.startsWith("addserver:") ||
-                action=="music" || action.startsWith("music:") || action.startsWith("subfind:") || action.startsWith("subsave:") || action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
+                action.startsWith("guidefind:") || action=="recordings" || action.startsWith("cancelrule:") || action.startsWith("media:") || action=="servers" || action.startsWith("server:") || action.startsWith("addserver:") ||
+                action=="music" || action.startsWith("music:") || action.startsWith("subfind:") || action.startsWith("subsave:") || action.startsWith("tasks:") || action.startsWith("accountprefs") || action=="profiles" || action=="watchlist" || action.startsWith("discover:") ||
                     action.startsWith("find:") || action.startsWith("member:") -> source.directory(page,action) {
                     synchronized(this@ClientHost) { homeJson = null }
                     repaint()
@@ -241,6 +244,7 @@ class ClientHost(private val host: Activity) {
                 val name = card?.section?.ifBlank { page.heading } ?: if (libraryList) "Libraries" else "Browse"
                 val item = org.json.JSONObject().put("action","item:$i").put("title",title)
                 if (card != null) {
+                    item.put("homeSection",card.homeSection)
                     if (page.tab==4 && card.mediaId.startsWith("discover-")) item.put("action","discover:$i")
                     val info = (page.metadata?.takeIf { it.first == i }?.second ?: card).forDisplay(highest)
                     (info.ratingIds ?: card.ratingIds)?.let { item.put("ratingIds",org.json.JSONObject(it)) }
@@ -273,9 +277,12 @@ class ClientHost(private val host: Activity) {
                     .put("action","play:$handle").put("version",revision))
             }
             org.json.JSONObject().put("extras",clips).put("owner",page.extras?.first).put("scope","$name/$view/${page.heading}/${page.query}/${page.seasons.getOrNull(page.seasonIndex)?.first}")
+                .put("homeServers",page.homeServers).put("homeOwner",page.homeOwner)
+                .put("homeProfile",source.homeProfile).put("homeVisit",source.homeVisit).put("homeLookup",page.homeLookup).put("homeGuide",page.homeGuide).put("linkedDetails",page.linkedDetails)
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
                 .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverKeys",org.json.JSONArray(source.serverKeys)).put("currentServerKey",source.currentServerKey).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
+                .put("fireCube3",android.os.Build.MODEL == "AFTGAZL" && android.os.Build.DEVICE == "gazelle")
                 .put("canSwitchIcon",canSwitchIcon).put("framedIcon",canSwitchIcon && framedIcon())
                 .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("musicSections",org.json.JSONArray(source.musicSections)).put("sectionKeys",org.json.JSONArray(source.sectionKeys)).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
                 .put("empty",when { page.tab==4 -> "No Explore titles available. Select Explore to retry."; page.tab==0 -> "No titles loaded. Select Home to retry or open a library."; page.heading=="Favorites" -> "No favorites"; page.heading.equals("Watch history",true) -> "No recent plays"; else -> "No titles available" })
@@ -283,6 +290,18 @@ class ClientHost(private val host: Activity) {
         }
     }
     @Volatile private var providers: Providers? = null
+    private var initialLink: LauncherLink? = null
+
+    fun launchTitle(link: LauncherLink) {
+        val request = link.request
+        if (request is com.timstephens24.felzy.links.DeepLink.ExternalPlayerReturn) {
+            ExternalVideo.consume(request.url)
+            return
+        }
+        val source = providers
+        if (source == null) initialLink = link
+        else source.launchTitle(link, ::endPlayer)
+    }
     fun signIn(id:Int,address:String,user:String,password:String) {
         host.runOnUiThread { providers?.signIn(id,address.trim(),user.trim(),password) }
     }
@@ -431,7 +450,8 @@ class ClientHost(private val host: Activity) {
                         synchronized(this@ClientHost) { homeJson=null }
                         repaint()
                     }
-                    it.restore()
+                    it.restore(initialLink)
+                    initialLink = null
                 }
             }
         }

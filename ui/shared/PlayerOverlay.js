@@ -44,7 +44,11 @@ function playbackDashboard(s,d){
   const fel=d.fel?.active===1?d.fel:null;
   const profile=Number(d.profile||d['current-tracks/video/dolby-vision-profile']);
   const level=d['current-tracks/video/dolby-vision-level'];
-  const gamma=d['video-params/gamma'];
+  // MediaCodec can report BT.1886 for PQ video. Keep the file tag separate from mpv's frame properties.
+  const playerGamma=d['video-params/gamma'];
+  const tag=d.sourceTransfer?.trim().toLowerCase();
+  const gamma=['pq','smpte2084','smpte-st-2084'].includes(tag)?'pq':
+    ['hlg','arib-std-b67'].includes(tag)?'hlg':playerGamma;
   const range=profile?'Dolby Vision P'+profile:gamma==='pq'?'HDR10':gamma==='hlg'?'HLG':gamma?'SDR':'';
   const width=d.width||s.width,height=d.height||s.height;
   const aspect=Number(d['video-params/aspect'])||width/height;
@@ -97,6 +101,7 @@ function playbackDashboard(s,d){
   row(source,bits?'Bit Depth':'Pixel Format',bits?bits+'-bit':pixel);
   row(source,'Primaries',nice(d['video-params/primaries']));
   row(source,'Transfer',nice(gamma));
+  if(playerGamma&&gamma!==playerGamma)row(processing,'Player Transfer',nice(playerGamma));
   row(source,'Matrix',nice(d['video-params/colormatrix']));
   row(source,'Audio Format',track?.name);
   if(fel){
@@ -198,6 +203,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
   const gesture=useRef(null);
   const [dim,setDim]=useState(()=>mobile&&p.rememberBrightness?Math.min(.85,Math.max(0,memory?.current?.get('videoDim')??p.videoDim)):0);
+  const [cancelNext,setCancelNext]=useState(false);
   const [values,change]=useState({}),[left,tick]=useState(p.countdown);
   const timer=useRef(),message=useRef(),applied=useRef(false),prefs=useRef(p);
   const latest=useRef(command);latest.current=command;
@@ -371,12 +377,13 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     if(stats==='auto'&&p.hideInfo){const id=setTimeout(()=>setStats(null),8000);return ()=>clearTimeout(id);}
   },[stats,p.hideInfo]);
   useEffect(()=>{
-    if(!s.ended)return;
+    if(!s.ended){setCancelNext(false);tick(p.countdown);return;}
     if(s.music)return changeSong(songIndex+1,true);
     if(!next||!p.autoplay){latest.current('back');return;}
+    if(cancelNext)return;
     if(!left){latest.current('next');return;}
     const t=setTimeout(()=>tick(countdown(left,false)),1000);return ()=>clearTimeout(t);
-  },[s.ended,left]);
+  },[s.ended,left,cancelNext]);
   function enter(key) {
     wake();scrub(null);
     if(key==='leaveRoom'){leave();menu(null);return;}
@@ -460,6 +467,12 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       else if(k==='forward'||k==='rewind')quickSeek(k==='forward'?1:-1);
       return;
     }
+    if(s.ended){
+      if(k==='left'||k==='up')setCancelNext(false);
+      if(k==='right'||k==='down')setCancelNext(true);
+      if(k==='select'||k==='back')command(k==='back'||cancelNext?'back':'next');
+      return;
+    }
     if(k==='showControls'){
       if(!s.ended&&!s.failed)wake();
       return;
@@ -490,7 +503,6 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       return;
     }
     wake();
-    if(s.ended){if(['select','back'].includes(k))command(k==='back'?'back':'next');return;}
     if(page){
       if(page==='file'){
         if(['select','back','left'].includes(k)){menu('options');select(options.indexOf('file'));}
@@ -768,8 +780,8 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     </View>}
     {s.ended&&!!next&&<View style={{...frame(w-380,h-165,352,140),padding:18*u,backgroundColor:'#18181b',borderRadius:20*u}}>
       {artwork({...frame(232,10,104,58),borderRadius:6*u})}
-      {text('Up Next   ·   '+left+' s',14,accent)}{text(next,18,white,{width:210*u})}
-      <View style={{flexDirection:'row',marginTop:12*u}}>{['Play Now','Cancel'].map((v,i)=>hit(v,()=>command(i?'back':'next'),{...center,width:134*u,height:40*u,borderRadius:24*u,backgroundColor:i?'#343438':'white'},text(v,15,i?white:'black')))}</View>
+      {text(cancelNext?'Up Next':'Up Next   ·   '+left+' s',14,accent)}{text(next,18,white,{width:210*u})}
+      <View style={{flexDirection:'row',marginTop:12*u}}>{['Play Now','Cancel'].map((v,i)=>hit(v,()=>command(i?'back':'next'),{...center,width:134*u,height:40*u,borderRadius:24*u,backgroundColor:!!i===cancelNext?'white':'#343438'},text(v,15,!!i===cancelNext?'black':white),()=>setCancelNext(!!i)))}</View>
     </View>}
   </View>;
 }

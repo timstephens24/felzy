@@ -46,6 +46,52 @@ window.explorePage=()=>{
  root.render(<Home key="explore" mobile model={model} input={input} memory={memory} dispatch={issue}
    Art={({hero})=>hero?<span data-testid="explore-art"/>:null}/>);
 };
+window.homeKey=key=>input.current(key);
+window.multiHome=(platform,profile,mobile=true,many=false)=>{
+ const item={title:'Other Film',art:platform==='android'?1000000:'snapshot:0',routeId:0,mediaId:'1',kind:'movie'};
+ const model={name:'Plex',scope:platform,version:7,view:'home',libraries:[],rows:[],profileName:profile,
+   layoutScope:'same-display-name',homeProfile:platform+profile,homeOwner:platform+(many?'Large':'Parent'),layout:{homeSources:['all','include:b']},
+   homeServers:[{label:'Emby · User · Zeus',serverName:'Zeus',hasLiveTV:true,ticket:'snapshot',key:'b',sectionKeys:['a'],libraries:['Kids'],
+     rows:[{title:'Recently Added',items:many?Array.from({length:51},(_,i)=>({...item,mediaId:String(i),routeId:i,title:'Film '+i})): [item]}]}]};
+ root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
+   Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
+};
+window.dvrHome=(name,restricted,remote=false)=>{
+ const scope='dvr'+name+restricted+remote;
+ const guide=[{title:'Station · News',start:Date.now()/1000-60,end:Date.now()/1000+120}];
+ let serial=0;
+ function dispatch(kind){
+   issue(kind);
+   if(kind==='back')return;
+   if(kind==='guide:0')return draw(guide);
+   const labels=kind.startsWith('cancelrule:')?[]:restricted?['denied']:['rules',
+     JSON.stringify({type:'air',ticket:'one',name:'Pilot',status:'Scheduled'}),
+     JSON.stringify({type:'series',ticket:'show',name:'Film'})];
+   draw(guide,{kind,labels,serial:scope+ ++serial});
+ }
+ function draw(list,directory){
+   const model={name,scope,profileName:'Reader',hasLiveTV:true,view:'home',libraries:[],rows:[],guide:list,directory,homeVisit:remote,homeGuide:remote?scope:null};
+   root.render(<Home key={scope} mobile model={model} input={input} memory={memory} dispatch={dispatch} Art={()=>null}/>);
+ }
+ draw();
+};
+window.adminHome=(platform,restricted)=>{
+ const model={name:'Emby',scope:'admin'+platform+restricted,view:'home',profileName:'Reader',libraries:[],rows:[]};
+ const servers={labels:['Emby · Test'],keys:['Emby'],active:0};
+ if(platform==='android')Object.assign(model,{serverLabels:servers.labels,serverKeys:servers.keys,currentServerKey:'Emby'});
+ let serial=0;
+ function dispatch(kind){
+   issue(kind);
+   const result=kind==='servers'?servers:restricted?{denied:true}:
+     {server:'Test',tasks:[{name:'Scan',ticket:'test',state:'Running',progress:23}]};
+   draw({kind,serial:model.scope+ ++serial,...result});
+ }
+ function draw(directory){
+   root.render(<Home key={model.scope} mobile model={{...model,directory}} input={input}
+     memory={memory} dispatch={dispatch} Art={()=>null}/>);
+ }
+ draw();
+};
 window.mixedShelf=()=>{
  const items=['show','season','episode'].map((kind,i)=>({kind,title:'Sample '+kind,art:i,action:'item:'+i}));
  const model={name:'Plex',scope:'mixed',view:'home',libraries:[],rows:[{title:'Recently Added TV Shows',items}]};
@@ -78,6 +124,84 @@ window.screenFor('home');`;
      const tap=name=>button(name).tap();
      await button('Explore').waitFor();
      await button('Libraries').waitFor();
+     for(const platform of ['android','apple']){
+       await page.evaluate(p=>window.multiHome(p,'Parent'),platform);
+       await button('Other Film').waitFor();
+       assert.equal(await page.getByTestId('remote-art').first().textContent(),platform==='android'?'1000000':'snapshot:0');
+       await tap('Other Film');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
+       assert.equal(await button('Kids').count(),0);
+       await tap('Servers');
+       await tap('Zeus');
+       await tap('Live TV');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:guide:0');
+       await tap('Servers');
+       await tap('Zeus');
+       await tap('Kids');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+       await page.evaluate(p=>window.multiHome(p,'Child'),platform);
+       await button('Child').waitFor();
+       assert.equal(await button('Other Film').count(),0);
+       if(viewport.width===1024&&viewport.height===600){
+         await page.evaluate(p=>{window.commands=[];window.multiHome(p,'Parent',false);},platform);
+         await button('Open Other Film').waitFor();
+         await page.evaluate(()=>window.homeKey('select'));
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
+         for(const key of ['left','down','right','select']){
+           await page.evaluate(k=>window.homeKey(k),key);
+           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+         }
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+         await page.evaluate(p=>window.multiHome(p,'Large',false,true),platform);
+         await button('Open Film 0').waitFor();
+         for(let i=0;i<40;i++)await page.evaluate(()=>window.homeKey('right'));
+         await button('More').waitFor();
+         await page.evaluate(()=>window.homeKey('select'));
+         await page.getByTestId('home-libraries').waitFor();
+         await page.evaluate(()=>window.homeKey('back'));
+         await page.getByTestId('home-home').waitFor();
+       }
+     }
+     for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){
+       await page.evaluate(([n,r])=>window.dvrHome(n,r,true),[name,restricted]);
+       await button('Scheduled').waitFor();
+       await page.evaluate(()=>window.homeKey('back'));
+       assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'back');
+       await page.evaluate(([n,r])=>window.dvrHome(n,r),[name,restricted]);
+       await tap('Live TV');
+       await tap('Scheduled');
+       if(restricted){
+         await page.getByText('Recording management is unavailable for this account.',{exact:true}).waitFor();
+         assert.equal(await button('Cancel This Airing').count(),0);
+       }else{
+         await tap('Series · Film');
+         await tap('Keep Recording');
+         assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'recordings');
+         await tap('Scheduled · Pilot');
+         await tap('Cancel This Airing');
+         await page.getByText('Cancellation not confirmed',{exact:true}).waitFor();
+         await tap('Refresh Schedule');
+         await button('Scheduled · Pilot').waitFor();
+         assert.equal(await page.evaluate(()=>commands.filter(([v])=>v==='cancelrule:one').length),1);
+       }
+     }
+     for(const platform of ['ios','android'])for(const restricted of [true,false]){
+       await page.evaluate(([p,r])=>window.adminHome(p,r),[platform,restricted]);
+       await tap('Reader');
+       await tap('Manage Servers');
+       await tap('Emby · Test');
+       await tap('Scheduled Tasks');
+       if(restricted){
+         await page.getByText('Server administrator access required.',{exact:true}).waitFor();
+         assert.equal(await button('Stop').count(),0);
+       } else {
+         await tap('Scan · Running 23%');
+         await tap('Stop');
+         assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'tasks:Emby:stop:test');
+       }
+     }
+     await page.evaluate(()=>{window.commands=[];window.screenFor('home');});
+     await button('Explore').waitFor();
      const progress=page.getByTestId('poster-progress').first();
      assert.equal((await progress.boundingBox()).height,4);
      assert.equal((await progress.locator('div').first().boundingBox()).width,4);
@@ -97,11 +221,20 @@ window.screenFor('home');`;
      await button('Dismiss').tap({position:{x:100,y:20}});
      await tap('Live TV');
      await page.evaluate(()=>window.screenFor('home','Plex',Array.from({length:80},(_,i)=>({
-       title:'Station '+i+' · News',station:-1-i,start:Date.now()/1000-600,end:Date.now()/1000+3600
+       title:'Station '+i+' · News',station:-1-i,start:Date.now()/1000+(i===2?600:-600),end:Date.now()/1000+(i===1?-30:3600)
      }))));
      const list=page.getByTestId('guide-channels');
      await list.waitFor();
      await button('Channel Station 0').getByTestId('channel-logo').waitFor();
+     await tap('What’s On');
+     const current=page.getByRole('button',{name:/^\d.*Station 0 · News$/});
+     await current.waitFor();
+     assert.equal(await page.getByRole('button',{name:/^\d.*Station [12] · News$/}).count(),0);
+     await current.tap();
+     await page.getByTestId('info-panel').getByRole('button',{name:'Back',exact:true}).tap();
+     await current.waitFor();
+     await page.evaluate(()=>window.homeKey('back'));
+     await current.waitFor({state:'hidden'});
      await list.evaluate(el=>el.scrollTop=720);
      await page.waitForFunction(()=>document.querySelector('[data-testid=guide-channels]').scrollTop>600);
      await tap('Home');
@@ -193,7 +326,7 @@ window.screenFor('home');`;
        episodic:false,record:true,recordSeries:false
      }]));
      await list.waitFor();
-     assert.equal(await button('Scheduled').count(),0);
+     await button('Scheduled').waitFor();
      await button('Channel Station').getByTestId('channel-logo').waitFor();
      assert.equal(await button('Channel Film').getByTestId('channel-logo').count(),0);
      await tap('Station');
@@ -278,7 +411,7 @@ window.screenFor('home');`;
      await page.getByPlaceholder('IP address or hostname').waitFor();
      assert.equal(await page.getByPlaceholder('Username').inputValue(),'');
      await page.evaluate(()=>window.screenFor('form','Jellyfin'));
-     assert.equal(await page.getByPlaceholder('Password').count(),0);
+     await page.getByPlaceholder('Password').waitFor({state:'detached'});
      await page.getByPlaceholder('IP address or hostname').fill('https://example.invalid');
      await tap('Quick Connect');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','',0]);

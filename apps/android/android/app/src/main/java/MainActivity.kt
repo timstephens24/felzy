@@ -23,6 +23,7 @@ class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         intent.replaceExtras(null as android.os.Bundle?)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleLauncher(intent)
         if (touchClient()) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
@@ -35,6 +36,19 @@ class MainActivity : ReactActivity() {
             }
         }
     }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleLauncher(intent)
+    }
+
+    private fun handleLauncher(intent: android.content.Intent) {
+        if (intent.action != android.content.Intent.ACTION_VIEW ||
+            intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val url = intent.dataString ?: return
+        intent.data = null
+        com.timstephens24.felzy.lab.LauncherLink.parse(url)?.let { lab.launchTitle(it) }
+    }
+
     val lab by lazy { com.timstephens24.felzy.lab.ClientHost(this).apply {
         if (touchClient()) playbackChanged = { playing ->
             runOnUiThread {
@@ -59,11 +73,24 @@ class MainActivity : ReactActivity() {
         }
     } }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+        if (com.timstephens24.felzy.lab.ExternalVideo.activityResult(requestCode,resultCode,data)) return
         if(requestCode!=7801) return super.onActivityResult(requestCode,resultCode,data)
         lab.voice(if(resultCode==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
     }
+    // Screen-off can precede onStop or leave the activity started. Close the HDMI
+    // session once, via the same progress-saving path as leaving the player.
+    private val tvSleep = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (intent.action == android.content.Intent.ACTION_SCREEN_OFF) lab.endPlayer()
+        }
+    }
+    private var watchingSleep = false
     override fun onStart() {
         super.onStart()
+        if (!touchClient()) {
+            registerReceiver(tvSleep, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+            watchingSleep = true
+        }
         lab.foreground(true)
     }
     fun listen() {
@@ -88,6 +115,10 @@ class MainActivity : ReactActivity() {
         }
     }
     override fun onStop() {
+        if (watchingSleep) {
+            unregisterReceiver(tvSleep)
+            watchingSleep = false
+        }
         cancelSelect()
         lab.foreground(false)
         super.onStop()

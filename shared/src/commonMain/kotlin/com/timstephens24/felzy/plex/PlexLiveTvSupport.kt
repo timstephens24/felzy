@@ -105,7 +105,11 @@ internal class PlexLiveTvSupport(
      * Every provider's airings from its grid endpoint (`endsAt>` [from], `beginsAt<` [to]): the `Metadata` rows and
      * those nested in `Hub` rows. A provider that fails contributes nothing.
      */
-    override suspend fun fetchSchedule(from: Instant?, to: Instant?): List<LiveTvProgram> {
+    override suspend fun fetchSchedule(from: Instant?, to: Instant?): List<LiveTvProgram> =
+        fetchGrid(from, to, strict = false)
+
+    // A partial grid is useful for browsing, but a search must report missing provider data.
+    internal suspend fun fetchGrid(from: Instant?, to: Instant?, strict: Boolean): List<LiveTvProgram> {
         val query = buildMap<String, Any?> {
             if (from != null) put("endsAt>", from.epochSeconds)
             if (to != null) put("beginsAt<", to.epochSeconds)
@@ -113,12 +117,17 @@ internal class PlexLiveTvSupport(
         val programs = mutableListOf<LiveTvProgram>()
         for (provider in client.providers.epg) {
             try {
-                val container = client.getWithFailover(provider.gridEndpoint, query).data.mediaContainer() ?: continue
+                val container = client.getWithFailover(provider.gridEndpoint, query).data.mediaContainer()
+                if (container == null) {
+                    check(!strict) { "Missing guide container" }
+                    continue
+                }
                 programs += parsePrograms(container["Metadata"], provider.identifier)
                 for (hub in container["Hub"].objectList()) programs += parsePrograms(hub["Metadata"], provider.identifier)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (strict) throw e
                 Log.e(TAG, e) { "Failed to get EPG grid from ${provider.identifier}" }
             }
         }
@@ -199,7 +208,7 @@ internal class PlexLiveTvSupport(
         client.getWithFailover(
             "/media/subscriptions",
             mapOf("includeGrabs" to if (includeGrabs) 1 else 0, "includeStorage" to if (includeStorage) 1 else 0),
-        ).containerRows("MediaSubscription").map(MediaSubscription::fromJson)
+        ).scheduleRows("MediaSubscription").map(MediaSubscription::fromJson)
 
     /**
      * `POST /media/subscriptions` with everything in the query: the template's already-encoded parameters, then the
@@ -240,7 +249,7 @@ internal class PlexLiveTvSupport(
     }
 
     override suspend fun fetchScheduledRecordings(): List<MediaGrabOperation> =
-        client.getWithFailover("/media/subscriptions/scheduled").containerRows("MediaGrabOperation").map(MediaGrabOperation::fromJson)
+        client.getWithFailover("/media/subscriptions/scheduled").scheduleRows("MediaGrabOperation").map(MediaGrabOperation::fromJson)
 
     /** Deletes a grab by id or by its `/media/grabbers/operations/…` key. */
     override suspend fun cancelGrab(operationId: String) {
@@ -321,6 +330,14 @@ private fun withLiveTvImages(row: JsonObject): JsonObject {
         }
     }
     return JsonObject(fields)
+}
+
+private fun MediaServerResponse.scheduleRows(key: String): List<JsonObject> {
+    val container = data.mediaContainer() ?: error("Missing DVR container")
+    val rows = container[key]
+    if (rows == null && container["size"]?.toString() == "0") return emptyList()
+    check(rows is JsonArray && rows.all { it is JsonObject }) { "Invalid DVR list" }
+    return rows.objectList()
 }
 
 /** The object rows under the first of [keys] the container holds. */

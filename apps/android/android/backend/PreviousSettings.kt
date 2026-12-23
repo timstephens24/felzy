@@ -124,9 +124,12 @@ internal object PreviousSettings {
         for ((key, name) in mapOf("intro_pattern" to "introTitles", "credits_pattern" to "creditTitles")) {
             value(key)?.takeIf { it.isString && it.content.length in 1..256 }?.let { put(name, it.content) }
         }
-        val colors = mapOf("#FFFFFF" to "White", "#000000" to "Black", "#FFFF00" to "Yellow", "#00FFFF" to "Cyan")
+        val colors = mapOf("#FFFFFF" to "White", "#000000" to "Black", "#FFFF00" to "Yellow", "#00FFFF" to "Cyan",
+            "#808080" to "Medium Grey", "#777777" to "Grey")
         for ((key, name) in mapOf("subtitle_text_color" to "text", "subtitle_border_color" to "outline", "subtitle_background_color" to "background")) {
-            colors[value(key)?.content?.uppercase()]?.let { put(name, it) }
+            val hex = value(key)?.content?.uppercase() ?: continue
+            val choice = colors[hex] ?: hex.takeIf { name == "text" && it.matches(Regex("#[0-9A-F]{6}")) }
+            choice?.let { put(name, it) }
         }
         strings(rows["audio_passthrough_formats"])?.let { formats ->
             for (name in listOf("ac3","eac3","truehd","dts","dts-hd")) put(name, name in formats)

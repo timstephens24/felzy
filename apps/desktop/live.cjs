@@ -11,6 +11,44 @@ async function serve(secret,dir,vault,native,appVersion) {
   if(!/^[a-f0-9]{48}$/.test(secret)) throw Error('Invalid session configuration');
   let account=vault.active,signingIn=false,external;
   let media=account&&library(account,vault,native?.services);
+  let homeMedia=new Map();
+  async function browseHome(owner,primary){
+    const config=owner.layout?.homeSources||[];
+    const combined=config.includes('all')&&!vault.visiting;
+    const sources=vault.visiting?[owner]:vault.homeAccounts();
+    const cache=new Map(),labels=new Set();
+    let model;
+    const homeServers=await Promise.all(sources.map(async source=>{
+      const current=source===owner,key=vault.homeKey(source);
+      let label=source.label||source.service;
+      for(let n=2;labels.has(label);n++)label=(source.label||source.service)+' ('+n+')';
+      labels.add(label);
+      const info={key,label,current,provider:source.service};
+      if(!current&&(!combined||!config.includes('include:'+key)))return info;
+      const client=current?primary:library(source,vault);
+      const excluded=config.filter(v=>v.startsWith(key+':')).map(v=>v.slice(key.length+1));
+      try{
+        const directoryOnly=combined&&current&&!config.includes('include:'+key);
+        const data=await client.browse(directoryOnly?'/libraries':'/library',combined?{excluded}:undefined);
+        if(directoryOnly)Object.assign(data,{view:'home',scope:'/library',rows:[]});
+        if(current)model=data;
+        else cache.set(key,client);
+        const {sectionKeys,libraries,musicSections,rows}=data;
+        return {...info,serverName:data.serverName,hasLiveTV:data.hasLiveTV,sectionKeys,libraries,musicSections,rows:current?undefined:rows};
+      }catch(error){
+        if(current&&!combined)throw error;
+        return {...info,unavailable:true};
+      }
+    }));
+    if(owner!==account||primary!==media)throw Error('Account changed');
+    if(!model){
+      if(!homeServers.some(s=>s.rows?.length))throw Error('Home unavailable');
+      model={scope:'/library',name:owner.service,view:'home',nav:[],libraries:[],sectionKeys:[],rows:[]};
+    }
+    homeMedia=cache;
+    if(!vault.visiting)model.homeServers=homeServers;
+    return model;
+  }
   const server=http.createServer(async(req,res)=>{
     const end=code=>{res.writeHead(code);res.end();};
     res.setHeader('Cache-Control','no-store');
@@ -71,6 +109,7 @@ async function serve(secret,dir,vault,native,appVersion) {
             await native?.close();
             await media?.stop();
             native?.services?.close();
+            homeMedia.clear();
             account=vault.active;
             media=account&&library(account,vault,native?.services);
           }
@@ -195,9 +234,10 @@ async function serve(secret,dir,vault,native,appVersion) {
             if(body.length+chunk.length>65536) return end(413);
             body+=chunk;
           }
-          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[],seerrOrder=[],seerrHidden=[]}=JSON.parse(body);
-          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork,seerrOrder,seerrHidden};
+          const {order,hidden,libraryOrder=[],recent=[],watchlist=[],stars=[],artwork=[],seerrOrder=[],seerrHidden=[],homeSources=[]}=JSON.parse(body);
+          const layout={order,hidden,libraryOrder,recent,watchlist,stars,artwork,seerrOrder,seerrHidden,homeSources};
           if(!Object.values(layout).every(a=>Array.isArray(a)&&a.every(t=>typeof t==='string'))) return end(400);
+          if(JSON.stringify(account.layout?.homeSources)!==JSON.stringify(homeSources))homeMedia.clear();
           vault.saveLayout(layout);
           account=vault.active;
           return end(204);
@@ -207,10 +247,15 @@ async function serve(secret,dir,vault,native,appVersion) {
           account=vault.active;
           return end(204);
         }
-        if(req.url==='/recordings'||/^\/cancelrule\/\d+$/.test(req.url)) {
+        if(/^\/guidefind\/\d{1,3}$/.test(req.url)){
+          const labels=await media.guideWindow(Number(req.url.split('/')[2]));
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(labels));
+        }
+        if(req.url==='/recordings'||/^\/cancelrule\/[a-f0-9-]{36}$/.test(req.url)) {
           const owner=media,id=req.url.split('/')[2];
-          const labels=await require('./dvr.cjs').recordings(account,id);
-          if(labels[0]==='removed')owner.canceledRule(id);
+          const labels=await require('./dvr.cjs').recordings(account,id,()=>owner===media);
+          if(labels[0]==='removed')owner.canceledRule(labels.pop());
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(labels));
         }
@@ -246,21 +291,28 @@ async function serve(secret,dir,vault,native,appVersion) {
         return res.end(JSON.stringify({avatar:await vault.portrait().catch(()=>null),profileName:account.service==='Plex'?vault.profileName:account.label?.split(' · ')[1]}));
       }
       if(/^\/guide(?:\/\d{1,3})?$/.test(req.url)||req.url==='/explore'||req.url==='/favorites'||req.url==='/history'||req.url==='/playlists'||/^\/playlist\/\d+$/.test(req.url)||req.url==='/library'||req.url==='/libraries'||/^\/(series|recommended|collections|streams|section|children|search|details|metadata|lookup)\//.test(req.url)) {
-        const model=await media.browse(req.url);
+        const owner=account;
+        if(req.url==='/library'&&native?.idle?.())void media.replay(()=>vault.active===owner&&native.idle());
+        const model=req.url==='/library'&&vault.homeKey?await browseHome(owner,media):await media.browse(req.url);
+        if(owner!==account)return end(409);
+        if(vault.visiting)model.homeVisit=true;
         if(model.libraries) {model.platformName=({win32:'Windows',linux:'Linux',darwin:'macOS'})[process.platform];model.servicesAvailable=!!native?.services;model.appVersion=appVersion;model.nativePlayer=!!native;if(native?.playbackDisplays)model.playbackDisplays=native.playbackDisplays();model.canCast=!!native?.cast;model.preferences=vault.preferences;}
         if(model.libraries) {
           model.providerTools=true;
           model.serverCount=vault.serverCount||1;
           model.layout=vault.active?.layout||account.layout;
-          model.layoutScope=require('crypto').createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
+          model.layoutScope=vault.homeKey?.(account)??require('crypto').createHash('sha256').update(JSON.stringify([account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
         }
         if(model.libraries) model.hidden=media.hidden(account.hidden);
         res.setHeader('Content-Type','application/json');
         return res.end(JSON.stringify(model));
       }
-      const asset=handed?[null,'stream',external.id]:/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
+      const remote=/^\/(art|hero|logo|season|still)\/([a-f0-9]{64})\/([a-f0-9-]+)$/i.exec(req.url);
+      const asset=remote?[null,remote[1],remote[3]]:handed?[null,'stream',external.id]:/^\/(stream|art|hero|logo|station|season|still|chapter)\/([a-f0-9-]+)$/i.exec(req.url);
       if(asset) {
-        const response=await (castRequest?castMedia:media).asset(asset[1],asset[2],req.headers.range,playback&&!handed?native.version:undefined);
+        const client=remote?homeMedia.get(remote[2]):castRequest?castMedia:media;
+        if(!client)return end(404);
+        const response=await client.asset(asset[1],asset[2],req.headers.range,playback&&!handed?native.version:undefined);
         if(!response) return end(404);
         if(asset[1]!=='stream') {
           const art=response;

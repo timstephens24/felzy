@@ -13,12 +13,14 @@ function trackIndex(tracks,preference) {
   const pattern=new RegExp('\\b('+languages[n]+'|'+codes[n]+')\\b','i');
   return tracks.findIndex(name=>pattern.test(name))+1;
 }
-const colors={White:'#ffffff',Yellow:'#ffe467',Cyan:'#80eeff',Black:'#000000',Grey:'#777777'};
+const colors={White:'#ffffff',Yellow:'#ffe467',Cyan:'#80eeff',Black:'#000000',Grey:'#777777','Medium Grey':'#808080'};
+function isHexColor(value){return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);}
+function subtitleColor(value){return isHexColor(value)?value:Object.hasOwn(colors,value)?colors[value]:colors.White;}
 const scopes=['Don’t Save','Everywhere','Per Library','Per Show or Movie'];
 const defaults={
   playerChanges:'{}',shaderScope:scopes[0],speedScope:scopes[0],fitScope:scopes[0],syncScope:scopes[0],zoomScope:scopes[0],
   h264:true,hevc:true,vp9:true,av1:true,mpeg2video:true,vc1:true,encode:'H.264',hdr:true,matchResolution:true,displayDefaults:true,downloadLocation:'Downloads',askDownload:true,trackChanges:'{}',trackScope:'Session',onlyDirect:false,vp8:true,mpvConfig:'',skipIntro:false,skipCredits:false,skipIntroMode:'Button',skipCreditsMode:'Button',loudness:false,alwaysOnTop:false,playerNavigation:true,maxVolume:100,skipDelay:0,bufferSeconds:0,
-  forceTv:false,rotationLock:false,wifiOnly:false,removeWatched:false,offlineStorage:'Internal',cellularLimit:0,swipeBrightness:true,swipeVolume:true,pinchZoom:true,rememberBrightness:false,autoPip:true,relayUrl:'',shortcuts:'{}',allowCasting:true,customBackground:'#121722',customSurface:'#1D1D1E',customOutline:'#434349',customText:'#FFFFFF',customMuted:'#BCBCBC',customAccent:'#FFA124',homeDensity:0,shuffleBeginning:false,mpvPresets:'[]',disableDolbyVision:false,passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
+  fireTvChroma:false,forceTv:false,rotationLock:false,wifiOnly:false,removeWatched:false,offlineStorage:'Internal',cellularLimit:0,swipeBrightness:true,swipeVolume:true,pinchZoom:true,rememberBrightness:false,autoPip:true,relayUrl:'',shortcuts:'{}',allowCasting:true,customBackground:'#121722',customSurface:'#1D1D1E',customOutline:'#434349',customText:'#FFFFFF',customMuted:'#BCBCBC',customAccent:'#FFA124',homeDensity:0,shuffleBeginning:false,mpvPresets:'[]',disableDolbyVision:false,passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
   directSurface:true,matchRate:true,videoDelivery:'Automatic',quality:8,directAudio:true,
   episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
@@ -84,7 +86,7 @@ function portableControls(platform,mobile){
 function exportPreferences(current,platform,mobile){
   const baseline=preferencesFor({},platform,mobile),values={};
   for(const [key,choices] of portableControls(platform,mobile))
-    if(current[key]!==baseline[key]&&choices.includes(current[key]))values[key]=current[key];
+    if(current[key]!==baseline[key]&&(choices.includes(current[key])||(key==='text'&&isHexColor(current[key]))))values[key]=current[key];
   if(current.theme==='Custom')Object.assign(values,Object.fromEntries(Object.values(paletteKeys).map(k=>[k,current[k]])));
   return JSON.stringify({felzy:1,values});
 }
@@ -98,7 +100,7 @@ function importPreferences(text,current,platform,mobile){
       if(typeof value!=='string'||!/^#[a-f0-9]{6}$/i.test(value))throw Error('Invalid color');
     }else{
       if(!fields.has(key))continue;
-      if(!fields.get(key).includes(value))throw Error('Invalid choice');
+      if(!fields.get(key).includes(value)&&!(key==='text'&&isHexColor(value)))throw Error('Invalid choice');
     }
     next[key]=value;
   }
@@ -226,7 +228,7 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
-function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='') {
+function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='',fireCube3=false) {
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
   const field=(title,key,choices,unit='')=>({title:titleCase(title),key,choices,unit});
@@ -311,7 +313,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Continue Watching action','continueAction',['Details','Play']),
       field('Episode action','episodeAction',['Details','Play']),
       field('Specials ordering','specialsOrder',['Server order','Air date','Specials last']),
-      (android||desktop||mobile)&&field('Video player','externalPlayer',desktop?['Felzy','VLC','mpv','Choose application']:android?['Felzy','VLC','mpv','System chooser']:['Felzy','Open downloaded file in…']),
+      (android||desktop||mobile)&&field('Video player','externalPlayer',desktop?['Felzy','VLC','mpv','Choose application']:android?['Felzy','VLC','mpv','mpvrx','MX Player','Just Player','System chooser']:['Felzy','Open downloaded file in…']),
       field('Open Shows At','showStart',['First Unwatched Episode','Show Overview']),
       field('Start shuffled titles from the beginning','shuffleBeginning'),field('Default Version','versionChoice',['Highest Bitrate','Server Default']),
       action('Remember Player Changes'),
@@ -414,7 +416,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     'Text style':[
       field('Font Size','font',[24,30,34,38,42,48,54,64]),
-      field('Text Color','text',['White','Yellow','Cyan','Black']),field('Bold','bold'),
+      field('Text Color','text',['White','Medium Grey','Yellow','Cyan','Black']),field('Bold','bold'),
       field('Italic','italic'),field('Position','position',['Bottom','Center','Top']),
       field('Use margins','margins'),action('Typography')
     ],
@@ -436,6 +438,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       action('Edit Libraries','edit'),action('Edit Home Sections','editHome'),action('Refresh','refresh')
     ],
     Advanced:[
+      platform==='android'&&fireCube3&&field('Use Fire TV AV picture filters','fireTvChroma'),
       action('Performance'),action('Diagnostics'),action('Settings backup'),
       action('Edit mpv.conf','mpvConfig'),action('mpv presets','mpvPresets'),action('Clear image cache','clearImages'),
       action('Reset settings','reset')
@@ -531,4 +534,4 @@ function captureErrors(enabled,platform,version,host=globalThis){
     uninstallReport=()=>{if(errors.getGlobalHandler()===handler)errors.setGlobalHandler(previous);};
   }
 }
-module.exports={deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={isHexColor,subtitleColor,deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

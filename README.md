@@ -30,7 +30,7 @@
 
 Felzy uses React so most changes can be made once and reach every device. Two layouts share the same underlying code. TVs and desktop computers use a layout designed for remotes, keyboards and mice. Phones and tablets use a touch layout that adapts to screen size and rotation.
 
-React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web powers the desktop interface. Desktop builds use native mpv. Video plays inside Felzy on Windows, macOS and Linux. macOS bundles libmpv. Linux uses X11 or XWayland.
+React Native runs the interface on Android, iPhone, iPad and Apple TV, and React Native Web powers the desktop interface. Desktop builds use native mpv. Video plays inside Felzy on Windows, macOS and Linux. macOS bundles libmpv. Linux embeds video using X11 or XWayland. Optional native Wayland playback opens a separate window.
 
 [See how the shared UI works](CONTRIBUTING.md#shared-ui)
 
@@ -100,6 +100,8 @@ See the [Linux build and playback checks](scripts/release/linux.md) and [macOS a
 <summary><strong>Install on Windows</strong></summary>
 
 Windows is in testing. When a release includes a Windows installer, close Felzy, download the x64 file ending in `Setup.exe` and run it. Setup adds Felzy Beta to your Start menu. Select the desktop shortcut option if you want one.
+
+Starting with beta 7, Felzy Beta stores its Windows profile in `%APPDATA%\Felzy Beta`. If that folder is missing or empty, the first launch copies saved accounts, preferences, download records and cast pairings from `%APPDATA%\Felzy Home Lab`. Close older builds before upgrading. The original profile stays available for rollback. Changes made after the upgrade stay in the new profile. A populated destination takes precedence. Stable releases use `%APPDATA%\Felzy`.
 
 </details>
 

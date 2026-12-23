@@ -231,7 +231,7 @@ private final class MpvSession: @unchecked Sendable {
                 "audio-delay":initial["audio-delay"] ?? "0","sub-delay":initial["sub-delay"] ?? "0",
                 "aid":"auto","sid":"no","sub-font-size":String(prefs["font"] as? Int ?? 38)
             ]
-            let colors=["White":"#ffffff","Yellow":"#ffe467","Cyan":"#80eeff","Black":"#000000","Grey":"#777777"]
+            let colors=["White":"#ffffff","Yellow":"#ffe467","Cyan":"#80eeff","Black":"#000000","Grey":"#777777","Medium Grey":"#808080"]
             func number(_ key:String,_ fallback:Int) -> Int { prefs[key] as? Int ?? fallback }
             func flag(_ key:String,_ fallback:Bool=false) -> String { (prefs[key] as? Bool ?? fallback) ? "yes":"no" }
             #if os(tvOS)
@@ -240,7 +240,9 @@ private final class MpvSession: @unchecked Sendable {
             }
             #endif
             options["sub-font-size"]=String(Double(number("font",38))*720/Double(max(1,number("renderSize",720))))
-            options["sub-color"]=colors[prefs["text"] as? String ?? "White"]
+            let textColor = prefs["text"] as? String ?? "White"
+            options["sub-color"] = textColor.range(of: "^#[a-fA-F0-9]{6}$", options: .regularExpression) != nil
+                ? textColor : (colors[textColor] ?? "#ffffff")
             options["sub-bold"]=flag("bold")
             options["sub-italic"]=flag("italic")
             options["sub-border-size"]=String(number("border",2))

@@ -64,9 +64,15 @@ async function main(){
   q.update(a,'pause',last);
   await until(()=>q.list(a)[0]?.status==='Interrupted');
   mode='restart';
-  q.update(a,'resume',q.list(a)[0].key);
+  q.reconnect(b);
+  assert.equal(q.list(a)[0].status,'Interrupted');
+  q.reconnect(a);
+  assert.equal(q.list(a)[1].status,'Paused');
   await until(()=>saved.list(a).length===2);
   assert.equal(fs.readFileSync(second,'utf8'),'abcdef');
+  const row=await saved.open(a,saved.list(a)[0].key);
+  assert.equal(row.id,'2');
+  await assert.rejects(saved.open({...a,base:'https://other.invalid'},row.key),/identity/);
   q.update(a,'cancel',last);
   assert.equal(q.list(a).length,0);
   assert(!fs.readdirSync(folder).some(n=>n.endsWith('.part')));

@@ -255,12 +255,16 @@ object ShelfContentId {
  * display name (both ignoring case and surrounding spaces). Null when nothing matches or a rule matches several
  * profiles.
  */
-fun resolveLinkProfile(profiles: List<Profile>, ref: String): Profile? {
-    profiles.firstOrNull { it.id == ref }?.let { return it }
+fun resolveLinkProfile(profiles: List<Profile>, ref: String): Profile? =
+    matchLinkProfile(profiles, ref, { it.id }, { (it as? PlexHomeProfile)?.plexHomeUserUuid }, { it.displayName })
+
+fun <T : Any> matchLinkProfile(profiles: List<T>, ref: String, id: (T) -> String, uuid: (T) -> String?, name: (T) -> String): T? {
+    val exact = profiles.filter { id(it) == ref }
+    if (exact.isNotEmpty()) return exact.singleOrNull()
     val wanted = ref.trim().lowercase()
-    val rules = listOf<(Profile) -> Boolean>(
-        { (it as? PlexHomeProfile)?.plexHomeUserUuid?.lowercase() == wanted },
-        { it.displayName.trim().lowercase() == wanted },
+    val rules = listOf<(T) -> Boolean>(
+        { uuid(it)?.lowercase() == wanted },
+        { name(it).trim().lowercase() == wanted },
     )
     for (rule in rules) {
         val matches = profiles.filter(rule)

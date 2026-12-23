@@ -126,8 +126,85 @@ function previousDevice(file){
     return convert(rows,'web');
   }finally{db.close();}
 }
+function homeKey(account){
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([
+    account.service,account.device,account.userId,account.profileId,account.base])).digest('hex');
+}
 function accounts(state,save) {
-  let serverChoices=[],portraitId;
+  // A Home card can visit another account without changing the saved startup account.
+  let visiting;
+  const current=()=>state.list.find(a=>a.device===(visiting||state.active));
+  let serverChoices=[],portraitId,taskMenu;
+  // Bind confirmations to a single account and snapshot. Never accept a path or task ID from the renderer.
+  async function scheduledTasks(active,kind) {
+    const previous=taskMenu;
+    taskMenu=undefined;
+    const [,key,verb,ticket,...extra]=kind.split(':');
+    const plex=active?.service==='Plex',butler=plex&&key?.startsWith('Butler-');
+    if(!active?.userId||!['Jellyfin','Emby','Plex'].includes(active.service)||
+       key!==(butler?'Butler':active.service)+'-'+(plex?active.userId:active.device)||extra.length) throw Error('Invalid server');
+    const changing=verb!==undefined;
+    const selected=changing&&previous?.account===active&&previous.key===key&&previous.tasks.find(t=>t.ticket===ticket);
+    const verbs=plex&&!butler?['scan','analyze','metadata']:['start','stop'];
+    if(changing&&(!selected||!verbs.includes(verb)))throw Error('Expired task');
+    if(plex){
+      // PMS restricts /library to owners. Shared users can still read /library/sections.
+      try{
+        const root=(await (await request(active,'/library')).json()).MediaContainer;
+        if(!Array.isArray(root?.Directory))return {kind,denied:true};
+      }catch(error){
+        if(error.message==='Unauthorized')return {kind,denied:true};
+        throw error;
+      }
+      const list=async()=>{
+        if(butler){
+          const supported=['BackupDatabase','OptimizeDatabase','RefreshLibraries','RefreshEpgGuides','GenerateChapterThumbs','DeepMediaAnalysis'];
+          const {ButlerTasks,MediaContainer}=await (await request(active,'/butler')).json();
+          const tasks=(ButlerTasks??MediaContainer)?.ButlerTask;
+          if(!Array.isArray(tasks))throw Error('Invalid Plex task list');
+          return tasks.filter(t=>supported.includes(t.name))
+            .map(t=>({id:t.name,name:t.title||t.name,ticket:randomUUID()}));
+        }
+        const {MediaContainer}=await (await request(active,'/library/sections')).json();
+        return (MediaContainer.Directory||[]).filter(t=>typeof t.title==='string'&&t.title&&
+          /^[0-9]+$/.test(t.key))
+          .map(t=>({id:String(t.key),name:t.title,ticket:randomUUID()}));
+      };
+      const tasks=await list();
+      if(changing){
+        if(current()!==active||tasks.filter(t=>t.id===selected.id&&t.name===selected.name).length!==1)throw Error('Library changed');
+        const path={scan:'refresh',analyze:'analyze',metadata:'refresh?force=1'}[verb];
+        const result=butler?await request(active,'/butler/'+selected.id,null,null,verb==='start'?'POST':'DELETE'):
+          await request(active,'/library/sections/'+selected.id+'/'+path);
+        await result.body?.cancel();
+      }
+      taskMenu={account:active,key,tasks};
+      return {kind,server:active.label,submitted:changing,tasks:tasks.map(({id,...summary})=>summary)};
+    }
+    const user=await (await request(active,'/Users/'+encodeURIComponent(active.userId))).json();
+    if(user?.Id!==active.userId||user.Policy?.IsAdministrator!==true||user.Policy.IsDisabled===true)
+      return {kind,denied:true};
+    const list=async()=>{
+      const rows=await (await request(active,'/ScheduledTasks')).json();
+      if(!Array.isArray(rows))throw Error('Invalid task list');
+      return rows.filter(t=>typeof t?.Id==='string'&&/^[a-z0-9_-]+$/i.test(t.Id)&&
+        typeof t.Name==='string'&&t.Name.trim()&&!t.IsHidden&&t.IsEnabled!==false);
+    };
+    let rows=await list();
+    if(changing){
+      const matches=rows.filter(t=>t.Id===selected.id);
+      const expected=verb==='start'?'Idle':'Running';
+      if(matches.length!==1||matches[0].State!==expected||selected.state!==expected||
+         matches[0].Name!==selected.name||current()!==active)throw Error('Task changed');
+      const result=await request(active,'/ScheduledTasks/Running/'+selected.id,null,null,verb==='start'?'POST':'DELETE');
+      await result.body?.cancel();
+      try { rows=await list(); } catch { return {kind,submitted:true,refreshFailed:true}; }
+    }
+    const tasks=rows.map(t=>({id:t.Id,name:t.Name,state:t.State,ticket:randomUUID(),
+      progress:Number.isFinite(t.CurrentProgressPercentage)?Math.round(t.CurrentProgressPercentage):null}));
+    taskMenu={account:active,key,tasks};
+    return {kind,server:active.label,submitted:changing,tasks:tasks.map(({id,...summary})=>summary)};
+  }
   function switchLayout(active,target) {
     const previous=active.profileId||(active.service==='Plex'?portraitId:active.userId);
     const layouts={...active.layouts};
@@ -151,7 +228,9 @@ function accounts(state,save) {
   function update(changes) {
     const next={...state,...changes};
     save(next);
+    taskMenu=undefined;
     state=next;
+    if('active' in changes||!state.list.some(a=>a.device===visiting))visiting=undefined;
   }
   function select(account) {
     const list=state.list.filter(a=>!(a.service===account.service&&a.base===account.base&&a.userId===account.userId));
@@ -162,9 +241,10 @@ function accounts(state,save) {
     const value=k=>form.get(k);
     const index=Number(value('index'));
     const selected=state.list[index];
-    const active=state.list.find(a=>a.device===state.active);
+    const active=current();
     const isPlex=active?.service==='Plex'&&state.plex;
     switch(value('action')) {
+      case 'tasks': return scheduledTasks(active,value('index'));
       case 'accountprefs': {
         const kind=value('index'),[,field,setting]=kind.split(':');
         const allowed=(isPlex?'defaultAudioLanguage autoSelectAudio defaultSubtitleLanguage autoSelectSubtitle watchedIndicator mediaReviewsVisibility defaultSubtitleAccessibility defaultSubtitleForced':'AudioLanguagePreference PlayDefaultAudioTrack SubtitleLanguagePreference SubtitleMode RememberAudioSelections RememberSubtitleSelections EnableNextEpisodeAutoPlay DisplayMissingEpisodes HidePlayedInLatest DisplayCollectionsView enableRewatchingInNextUp').split(' ');
@@ -210,7 +290,7 @@ function accounts(state,save) {
             });
           }).catch(()=>{});
         }
-        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===state.active),
+        return {kind:'servers',labels:serverChoices.map(c=>c.label),active:serverChoices.findIndex(c=>c.device===active?.device),
           keys:serverChoices.map(c=>{
             const a=state.list.find(v=>v.device===c.device);
             return a?(a.service==='Plex'?'Plex-'+a.userId:a.service+'-'+a.device):'Plex-'+servers[c.index].clientIdentifier;
@@ -460,7 +540,27 @@ function accounts(state,save) {
       if(JSON.stringify(members)!==JSON.stringify(state.serviceMembers))update({serviceMembers:members});
       return allowed.some(row=>row.device===account.device)?allowed:[];
     },
-    get active(){return state.list.find(a=>a.device===state.active);},
+    get active(){return current();},
+    get visiting(){return !!visiting;},
+    homeKey,
+    homeAccounts(){
+      const active=current();
+      if(!active||visiting)return [];
+      // Plex userId identifies the server. Compare profile IDs instead.
+      // A switched, restricted profile must never inherit another user's feeds.
+      const permitted=a=>{
+        if(a.service==='Plex')return !a.profileId||
+          (active.service==='Plex'&&active.profileId===a.profileId);
+        const member=state.serviceMembers?.[a.service+'@'+a.base];
+        return member?member===(a.profileId||a.userId||a.device):!a.profileId;
+      };
+      if(!permitted(active))return [active];
+      return [active,...state.list.filter(a=>{
+        if(a===active||!permitted(a))return false;
+        if(active.service==='Plex'&&active.profileId)return a.service==='Plex'&&a.profileId===active.profileId;
+        return a.service!==active.service||a.base!==active.base;
+      })];
+    },
     cancelQuick(attempt){
       if(!quick||quick.account.device!==attempt)return;
       quick.controller.abort();
@@ -469,7 +569,25 @@ function accounts(state,save) {
     async run(form) {
       if(busy) throw Error('Busy');
       busy=true;
-      try {return await command(form);} finally {busy=false;}
+      try {
+        if(visiting&&form.get('action')==='member')throw Error('Return Home before switching profiles');
+        if(form.get('action')==='homeVisit'){
+          const [owner,target]=String(form.get('index')).split(':');
+          const active=current(),config=active?.layout?.homeSources;
+          if(visiting||!config?.includes('all')||!config.includes('include:'+target)||homeKey(active)!==owner)throw Error();
+          const account=this.homeAccounts().find(a=>a!==active&&homeKey(a)===target);
+          if(!account)throw Error();
+          taskMenu=undefined;
+          visiting=account.device;
+          return {ready:true};
+        }
+        if(form.get('action')==='homeReturn'){
+          taskMenu=undefined;
+          visiting=undefined;
+          return {ready:true};
+        }
+        return await command(form);
+      } finally {busy=false;}
     }
   };
 }

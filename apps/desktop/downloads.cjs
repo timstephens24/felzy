@@ -5,8 +5,7 @@ const {randomUUID,createHash}=require('node:crypto');
 function owner(account){
   return createHash('sha256').update(JSON.stringify([account.service,account.device,account.profileId||account.userId])).digest('hex');
 }
-function catalog(folder,storage) {
-  const file=path.join(folder,'downloads.bin');
+function encryptedRows(file,storage) {
   const read=()=>fs.existsSync(file)?JSON.parse(storage.decryptString(fs.readFileSync(file))):[];
   const write=rows=>{
     const temp=file+'.'+randomUUID();
@@ -15,6 +14,32 @@ function catalog(folder,storage) {
       fs.renameSync(temp,file);
     }finally{fs.rmSync(temp,{force:true});}
   };
+  return {read,write};
+}
+function scope(a){
+  return createHash('sha256').update(JSON.stringify([owner(a),a.base,a.userId,a.profileId])).digest('hex');
+}
+function progress(folder,storage){
+  const {read,write}=encryptedRows(path.join(folder,'progress.bin'),storage);
+  const busy=new Set();
+  const lookup=(a,id)=>read().find(r=>r.scope===scope(a)&&r.id===id);
+  const list=a=>read().filter(r=>r.scope===scope(a)&&!r.synced);
+  function save(a,id,sample){
+    const row={scope:scope(a),id,position:sample.position,duration:sample.duration,download:!!sample.download,at:Date.now(),key:randomUUID()};
+    write([row,...read().filter(r=>r.scope!==row.scope||r.id!==id)]);
+    return row;
+  }
+  function clear(a,id,key){
+    const rows=read(),next=rows.filter(r=>r.scope!==scope(a)||r.id!==id||(key&&key!==r.key));
+    if(next.length===rows.length)return;
+    const saved=key&&rows.find(r=>r.key===key&&r.download&&r.position<r.duration-2);
+    if(saved)next.push({...saved,synced:true});
+    write(next);
+  }
+  return {list,lookup,save,clear,busy};
+}
+function catalog(folder,storage) {
+  const {read,write}=encryptedRows(path.join(folder,'downloads.bin'),storage);
   const identity=target=>{
     const s=fs.lstatSync(target,{bigint:true});
     if(!s.isFile()||s.nlink!==1n||!s.ino)return null;
@@ -22,10 +47,10 @@ function catalog(folder,storage) {
   };
   const list=account=>read().filter(r=>r.owner===owner(account));
   return {
-    remember(account,title,target,managed=false){
+    remember(account,title,target,managed=false,id){
       const size=fs.statSync(target).size;
       if(!size)throw Error('Empty file');
-      write([{owner:owner(account),title,target,size,identity:managed?identity(target):null,key:randomUUID()},
+      write([{owner:owner(account),title,target,size,...(managed&&id?{id,scope:scope(account)}:{}),identity:managed?identity(target):null,key:randomUUID()},
         ...read().filter(r=>r.target!==target||r.owner!==owner(account))]);
     },
     list:account=>list(account).map(({title,key,size})=>({title,key,size})),
@@ -34,6 +59,8 @@ function catalog(folder,storage) {
       if(!row)throw Error('Unknown download');
       const stat=await fs.promises.lstat(row.target);
       if(!stat.isFile()||stat.size!==row.size)throw Error('File changed');
+      if(row.id&&(!row.identity||row.identity!==identity(row.target)||row.scope!==scope(account)))
+        throw Error('Download identity changed');
       return row;
     },
     async completed(account,key,trash){
@@ -48,7 +75,7 @@ function catalog(folder,storage) {
     }
   };
 }
-module.exports={catalog};
+module.exports={catalog,progress};
 
 // Unknown routes (including VPNs) pause a Wi-Fi-only transfer.
 async function wifiRoute(){
@@ -165,7 +192,7 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync,allowed=()=>true)
       await fs.promises.link(partial(j),j.target).catch(()=>fs.promises.copyFile(partial(j),j.target,fs.constants.COPYFILE_EXCL));
       // Drop the temporary hard link before recording the file's identity.
       fs.rmSync(partial(j),{force:true});
-      try{saved.remember(account,j.title,j.target,true);}
+      try{saved.remember(account,j.title,j.target,true,j.id);}
       catch{fs.unlinkSync(j.target);throw Error('Catalog');}
       jobs.splice(jobs.indexOf(j),1);
     }finally{await res?.body?.cancel().catch(()=>{});}
@@ -198,6 +225,12 @@ function queue(folder,storage,saved,stream,space=fs.statfsSync,allowed=()=>true)
       sessions.set(j.key,account);
       pump();
       return true;
+    },
+    reconnect(account){
+      for(const job of jobs){
+        if(job.owner===owner(account)&&['Interrupted','Wi-Fi Required'].includes(job.status))
+          this.update(account,'resume',job.key);
+      }
     },
     update(account,action,key){
       const j=jobs.find(v=>v.owner===owner(account)&&v.key===key);

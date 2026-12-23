@@ -97,4 +97,96 @@ function letterIndex(rows) {
   return [...entries.values()].sort((a,b)=>a.letter.localeCompare(b.letter));
 }
 
-module.exports={activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};
+// Stable catalog IDs are safe to merge across providers. Local IDs, titles and
+// episode numbers alone are not. Keep distinct editions and all source choices.
+function catalogKeys(item) {
+  const ids=item.ratingIds||{};
+  const values=Array.isArray(ids)?ids.map(v=>v?.id):Object.entries(ids)
+    .filter(([,v])=>v!=null&&v!=='').map(([k,v])=>k+'://'+v);
+  return values.filter(v=>/^(imdb|tmdb|tvdb):\/\/[a-z0-9]+$/i.test(v))
+    .map(v=>JSON.stringify([item.kind,item.edition||'',v.toLowerCase()]));
+}
+
+function combinedHome(model,previous) {
+  const config=model.layout?.homeSources;
+  // Native hosts attach a snapshot to one profile and validate its nonce on visit.
+  if(model.homeOwner&&model.homeOwner!==(model.homeProfile||model.layoutScope)){
+    return {...model,rows:[],homeServers:undefined};
+  }
+  if(model.view!=='home'||!config?.includes('all')||!model.homeServers)return model;
+  const watching=[],recent=[],extra=[],serverGroups=[],optionalSections=[];
+  for(const server of model.homeServers) {
+    const {key,label,current}=server;
+    if(!config.includes('include:'+key)||server.unavailable)continue;
+    const excluded=id=>config.includes(key+':'+id);
+    const route=(type,id)=>'visit:'+(server.ticket||key)+':'+type+':'+id;
+    const sections=server.sectionKeys||[];
+    const items=sections.flatMap((id,i)=>excluded(id)?[]:[{
+      title:server.libraries[i],sourceLabel:label,action:current?'library:'+i:route('section',id)
+    }]);
+    const provider=server.provider||label.split(' · ')[0];
+    const title=server.serverName||label.split(' · ').pop();
+    const heading=title===provider?provider:provider+' · '+title;
+    if(provider==='Plex'||server.hasLiveTV||(current&&model.hasLiveTV))
+      items.push({title:'Live TV',action:current?'guide':route('guide','0')});
+    if(items.length)serverGroups.push({key,label:heading,provider,title,current,items});
+    const optional=new Map();
+    function offer(name,card){
+      if(!optional.has(name))optional.set(name,[]);
+      optional.get(name).push({...card});
+    }
+    for(const row of server.rows??(current?model.rows:[])) {
+      if(/^(?:.* · )?libraries$/i.test(row.title))continue;
+      const cards=row.items.filter(item=>!excluded(item.homeSection)).map(item=>({
+        ...item,sourceLabel:label,...(server.ticket?{version:model.version}:{}),...(current?{}:{
+          mediaId:key+':'+(item.mediaId??item.art),art:server.ticket?item.art:key+'/'+item.art,
+          action:route('lookup',server.ticket?item.routeId:item.art),remoteHome:true
+        })
+      }));
+      const progress=/^(continue watching|on deck)$/i.test(row.title);
+      const added=/^recently added(?: movies| tv| shows| episodes)?$/i.test(row.title);
+      if(progress||added){
+        (progress?watching:recent).push(...cards);
+        // Retain each contribution before merging duplicates across providers.
+        for(const card of cards){
+          offer(row.title,card);
+          const index=card.homeSection==null?-1:sections.indexOf(String(card.homeSection));
+          if(index>=0)offer(server.libraries[index]+' · '+row.title,card);
+        }
+      }else if(cards.length)extra.push({title:label+' · '+row.title,items:cards});
+    }
+    for(const [name,items] of optional)optionalSections.push({title:label+' · '+name,items});
+  }
+  function merge(title,cards,field) {
+    const seen=new Map(),items=[];
+    cards.sort((a,b)=>(b.facets?.[field]||0)-(a.facets?.[field]||0));
+    for(const item of cards) {
+      const keys=catalogKeys(item);
+      const match=keys.map(key=>seen.get(key)).find(Boolean);
+      if(match){
+        if(match.action===item.action)continue;
+        if(!match.copies)match.copies=[{...match}];
+        if(!match.copies.some(v=>v.action===item.action))match.copies.push(item);
+      }else{
+        item.homeId=keys[0]||item.mediaId||item.action;
+        items.push(item);
+        for(const key of keys)seen.set(key,item);
+      }
+    }
+    // Refresh routes and progress without shuffling a shelf under the cursor.
+    const before=previous?.rows.find(r=>r.title===title);
+    if(before){
+      const positions=new Map((before.allItems||before.items).map((v,i)=>[v.homeId,i]));
+      items.sort((a,b)=>(positions.get(a.homeId)??Infinity)-(positions.get(b.homeId)??Infinity));
+    }
+    if(items.length<=40)return {title,items};
+    return {title,allItems:items,items:[...items.slice(0,40),
+      {title:'More',action:'combinedMore:'+field,more:true,mediaId:'combinedMore:'+field}]};
+  }
+  const seen=new Set(extra.map(row=>row.title));
+  const optional=optionalSections.filter(row=>!seen.has(row.title));
+  return {...model,serverGroups,optionalSections:optional,rows:[merge('Continue Watching',watching,'played'),merge('Recently Added',recent,'added'),
+    ...extra].filter(row=>row.items.length)};
+}
+
+module.exports={combinedHome,activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};

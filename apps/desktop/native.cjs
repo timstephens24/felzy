@@ -2,7 +2,7 @@ const {spawn}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const path=require('node:path');
-const {validMpvLine,defaults,colors,settingsPages,preferencesFor}=require('./preferences.js');
+const {validMpvLine,defaults,colors,isHexColor,subtitleColor,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
 function settings(saved,displays) {
@@ -12,6 +12,7 @@ function settings(saved,displays) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  if(isHexColor(saved.text))p.text=saved.text;
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
   p.matchRange=process.platform==='win32'&&saved.matchRange===true;
   p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
@@ -40,7 +41,7 @@ function config(p,item,live,encoded,music=false) {
     'audio-normalize-downmix':yes(p.normalize),'sub-delay':p.subtitleDelay,
     'sub-font':p.subtitleFont==='Roboto'?'Segoe UI':p.subtitleFont,
     'sub-font-size':p.font*720/p.renderSize,'sub-bold':yes(p.bold),'sub-italic':yes(p.italic),
-    'sub-color':colors[p.text],'sub-border-size':p.border,'sub-border-color':colors[p.outline],
+    'sub-color':subtitleColor(p.text),'sub-border-size':p.border,'sub-border-color':colors[p.outline],
     'sub-back-color':'#'+Math.round(255*p.opacity/100).toString(16).padStart(2,'0')+colors[p.background].slice(1),
     'sub-use-margins':yes(p.margins),'sub-align-y':p.position.toLowerCase(),'sub-pos':p.subtitlePos,
     'sub-ass-override':p.ass.toLowerCase(),'sub-spacing':p.subtitleSpacing,'sub-scale':p.subtitleScale/100,
@@ -152,7 +153,7 @@ function controller(getWindow,screen) {
     await stop();
     const item=data.item;
     const offline=local&&item.art===local.id?local.url:null;
-    const completed=offline&&local.completed;
+    const completed=offline&&local.completed,offlineTracker=offline&&local.tracker;
     if(offline)local=null;
     const live=!offline&&typeof item.stream==='string';
     if(live?!/^\/live\/[0-9a-f-]+\/0$/.test(item.stream):!offline&&!media.hasVideo(item.art)) throw Error('Unknown media');
@@ -202,7 +203,8 @@ function controller(getWindow,screen) {
         const win=getWindow();
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
-        if(win.getNativeWindowHandle){
+        init.wayland=process.platform==='linux'&&require('./unix-mpv.cjs').nativeWayland();
+        if(!init.wayland&&win.getNativeWindowHandle){
           const handle=win.getNativeWindowHandle();
           init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
           if(!init.surface)throw Error('Missing playback surface');
@@ -218,7 +220,8 @@ function controller(getWindow,screen) {
       if(title)try{s.presence=require('./services.cjs').presence(title);}catch{}
     }
     if(offline||song)s.context={};
-    if(!offline&&!live)s.tracker=media.track(item.art,!!vod);
+    if(offline)s.tracker=offlineTracker;
+    else if(!live)s.tracker=media.track(item.art,!!vod);
     if(!offline&&!song&&!live)media.context(item.art).then(context=>{s.context=context||{};}).catch(()=>{s.context={};});
     let markers=[];
     if(!offline&&!song&&!live&&(p.skipIntro||p.skipCredits)) media.markers(item.art).then(rows=>{
@@ -260,9 +263,9 @@ function controller(getWindow,screen) {
     stopPresence:()=>active?.presence?.close(),
     idle:()=>!active,
     playbackDisplays,
-    authorizeFile(file,completed) {
+    authorizeFile(file,completed,tracker) {
       // Only a native picker can grant access. The renderer receives a single-use handle.
-      local={completed,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
+      local={completed,tracker,url:require('node:url').pathToFileURL(file).href,id:'local-'+randomBytes(24).toString('hex')};
       return local.id;
     },
     close:()=>{local=null;return serialize(stop);},

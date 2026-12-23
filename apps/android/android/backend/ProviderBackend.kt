@@ -66,7 +66,7 @@ private suspend fun <T> homeRows(fetch: suspend () -> List<T>): List<T> = try {
 internal const val CLIENT_NAME = "Felzy Beta"
 
 private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
-    val result = getWithFailover(path, mapOf("X-Plex-Container-Size" to 24, "X-Plex-Container-Start" to 0),
+    val result = getWithFailover(path, mapOf("includeGuids" to 1, "X-Plex-Container-Size" to 24, "X-Plex-Container-Start" to 0),
         timeout = 2400.milliseconds, allowEndpointFailover = false)
     val rows = result.data.mediaContainer()?.get("Metadata") as? JsonArray ?: return emptyList()
     return rows.mapNotNull { raw ->
@@ -76,7 +76,7 @@ private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
     }
 }
 
-internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = coroutineScope {
+internal suspend fun Feed.loadHome(globalHubs: Boolean = true, combined:Boolean=false): HomeResult = coroutineScope {
     val server = plex
     val promoted = async {
         if (server == null) home()
@@ -120,11 +120,15 @@ internal suspend fun Feed.loadHome(globalHubs: Boolean = true): HomeResult = cor
     val (primaryHubs, recent) = shelves.await()
     // Keep the mobile section fallback when both Plex hub routes are unavailable.
     val hubs = if (server != null && primaryHubs.isEmpty() && recent.isEmpty()) plexHomeFallback() else primaryHubs
+    // Promoted hubs are customized and can omit recent items altogether.
+    val additions=if(combined&&server!=null&&recent.isEmpty())
+        homeRows { server.homeVideos("/library/recentlyAdded") } else recent
     val cards = watching.map { it.card("Continue Watching") } + hubs.flatMap { hub ->
+        if(combined&&additions.isNotEmpty()&&hub.title.startsWith("Recently Added",true))return@flatMap emptyList()
         if (watching.isNotEmpty() && (hub.title.equals("Continue Watching", true) ||
             hub.title.equals("On Deck", true))) emptyList()
         else hub.items.map { it.card(hub.title) }
-    } + if (hubs.isEmpty()) recent.map { it.card("Recently Added") } else emptyList()
+    } + if (combined||hubs.isEmpty()) additions.map { it.card("Recently Added") } else emptyList()
     HomeResult(cards, cards.isNotEmpty() && primaryHubs.isNotEmpty() && alternate.isEmpty())
 }
 
@@ -141,8 +145,21 @@ private suspend fun PlexClient.searchVideos(query: String): List<MediaItem> {
     }
 }
 
+// Earlier beta.7 Android builds keyed Home shelves by provider, user and server.
+// Resolve only exact prefixes from this profile's included accounts.
+internal fun homeShelfTitle(title:String,aliases:Map<String,String>):String {
+    val old=aliases.keys.firstOrNull { title.startsWith(it+" · ") } ?: return title
+    return aliases.getValue(old)+title.removePrefix(old)
+}
+
 /** One active user. Only a successfully opened connection replaces the saved one. */
 internal class Account(val token: String, val server: String, val label: String, val browser: JellyfinConnection? = null) {
+    fun homeIdentity(vault:String):String {
+        val identity=browser?.userId ?: token
+        val fields=listOf(vault,browser?.dialect?.productName ?: "Plex",server,identity)
+        return java.util.UUID.nameUUIDFromBytes(fields.joinToString("\u0000").toByteArray()).toString()
+    }
+
     fun encode() = buildJsonObject {
         put("token", token)
         put("server", server)
@@ -197,7 +214,14 @@ internal class Feed(
     private val userPreferences: JellyfinAccountPreferences? = null,
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
+    private val catalogSearch: JellyfinSearch? = null,
 ) {
+    suspend fun catalog(target: com.timstephens24.felzy.links.PlayTarget.Catalog): List<MediaItem> =
+        if (plex != null) plex.findByExternalIds(target.ids, target.kind, plexGuid = target.plexGuid).orEmpty()
+        else catalogSearch?.findByExternalIds(target.ids, target.kind, plexGuid = target.plexGuid).orEmpty()
+
+    val admin=ServerAdmin()
+    val recordingMenu=RecordingMenu()
     // Album rows carry track identity. Playback still fetches the current stream and quality.
     private val recentTracks=object:LinkedHashMap<String,MediaItem>(128,0.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,MediaItem>?)=size>128
@@ -315,6 +339,13 @@ internal class Feed(
         return emptyList()
     }
 
+    suspend fun externalStop(item: MediaItem, positionMs: Long, durationMs: Long?) {
+        val playback = requireNotNull(browserPlayback)
+        val session = java.util.UUID.randomUUID().toString()
+        playback.reportPlaybackStarted(item.id, positionMs.milliseconds, durationMs?.milliseconds, session, "DirectPlay")
+        playback.reportPlaybackStopped(item.id, positionMs.milliseconds, durationMs?.milliseconds, session)
+    }
+
     suspend fun replayDownload(item: MediaItem, offsetMs: Long, recordedAt: Long) {
         val position = offsetMs.milliseconds
         val duration = item.durationMs?.milliseconds
@@ -363,6 +394,16 @@ internal class ProviderBackend(
         // A Home card can omit versions. Re-resolve the selected part and all of its tracks together.
         val best=bestTvVersion(result.availableVersions)
         return if(best==result.selectedMediaIndex) result else load(PlaybackInitializationOptions(item,best))
+    }
+
+    suspend fun catalog(feed: Feed, target: com.timstephens24.felzy.links.PlayTarget.Catalog): List<MediaItem> {
+        if (feed.plex == null || target.plexHash != null) return feed.catalog(target)
+        val cloud = PlexDiscoverClient(PlexDiscoverSession(feed.account.token, deviceId), http,
+            { java.util.Locale.getDefault().toLanguageTag() }, product = CLIENT_NAME)
+        val hash = try {
+            com.timstephens24.felzy.catalog.plex.PlexCatalogSource(cloud).resolveItemIds(target.kind, target.ids)?.plex
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return feed.catalog(target.copy(plexHash = hash))
     }
 
     suspend fun explore(feed: Feed): List<LiveCard> = coroutineScope {
@@ -511,7 +552,7 @@ internal class ProviderBackend(
                 { id, members, offset ->
                     if (members) collections.fetchCollectionPage(id,offset,120,null,null)
                     else collections.fetchCollectionsPage(id,offset,120)
-                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue)
+                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue,search)
             } catch (e: Exception) {
                 core.transport.close()
                 throw e
@@ -608,6 +649,7 @@ class LiveCard internal constructor(
         val index=bestTvVersion(versions)
         return if(index==0)this else LiveCard(title,section,subtitle,facts,summary,percent,item,poster,backdrop,versions[index])
     }
+    val homeSection get() = item.libraryId
     val multipleVersions get()=item.mediaVersions.orEmpty().size>1
     val kind get() = if (item.kind == MediaKind.COLLECTION) "collection" else if (item.isShow) "show" else if (item.isSeason) "season" else if (item.isEpisode) "episode" else "movie"
     val year get() = item.year
@@ -712,6 +754,7 @@ class PlaySource internal constructor(
     @Volatile var queue = "[]"
     @Volatile var queueIndex = -1
     var skips: List<LongArray> = emptyList()
+    var sourceTransfer: String? = null
     var hdrSource = false
     var doviProfile: Int? = null
     var outputWidth = 0
@@ -785,6 +828,7 @@ internal fun directSource(origin: String, item: MediaItem, result: PlaybackIniti
             if(sideId!=null)source.subtitleTrack= -1-result.subtitleSidecars.filter { accepted(it.track.url) }.indexOfFirst { it.sourceStreamId==sideId }
         }
         val criteria = result.mediaInfo?.displayCriteria
+        source.sourceTransfer = criteria?.transfer
         source.hdrSource=streams.any { it.hdr || it.dolbyVision } ||
             criteria?.transfer?.lowercase() in setOf("pq","smpte2084","smpte-st-2084","hlg","arib-std-b67")
         source.outputWidth = criteria?.width ?: version?.width ?: 0

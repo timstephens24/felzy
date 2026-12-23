@@ -208,7 +208,12 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         profileName = nil
         profileTask = Task { @MainActor [weak self] in
             guard let self, let user = try? await self.request("https://plex.tv/api/v2/user",auth) as? Row,
-                  let thumb = user["thumb"] as? String, var url = URL(string:thumb) else { return }
+                  !Task.isCancelled,self.service == .plex else {return}
+            self.profileName=(user["title"] ?? user["username"]) as? String
+            guard let thumb = user["thumb"] as? String, var url = URL(string:thumb) else {
+                if self.page=="dashboard" {self.displayDashboard()}
+                return
+            }
             for _ in 0..<3 {
                 guard url.scheme == "https",url.user == nil,url.password == nil,url.port == nil,
                       ["plex.tv","www.plex.tv","clients.plex.tv","assets.plex.tv"].contains(url.host ?? ""),
@@ -221,7 +226,6 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 }
                 guard result.statusCode == 200, let type = response.mimeType,
                       ["image/jpeg","image/png","image/webp"].contains(type), data.count <= 256000 else { return }
-                self.profileName = (user["title"] ?? user["username"]) as? String
                 self.portrait = "data:"+type+";base64,"+data.base64EncodedString()
                 break
             }
@@ -367,8 +371,12 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         }
         if preferences["allowCasting"] as? Bool != false { receiver.start() }
     }
+    private var recordingMenu=RecordingMenu()
+    private var admin=ServerAdmin()
     private var library: Library? {
         willSet {
+            recordingMenu=RecordingMenu()
+            admin=ServerAdmin()
             #if os(tvOS) && canImport(FelzyKit)
             if library != nil { resetShelf() }
             #endif
@@ -398,6 +406,21 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var syncAgain=false
     #endif
     private var cachedRow:Row?
+    private struct HomeSource {
+        let library:Library
+        let sections:[Row]
+        let items:[Row]
+        let watching:Int
+        let key:String
+        let profile:String?
+    }
+    private var homeSources=[String:HomeSource]()
+    private var homeServers=[Row]()
+    private var homeOwner:String?
+    private var visitOrigin:Service?
+    private var homeLookup:String?
+    private var homeGuide:String?
+
     private var homeSnapshot:Library.Shelf?
     private var hasLiveTV=false
     private var shelf = Library.Shelf(title:"",path:"")
@@ -443,6 +466,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         changed()
     }
     private func startService(_ target:Service) {
+        clearHomeSources()
+        profileTask?.cancel()
         exploreFill?.cancel()
         directory=nil
         members=[]
@@ -1617,6 +1642,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         menu(entries)
     }
     private func close(chooseServer:Bool=false) {
+        clearHomeSources()
         task?.cancel()
         stop()
         shelf = .init(title:"",path:"")
@@ -1890,6 +1916,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
 
 extension FelzyPlex {
     private func returnHome() {
+        if let visitOrigin {startService(visitOrigin);return}
         exploreFill?.cancel()
         guard let homeSnapshot else { startService(service);return }
         listing=false
@@ -1910,7 +1937,179 @@ extension FelzyPlex {
         return watching
     }
 
+    private func clearHomeSources(){
+        homeSources.removeAll()
+        homeServers.removeAll()
+        homeOwner=nil
+        visitOrigin=nil
+        homeLookup=nil
+        homeGuide=nil
+    }
+
+    private func homeKey(_ value:Library)->String {
+        value.homeIdentity
+    }
+    private func homeConfig(_ value:Library)->Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey:"homeSources-"+homeKey(value)) ?? [])
+    }
+    private func homePrimary(_ value:Library)->Bool {
+        let defaults=UserDefaults.standard
+        let key="homePrimary-"+value.service.rawValue
+        let id:String
+        if value.service == .plex {
+            guard let auth=try? storedPlexToken() else {return false}
+            id=cacheKey(auth)
+        } else {
+            let scope=Data(SHA256.hash(data:Data(layoutKey(value).utf8))).base64EncodedString()
+            if let member=defaults.string(forKey:"services-member-"+value.service.rawValue),member != scope {return false}
+            id=scope
+        }
+        if defaults.string(forKey:key)==nil { defaults.set(id,forKey:key) }
+        return defaults.string(forKey:key)==id
+    }
+
+    private func prepareSources(_ active:Library) async throws {
+        let config=homeConfig(active)
+        let enabled=config.contains("all")
+        var directory=[Row](),sources=[String:HomeSource]()
+        var primaryLabel=service.rawValue
+        if active.service == .plex,let name=servers.first(where: { $0["clientIdentifier"] as? String==active.id })?["name"] as? String {
+            primaryLabel+=" · "+name
+        }
+        var candidates=[(active,primaryLabel,profileName)]
+        let linked=homePrimary(active)
+        if linked {
+            for target in [Service.jellyfin,.emby] where target != active.service {
+                guard let other=try? Library.saved(target,client:client),homePrimary(other) else { continue }
+                candidates.append((other,target.rawValue,nil))
+            }
+        }
+        // Use already discovered Plex servers immediately. Discovery from another
+        // provider only runs once the user opts in.
+        if enabled || !servers.isEmpty,let token=try? storedPlexToken(),active.service == .plex || linked {
+            var name=active.service == .plex ? profileName:nil
+            if enabled && name==nil {
+                let user=try? await request("https://plex.tv/api/v2/user",token,timeout:4) as? Row
+                name=(user?["title"] ?? user?["username"]) as? String
+            }
+            let resources=servers.isEmpty ? try? await request("https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1",token,timeout:4) as? [Row] : servers
+            for row in resources ?? [] {
+                guard let id=row["clientIdentifier"] as? String,id != active.id,
+                      let key=row["accessToken"] as? String,
+                      (row["provides"] as? String)?.split(separator:",").contains("server")==true,
+                      let address=origins(row).first else { continue }
+                let other=Library(service:.plex,base:address,token:key,user:"",id:id,client:client)
+                guard active.service == .plex || (name != nil && homePrimary(other)) else { continue }
+                candidates.append((other,"Plex · "+(row["name"] as? String ?? "Server"),name))
+            }
+        }
+        var labels=Set<String>()
+        for (index,candidate) in candidates.enumerated(){
+            let (value,name,member)=candidate
+            let label=labels.insert(name).inserted ? name:name+" ("+String(index+1)+")"
+            let key=homeKey(value),ticket=UUID().uuidString
+            let current=index==0
+            var data:Row=["key":key,"ticket":ticket,"label":label,"current":current]
+            let include=enabled && config.contains("include:"+key)
+            if !current && value.service == .plex && include && member==nil {
+                data["unavailable"]=true
+                directory.append(data)
+                continue
+            }
+            if current || include {
+                do {
+                    let directoryRows=current ? sections : try await value.sections()
+                    let views=directoryRows.filter { $0["type"] as? String != "livetv" }
+                    data["provider"]=value.service.rawValue
+                    data["hasLiveTV"]=current ? hasLiveTV : directoryRows.contains { $0["type"] as? String=="livetv" }
+                    if value.service != .plex {
+                        let info=try? await value.get("/System/Info/Public",timeout:3)
+                        data["serverName"]=info?["ServerName"] as? String ?? URL(string:value.base)?.host ?? value.service.rawValue
+                    }
+                    data["sectionKeys"]=views.map { $0["key"] as? String ?? "" }
+                    data["libraries"]=views.map { $0["title"] as? String ?? "Library" }
+                    data["musicSections"]=views.filter { $0["type"] as? String=="artist" }.compactMap { $0["key"] as? String }
+                    if include {
+                        let prefix=key+":"
+                        let excluded=Set(config.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+                        let (items,count)=try await value.combinedRows(views,excluded)
+                        if current {
+                            shelf.items=items
+                            shelf.watching=count
+                            shelf.homeRows=[("Recently Added",count..<items.count)]
+                        } else {
+                            sources[ticket]=HomeSource(library:value,sections:directoryRows,items:items,watching:count,key:key,profile:member)
+                        }
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    data["unavailable"]=true
+                }
+            }
+            directory.append(data)
+        }
+        try Task.checkCancellation()
+        homeServers=directory
+        homeSources=sources
+        homeOwner=homeKey(active)
+    }
+
+    private func visitHome(_ action:String,_ owner:Library){
+        let parts=action.components(separatedBy:":")
+        guard parts.count==4,shelf.home,!listing,visitOrigin==nil,
+              homeOwner==homeKey(owner),
+              let source=homeSources[parts[1]],homeConfig(owner).contains("include:"+source.key),
+              homeConfig(owner).contains("all") else { return }
+        let target=source.library
+        run {
+            let next:Library.Shelf
+            if parts[2]=="lookup",let i=Int(parts[3]),source.items.indices.contains(i),
+               let id=source.items[i]["ratingKey"] as? String,Library.safe(id) {
+                let row=try await target.info(id)
+                next=Library.Shelf(title:"Saved Title",path:"",items:[row])
+            }else if parts[2]=="guide",parts[3]=="0",
+                     target.service == .plex || source.sections.contains(where: { $0["type"] as? String=="livetv" }) {
+                next=Library.Shelf(title:"Live TV",path:"")
+            }else if parts[2]=="section",Library.safe(parts[3]),
+                     !self.homeConfig(owner).contains(source.key+":"+parts[3]),
+                     let section=source.sections.first(where: { $0["key"] as? String==parts[3] && $0["type"] as? String != "livetv" }) {
+                next=try await target.section(parts[3],title:section["title"] as? String ?? "Library",query:"0:0:0")
+            }else{return}
+            try Task.checkCancellation()
+            guard self.homeSources[parts[1]] != nil,self.library?.token==owner.token else {return}
+            self.profileTask?.cancel()
+            self.supplement?.cancel()
+            self.libraryFill?.cancel()
+            self.visitOrigin=owner.service
+            self.homeLookup=parts[2]=="lookup" ? next.scope:nil
+            self.homeGuide=parts[2]=="guide" ? UUID().uuidString:nil
+            self.library=target
+            self.members=[]
+            self.titles=[]
+            self.serverChoices=[]
+            self.service=target.service
+            self.base=target.base
+            self.access=target.token
+            self.profileName=source.profile
+            self.portrait=nil
+            self.applySections(source.sections)
+            self.directory=nil
+            self.parents.removeAll()
+            self.shelf=next
+            self.homeSnapshot=nil
+            self.browse()
+        }
+    }
+
     private func prepareHome(_ active:Library) async throws {
+        if homeConfig(active).contains("all") {
+            shelf=Library.Shelf(title:"Recently Added",path:"")
+            shelf.home=true
+            try await prepareSources(active)
+            homeSnapshot=shelf
+            UserDefaults.standard.set(service.rawValue,forKey:"lastService")
+            return
+        }
         // load() already has a playable section. Keep it until the server
         // supplies usable Home rows instead of blocking on another catalog read.
         let resume = try? await active.resume()
@@ -1967,6 +2166,7 @@ extension FelzyPlex {
         shelf.selected = 0
         // Paging is per library. The mixed Home shelf has no page cursor.
         shelf.more = false
+        try await prepareSources(active)
         homeSnapshot=shelf
         UserDefaults.standard.set(service.rawValue,forKey:"lastService")
     }
@@ -2279,9 +2479,10 @@ extension FelzyPlex {
         func add(_ title:String,_ items:[Row]) {
             if !items.isEmpty { rows.append(["title":title,"items":items]) }
         }
-        func card(_ i:Int) -> Row {
-            var item = shelf.items[i]
-            if let metadata = shelf.metadata, metadata.index == i {
+        func card(_ i:Int) -> Row { renderCard(i,nil,nil) }
+        func renderCard(_ i:Int,_ remote:Row?,_ ticket:String?) -> Row {
+            var item = remote ?? shelf.items[i]
+            if remote==nil,let metadata = shelf.metadata, metadata.index == i {
                 for field in ["ratingIds","Guid","duration","Rating","Genre","Media","versions","Role","Director","summary","year","rating","contentRating","genres","originallyAvailableAt"] {
                     guard let value = metadata.fields[field], !(value is NSNull) else { continue }
                     if let text = value as? String, text.isEmpty { continue }
@@ -2293,7 +2494,7 @@ extension FelzyPlex {
             let title = item["title"] as? String ?? "Untitled"
             let series = item["grandparentTitle"] as? String
             let duration = (item["duration"] as? Int ?? 0)/1000
-            let seconds = savedOffset(item)
+            let seconds = remote==nil ? savedOffset(item) : (item["viewOffset"] as? Int ?? 0)/1000
             let percent = duration > 0 ? min(100,Int(Double(seconds)*100/Double(duration))) : 0
             let media = Self.media(item)
             let width = media?["width"] as? Int ?? 0
@@ -2389,7 +2590,9 @@ extension FelzyPlex {
                 data["caption"] = "S\(season) E\(episode) · "+title
             }
             let action = item["discover"] as? Bool == true ? "discover:\(i)" : "item:\(i)"
-            let card:Row = ["action":action,"art":"\(shelf.scope):\(i)",
+            if let id=item["librarySectionID"], !(id is NSNull) { data["homeSection"]=String(describing:id) }
+            if ticket != nil { data["routeId"]=i }
+            let card:Row = ["action":action,"art":"\(ticket ?? shelf.scope):\(i)",
                     "title":series.map { $0+" · "+title } ?? title,"detail":detail,
                     "kind":item["type"] as? String ?? "movie","resumable":seconds>0,"resume":seconds,
                     "summary":String((item["summary"] as? String ?? "").prefix(500)),"progress":percent]
@@ -2415,6 +2618,23 @@ extension FelzyPlex {
         let owner = shelf.extrasOwner.map { "\(shelf.scope):\($0)" } ?? ""
         var model:Row = ["extras":extras,"owner":owner,"name":service.rawValue,"scope":shelf.scope+view,"view":view,
                          "rows":rows,"nav":nav,"sectionKeys":sections.map { $0["key"] as? String ?? "" },"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
+        if visitOrigin != nil {
+            model["homeVisit"]=true
+            if let homeGuide { model["homeGuide"]=homeGuide }
+            if homeLookup==shelf.scope { model["homeLookup"]=homeLookup }
+        } else if view=="home" {
+            model["homeOwner"]=homeOwner
+            model["homeServers"]=homeServers.map { info -> Row in
+                guard let ticket=info["ticket"] as? String,let remote=homeSources[ticket] else {return info}
+                var source=info
+                @MainActor func group(_ title:String,_ range:Range<Int>)->Row {
+                    ["title":title,"items":range.map { renderCard($0,remote.items[$0],ticket) }]
+                }
+                source["rows"]=[group("Continue Watching",0..<remote.watching),
+                                group("Recently Added",remote.watching..<remote.items.count)]
+                return source
+            }
+        }
         model["providerTools"]=true
         model["appVersion"]=Library.appVersion
         model["canCast"]=true
@@ -2446,7 +2666,10 @@ extension FelzyPlex {
             model["servicesAvailable"]=true
             if model["layoutScope"] as? String == integrationOwner { model["serviceView"]=serviceView }
             #endif
-            model["layout"] = UserDefaults.standard.dictionary(forKey:layoutKey(library))
+            model["homeProfile"]=homeKey(library)
+            var layout=UserDefaults.standard.dictionary(forKey:layoutKey(library)) ?? [:]
+            layout["homeSources"]=Array(homeConfig(library))
+            model["layout"]=layout
             let defaults=UserDefaults.standard
             let legacy="sidebar-"+library.id
             let key="sidebar-"+layoutKey(library)
@@ -2984,6 +3207,8 @@ extension FelzyPlex {
                 catch { self.show("error","Could not change app icon") }
             }
         case "clearImages": Self.pictures.removeAllObjects(); startService(service)
+        case "refreshHomeSources": startService(service)
+        case _ where key.hasPrefix("visit:"): visitHome(key,library)
         case "home": returnHome()
         case "explore" where service == .plex:
             fetch(replace:shelf.explore) { try await self.explorePage(library) }
@@ -3028,17 +3253,25 @@ extension FelzyPlex {
         case "history": fetch { try await library.history(self.sections) }
         case _ where key.hasPrefix("term:"):
             fetch { try await library.search(String(key.dropFirst(5))) }
-        case _ where key=="recordings" || key.hasPrefix("cancelrule:"):
+        case _ where key=="recordings" || key.hasPrefix("cancelrule:") || key.hasPrefix("guidefind:"):
+            let menu=recordingMenu,scope=shelf.scope
             Task { @MainActor in
-                let id = key=="recordings" ? nil : String(key.dropFirst(11))
-                let labels = (try? await library.recordingRules(id)) ?? []
-                guard self.page=="dashboard",self.library?.id==library.id else { return }
+                let current={ self.page=="dashboard" && self.recordingMenu === menu && self.shelf.scope==scope }
+                let id=key.hasPrefix("cancelrule:") ? String(key.dropFirst(11)) : nil
+                let labels:[String]
+                do {
+                    if key.hasPrefix("guidefind:") { labels=try await library.guideWindow(index) }
+                    else { labels=try await menu.run(library,id,current:current) }
+                } catch Problem.denied { labels=["denied"] }
+                catch { labels=[] }
+                guard current() else { return }
                 if labels.first=="removed" { self.scheduled.removeAll() }
                 self.directory=["kind":key,"labels":labels,"serial":UUID().uuidString]
                 self.displayDashboard()
             }
         case "syncWatched":
             guard shelf.home, !listing else { return }
+            if homeConfig(library).contains("all"){startService(service);return}
             let initial = shelf.scope
             let serial = directory?["serial"] as? String
             Task { @MainActor in
@@ -3114,11 +3347,22 @@ extension FelzyPlex {
                 if target == .plex { UserDefaults.standard.removeObject(forKey:"plexServer");servers.removeAll() }
             }
             serverChoices.removeAll()
-            if targets.contains(service) { close(chooseServer:true) } else { displayDashboard() }
+            if targets.contains(service) { close(chooseServer:true) } else { startService(service) }
         case _ where key.hasPrefix("addserver:") && Service.allCases.indices.contains(index):
             let target=Service.allCases[index]
             if target == .plex { startService(target) }
             else { service=target;credentials() }
+        case _ where key.hasPrefix("tasks:"):
+            let scope=shelf.scope, controller=admin
+            Task { @MainActor in
+                let current={ self.admin === controller && self.shelf.scope==scope && self.page=="dashboard" }
+                var result=await controller.run(library,key,current:current)
+                guard current() else { return }
+                result["kind"]=key
+                result["serial"]=UUID().uuidString
+                self.directory=result
+                self.displayDashboard()
+            }
         case _ where key=="music" || key.hasPrefix("music:") || key.hasPrefix("subfind:") || key.hasPrefix("subsave:") || key=="servers" || key.hasPrefix("accountprefs") || key == "profiles" || key == "watchlist":
             let scope = shelf.scope
             Task { @MainActor in
@@ -3129,7 +3373,7 @@ extension FelzyPlex {
                 self.directory = ["kind":key,"labels":labels,"keys":keys,"active":keys.firstIndex(of:current) ?? -1,"icons":key=="profiles" ? self.memberIcons : [],"serial":UUID().uuidString]
                 self.displayDashboard()
             }
-        case _ where key.hasPrefix("member:"): switchMember(library,index)
+        case _ where key.hasPrefix("member:") && visitOrigin==nil: switchMember(library,index)
         case _ where key.hasPrefix("find:") && titles.indices.contains(index):
             let title = titles[index]
             fetch { try await library.search(title) }
@@ -3177,7 +3421,10 @@ extension FelzyPlex {
                 }
             }
         case _ where key.hasPrefix("layout:"):
-            if let layout = try? JSONDecoder().decode([String:[String]].self,from:Data(key.dropFirst(7).utf8)) {
+            if var layout = try? JSONDecoder().decode([String:[String]].self,from:Data(key.dropFirst(7).utf8)) {
+                if let selected=layout.removeValue(forKey:"homeSources"){
+                    UserDefaults.standard.set(selected,forKey:"homeSources-"+homeKey(library))
+                }
                 UserDefaults.standard.set(layout,forKey:layoutKey(library))
             }
         case _ where key.hasPrefix("sidebar:"):
@@ -3223,6 +3470,7 @@ extension FelzyPlex {
         case "prev" where shelf.start>0: turnPage(max(0,shelf.start-Library.limit))
         case "next" where shelf.more: turnPage(shelf.start+Library.limit)
         case "back":
+            if visitOrigin != nil && parents.isEmpty && !listing { returnHome(); return }
             if shelf.sectionID != nil && !listing { returnHome(); return }
             if listing { listing = false; browse() }
             else if let parent = parents.popLast() {
@@ -3322,9 +3570,16 @@ extension FelzyPlex {
             pictures.setObject(icon,forKey:cacheKey,cost:data.count)
             return icon
         }
-        guard parts.count==3,parts[0]==lab.shelf.scope,let i=Int(parts[1]),
-              lab.shelf.items.indices.contains(i),let active=lab.library else { return nil }
-        let item = lab.shelf.items[i]
+        guard parts.count==3,let i=Int(parts[1]) else { return nil }
+        let active:Library,item:Row
+        if let source=lab.homeSources[String(parts[0])],lab.shelf.home,source.items.indices.contains(i){
+            active=source.library
+            item=source.items[i]
+        } else {
+            guard parts[0]==lab.shelf.scope,lab.shelf.items.indices.contains(i),let value=lab.library else {return nil}
+            active=value
+            item=lab.shelf.items[i]
+        }
         let cacheKey = handle as NSString
         if let cached = pictures.object(forKey:cacheKey) { return cached }
         try? await Task.sleep(nanoseconds:90_000_000)

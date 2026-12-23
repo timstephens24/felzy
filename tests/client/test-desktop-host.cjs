@@ -17,6 +17,92 @@ function run(file,platform,overrides={},globals={}){
   return module.exports;
 }
 
+function profileFixture(t){
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-profile-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const legacy=path.join(root,'Felzy Home Lab'),beta=path.join(root,'Felzy Beta'),stable=path.join(root,'Felzy');
+  const {windowsProfile}=require('./windows-profile.cjs');
+  return {root,legacy,beta,stable,upgrade:()=>windowsProfile(root,false)};
+}
+
+test('Windows fresh beta and stable choose separate roots without importing each other',t=>{
+  const {root,legacy,beta,stable,upgrade}=profileFixture(t);
+  assert.equal(upgrade(),beta);
+  fs.mkdirSync(legacy);
+  fs.writeFileSync(path.join(legacy,'servers.bin'),'legacy');
+  assert.equal(require('./windows-profile.cjs').windowsProfile(root,true),stable);
+  assert.ok(!fs.existsSync(stable));
+  fs.mkdirSync(stable);
+  fs.writeFileSync(path.join(stable,'servers.bin'),'stable');
+  fs.mkdirSync(beta);
+  fs.writeFileSync(path.join(beta,'services-linked-v1.bin'),'existing');
+  assert.equal(upgrade(),beta);
+  assert.deepEqual(fs.readdirSync(beta),['services-linked-v1.bin']);
+  assert.equal(fs.readFileSync(path.join(stable,'servers.bin'),'utf8'),'stable');
+});
+
+test('Windows upgrade preserves encrypted files, rollback data and subsequent edits',t=>{
+  const {root,legacy,beta,upgrade}=profileFixture(t);
+  fs.mkdirSync(legacy);
+  fs.mkdirSync(beta);
+  const files=['Local State','servers.bin','downloads.bin','pending-downloads.bin',
+    'cast-receivers-test.bin','cast-senders-test.bin','services-linked-v1.bin','services-test.bin'];
+  files.forEach((file,i)=>fs.writeFileSync(path.join(legacy,file),Buffer.from([i,255,0,1])));
+  fs.writeFileSync(path.join(legacy,'servers.bin.new'),'unfinished');
+  fs.mkdirSync(path.join(legacy,'Cache'));
+  const interrupted=fs.mkdtempSync(path.join(root,'Felzy Beta.migrating-'));
+  fs.writeFileSync(path.join(interrupted,'servers.bin'),'partial');
+  assert.equal(upgrade(),beta);
+  assert.deepEqual(fs.readdirSync(beta).sort(),files.sort());
+  for(const name of files)assert.deepEqual(fs.readFileSync(path.join(beta,name)),fs.readFileSync(path.join(legacy,name)));
+  fs.writeFileSync(path.join(beta,'servers.bin'),'updated');
+  assert.equal(upgrade(),beta);
+  assert.equal(fs.readFileSync(path.join(beta,'servers.bin'),'utf8'),'updated');
+  assert.deepEqual(fs.readFileSync(path.join(legacy,'servers.bin')),Buffer.from([1,255,0,1]));
+});
+
+test('Windows profile retries a failed copy and refuses a changing source',t=>{
+  const {root,legacy,beta,upgrade}=profileFixture(t);
+  fs.mkdirSync(legacy);
+  const file=path.join(legacy,'servers.bin');
+  fs.writeFileSync(file,'original');
+  fs.writeFileSync(path.join(legacy,'Local State'),'key');
+  for(const failure of ['full','changed','busy']){
+    const mock={...fs,copyFileSync(from,to,flags){
+      if(from===file&&failure==='full')throw Error('full');
+      fs.copyFileSync(from,to,flags);
+      if(from===file&&failure==='changed')fs.writeFileSync(file,'updated by another process');
+    },renameSync(){throw Error('busy');}};
+    const profile=run('windows-profile.cjs','win32',{'node:fs':mock});
+    assert.throws(()=>profile.windowsProfile(root,false),new RegExp(failure));
+    assert.ok(!fs.existsSync(beta));
+    assert.deepEqual(fs.readdirSync(root),['Felzy Home Lab']);
+  }
+  assert.equal(upgrade(),beta);
+  assert.equal(fs.readFileSync(path.join(beta,'servers.bin'),'utf8'),'updated by another process');
+});
+
+test('A failed Windows migration stops startup before opening an empty profile',t=>{
+  const {root}=profileFixture(t);
+  const app=new EventEmitter();
+  let quit=false,notified=false;
+  Object.assign(app,{getPath:()=>root,setName(){},setAppUserModelId(){},commandLine:{appendSwitch(){}},
+    quit(){quit=true;},requestSingleInstanceLock:()=>assert.fail('unexpected lock')});
+  run('desktop.cjs','win32',{electron:{app,dialog:{showErrorBox(){notified=true;}}},
+    './package.json':{productName:'Felzy Beta'},
+    './windows-profile.cjs':{windowsProfile(){throw Error('copy failed');}}});
+  assert.ok(quit&&notified);
+  assert.deepEqual(fs.readdirSync(root),[]);
+});
+
+test('Windows beta does not follow a profile junction into stable storage',t=>{
+  const {legacy,stable,upgrade}=profileFixture(t);
+  fs.mkdirSync(stable);
+  fs.writeFileSync(path.join(stable,'servers.bin'),'stable');
+  fs.symlinkSync(stable,legacy,'junction');
+  assert.throws(upgrade,/Invalid profile/);
+});
+
 for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','basic_text'],['linux','unknown']]){
   test(platform+' '+backend+(stable?' stable':''),async t=>{
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-test-'));
@@ -32,7 +118,7 @@ for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','K
     Object.assign(app,{setName:name=>assert.equal(name,stable?'Felzy':'Felzy Beta'),
       setPath:(key,value)=>{
         assert.equal(key,'userData');
-        assert.equal(value,path.join(dir,stable?'Felzy':'Felzy Home Lab'));
+        assert.equal(value,path.join(dir,stable?'Felzy':platform==='win32'?'Felzy Beta':'Felzy Home Lab'));
       },getPath:()=>dir,requestSingleInstanceLock:()=>true,
       whenReady:()=>({then(fn){return ready=fn();}}),quit(){}});
     const isolated={setPermissionCheckHandler(){},setPermissionRequestHandler(){},

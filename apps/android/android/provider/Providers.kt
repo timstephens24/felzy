@@ -25,6 +25,12 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.URI
+import com.timstephens24.felzy.links.DeepLink
+import com.timstephens24.felzy.links.PlayMode
+import com.timstephens24.felzy.links.PlayTarget
+import com.timstephens24.felzy.links.matchLinkProfile
+import com.timstephens24.felzy.livetv.LiveTvStartPosition
+import com.timstephens24.felzy.livetv.playback.liveStartOffset
 import com.timstephens24.felzy.livetv.LiveTvProgram
 import com.timstephens24.felzy.livetv.LiveTvPlaybackSession
 import com.timstephens24.felzy.livetv.LiveTimelineState
@@ -44,6 +50,13 @@ import java.util.concurrent.Executor
 
 /** No secrets, URLs or raw server responses cross into a renderer. */
 class LivePage(val tab: Int, val heading: String, labels: List<String>, cards: List<LiveCard>, val nested: Boolean) {
+    internal var combined:HomeSources?=null
+    internal val homeArt get()=combined?.art.orEmpty()
+    val homeServers get()=combined?.servers
+    val homeOwner get()=combined?.owner
+    var homeLookup:String?=null
+    var homeGuide:String?=null
+    var linkedDetails = false
     @Volatile var labels = labels
         private set
     @Volatile var cards = cards
@@ -142,6 +155,24 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     val hasLiveTV get() = feed?.liveTv != null
+    private suspend fun guideWindow(active:Feed,slot:Int):List<String> {
+        require(slot in 0..336 && slot%24==0)
+        val tv=requireNotNull(active.liveTv)
+        val from=kotlin.time.Instant.fromEpochSeconds((Clock.System.now().epochSeconds/1800+slot)*1800)
+        val channels=if(active.plex==null)tv.fetchChannels(null).associateBy { it.key } else emptyMap()
+        val programs=if(tv is com.timstephens24.felzy.plex.PlexLiveTvSupport)
+            tv.fetchGrid(from,from+720.minutes,strict=true) else tv.fetchSchedule(from,from+720.minutes)
+        return listOf("guide")+programs.mapNotNull { show ->
+            val station=channels[show.channelIdentifier]
+            if(active.plex==null && station==null)return@mapNotNull null
+            val name=station?.let { it.callSign ?: it.title ?: it.number ?: it.key } ?: show.channelCallSign
+            JSONObject().put("title",listOfNotNull(name,show.grandparentTitle ?: show.title).joinToString(" · "))
+                .put("episode",show.grandparentTitle?.let { show.title })
+                .put("number",station?.number).put("seasonNumber",show.parentIndex).put("episodeNumber",show.index)
+                .put("summary",show.summary?.take(480)).put("start",show.beginsAt).put("end",show.endsAt).toString()
+        }
+    }
+
     fun guide(page: LivePage, slot: Int, refresh: () -> Unit) {
         val active = feed ?: return
         val tv = active.liveTv ?: return
@@ -221,9 +252,22 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     private fun homeKey(account: Account? = feed?.account, name: String? = profile) =
         "layout-"+visibilityKey(account)+"-"+(account?.browser?.userId ?: name.orEmpty())
-    val layout get() = prefs.getString(homeKey(),null)?.let { JSONObject(it) }
+    // Keep existing layout and checkpoint keys intact. Combined feeds require a
+    // stronger binding than a display name, particularly in a PIN-unlocked vault.
+    val homeProfile get()=feed?.account?.let { vault.homeIdentity(it) }
+    val layout:JSONObject? get() {
+        val old=prefs.getString(homeKey(),null)?.let { JSONObject(it) }
+        val selected=prefs.getString("home-sources-"+homeProfile,null) ?: return old
+        val result=(old ?: JSONObject()).put("homeSources",JSONArray(selected))
+        combined?.takeIf { it.owner==homeProfile }?.resolveLayout(result)
+        return result
+    }
     fun saveLayout(data:String) {
-        prefs.edit().putString(homeKey(),data).apply()
+        val values=JSONObject(data)
+        val editor=prefs.edit()
+        val selected=values.remove("homeSources") as? JSONArray
+        if(selected!=null)editor.putString("home-sources-"+homeProfile,selected.toString())
+        editor.putString(homeKey(),values.toString()).apply()
     }
     fun saveSidebar(data:String) {
         val ids = data.split(',').mapNotNull { it.toIntOrNull()?.let { i -> feed?.libraries?.getOrNull(i)?.id } }
@@ -270,23 +314,36 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         runTask("Tuning channel…") {
             val dvr = if (active.plex != null) recorder.fetchDvrs().single() else null
             val channel = tv.fetchChannels(dvr?.lineup).first { it.key == program.channelIdentifier || it.identifier == program.channelIdentifier }
-            val session = tv.startPlayback(channel.key,dvr?.key,TranscodeQualityPreset.P1080_8MBPS) ?: error("Tune failed")
-            try {
-                val url = session.streamUrlAt() ?: error("No live stream")
-                if (feed !== active || !foreground || current !== page) return@runTask
-                live = session
-                liveStarted = android.os.SystemClock.elapsedRealtime()
-                play(PlaySource(program.title,url,emptyList(),0),false)
-                heartbeat = scope.launch {
-                    var seconds = 0L
-                    while (isActive) {
-                        delay(10000)
-                        seconds += 10
-                        runCatching { session.reportTimeline(LiveTimelineState.PLAYING,seconds*1000,seconds*1000) }
-                    }
-                }
-            } finally { if (live !== session) withContext(NonCancellable) { session.discard() } }
+            tune(active, page, channel.key, dvr?.key, program.title, LiveTvStartPosition.LIVE)
         }
+    }
+
+    private suspend fun tune(active: Feed, page: LivePage, channel: String, dvrKey: String?,
+                             title: String, start: LiveTvStartPosition) {
+        val tv = active.liveTv ?: return
+        val session = tv.startPlayback(channel,dvrKey,TranscodeQualityPreset.P1080_8MBPS) ?: error("Tune failed")
+        try {
+            val offset = liveStartOffset(session, start, Clock.System.now().epochSeconds) { minutes ->
+                val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                val prompt = felzyMenu("Join channel", listOf("Watch from start ($minutes min ago)", "Watch live"),
+                    cancel = { answer.complete(false) }) { answer.complete(it == 0) }
+                dialog = prompt
+                try { answer.await() } finally { prompt.dismiss() }
+            }
+            val url = session.streamUrlAt(offset) ?: error("No live stream")
+            if (feed !== active || !foreground || current !== page) return
+            live = session
+            liveStarted = android.os.SystemClock.elapsedRealtime()
+            play(PlaySource(title,url,emptyList(),0),false)
+            heartbeat = scope.launch {
+                var seconds = 0L
+                while (isActive) {
+                    delay(10000)
+                    seconds += 10
+                    runCatching { session.reportTimeline(LiveTimelineState.PLAYING,seconds*1000,seconds*1000) }
+                }
+            }
+        } finally { if (live !== session) withContext(NonCancellable) { session.discard() } }
     }
 
     private fun stopLive() {
@@ -379,6 +436,58 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     private var operation: Job? = null
     private var dialog: Dialog? = null
     private var selections = listOf<() -> Unit>()
+    private var visitOrigin:Account?=null
+    val homeVisit get()=visitOrigin!=null
+    private var combined:HomeSources?=null
+    private fun releaseHome() {
+        combined?.close()
+        combined=null
+    }
+
+    private suspend fun combinedPage(active:Feed,original:List<LiveCard>) {
+        val snapshot=HomeSources(homeProfile ?: return)
+        try {
+            val global=JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true)
+            val cards=snapshot.load(active,original,vault,backend,layout.homeConfig(),global)
+            currentCoroutineContext().ensureActive()
+            if(active!==feed||snapshot.owner!=homeProfile){
+                if(active===feed)navigate(0)
+                return
+            }
+            releaseHome()
+            combined=snapshot
+            display(0,active.account.label,cards.map(::entry),cards,home=snapshot)
+        }finally{if(combined!==snapshot)snapshot.close()}
+    }
+
+    fun visitHome(page:LivePage,action:String) {
+        val parts=action.split(':')
+        val snapshot=page.combined ?: return
+        if(parts.size!=4||page!==current||snapshot!==combined||snapshot.owner!=homeProfile||homeVisit)return
+        val target=snapshot.feeds[parts[1]] ?: return
+        val origin=feed?.account ?: return
+        val config=layout.homeConfig()
+        val key=vault.homeIdentity(target.account)
+        if("all" !in config||"include:$key" !in config)return
+        val id=parts[3]
+        val guide=parts[2]=="guide"
+        val item=when(parts[2]){
+            "guide" -> {
+                if(id!="0" || (target.account.browser!=null && target.liveTv==null))return
+                null
+            }
+            "lookup" -> snapshot.art[id.toIntOrNull() ?: return]?.takeIf { it.first===target }?.second ?: return
+            "section" -> {
+                if("$key:$id" in config||target.libraries.none { it.id==id })return
+                null
+            }
+            else -> return
+        }
+        runTask("Opening server…"){
+            connect(target.account,origin=origin,visitItem=item?.mediaId,visitSection=if(parts[2]=="section")id else null,visitGuide=guide)
+        }
+    }
+
     private var homePage: Pair<LivePage,List<() -> Unit>>? = null
     private var current: LivePage? = null
 
@@ -662,9 +771,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     private fun openVideo(active: Feed, item: MediaItem, resume: Boolean, audio: Int = -1, subs: Int = -1,
-                          quality:String="",offset:Int?=null,version:String?=null,retryCompatible:Boolean=false) {
+                          quality:String="",offset:Int?=null,version:String?=null,retryCompatible:Boolean=false, shuffle:List<MediaItem>?=null) {
         android.util.Log.i("FelzyBeta", "resolve " + android.os.SystemClock.elapsedRealtime())
-        runTask("", { openVideo(active,item,resume,audio,subs,quality=quality,offset=offset,version=version,retryCompatible=retryCompatible) },panel=true) {
+        runTask("", { openVideo(active,item,resume,audio,subs,quality=quality,offset=offset,version=version,retryCompatible=retryCompatible,shuffle=shuffle) },panel=true) {
             stopping?.join()
             val options=JSONObject(prefs.getString("preferences","{}") ?: "{}")
             val versions=item.mediaVersions.orEmpty()
@@ -729,11 +838,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 options.optString("videoDelivery","Automatic") == "Automatic") {
                 source.retryStartup = {
                     if (foreground && feed === active && viewing == null) {
-                        openVideo(active,item,resume,audio,subs,offset=offset,version=selected,retryCompatible=true)
+                        openVideo(active,item,resume,audio,subs,offset=offset,version=selected,retryCompatible=true,shuffle=shuffle)
                     }
                 }
             }
             source.provider = active.account.server.hashCode().toString()
+            shuffledEpisodes = shuffle
             if (item.isEpisode && sharedHost) {
                 scope.launch {
                     try {
@@ -742,7 +852,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             "Specials last" -> SpecialsOrdering.SPECIALS_LAST
                             else -> SpecialsOrdering.RESPECT_SERVER
                         }
-                        val queue = if(order != SpecialsOrdering.RESPECT_SERVER && item.grandparentId != null) {
+                        val queue = shuffle ?: if(order != SpecialsOrdering.RESPECT_SERVER && item.grandparentId != null) {
                             val show = requireNotNull(item.grandparentId)
                             sortEpisodesByWatchOrder(active.seriesEpisodes(show).orEmpty().filter { it.isEpisode }, order)
                         } else if(active.plex!=null) {
@@ -844,10 +954,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             prefs.getBoolean("autoplay", true))
     }
 
+    private var shuffledEpisodes: List<MediaItem>? = null
+
     fun startNext(source:PlaySource, index:Int) {
         val active = feed ?: return
         val next = source.episodes.getOrNull(index) ?: return
-        if (viewing == null && foreground) openVideo(active,next,false)
+        if (viewing == null && foreground) openVideo(active,next,false,shuffle=shuffledEpisodes)
     }
 
     fun stopped(ended: Boolean) {
@@ -873,8 +985,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             reportBrowser(session,"/Stopped",lastSeconds)
             if (!session.terminated) history(active, session.item, ended,playback="STOP",percent=100.0*lastSeconds/lastLength)
         }
+        val shuffle = shuffledEpisodes
         val advance = ended && !session.terminated && session.item.isEpisode &&
-            active.plex != null && prefs.getBoolean("autoplay", true)
+            (shuffle != null || active.plex != null) && prefs.getBoolean("autoplay", true)
         val transcode=transcodeId
         transcodeId=null
         stopping = scope.launch {
@@ -889,11 +1002,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 dialog?.isShowing != true && operation?.isActive != true) navigate(page!!.tab)
         }
         if (advance && foreground) runTask("Finding next episode…") {
-            val next = active.nextEpisode(session.item) ?: return@runTask
+            val next = if (shuffle == null) active.nextEpisode(session.item) ?: return@runTask
+                else shuffle.getOrNull(shuffle.indexOfFirst { it.id == session.item.id } + 1) ?: return@runTask
             if (!foreground || feed !== active || viewing != null || current !== page) return@runTask
             dialog?.dismiss()
             val box=felzyMenu("Up Next",listOf("Play Now","Cancel"),next.title ?: next.displayTitle) {
-                if(it==0 && foreground && feed===active && current===page)openVideo(active,next,false)
+                if(it==0 && foreground && feed===active && current===page)openVideo(active,next,false,shuffle=shuffle)
             }
             dialog=box
             countdown = scope.launch {
@@ -904,7 +1018,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 }
                 if (box.isShowing && foreground && feed === active && current === page) {
                     box.dismiss()
-                    openVideo(active,next,false)
+                    openVideo(active,next,false,shuffle=shuffle)
                 }
             }
             box.setOnDismissListener { countdown?.cancel() }
@@ -1135,15 +1249,39 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             .put("status",if(transferScope==layoutScope) transferStatus else "")
     }
     var revokeExternal:()->Unit = {}
-    fun externalVideo(page:LivePage,index:Int,open:(String,String)->Unit){
+    fun externalVideo(page:LivePage,index:Int,restart:Boolean,open:(PlaySource,String,Long?,(com.timstephens24.felzy.playback.players.ExternalPlaybackResult)->Unit)->Unit){
         val active=feed ?: return
         val card=page.card(index) ?: return
         if(page!==current || card.kind !in listOf("movie","episode"))return
         scope.launch {
             try {
                 val choice=JSONObject(prefs.getString("preferences","{}") ?: "{}").optString("externalPlayer")
-                val url=requireNotNull(active.resolve(card.item).url)
-                if(active===feed && page===current && foreground)open(url,choice)
+                val video=active.resolve(card.item)
+                video.resumeMs = if (restart) 0L else checkpoint(card)
+                if(active===feed && page===current && foreground) {
+                    val key = resumeKey(card.item.id)
+                    open(video, choice, card.item.durationMs) { result ->
+                        if (active === feed && !result.error && key == resumeKey(card.item.id)) {
+                            val position = if (result.completed) 0L else result.positionMs
+                            if (position != null && position in 0..(card.item.durationMs ?: Long.MAX_VALUE))
+                                prefs.edit().putLong(key,position).putLong("$key-time",System.currentTimeMillis()).apply()
+                            val duration = card.item.durationMs ?: result.durationMs
+                            val stoppedAt = if (result.completed) duration else result.positionMs
+                            if (stoppedAt != null && stoppedAt in 1..(duration ?: Long.MAX_VALUE)) scope.launch {
+                                if (active !== feed) return@launch
+                                try {
+                                    if (active.plex == null) active.externalStop(card.item, stoppedAt, duration)
+                                    else com.timstephens24.felzy.playback.report.reportExternalPlayback(
+                                        result, card.item, active.plex, com.timstephens24.felzy.servers.WatchStateNotifier(),
+                                        com.timstephens24.felzy.servers.TrackerWatchMarks { item, _, watched ->
+                                            if (active === feed) history(active, item, watched)
+                                        }, scope, isLaunchCurrent = { active === feed && key == resumeKey(card.item.id) })
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { /* Keep the local checkpoint when reporting fails. */ }
+                            }
+                        }
+                    }
+                }
             }catch(e:CancellationException){throw e}
             catch(_:Exception){
                 revokeExternal()
@@ -1375,6 +1513,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun close() {
+        releaseHome()
         revokeExternal()
         downloadNetwork?.let { connectivity.unregisterNetworkCallback(it) }
         approval?.dismiss()
@@ -1558,11 +1697,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
-    private fun unlockPrevious(profile:UpgradeProfile, failed:Boolean=false) {
+    private fun unlockPrevious(profile:UpgradeProfile, failed:Boolean=false, after:LauncherLink?=null) {
         val input=field("Profile PIN",true)
         fun recover() {
             access("choices","Sign in again to access your server. Your old profile stays locked.",
-                listOf("Sign In","Try PIN Again")) { if(it==0)menu() else unlockPrevious(profile) }
+                listOf("Sign In","Try PIN Again")) { if(it==0)menu() else unlockPrevious(profile, after=after) }
         }
         dialog=felzyMenu(profile.name,listOf("Unlock","Forgot PIN?","Cancel"),
             if(failed)"Incorrect PIN. Try again." else "Enter your previous Felzy profile PIN.",
@@ -1572,9 +1711,10 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             when {
                 choice==1 -> recover()
                 choice!=0 -> menu()
-                !ok -> unlockPrevious(profile,true)
+                !ok -> unlockPrevious(profile,true,after)
                 else -> {
                     vault=AccountVault(host,profile.id)
+                    pendingLink=after
                     restoreSession(profile)
                 }
             }
@@ -1653,7 +1793,193 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         if(profile!=null) bindings.keys.mapNotNull { imported[it] } else imported.values.toList()
     }
 
-    fun restore() {
+    private var pendingLink: LauncherLink? = null
+
+    private suspend fun profileMembers(account: Account): List<Member> = when (account.browser?.dialect?.productName ?: "Plex") {
+        "Plex" -> backend.plex.getHomeUsers(account.token).users.map {
+            Member(it.displayName ?: "Profile", it.uuid, it.protected, it.thumb)
+        }
+        "Jellyfin" -> {
+            val rows = directoryRequest(account, "/plugins/profiles/list") as JSONArray
+            List(rows.length()) { rows.getJSONObject(it) }.map {
+                Member(it.optString("ProfileName", it.optString("profileName")),
+                    it.optString("ProfileUserId", it.optString("profileUserId")),
+                    it.optBoolean("RequiresPin", it.optBoolean("requiresPin", true)))
+            }.filter { it.name.isNotBlank() && it.id.isNotBlank() }
+        }
+        else -> emptyList()
+    }
+
+    private fun authorizeMember(member: Member, change: (String?) -> Unit) {
+        if (!member.locked) return change(null)
+        val pin = field("Profile PIN", true)
+        dialog?.dismiss()
+        dialog = felzyMenu(member.name, listOf("Continue", "Cancel"), input = pin, cancel = { pin.text.clear() }) {
+            val value = pin.text.toString()
+            pin.text.clear()
+            if (it == 0 && value.isNotBlank()) change(value)
+        }
+    }
+
+    private suspend fun switchMember(active: Feed, member: Member, pin: String?, link: LauncherLink?) {
+        if (active !== feed || !foreground) return
+        val account = active.account
+        val browser = account.browser
+        if (browser == null) {
+            val token = backend.plex.switchToUser(member.id, account.token, pin)
+            if (active !== feed || !foreground) return
+            if (link == null) return servers(token)
+            val available = backend.plex.fetchServers(token)
+            val server = available.singleOrNull { it.clientIdentifier == (link.server ?: account.server) }
+                ?: available.singleOrNull()?.takeIf { link.server == null } ?: throw NoServers()
+            if (active !== feed || !foreground) return
+            connect(Account(token, server.clientIdentifier, server.name), server, authorizedLink = link)
+        } else {
+            val result = directoryRequest(account, "/plugins/profiles/switch",
+                JSONObject().put("ProfileId", member.id).put("Pin", pin)) as JSONObject
+            val token = result.optString("ActiveProfileToken", result.optString("activeProfileToken"))
+            val id = result.optString("JellyfinUserId", result.optString("jellyfinUserId"))
+            require(token.isNotBlank() && id.isNotBlank())
+            if (active !== feed || !foreground) return
+            val next = browser.copy(userId=id,userName=member.name,accessToken=token,isAdministrator=false,primaryImageTag=null)
+            connect(Account("",next.serverMachineId,next.displayName,next), authorizedLink = link)
+        }
+    }
+
+    fun launchTitle(link: LauncherLink, stop: () -> Unit) {
+        val active = feed
+        if (active == null) {
+            if (vault.read() != null && accessPick == null) pendingLink = link
+            return
+        }
+        if (accessPage != null) return
+        val ask = JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("ask")
+        val ref = link.request.profile
+        if (ref == null && ask) {
+            runTask("Choose profile…") {
+                val choices = profileMembers(active.account)
+                if (active !== feed || !foreground) return@runTask
+                if (choices.isEmpty()) throw ConnectFailure("Choose a profile before opening this link.")
+                dialog = felzyMenu("Choose profile", choices.map { it.name } + "Cancel") { index ->
+                    val member = choices.getOrNull(index) ?: return@felzyMenu
+                    if (active !== feed || !foreground) return@felzyMenu
+                    authorizeMember(member) { pin ->
+                        if (active === feed && foreground) {
+                            stop()
+                            runTask("Switching profile…", retry = { launchTitle(link, stop) }) {
+                                switchMember(active, member, pin, link)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+        if (ref == null && link.request is DeepLink.Open) return
+        if (ref != null) {
+            if (homeVisit) return
+            runTask("Checking profile…") {
+                val account = active.account
+                val members = profileMembers(account)
+                val key = if (account.browser != null) ref else com.timstephens24.felzy.profiles.profileUserScope(ref)
+                val member = matchLinkProfile(members, key, { it.id }, { it.id }, { it.name })
+                    ?: throw ConnectFailure("Profile not found or ambiguous.")
+                if (active !== feed || !foreground) return@runTask
+                if (!member.locked && account.browser == null &&
+                    backend.plex.getUserInfo(account.token)["uuid"]?.jsonPrimitive?.content == member.id) {
+                    if (active === feed && foreground) { stop(); dispatchLink(active, link) }
+                } else authorizeMember(member) { pin ->
+                    if (active === feed && foreground) {
+                        stop()
+                        runTask("Switching profile…", retry = { launchTitle(link, stop) }) {
+                            switchMember(active, member, pin, link)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        stop()
+        dispatchLink(active, link)
+    }
+
+    private suspend fun linkAccounts(active: Feed, link: LauncherLink, includePlex: Boolean): List<Account> =
+        if (homeVisit || link.request.profile != null) listOf(active.account)
+        else vault.linkedAccounts(active.account, backend, includePlex)
+
+    // Never keep an auxiliary connection after lookup. Reopen only the winning server
+    // through connect(), so playback and artwork use that account's normal permissions.
+    private suspend fun <T> linkMatches(active: Feed, link: LauncherLink, query: suspend (Feed) -> List<T>) =
+        coroutineScope {
+            val accounts = if (link.server != null) listOf(active.account) else linkAccounts(active, link, true)
+            accounts.map { account ->
+                async {
+                    try {
+                        withTimeoutOrNull(12000) {
+                            val client = if (account === active.account) active else backend.open(account)
+                            try { query(client).map { account to it } }
+                            finally { if (client !== active) client.close() }
+                        }.orEmpty()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { emptyList() }
+                }
+            }.awaitAll().flatten()
+        }
+
+    private fun dispatchLink(active: Feed, link: LauncherLink) {
+        if (feed !== active) return
+        if (link.server != null && active.account.server != link.server) {
+            if (link.request.profile != null || homeVisit) return
+            runTask("Opening server…") {
+                val saved = linkAccounts(active, link, false)
+                val match = saved.singleOrNull { it.server == link.server }
+                if (match != null) connect(match, authorizedLink = link)
+                else {
+                    val plex = saved.singleOrNull { it.browser == null } ?: throw NoServers()
+                    val server = backend.plex.fetchServers(plex.token).singleOrNull { it.clientIdentifier == link.server }
+                        ?: throw NoServers()
+                    if (feed === active) connect(Account(plex.token, server.clientIdentifier, server.name), server, authorizedLink = link)
+                }
+            }
+            return
+        }
+        when (val request = link.request) {
+            is DeepLink.Open -> navigate(0)
+            is DeepLink.ExternalPlayerReturn -> Unit
+            is DeepLink.Play -> when (val target = request.target) {
+                is PlayTarget.Item -> lookup(target.itemId, link)
+                is PlayTarget.Catalog -> runTask("Finding title…") {
+                    val matches = linkMatches(active, link) { backend.catalog(it, target) }
+                    val (account, match) = matches.filter { it.second.kind == target.kind }
+                        .maxByOrNull { it.second.lastViewedAt ?: 0L } ?: throw ConnectFailure("Title unavailable.")
+                    if (active !== feed || !foreground) return@runTask
+                    if (account === active.account) lookup(match.id, link)
+                    else {
+                        val item = PlayTarget.Item(ServerId(account.server), match.id)
+                        connect(account, authorizedLink = link.copy(request = request.copy(target = item)))
+                    }
+                }
+            }
+            is DeepLink.Live -> runTask("Tuning channel…") {
+                val page = current ?: return@runTask
+                val options = linkMatches(active, link) { client ->
+                    val tv = client.liveTv ?: return@linkMatches emptyList()
+                    val dvr = if (client.plex == null) null else tv.dvr?.fetchDvrs()?.singleOrNull()
+                        ?: return@linkMatches emptyList()
+                    tv.fetchChannels(dvr?.lineup).map { channel -> channel to dvr?.key }
+                }
+                val station = request.channelLink.selectChannel(options.map { it.second.first })
+                    ?: throw ConnectFailure("Channel unavailable or ambiguous.")
+                val (account, channel) = options.single { it.second.first === station }
+                if (active !== feed || !foreground || current !== page) return@runTask
+                if (account !== active.account) {
+                    connect(account, authorizedLink = link.copy(request = request.copy(serverId = ServerId(account.server))))
+                } else tune(active, page, station.key, channel.second, station.callSign ?: station.title ?: station.key, request.start)
+            }
+        }
+    }
+
+    fun restore(link: LauncherLink? = null) {
         if (importable) {
             val callback = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
@@ -1675,12 +2001,27 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         if(importable && vault.needsImport) {
             val locked=runCatching { previousProfiles() }.getOrElse { menu();return }
             if(locked.isNotEmpty()) {
+                val requested = link?.request?.profile
+                if (requested != null) {
+                    val matched = matchLinkProfile(locked, requested, { it.id }, { null }, { it.name })
+                    if (matched != null) {
+                        val unlocked = when (val request = link.request) {
+                            is DeepLink.Open -> request.copy(profile=null)
+                            is DeepLink.Live -> request.copy(profile=null)
+                            is DeepLink.Play -> request.copy(profile=null)
+                            is DeepLink.ExternalPlayerReturn -> return
+                        }
+                        unlockPrevious(matched, after=link.copy(request=unlocked))
+                        return
+                    }
+                }
                 access("choices","Unlock Previous Profile",locked.map { it.name }+"Sign In Instead") { i ->
                     locked.getOrNull(i)?.let { unlockPrevious(it) } ?: menu()
                 }
                 return
             }
         }
+        if (link != null && !vault.needsImport) launchTitle(link) {}
         restoreSession(null)
     }
 
@@ -1847,6 +2188,20 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     private fun offlineDownloads(): Boolean {
+        val link = pendingLink
+        pendingLink = null
+        val item = (link?.request as? DeepLink.Play)?.target as? PlayTarget.Item
+        if (item != null && !link.details && link.request.profile == null &&
+            !JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("ask")) {
+            val account = vault.read()?.takeIf { it.server == item.serverId.value }
+            val owner = account?.let { offlineScope(it) }
+            val file = owner?.let { originalFile(localKey(item.itemId), it) }
+            if (file != null && foreground) {
+                hideAccess()
+                playDownload(file, "Downloaded video") { offlineDownloads() }
+                return true
+            }
+        }
         val libraries = vault.stored().mapNotNull { provider ->
             val account = vault.read(provider) ?: return@mapNotNull null
             val scope = offlineScope(account) ?: return@mapNotNull null
@@ -1888,6 +2243,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun menu() {
+        pendingLink = null
         access("providers",labels=listOf("Plex","Jellyfin","Emby")) { firstService(it) }
     }
 
@@ -1934,11 +2290,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
     private var titles = listOf<String>()
 
-    private suspend fun directoryRequest(account:Account,path:String,body:JSONObject? = null,profile:Boolean=false,write:Boolean=false,method:String?=null):Any = withContext(Dispatchers.IO) {
+    private suspend fun directoryRequest(account:Account,path:String,body:JSONObject? = null,profile:Boolean=false,write:Boolean=false,method:String?=null,adminServer:Feed?=null):Any = withContext(Dispatchers.IO) {
         val b=account.browser
-        require(path.startsWith("/") && (profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin" ||
+        require(path.startsWith("/") && (adminServer!=null || profile || path in setOf("/Sessions/Playing","/Sessions/Playing/Stopped") || path.startsWith("/Users/") || (method=="DELETE" && path.startsWith("/Videos/ActiveEncodings?DeviceId=")) || b==null || b.dialect.productName=="Jellyfin" ||
             (body==null && !write && method==null && (path.startsWith("/Artists/AlbumArtists?") || path.matches(Regex("/Playlists/[a-zA-Z0-9_-]+/Items[?].+"))))))
-        val url=URI((b?.baseUrl ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
+        val localPlex=if(adminServer!=null && b==null)requireNotNull(adminServer.plex) else null
+        val url=URI((b?.baseUrl ?: localPlex?.baseUrl?.trimEnd('/') ?: if(profile) "https://clients.plex.tv" else "https://discover.provider.plex.tv")+path)
         require(b == null || mediaEndpoint(b.baseUrl))
         val c=url.toURL().openConnection() as java.net.HttpURLConnection
         try {
@@ -1947,7 +2304,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             c.readTimeout=12000
             c.setRequestProperty("Accept","application/json")
             if(b==null) {
-                c.setRequestProperty("X-Plex-Token",account.token)
+                c.setRequestProperty("X-Plex-Token",if(localPlex==null)account.token else requireNotNull(localPlex.config.token))
                 c.setRequestProperty("X-Plex-Product",CLIENT_NAME)
                 c.setRequestProperty("X-Plex-Platform","Android")
                 c.setRequestProperty("X-Plex-Version",appVersion)
@@ -1961,6 +2318,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 c.setRequestProperty("Content-Type","application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
+            if(adminServer!=null && c.responseCode in listOf(401,403))throw SecurityException()
             check(c.responseCode in 200..299)
             if(method!=null || write || body!=null && profile) return@withContext JSONObject()
             if(path.startsWith("/plugins/profiles/image/")) {
@@ -2055,28 +2413,26 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             return
         }
         if(key.startsWith("member:")) {
+            if(homeVisit)return
             val member=members.getOrNull(index) ?: return
             fun change(pin:String?) = runTask("Switching profile…",retry={ if(active===feed) directory(page,key,refresh) }) {
                 if(active!==feed) return@runTask
-                val browser=account.browser
-                if(browser==null) servers(backend.plex.switchToUser(member.id,account.token,pin))
-                else {
-                    val result=directoryRequest(account,"/plugins/profiles/switch",
-                        JSONObject().put("ProfileId",member.id).put("Pin",pin)) as JSONObject
-                    val token=result.optString("ActiveProfileToken",result.optString("activeProfileToken"))
-                    val id=result.optString("JellyfinUserId",result.optString("jellyfinUserId"))
-                    require(token.isNotBlank() && id.isNotBlank())
-                    val next=browser.copy(userId=id,userName=member.name,accessToken=token,isAdministrator=false,primaryImageTag=null)
-                    connect(Account("",next.serverMachineId,next.displayName,next))
-                }
+                switchMember(active, member, pin, null)
             }
-            if(!member.locked) change(null) else {
-                val pin=field("Profile PIN",true)
-                dialog?.dismiss()
-                dialog=felzyMenu(member.name,listOf("Continue","Cancel"),input=pin,cancel={pin.text.clear()}) {
-                    val value=pin.text.toString()
-                    pin.text.clear()
-                    if(it==0)change(value)
+            authorizeMember(member, ::change)
+            return
+        }
+        if(key.startsWith("tasks:")) {
+            val controller=active.admin
+            val server=currentServerKey ?: return
+            scope.launch {
+                val result=controller.run(key,server,account.label,account.browser?.userId,{feed===active && current===page}) { path,method ->
+                    val data=directoryRequest(account,path,method=method,adminServer=active)
+                    kotlinx.serialization.json.Json.parseToJsonElement(data.toString())
+                }
+                if(feed===active && current===page) {
+                    page.directory=JSONObject(result.toString()).put("kind",key).put("serial",System.nanoTime().toString())
+                    refresh()
                 }
             }
             return
@@ -2085,21 +2441,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             fun rows(a:JSONArray?)=List(a?.length() ?: 0) { a!!.getJSONObject(it) }
             val labels=try {
                 when {
+                    key.startsWith("guidefind:") -> guideWindow(active,key.substringAfterLast(':').toInt())
                     key=="recordings" || key.startsWith("cancelrule:") -> {
-                        val recorder=requireNotNull(active.plex?.liveTv?.dvr)
-                        val rules=recorder.fetchRecordingRules()
-                        if(key=="recordings") listOf("rules")+rules.filter { it.key.toLongOrNull()!=null }.map {
-                            val media=it.video ?: it.directory ?: it.playlist
-                            val title=it.title ?: media?.get("title")?.jsonPrimitive?.content
-                            it.key+"|"+(title ?: "Recording "+it.key)
-                        } else {
-                            val id=key.substringAfter(':')
-                            require(id.toLongOrNull()!=null && rules.any { it.key==id })
-                            recorder.deleteRecordingRule(id)
-                            check(recorder.fetchRecordingRules().none { it.key==id })
-                            recording.clear()
-                            listOf("removed")
+                        val ticket=if(key=="recordings")null else key.substringAfter(':')
+                        val result=active.recordingMenu.run(requireNotNull(active.liveTv?.dvr),active.plex!=null,ticket) {
+                            feed===active && current===page
                         }
+                        if(result.first()=="removed")recording.clear()
+                        result
                     }
                     key.startsWith("media:") -> {
                         val item=page.cards[key.substringAfterLast(':').toInt()].item
@@ -2193,15 +2542,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     key=="servers" -> { prepareServers(active); serverLabels }
                     key=="profiles" -> {
                         members=emptyList()
-                        members=when(serviceName) {
-                            "Plex" -> backend.plex.getHomeUsers(account.token).users.map { Member(it.displayName ?: "Profile",it.uuid,it.protected,it.thumb) }
-                            "Jellyfin" -> rows(directoryRequest(account,"/plugins/profiles/list") as JSONArray).map {
-                                Member(it.optString("ProfileName",it.optString("profileName")),
-                                    it.optString("ProfileUserId",it.optString("profileUserId")),
-                                    it.optBoolean("RequiresPin",it.optBoolean("requiresPin")))
-                            }.filter { it.name.isNotBlank() && it.id.isNotBlank() }
-                            else -> emptyList()
-                        }
+                        members=profileMembers(account)
                         members.map { if (mobile && it.locked) it.name+" · PIN" else it.name }
                     }
                     account.browser!=null -> emptyList()
@@ -2212,7 +2553,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                     }
                     else -> emptyList()
                 }
-            } catch(e:CancellationException) { throw e } catch(_:Exception) { emptyList<String>() }
+            } catch(e:CancellationException) { throw e }
+            catch(_:MediaServerAuthException) { if(key=="recordings")listOf("denied") else emptyList() }
+            catch(_:Exception) { emptyList<String>() }
             val icons=if(key=="profiles") members.map { m -> async {
                 try {
                     if(!m.thumb.isNullOrEmpty()) publicImage(m.thumb)
@@ -2249,15 +2592,41 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     val layoutScope get() = java.util.UUID.nameUUIDFromBytes(homeKey().toByteArray()).toString()
 
-    fun lookup(id:String) {
+    fun lookup(id:String, link: LauncherLink? = null) {
         val active=feed ?: return
         if(!id.matches(Regex("[a-zA-Z0-9_-]+"))) return
         runTask("Opening title…") {
-            val cards=listOfNotNull(active.lookup(id)?.card("Saved Title"))
-            if(active===feed) {
-                parents.clear()
-                display(2,"Saved Title",cards.map(::entry),cards)
+            val item = active.lookup(id)
+            if (active !== feed) return@runTask
+            if (link != null && !link.details && item != null) {
+                var shuffle: List<MediaItem>? = null
+                val video = when {
+                    item.isMovie || item.isEpisode || item.kind == MediaKind.CLIP -> item
+                    item.isShow || item.isSeason -> {
+                        val random = (link.request as? DeepLink.Play)?.mode == PlayMode.SHUFFLE
+                        val onDeck = if (!random && item.isShow) active.plex?.fetchItemWithOnDeck(id)?.onDeckEpisode else null
+                        onDeck ?: run {
+                            val episodes = (if (item.isSeason) active.children(id) else active.seriesEpisodes(id).orEmpty()).filter { it.isEpisode }
+                            if (random) episodes.shuffled().also { shuffle = it }.firstOrNull()
+                            else com.timstephens24.felzy.model.firstUnwatchedEpisode(episodes) ?: episodes.firstOrNull()
+                        }
+                    }
+                    else -> null
+                }
+                if (active !== feed) return@runTask
+                if (video != null) {
+                    // A cold launcher start has no populated Home page to return to.
+                    if (current?.cards?.isEmpty() == true) {
+                        val cards = listOf(item.card("Saved Title"))
+                        display(2, "Saved Title", cards.map(::entry), cards)
+                    }
+                    openVideo(active, video, shuffle == null, shuffle = shuffle)
+                    return@runTask
+                }
             }
+            val cards=listOfNotNull(item?.card("Saved Title"))
+            parents.clear()
+            display(2,"Saved Title",cards.map(::entry),cards,lookup=homeVisit || link != null, linkedDetails=link != null)
         }
     }
 
@@ -2346,12 +2715,16 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             signOut(provider)
         } else {
             vault.remove(provider,false)
+            releaseHome()
+            homePage=null
+            navigate(0)
             prepareServers(active)
             refreshProfile()
         }
     }
 
     private fun chooseSavedServer() {
+        pendingLink = null
         val saved=vault.stored().mapNotNull { vault.read(it) }
         if(saved.isEmpty())return
         val names=saved.map { (it.browser?.dialect?.productName ?: "Plex")+" · "+it.label }
@@ -2363,6 +2736,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun signOut(provider:String?=null) {
+        releaseHome()
+        visitOrigin=null
         resetCast()
         runTask("Signing out…") {
             if(provider==null)vault.clear() else vault.remove(provider,true)
@@ -2451,11 +2826,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         access("credentials",dialect.productName,labels=listOf(initial,username)) {}
     }
 
-    private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null) {
+    private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null,
+        origin:Account?=null,visitItem:String?=null,visitSection:String?=null,returning:Boolean=false,visitGuide:Boolean=false,authorizedLink:LauncherLink?=null) {
         val next = backend.open(account, server)
         try {
             currentCoroutineContext().ensureActive()
-            vault.save(account)
+            if(origin==null&&!returning)vault.save(account)
+            releaseHome()
+            visitOrigin=origin
             serviceJob?.cancel()
             serviceView=null
             services=null
@@ -2490,6 +2868,21 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
         prepareServers(next)
         prefetchAccount(account)
+        if(origin!=null){
+            display(2,account.label,emptyList(),openGuide=visitGuide)
+            if(visitGuide)return
+            if(visitItem!=null)lookup(visitItem)
+            else openLibrary(next.libraries.indexOfFirst { it.id==visitSection }) ?: returnHome()
+            return
+        }
+        val link = authorizedLink ?: pendingLink
+        pendingLink = null
+        if (link != null && (authorizedLink != null || link.request !is DeepLink.Open || link.request.profile != null)) {
+            hideAccess()
+            display(0, account.label, emptyList())
+            if (authorizedLink != null) dispatchLink(next, link) else launchTitle(link) {}
+            return
+        }
         if (next.plex != null) access("busy","Loading Home…")
         display(0, account.label, emptyList())
         navigate(0)
@@ -2547,9 +2940,13 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } else selections.getOrNull(index)?.invoke()
     }
 
-    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false) {
+    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false, linkedDetails:Boolean=false, openGuide:Boolean=false) {
         selections = entries.map { it.second }
         current = LivePage(tab, heading, entries.map { it.first }, cards, parents.isNotEmpty()).also { it.section = section; it.query = query; it.seasons=seasons; it.seasonIndex=seasonIndex; it.seasonWatched=seasonWatched
+            it.combined=home
+            if(openGuide)it.homeGuide=java.util.UUID.randomUUID().toString()
+            it.linkedDetails=linkedDetails
+            if(lookup)it.homeLookup=java.util.UUID.randomUUID().toString()
             if (filling) {
                 it.filling = true
                 it.extrasStart = Int.MAX_VALUE / 2
@@ -2637,6 +3034,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     fun refreshWatched(page: LivePage) {
         val active = feed ?: return
         if (current !== page || page.tab != 0) return
+        if("all" in layout.homeConfig()){homePage=null;navigate(0);return}
         val directory = page.directory
         watchedRefresh?.cancel()
         watchedRefresh = scope.launch {
@@ -2645,7 +3043,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 currentCoroutineContext().ensureActive()
                 if (feed !== active || current !== page || page.directory !== directory ||
                     viewing != null || operation?.isActive == true || result.cards.isEmpty()) return@launch
-                display(0, active.account.label, result.cards.map(::entry), result.cards)
+                combinedPage(active,result.cards)
                 homePage = if (result.reusable) current?.let { it to selections } else null
             } catch (e: CancellationException) {
                 throw e
@@ -2672,7 +3070,16 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
 
+    fun refreshHomeSources() {
+        homePage=null
+        navigate(0)
+    }
+
     fun returnHome() {
+        visitOrigin?.let { origin ->
+            runTask("Returning Home…"){connect(origin,returning=true)}
+            return
+        }
         val home = homePage ?: return navigate(0)
         parents.clear()
         selections = home.second
@@ -2682,20 +3089,29 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun navigate(tab: Int) {
+        if(tab==0&&homeVisit){returnHome();return}
         if (tab != 3) parents.clear()
         val active = feed ?: return
         when (tab) {
             0 -> runTask("Loading Home…",panel=accessPage!=null) {
-                val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
+                val config=layout.homeConfig()
+                val combinedMode="all" in config
+                val result = try {
+                    if(combinedMode && "include:"+homeProfile !in config) HomeResult(emptyList(),false)
+                    else active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true),combinedMode)
+                } catch(e:CancellationException){throw e} catch(e:Exception){
+                    if(!combinedMode)throw e
+                    HomeResult(emptyList(),false)
+                }
                 currentCoroutineContext().ensureActive()
                 if (active !== feed) return@runTask
                 val cards = result.cards
-                if (cards.isEmpty() && homePage != null) {
+                if (cards.isEmpty() && homePage != null && !combinedMode) {
                     returnHome()
                 } else {
-                    display(0, active.account.label, cards.map(::entry), cards)
+                    combinedPage(active,cards)
                     homePage = if (result.reusable) current?.let { it to selections } else null
-                    if (!mobile && active.plex != null && cards.isEmpty()) {
+                    if (!combinedMode && !mobile && active.plex != null && cards.isEmpty()) {
                         // A cold server can time out on both routes. Let the user browse while we retry once.
                         val emptyPage = current
                         val initial = operation
@@ -2705,7 +3121,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                             val retry = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                             if (operation !== initial || feed !== active || current !== emptyPage ||
                                 retry.cards.isEmpty() || !playerIdle()) return@launch
-                            display(0, active.account.label, retry.cards.map(::entry), retry.cards)
+                            combinedPage(active,retry.cards)
                             homePage = if (retry.reusable) current?.let { it to selections } else null
                         }
                     }

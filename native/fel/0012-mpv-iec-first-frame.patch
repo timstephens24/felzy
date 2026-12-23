@@ -1,0 +1,80 @@
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -221,4 +221,5 @@
+     ao_c->last_out_pts = MP_NOPTS_VALUE;
+     ao_c->out_eof = false;
++    ao_c->iec_first_pull = 0;
+     ao_c->start_pts_known = false;
+     ao_c->start_pts = MP_NOPTS_VALUE;
+@@ -854,4 +855,16 @@
+         return;
+     double apts = playing_audio_pts(mpctx);
++    // A small initial offset can fit in the HDMI queue. Account for
++    // it on the video clock instead of submitting early pictures while
++    // waiting for audio to start. Larger offsets use normal delayed start.
++    if (ao_c->iec_first_pull < 0 && pts != MP_NOPTS_VALUE && apts != MP_NOPTS_VALUE &&
++        pts < apts) {
++        if (apts - pts < 0.1) {
++            mpctx->delay += apts - pts;
++            pts = apts;
++        } else {
++            ao_c->iec_first_pull = 0;
++        }
++    }
+     if (pts != MP_NOPTS_VALUE && apts != MP_NOPTS_VALUE && pts < apts &&
+         mpctx->video_status != STATUS_EOF)
+@@ -876,4 +889,6 @@
+     ao_c->delaying_audio_start = false;
+     ao_start(ao_c->ao);
++    if (ao_c->iec_first_pull < 0)
++        ao_c->iec_first_pull = mp_time_sec() + 0.2;
+     mpctx->audio_status = STATUS_PLAYING;
+     if (ao_c->out_eof) {
+--- a/player/core.h
++++ b/player/core.h
+@@ -214,4 +214,6 @@
+     bool ao_underrun;   // last known AO state
+     bool underrun;      // for cache pause logic
++    // 0 inactive, negative awaiting start, positive first-pull deadline.
++    double iec_first_pull;
+ };
+ 
+--- a/player/video.c
++++ b/player/video.c
+@@ -1296,4 +1296,36 @@
+     }
+ 
++    // Give the audio synchronizer the first decoded PTS, but keep that
++    // picture queued until the pull clock starts. Do not wait on audio
++    // after a seek, for a paused preview, or on the lossless IEC path.
++    if (!mpctx->shown_vframes && mpctx->video_status == STATUS_SYNCING &&
++        mpctx->audio_status == STATUS_SYNCING && mpctx->ao_chain &&
++        mpctx->ao_chain->ao && !mpctx->paused && !mpctx->hrseek_active &&
++        !vo_c->is_sparse && !opts->untimed && opts->initial_audio_sync &&
++        mpctx->video_speed == 1.0 && !opts->audio_delay &&
++        mpctx->next_frames[0]->pts != MP_NOPTS_VALUE &&
++        mpctx->ao_chain->ao_startup_preroll_until > 0 &&
++        !strcmp(vo->driver->name, "mediacodec") &&
++        !strcmp(ao_get_name(mpctx->ao_chain->ao), "audiotrack")) {
++        int rate, format;
++        struct mp_chmap channels;
++        ao_get_format(mpctx->ao_chain->ao, &rate, &format, &channels);
++        if (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3) {
++            mpctx->ao_chain->iec_first_pull = -1;
++            mpctx->video_pts = mpctx->next_frames[0]->pts;
++            mpctx->video_status = STATUS_READY;
++            mp_wakeup_core(mpctx);
++            return;
++        }
++    }
++    // AudioTrack can return from start before its first pull. Recheck
++    // without blocking the player thread. Never extend the deadline.
++    if (!mpctx->shown_vframes && mpctx->ao_chain &&
++        mpctx->ao_chain->iec_first_pull > mp_time_sec() &&
++        mpctx->audio_status == STATUS_PLAYING && mpctx->ao &&
++        ao_get_delay(mpctx->ao) - mpctx->delay / mpctx->video_speed < 0.010) {
++        mp_set_timeout(mpctx, 0.002);
++        return;
++    }
+     mpctx->time_frame -= get_relative_time(mpctx);
+     update_avsync_before_frame(mpctx);

@@ -22,6 +22,7 @@ test = """
 #include <string.h>
 """ + stats + """
 struct priv {
+    bool cur_synthetic;
     struct present_stats present;
     bool osd_threads_created;
     const char *present_source;
@@ -79,17 +80,38 @@ int main(void)
     for (int i = 0; i < 1516; ++i) {
         int64_t t = (int64_t)(i + 300) * period;
         AVMediaCodecBuffer b = {{i * 16683, t}, true};
-        present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000});
+        present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000}, 0);
     }
     assert(vo.drops == 0 && s->late == 1516 && s->untimed == 1516);
-    // A real two-refresh hold still counts exactly once.
+    // A two-refresh hold is measurable, but both frames were submitted.
     int64_t t = 1817 * period;
     AVMediaCodecBuffer b = {{30000000, t}, true};
-    present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000});
-    assert(vo.drops == 1 && s->missed == 3);
+    present_feedback(&vo, &b, (struct release_target){.late=true, .now=t-1000}, 0);
+    assert(vo.drops == 0 && s->missed == 3);
     AVMediaCodecBuffer invalid = {{30016683, 0}, true};
-    present_feedback(&vo, &invalid, (struct release_target){.late=true, .now=t+period});
-    assert(vo.drops == 1 && s->unclocked == 1);
+    present_feedback(&vo, &invalid, (struct release_target){.late=true, .now=t+period}, 0);
+    assert(vo.drops == 0 && s->unclocked == 1);
+    // Normal timed submissions can also get irregular render timestamps.
+    // A missing callback is inconclusive, even after its intent expires.
+    present_reset(s);
+    uint32_t prior_misses = s->missed;
+    for (int i = 0; i < PRESENT_INTENTS + 4; ++i) {
+        int64_t when = t + i * period;
+        AVMediaCodecBuffer timed = {{i * 16683, when + (i ? period : 0)}, i < 2};
+        present_feedback(&vo, &timed,
+                         (struct release_target){.timestamp=when, .vsync=when}, 0);
+    }
+    assert(s->missed == prior_misses + 1 && s->overrun == 2 && vo.drops == 0);
+    // Failed output submissions count even without feedback. A synthetic
+    // redraw failure is not a lost source frame.
+    present_feedback(&vo, &b, (struct release_target){.timestamp=t}, -1);
+    assert(vo.drops == 1);
+    p.cur_synthetic = true;
+    present_feedback(&vo, &b, (struct release_target){0}, -1);
+    assert(vo.drops == 1);
+    p.cur_synthetic = false;
+    present_feedback(&vo, &b, (struct release_target){.late=true}, -1);
+    assert(vo.drops == 2 && s->missed == prior_misses + 1);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

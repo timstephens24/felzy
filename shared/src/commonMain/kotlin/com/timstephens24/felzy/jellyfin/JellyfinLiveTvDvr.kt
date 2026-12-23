@@ -15,6 +15,8 @@ import com.timstephens24.felzy.model.flexibleInt
 import com.timstephens24.felzy.strings.T
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -37,8 +39,18 @@ internal const val SERIES_RULE_PREFIX = "series:"
 internal class JellyfinLiveTvDvr(private val core: JellyfinCore) : LiveTvDvrSupport {
     private val productName: String get() = core.dialect.productName
 
-    override suspend fun canManageRecordings(): Boolean =
-        core.get("/Users/${JellyfinCore.segment(core.userId)}").throwIfError().obj?.obj("Policy")?.bool("EnableLiveTvManagement") == true
+    override suspend fun canManageRecordings(): Boolean {
+        val user = core.get("/Users/${JellyfinCore.segment(core.userId)}").throwIfError().obj ?: return false
+        val policy = user.obj("Policy") ?: return false
+        return user.str("Id") == core.userId && policy["EnableLiveTvManagement"] == JsonPrimitive(true) &&
+            policy.bool("IsDisabled") != true && policy.bool("EnableLiveTvAccess") != false
+    }
+
+    // Never interpret a malformed refresh as confirmation that a timer was deleted.
+    private fun timerRows(data: JsonElement?): List<JsonObject> {
+        val rows = (if (data is JsonObject) data["Items"] else data) as? JsonArray ?: error("Invalid DVR response")
+        return rows.map { it as? JsonObject ?: error("Invalid timer") }
+    }
 
     /** None: a DVR list would replace the synthesized Live TV entry that channels, favourites and tuning key off. */
     override suspend fun fetchDvrs(): List<LiveTvDvr> = emptyList()
@@ -147,7 +159,7 @@ internal class JellyfinLiveTvDvr(private val core: JellyfinCore) : LiveTvDvrSupp
     /** Series rules, each with its scheduled children unless [includeGrabs] is false. Rules have no storage totals. */
     override suspend fun fetchRecordingRules(includeGrabs: Boolean, includeStorage: Boolean): List<MediaSubscription> {
         val route = JellyfinLiveTvRoutes.seriesTimersByName
-        val rules = core.itemsArray(core.get(route.path, route.query).throwIfError().data)
+        val rules = timerRows(core.get(route.path, route.query).throwIfError().data)
         val grabsByRule = if (includeGrabs && rules.isNotEmpty()) {
             fetchActiveTimers()
                 .filter { !it.str("SeriesTimerId").isNullOrEmpty() }
@@ -168,7 +180,7 @@ internal class JellyfinLiveTvDvr(private val core: JellyfinCore) : LiveTvDvrSupp
     }
 
     private suspend fun fetchActiveTimers(): List<JsonObject> =
-        core.itemsArray(core.get(JellyfinLiveTvRoutes.TIMERS).throwIfError().data)
+        timerRows(core.get(JellyfinLiveTvRoutes.TIMERS).throwIfError().data)
             .filter { it.str("Status") != "Cancelled" && it.str("Status") != "Completed" }
 
     /** A timer as a grab whose airing uses the Plex keys [com.timstephens24.felzy.livetv.LiveTvProgram.fromJson] reads. */

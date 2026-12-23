@@ -10,17 +10,26 @@ const {accounts}=require('./accounts.cjs');
 const windows=process.platform==='win32';
 if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
-if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform','x11');
-// Preserve the original data directory and taskbar identity on in-place updates.
+if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform',require('./unix-mpv.cjs').nativeWayland()?'wayland':'x11');
+// Keep the existing Windows taskbar identities across upgrades.
 const stable=windows&&require('./package.json').productName==='Felzy';
 const product=stable?'Felzy':'Felzy Beta';
 app.setName(product);
-const dataDir=path.join(app.getPath('appData'),stable?'Felzy':'Felzy Home Lab');
-fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
-app.setPath('userData',dataDir);
+function prepareProfile(){
+  const root=app.getPath('appData');
+  try {
+    const dataDir=windows?require('./windows-profile.cjs').windowsProfile(root,stable):path.join(root,'Felzy Home Lab');
+    fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
+    app.setPath('userData',dataDir);
+    return true;
+  } catch {
+    dialog.showErrorBox(product,'Could not prepare your profile. Close other copies of Felzy, check disk space and folder permissions, then try again.');
+    return false;
+  }
+}
 if(windows)app.setAppUserModelId(stable?'com.timstephens24.felzy.windows':'com.timstephens24.felzy.desktoplab');
 let window,host;
-if(!app.requestSingleInstanceLock()) app.quit();
+if(!prepareProfile()||!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',()=>{
     if(window?.isMinimized()) window.restore();
@@ -101,6 +110,7 @@ async function castMenu(message,buttons,transport) {
 
 function desktopServices(vault,state) {
   const native=require('./native.cjs').controller(()=>window,require('electron').screen);
+  vault.progress=require('./downloads.cjs').progress(app.getPath('userData'),safeStorage);
   const catalog=require('./downloads.cjs').catalog(app.getPath('userData'),safeStorage);
   native.downloads=async(account,action,key)=>{
     if(action==='play'){
@@ -110,8 +120,12 @@ function desktopServices(vault,state) {
         if(vault.active===account&&vault.preferences.removeWatched===true)
           await catalog.completed(account,key,file=>require('electron').shell.trashItem(file));
       };
-      return {title:row.title,art:native.authorizeFile(row.target,completed),offline:true};
+      const tracker=row.id&&await require('./library.cjs').library(account,vault)
+        .offlineTracker(row.id,()=>vault.active===account&&native.idle());
+      if(vault.active!==account)throw Error('Account changed');
+      return {title:row.title,resume:tracker?.resume,art:native.authorizeFile(row.target,completed,tracker),offline:true};
     }
+    if(action==='reconnect'&&vault.active===account)transfers.reconnect(account);
     if(action==='forget')catalog.forget(account,key);
     if(['pause','resume','cancel','first'].includes(action))transfers.update(account,action,key);
     return [...transfers.list(account),...catalog.list(account)];

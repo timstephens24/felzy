@@ -2,6 +2,186 @@
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 
+async function combinedServers(browser) {
+  const {accounts}=require('./accounts.cjs');
+  const {serve}=require('./live.cjs');
+  const list=['One','Two','Offline'].map((label,i)=>({service:'Emby',label:'Emby · '+label,
+    device:'test'+i,userId:'abc',base:'https://'+label.toLowerCase()+'.invalid',token:'fixture'+i}));
+  list.push({service:'Jellyfin',label:'Jellyfin · Three',device:'test3',userId:'aa',base:'https://three.invalid',token:'fixture3'},
+    {service:'Plex',label:'Plex · Four',device:'test4',userId:'server',base:'https://four.invalid',token:'fixture4'});
+  const vault=accounts({active:list[0].device,list},()=>{});
+  let taskState='Idle';
+  const original=global.fetch,requests=[];
+  global.fetch=async(url,opts)=>{
+    const {hostname,pathname,searchParams}=new URL(url);
+    const source=list.find(a=>a.base==='https://'+hostname);
+    if(!source||source===list[2])throw Error('Offline');
+    requests.push([source,pathname,searchParams.get('ParentId'),opts.headers['X-Emby-Token']||opts.headers['X-Plex-Token']]);
+    if(pathname==='/Users/abc')return Response.json({Id:'abc',Policy:{IsAdministrator:true}});
+    if(pathname==='/ScheduledTasks')return Response.json([{Id:'abc',Name:'Library scan',State:taskState}]);
+    if(pathname==='/ScheduledTasks/Running/abc'&&source===list[0]&&opts.method==='POST'){
+      taskState='Running';
+      return new Response(null,{status:204});
+    }
+    if(pathname==='/butler')return Response.json({MediaContainer:{ButlerTask:[{name:'BackupDatabase',title:'Back up database'}]}});
+    if(source.service==='Plex'){
+      const movie={title:'Fourth',type:'movie',ratingKey:'123',librarySectionID:1};
+      return Response.json({MediaContainer:{Directory:[{key:'1',type:'movie',title:'Films'}],Metadata:[movie],Hub:[]}});
+    }
+    if(source.service==='Jellyfin'){
+      if(pathname.endsWith('/Views'))return Response.json({Items:[{Id:'a',Name:'Films'}]});
+      return Response.json({Items:[{Id:'123',Name:'Third',Type:'Movie',UserData:{}}]});
+    }
+    const item={Name:source===list[0]?'First':'Second',Id:'123',Type:'Movie',UserData:{}};
+    if(pathname.endsWith('/Views'))return Response.json({Items:[{Id:'a',Name:'Movies'},{Id:'b',Name:'Kids'}]});
+    if(pathname.endsWith('/Items/123'))return Response.json(item);
+    return Response.json({Items:searchParams.get('ParentId')==='b'?[]:[item]});
+  };
+  const secret='a'.repeat(48),server=await serve(secret,'build/web',vault);
+  const page=await browser.newPage({viewport:{width:1440,height:810}});
+  const origin='http://127.0.0.1:'+server.port;
+  const button=name=>page.getByRole('button',{name,exact:true}).first();
+  const click=name=>button(name).click();
+  page.setDefaultTimeout(4500);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    await page.context().addCookies([{name:'lab',value:secret,url:origin}]);
+    await page.goto(origin+'/jellyfin');
+    await button('Open First').waitFor();
+    assert.ok(requests.every(([source])=>source===list[0]));
+    await click('Menu');
+    await click('One');
+    await click('Manage Servers');
+    await click('Emby · One');
+    await click('Scheduled Tasks');
+    await click('Library scan · Idle');
+    await page.getByText('Start Library scan on Emby · One?',{exact:true}).waitFor();
+    await click('Cancel');
+    assert.equal(taskState,'Idle');
+    await click('Library scan · Idle');
+    await click('Start');
+    await button('Library scan · Running').waitFor();
+    await page.reload();
+    await button('Open First').waitFor();
+    if(!await button('One').isVisible())await click('Menu');
+    await click('One');
+    await click('Home sources');
+    await click('Combine servers · Off');
+    await click('Apply');
+    await button('Open Second').waitFor();
+    await button('Open Third').waitFor();
+    await button('Open Fourth').waitFor();
+    if(!await button('Two').isVisible())await click('Menu');
+    await click('Two');
+    await button('Movies').waitFor();
+    await button('Kids').waitFor();
+    await page.keyboard.press('Escape');
+    if(!await button('One').isVisible())await click('Menu');
+    await click('One');
+    await click('Edit Home Sections');
+    await page.getByText(/Emby · Two · (Continue Watching|Recently Added)/).first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const snapshot=await (await page.request.get(origin+'/library')).json();
+    assert.ok(!JSON.stringify(snapshot).includes('fixture'));
+    assert.ok(snapshot.homeServers.some(s=>s.unavailable));
+    const stale=await page.request.post(origin+'/accounts',{headers:{Origin:origin},
+      form:{action:'homeVisit',index:'stale:'+snapshot.homeServers[1].key}});
+    assert.equal(stale.status(),400);
+    assert.equal(vault.active.device,list[0].device);
+    if(await button('Close sidebar').isVisible())await click('Close sidebar');
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/lookup/123')),click('Open Second')]);
+    await button('Play').waitFor();
+    assert.equal(vault.active.device,list[1].device);
+    assert.ok(requests.some(([a,path])=>a===list[1]&&path.endsWith('/Items/123')));
+    const write=await page.request.post(origin+'/media/seen/123',{headers:{Origin:origin}});
+    assert.equal(write.status(),204);
+    assert.deepEqual(requests.filter(([,path])=>path.endsWith('/PlayedItems/123')).map(([a])=>a.label),['Emby · Two']);
+    assert.ok(requests.every(([a,,,token])=>a.token===token));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await button('Open First').waitFor();
+    assert.equal(vault.active.device,list[0].device);
+    await click('Menu');
+    await click('One');
+    await click('Home sources');
+    await click('Emby · Two · On');
+    await click('Movies · On');
+    await click('Done');
+    await click('Apply');
+    await button('Open First').waitFor();
+    await button('Open Second').waitFor({state:'detached',timeout:5000});
+    assert.ok(requests.some(([a,,parent])=>a===list[1]&&parent==='b'));
+    const switched=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action:'switch',index:4}});
+    assert.equal(switched.status(),200);
+    await page.reload();
+    await button('Open Fourth').waitFor();
+    await click('Menu');
+    await click('Plex');
+    await click('Manage Servers');
+    await click('Plex · Four');
+    await click('Scheduled Tasks');
+    await click('Back up database');
+    await click('Start');
+    await click('Start');
+    await button('Back up database').waitFor();
+    assert.equal(requests.filter(([a,path])=>a===list[4]&&path==='/butler/BackupDatabase').length,1);
+    await click('Back to previous menu');
+    await click('Manage Libraries');
+    const films=page.getByRole('button',{name:'Films',exact:true}).nth(1);
+    await films.click();
+    await click('Analyze Library');
+    await click('Cancel');
+    assert.ok(!requests.some(([,path])=>path.endsWith('/analyze')));
+    await click('Scan Library Files');
+    await click('Scan Library Files');
+    await films.waitFor();
+    assert.equal(requests.filter(([a,path])=>a===list[4]&&path==='/library/sections/1/refresh').length,1);
+    assert.deepEqual(errors,[]);
+    console.log('PASS multi-server Home, offline fallback, scoped lookup and watched write, return and library exclusion');
+  }catch(error){
+    console.error(errors,await page.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')).slice(0,24)));
+    throw error;
+  }finally{
+    global.fetch=original;
+    await page.close();
+    await server.close();
+  }
+}
+
+async function recovery(browser){
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  let reads=0,checks=0;
+  await page.route('**/*',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/jellyfin')return route.fulfill({contentType:'text/html',path:'build/web/index.html'});
+    if(path==='/app.js')return route.fulfill({contentType:'text/javascript',path:process.argv[3]||'build/web/app.js'});
+    if(path==='/releases')return route.fulfill(++checks===1?{status:503}:{json:[{tag_name:'v1.0.0-beta.8',prerelease:true}]});
+    if(path==='/library'){
+      if(++reads===1)return route.fulfill({status:503});
+      const title=reads===2?'Before':'Remote';
+      return route.fulfill({json:{name:'Plex',scope:path,view:'home',nav:[],libraries:['TV'],
+        appVersion:'1.0.0-beta.7',preferences:{checkAtStartup:true},rows:[{title:'Continue Watching',
+          items:[{title,art:'7',mediaId:'7',kind:'movie',action:'item:7',resume:reads*10}]}]}});
+    }
+    return route.fulfill({status:404});
+  });
+  const online=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.goto('http://localhost/jellyfin');
+  await page.getByText('Could not reach the server').waitFor();
+  await Promise.all([page.waitForResponse('**/releases'),online()]);
+  await page.getByRole('button',{name:'Open Before'}).waitFor();
+  await online();
+  await page.getByText(/beta.8 available/).waitFor();
+  await page.getByRole('button',{name:'Open Remote'}).waitFor();
+  await Promise.all([page.waitForResponse('**/library'),online()]);
+  assert.equal(checks,2);
+  await page.close();
+  console.log('PASS offline recovery, remote Home refresh and update retry');
+}
+
 async function scrollHome(browser) {
   const page=await browser.newPage({viewport:{width:1440,height:810}});
   page.setDefaultTimeout(5000);
@@ -99,11 +279,23 @@ async function test(browser) {
   const titles=['One','Two','3','Zenith','Orange','Amber','Fine','End'];
   const items=titles.map((title,i)=>({title,kind:'movie',action:'item:'+i,art:String(i),ratings:{upright:9.5,imdb:7,fresh:8.3,spilled:5.7,tmdb:7.4},genres:[i?'Drama':'Comedy'],resolution:i?'1080':'4K',
     audioTracks:['English','French'],subtitleTracks:['Spanish'],serverSubtitle:1,serverAudio:2,watched:i===1}));
+  let missingWindow=true;
+  const guideRows=[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
+      {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}];
+  const later={title:'Later · Future show',start:Math.floor(Date.now()/1800000)*1800+96*1800,end:Date.now()/1000+97*1800,record:true};
   await page.route('**/*',route=>{
     const path=new URL(route.request().url()).pathname;
-    if(path==='/recordings') return route.fulfill({json:['rules','42|Film']});
-    if(path==='/guide/0') return route.fulfill({json:{guide:[{title:'Channel One',station:'scope:0',summary:'News',start:Date.now()/1000-300,end:Date.now()/1000+5400,episodic:true,record:true,watch:true},
-      {title:'Channel Two · Series',number:'829',episode:'Pilot',seasonNumber:2,episodeNumber:3,premiere:true,start:Date.now()/1000-60,end:Date.now()/1000+3600}]}});
+    if(path==='/recordings') return route.fulfill({json:['rules',JSON.stringify({type:'rule',ticket:'42',name:'Film'})]});
+    if(path.startsWith('/guidefind/')){
+      const slot=Number(path.split('/').pop());
+      if(missingWindow&&slot===48)return route.fulfill({status:503,body:''});
+      const rows=slot===0?guideRows:slot===96?[later]:[];
+      return route.fulfill({json:['guide',...rows.map(v=>JSON.stringify(v))]});
+    }
+    if(path==='/guide/96'||path==='/guide/95')return route.fulfill({json:{guide:[later]}});
+    if(path==='/guide/5')return route.fulfill({json:{guide:[{title:'Later · Future show',
+      start:Date.now()/1000+7200,end:Date.now()/1000+14400}]}});
+    if(path==='/guide/0')return route.fulfill({json:{guide:guideRows}});
     if(path==='/accounts') return route.fulfill({json:{kind:'servers',labels:['Plex · One','Jellyfin']}});
     if(route.request().method()==='POST') {
       if(path==='/preferences') {
@@ -167,17 +359,28 @@ async function test(browser) {
   assert.equal(await logoBox.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 22, 24)');
   await click('Scheduled');
   await Promise.all([page.waitForRequest(r=>r.url().endsWith('/recordings')),click('Refresh Schedule')]);
-  await click('Film');
+  await click('Rule · Film');
   await page.getByText('Remove recording rule? Film',{exact:true}).waitFor();
   await click('Keep Recording');
-  await button('Film').waitFor();
+  await button('Rule · Film').waitFor();
   await page.keyboard.press('Escape');
+  await click('Search Guide');
+  await page.locator('input').last().fill('Future show');
+  await button('Search').last().click();
+  await page.getByText('Guide Results · Incomplete',{exact:true}).waitFor();
+  missingWindow=false;
+  await page.getByRole('button',{name:/Later · Future show/}).click();
+  await page.getByTestId('info-panel').getByText('Record once',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await click('Jump to now');
+  await button('Channel Channel One').waitFor();
   await click('Search Guide');
   await page.locator('input').last().fill('News');
   await button('Search').last().click();
   await page.getByText('Guide Results',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  for(const term of ['829','Pilot']){
+  for(const term of ['829','Pilot','pilot 829 S2E3']){
     await click('Search Guide');
     await page.locator('input').last().fill(term);
     await button('Search').last().click();
@@ -189,10 +392,15 @@ async function test(browser) {
     if(term==='829')await program.getByRole('button',{name:'Back',exact:true}).click();
     else await page.keyboard.press('Escape');
     await program.waitFor({state:'hidden'});
+    await page.getByText('Guide Results',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await button('Channel Channel One').waitFor();
   }
-  await click('Channel Channel One');
-  await click('What’s On');
+  for(let i=0;i<5;i++)await click('Next half hour');
+  await button('Channel Later').waitFor();
+  await Promise.all([page.waitForRequest(r=>r.url().endsWith('/guide/0')),click('What’s On')]);
+  await page.getByRole('button',{name:/829.*Channel Two.*Pilot/}).waitFor();
+  assert.equal(await button('Channel Later').count(),0);
   await page.keyboard.press('Escape');
   await click('Next half hour');
   await click('Jump to now');
@@ -877,5 +1085,5 @@ async function test(browser) {
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.argv[2]});
-  try {await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
+  try {await combinedServers(browser);await recovery(browser);await scrollHome(browser);await watchedHome(browser);await test(browser);} finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

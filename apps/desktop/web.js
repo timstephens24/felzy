@@ -6,7 +6,7 @@ import NativePlayback from './NativePlayback';
 import DesktopLogin from './DesktopLogin';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
-import {defaults,colors} from './preferences';
+import {defaults,colors,subtitleColor} from './preferences';
 import {releaseInfo} from './releases';
 import {Player,useInput} from './host';
 
@@ -53,7 +53,7 @@ function Playback({item,close,preferences:p}) {
     if(key==='select') setPaused(p=>!p);
   },[close]));
   return <View testID="stream-player" style={{flex:1,justifyContent:'center',alignItems:'center',gap:18}}>
-    <style>{'video::cue {color:'+colors[p.text]+';background-color:'+background+';font-size:'+p.font+'px;font-weight:'+
+    <style>{'video::cue {color:'+subtitleColor(p.text)+';background-color:'+background+';font-size:'+p.font+'px;font-weight:'+
       (p.bold?'bold':'normal')+';font-style:'+(p.italic?'italic':'normal')+';text-shadow:'+shadow+';}'}</style>
     {failed?<Text style={{color:'white'}}>{item.stream?'Live playback failed ('+failed+')':'This format could not play on this desktop.'}</Text>:
       <Player onClick={p.clickPause?()=>setPaused(v=>!v):undefined} seek={seek} preferences={p} style={{width:'96%',height:'80%',objectFit:p.fit==='Cover'?'cover':'contain'}} stream={item.stream||'/stream/'+item.art}
@@ -78,7 +78,40 @@ function Live() {
   const [tuning,setTuning]=useState(false);
   const [search,setSearch]=useState(false);
   const input=useRef(null),memory=useRef(new Map()),stack=useRef([]);
-  const returning=useRef(null);
+  const returning=useRef(null),visiting=useRef(false),switching=useRef(false);
+  async function visit(target,type,item){
+    if(switching.current)return;
+    switching.current=true;
+    setPage(null);
+    try{
+      await writes.current;
+      const action=target?'homeVisit':'homeReturn';
+      const index=target?page.layoutScope+':'+target:'';
+      const result=await fetch('/accounts',{method:'POST',body:new URLSearchParams({action,index})});
+      if(!result.ok)throw Error();
+      visiting.current=!!target;
+      stack.current=[];
+      memory.current.clear();
+      memory.current.set('started',true);
+      setProfile({});
+      setRoom(null);
+      const portrait=await fetch('/portrait').then(r=>r.json()).catch(()=>null);
+      if(portrait)setProfile(portrait);
+      if(target){
+        const sections=await fetch('/libraries');
+        if(!sections.ok)throw Error();
+        if(type==='guide'){
+          const directory=await sections.json();
+          if(directory.name!=='Plex'&&!directory.hasLiveTV)throw Error();
+          setPage({...directory,homeVisit:true,homeGuide:crypto.randomUUID()});
+          return;
+        }
+        go(type==='lookup'?'/lookup/'+item:'/section/'+item+'/0',true);
+      }else go('/library',true);
+    }catch{
+      setPage({error:'network',homeVisit:visiting.current});
+    }finally{switching.current=false;}
+  }
   useEffect(()=>{
     if(returning.current?.path===path) {
       setPage(returning.current.page);
@@ -140,16 +173,69 @@ function Live() {
   const checkedRelease=useRef(false);
   const [newRelease,setNewRelease]=useState('');
   useEffect(()=>{
-    if(checkedRelease.current||!page?.appVersion)return;
-    checkedRelease.current=true;
-    if(preferences.checkAtStartup!==true)return;
-    fetch('/releases').then(async response=>{
-      if(!response.ok)return;
-      const {available,newer}=releaseInfo(await response.json(),page.appVersion);
-      if(newer)setNewRelease(available[0].version);
-    }).catch(()=>{});
-  },[page?.appVersion]);
+    if(!page?.appVersion||preferences.checkAtStartup!==true){setNewRelease('');return;}
+    const task=new AbortController();
+    let busy=false;
+    async function check(){
+      if(checkedRelease.current||busy||navigator.onLine===false)return;
+      busy=true;
+      try{
+        const response=await fetch('/releases',{signal:task.signal});
+        if(!response.ok)return;
+        const {available,newer}=releaseInfo(await response.json(),page.appVersion);
+        if(task.signal.aborted)return;
+        checkedRelease.current=true;
+        if(newer)setNewRelease(available[0].version);
+      }catch{}finally{busy=false;}
+    }
+    check();
+    window.addEventListener('online',check);
+    const timer=setInterval(check,15*60*1000);
+    return ()=>{task.abort();clearInterval(timer);window.removeEventListener('online',check);};
+  },[page?.appVersion,preferences.checkAtStartup]);
   const [downloads,setDownloads]=useState(null);
+  useEffect(()=>{
+    if(!page||selected||room||downloads||search||tuning||page.directory||page.homeVisit)return;
+    const retry=['network','timeout'].includes(page.error);
+    if(!retry&&page.view!=='home')return;
+    const task=new AbortController();
+    let busy=false;
+    async function refreshHome(){
+      if(busy||switching.current||navigator.onLine===false||document.hidden)return;
+      if(retry){reload(n=>n+1);return;}
+      busy=true;
+      try{
+        const result=await fetch('/library',{cache:'no-store',signal:task.signal});
+        if(!result.ok)return;
+        const fresh=await result.json();
+        if(!task.signal.aborted&&fresh.view==='home'&&fresh.rows?.some(row=>row.items.length))
+          setPage(prev=>prev===page?{...prev,...fresh}:prev);
+      }catch{}finally{busy=false;}
+    }
+    const timer=setInterval(refreshHome,60000);
+    window.addEventListener('online',refreshHome);
+    window.addEventListener('focus',refreshHome);
+    return ()=>{
+      task.abort();clearInterval(timer);
+      window.removeEventListener('online',refreshHome);
+      window.removeEventListener('focus',refreshHome);
+    };
+  },[page,selected,room,downloads,search,tuning]);
+  useEffect(()=>{
+    if(!navigator.userAgent.includes('Electron/'))return;
+    async function reconnect(){
+      if(switching.current)return;
+      const run=downloadRun.current;
+      try{
+        const response=await fetch('/downloads',{method:'POST',body:JSON.stringify({action:'reconnect'})});
+        if(!response.ok)return;
+        const rows=await response.json();
+        if(run===downloadRun.current&&Array.isArray(rows))setDownloads(current=>current?rows:current);
+      }catch{ /* The manual Resume action remains available. */ }
+    }
+    window.addEventListener('online',reconnect);
+    return ()=>window.removeEventListener('online',reconnect);
+  },[]);
   const downloadRun=useRef(0),pollBusy=useRef(false);
   const polling=downloads?.some(d=>['Queued','Downloading','Saving'].includes(d.status));
   useEffect(()=>{
@@ -216,6 +302,13 @@ function Live() {
       if(!r.ok&&r.status!==409)window.alert('Could not open this player. Select Choose Application in Video Player settings.');
     }).catch(()=>window.alert('External player unavailable.'));
     if(key==='cast')return fetch('/cast/'+encodeURIComponent(id),{method:'POST'});
+    if(key==='refreshHomeSources')return writes.current.then(()=>{
+      memory.current.delete('homeLayout:'+page.layoutScope);
+      memory.current.delete('homeLayout:'+page.layoutScope+':home');
+      go('/library',true);
+    });
+    if(key==='visit'&&parts.length===4)return visit(parts[1],parts[2],parts[3]);
+    if((visiting.current||page?.homeVisit)&&(key==='home'||key==='back'&&!stack.current.length))return visit();
     if(key==='lookup') return go('/lookup/'+encodeURIComponent(id));
     if(key==='goShow'||key==='goSeason')return go('/series/'+id+'/'+(key==='goSeason'?'season':preferences.showStart==='Show Overview'?'overview':'show'));
     if(key==='season'&&page.seasons?.[id]!=null) return go('/series/'+(page.seriesId||path.split('/')[2])+'/'+id,true);
@@ -224,6 +317,11 @@ function Live() {
     if(key==='favorites') return go('/favorites');
     if(key==='history') return go('/history');
     if(key==='term') return go('/search/'+encodeURIComponent(action.slice(5)));
+    if(key==='guidefind'){
+      fetch('/guidefind/'+parts[2],{method:'POST'}).then(r=>r.ok?r.json():[]).catch(()=>[])
+        .then(labels=>setPage(prev=>prev?.scope===page.scope?{...prev,directory:{kind:action,labels,serial:Date.now()}}:prev));
+      return;
+    }
     if(key==='music'||key==='recordings'||key==='cancelrule'||key==='subfind'||key==='subsave') {
       const musicPage=key==='music'&&parts.length===5;
       fetch(musicPage?'/music-page':'/'+action.replace(':','/'),{method:'POST',body:musicPage?action.slice(6):undefined}).then(r=>r.ok?r.json():[]).catch(()=>[])
@@ -265,6 +363,11 @@ function Live() {
       });
       return;
     }
+    if(key==='tasks') {
+      directory(key,action).catch(()=>setPage(prev=>prev?.scope===page.scope?
+        {...prev,directory:{kind:action,failed:true,serial:Date.now()}}:prev));
+      return;
+    }
     if(key==='accountprefs') {
       directory(key,action).catch(()=>setPage(prev=>({...prev,directory:{kind:action,labels:[],serial:Date.now()}})));
       return;
@@ -303,9 +406,10 @@ function Live() {
     }
     if(key==='live'||key==='record'||key==='recordseries') {
       setTuning(key==='live');
-      fetch('/'+key+'/'+id,{method:'POST'}).then(r=>r.json()).then(data=>{
+      fetch('/'+key+'/'+id,{method:'POST'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
         if(data.stream) setSelected(data);
-        else window.alert('Recording scheduled');
+        else if(data.scheduled)window.alert('Recording scheduled');
+        else throw Error();
       }).catch(()=>window.alert(key==='live'?'Channel unavailable':'Recording not confirmed. Check your DVR.')).finally(()=>setTuning(false));
       return;
     }
@@ -421,7 +525,7 @@ function Live() {
     <Text style={{color:'white',fontSize:22,textAlign:'center'}}>{!page?'Loading…':page.error==='auth'?'Sign in again to access this server':page.error==='timeout'?'The server took too long to respond':'Could not reach the server'}</Text>
     {page?.error&&navigator.userAgent.includes('Electron/')&&<Button name="Downloads" action={()=>savedVideos()}/>}
     {page && <><Button name="Retry" action={()=>reload(n=>n+1)}/>
-      {path!=='/library'&&<Button name="Home" action={()=>dispatch('home')}/>}
+      {(path!=='/library'||page.homeVisit)&&<Button name="Home" action={()=>dispatch('home')}/>}
       <Button name="Account" action={()=>dispatch('account')}/></>}
   </View>;
   if(tuning) return <View style={{flex:1,justifyContent:'center',alignItems:'center'}}>

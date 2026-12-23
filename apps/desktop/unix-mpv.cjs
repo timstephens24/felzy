@@ -21,6 +21,9 @@ function legacyHint(binary){
   }
   return legacyHints.get(binary);
 }
+function nativeWayland(env=process.env){
+  return !!env.WAYLAND_DISPLAY&&(env.FELZY_WAYLAND==='1'||!env.DISPLAY);
+}
 function options(init,apple,wsl,legacy=false){
   const o={...init.options};
   if(!apple&&legacy&&o['target-colorspace-hint']==='auto')delete o['target-colorspace-hint'];
@@ -38,6 +41,8 @@ function options(init,apple,wsl,legacy=false){
     return {...o,...output,osc:'no','input-default-bindings':'no','input-media-keys':'no',
       'input-vo-keyboard':'no','drag-and-drop':'no','osd-level':0};
   }
+  // mpv accepts an XID for --wid. Native Wayland uses its own surface.
+  if(init.wayland)o['gpu-context']='wayland';
   if(init.screen>=0)o.screen=init.screen;
   if(init.fullscreen)o.fullscreen='yes';
   return {...o,'input-default-bindings':'yes','input-vo-keyboard':'yes','input-media-keys':'yes',
@@ -47,9 +52,11 @@ function options(init,apple,wsl,legacy=false){
 const fields={
   position:'time-pos',duration:'duration',paused:'pause',buffering:'paused-for-cache',width:'width',height:'height',
   fps:'container-fps',hw:'hwdec-current',video:'video-format',sound:'audio-codec-name',output:'audio-out-params/format',
-  gamma:'video-params/gamma',dv:'current-tracks/video/dolby-vision-profile',vo:'current-vo',target:'video-target-params/gamma',
+  pixel:'video-params/pixelformat',dvLevel:'current-tracks/video/dolby-vision-level',
+  streamChannels:'current-tracks/audio/demux-channel-count',streamRate:'current-tracks/audio/demux-samplerate',
+  language:'current-tracks/audio/lang',gamma:'video-params/gamma',dv:'current-tracks/video/dolby-vision-profile',vo:'current-vo',target:'video-target-params/gamma',
   ao:'current-ao',container:'file-format',bitrate:'video-bitrate',dropped:'frame-drop-count',channels:'audio-params/hr-channels',
-  hz:'audio-params/samplerate',chapters:'chapter-list',tracks:'track-list',display:'osd-dimensions',refresh:'display-fps',aspect:'video-params/aspect',primaries:'video-params/primaries'
+  hz:'audio-params/samplerate',chapters:'chapter-list',tracks:'track-list',display:'osd-dimensions',refresh:'display-fps',aspect:'video-params/aspect',primaries:'video-params/primaries',fullscreen:'fullscreen'
 };
 function tracks(list,type){
   return list.filter(t=>t.type===type).slice(0,256).map(t=>({
@@ -115,7 +122,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   child.control=(op,n)=>{
     switch(op){
       case 'fullscreen':return send('cycle','fullscreen');
-      case 'pause':clearTimeout(resume);return set('pause',n===1);
+      case 'pause':clearTimeout(resume);resume=null;return set('pause',n===1);
       case 'seek':case 'jump':return send('seek',n,op==='jump'?'absolute+exact':'relative+exact');
       case 'aid':case 'sid':return set(op,n||(op==='aid'?'auto':'no'));
       case 'speed':return set('speed',n/1000);
@@ -137,6 +144,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   let restoring=false;
   function restoreDisplay(){
     if(!displayJob||restoring)return;
+    if(resume&&!finished){clearTimeout(resume);resume=null;set('pause',false);}
     const job=displayJob;
     state.displayChanged=false;
     // A helper can already have exited when no compatible mode was found.
@@ -150,7 +158,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
   }
   function sample(){
     if(!loaded||finished)return;
-    const fullscreen=init.isFullscreen?.()??init.fullscreen;
+    const fullscreen=init.wayland?state.fullscreen:init.isFullscreen?.()??init.fullscreen;
     if(!fullscreen)restoreDisplay();
     else if(!displayJob&&(init.rate||init.size)&&state.width&&state.height&&(!init.rate||state.fps)){
       const job=displayJob=match(init,state);
@@ -158,7 +166,7 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
         if(!finished&&!restoring&&displayJob===job)state.displayChanged=true;
         if(!finished&&!restoring&&displayJob===job&&init.delay>0&&!state.paused){
           set('pause',true);
-          resume=setTimeout(()=>set('pause',false),init.delay*1000);
+          resume=setTimeout(()=>{resume=null;set('pause',false);},init.delay*1000);
         }
       });
     }
@@ -198,6 +206,10 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
       if(m.data!=null)state[key]=m.data;
       else if(key==='tracks'||key==='chapters')state[key]=[];
       else delete state[key];
+      if((key==='gamma'||key==='dv')&&(['pq','hlg'].includes(state.gamma)||state.dv>0)){
+        const latest=shaderRequests.get(nextRequest);
+        if(latest?latest.effect:state.effect)child.control('shader',latest?.effect||state.effect);
+      }
     }
     if(m.event==='file-loaded'){loaded=true;sample();}
     if(m.event==='end-file'||m.event==='shutdown'||(m.request_id===1&&m.error!=='success')){
@@ -235,6 +247,15 @@ function selectMode(output,fps,width,height){
   };
   return output.modes.reduce((best,m)=>score(m)<score(best)?m:best,original);
 }
+// KScreen may reuse connector and mode IDs after a monitor is replaced.
+function canRestore(output,mode,current){
+  if(!current||current.id!==output.id||current.name!==output.name||
+     current.uuid!==output.uuid||current.currentModeId!==mode.id)return false;
+  const same=m=>current.modes.some(v=>v.id===m.id&&v.refreshRate===m.refreshRate&&
+    v.size.width===m.size.width&&v.size.height===m.size.height);
+  const original=output.modes.find(m=>m.id===output.currentModeId);
+  return !!original&&same(original)&&same(mode);
+}
 function kdeDisplay(fps,w,h){
   const run=(...args)=>require('node:child_process').execFileSync('kscreen-doctor',args,{timeout:4000,encoding:'utf8'});
   const active=()=>JSON.parse(run('-j')).outputs.filter(d=>d.connected&&d.enabled);
@@ -246,7 +267,7 @@ function kdeDisplay(fps,w,h){
   apply(mode.id);
   process.stdin.on('end',()=>{
     const current=active().find(d=>d.id===output.id&&d.name===output.name);
-    if(current?.currentModeId===mode.id)apply(output.currentModeId);
+    if(canRestore(output,mode,current))apply(output.currentModeId);
   }).resume();
   process.stdout.on('error',()=>{});
   process.stdout.write('changed\n');
@@ -254,4 +275,4 @@ function kdeDisplay(fps,w,h){
 if(require.main===module&&process.platform==='linux'&&process.env.XDG_CURRENT_DESKTOP?.includes('KDE')){
   kdeDisplay(...process.argv.slice(2).map(Number));
 }
-module.exports={booleanHint,launch,bindPlayer,options,java,tracks,shaders,selectMode};
+module.exports={canRestore,nativeWayland,booleanHint,launch,bindPlayer,options,java,tracks,shaders,selectMode};

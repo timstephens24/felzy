@@ -3,6 +3,89 @@ const {accounts}=require('./accounts.cjs');
 const {library}=require('./library.cjs');
 
 async function test() {
+  for(const service of ['Jellyfin','Emby','Plex']){
+    const account={device:'test',userId:'abc',service,base:'https://fixture.invalid',token:'test'};
+    const store=accounts({active:'test',list:[account]},()=>{});
+    const root='tasks:'+service+'-'+(service==='Plex'?account.userId:account.device);
+    const run=(index=root)=>store.run(new URLSearchParams({action:'tasks',index}));
+    const original=global.fetch,writes=[];
+    let admin=false,state='Idle',offline=false,reads=0;
+    global.fetch=async(url,{method})=>{
+      if(service==='Plex'){
+        if(url===account.base+'/library')return admin?Response.json({MediaContainer:{Directory:[]}}):new Response(null,{status:403});
+        if(url===account.base+'/butler')return Response.json({ButlerTasks:{ButlerTask:[
+          {name:'BackupDatabase',title:'Backup'},{name:'AutomaticUpdates'},{name:'../bad'}]}});
+        if(url===account.base+'/library/sections'){
+          reads++;
+          return Response.json({MediaContainer:{Directory:[{title:'Movies',key:'1'},{title:'Invalid',key:'../2'}]}});
+        }
+        writes.push(method+' '+url.slice(account.base.length));
+        return new Response(null,{status:204});
+      }
+      if(url===account.base+'/Users/abc')return Response.json({Id:'abc',Policy:{IsAdministrator:admin}});
+      if(url===account.base+'/ScheduledTasks'){
+        reads++;
+        if(offline)return new Response(null,{status:503});
+        return Response.json([{Id:'task1',Name:'Scan',State:state},{Id:'../bad',Name:'Invalid'},
+          {Id:'hidden',Name:'Private',IsHidden:true}]);
+      }
+      assert.equal(url,account.base+'/ScheduledTasks/Running/task1');
+      writes.push(method);
+      state=method==='POST'?'Running':'Idle';
+      return new Response(null,{status:204});
+    };
+    try{
+      await assert.rejects(run(root+'-other'));
+      assert.equal((await run()).denied,true);
+      assert.equal(reads,0);
+      admin=true;
+      const action=async verb=>{
+        const {tasks}=await run();
+        assert.equal(tasks.length,1);
+        assert.equal(tasks[0].id,undefined);
+        return root+':'+verb+':'+tasks[0].ticket;
+      };
+      const stale=await action(service==='Plex'?'scan':'start');
+      admin=false;
+      assert.equal((await run(stale)).denied,true);
+      admin=true;
+      await assert.rejects(run(stale));
+      if(service==='Plex'){
+        await assert.rejects(run(await action('start')));
+        for(const verb of ['scan','analyze','metadata']){
+          const command=await action(verb);
+          assert.equal((await run(command)).submitted,true);
+          await assert.rejects(run(command));
+        }
+        const butler='tasks:Butler-abc';
+        const menu=await run(butler);
+        assert.equal(menu.tasks.length,1);
+        admin=false;
+        assert.equal((await run(butler+':start:'+menu.tasks[0].ticket)).denied,true);
+        admin=true;
+        for(const verb of ['start','stop']){
+          const item=(await run(butler)).tasks[0];
+          assert.equal((await run(butler+':'+verb+':'+item.ticket)).submitted,true);
+        }
+        assert.deepEqual(writes,['GET /library/sections/1/refresh','GET /library/sections/1/analyze',
+          'GET /library/sections/1/refresh?force=1','POST /butler/BackupDatabase','DELETE /butler/BackupDatabase']);
+        continue;
+      }
+      const changed=await action('start');
+      state='Running';
+      await assert.rejects(run(changed));
+      state='Idle';
+      const start=await action('start');
+      assert.equal((await run(start)).tasks[0].state,'Running');
+      await assert.rejects(run(start));
+      assert.equal((await run(await action('stop'))).tasks[0].state,'Idle');
+      const unavailable=await action('start');
+      offline=true;
+      await assert.rejects(run(unavailable));
+      assert.deepEqual(writes,['POST','DELETE']);
+    }finally{global.fetch=original;}
+  }
+  console.log('PASS Plex library controls, scheduled task permissions, server binding, confirmations, state changes and outages');
   if(Number(process.versions.node.split('.')[0])>=22){
     const fs=require('node:fs'),path=require('node:path');
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-settings-'));
@@ -76,7 +159,7 @@ async function test() {
   const profile={autoSelectAudio:true,autoSelectSubtitle:1,defaultAudioLanguage:'en',privateData:'never forward'};
   const mutations=[];
   const tuned=[],timers=[];
-  let permission=true,flags={};
+  let permission=true,flags={},guideHours=4;
   const config={DisplayMissingEpisodes:false,Unrelated:22};
   let display={Id:'usersettings',CustomPrefs:{unrelated:'preserved'}};
   global.fetch=async(url,{headers,redirect,method,body})=>{
@@ -204,7 +287,7 @@ async function test() {
       if(method==='POST')display=JSON.parse(body);
       return json(display);
     }
-    if(['/Users/abc','/Users/a'].includes(pathname)) return json({Configuration:config,Policy:{EnableLiveTvManagement:permission}});
+    if(['/Users/abc','/Users/a'].includes(pathname)) return json({Id:pathname.split('/').pop(),Configuration:config,Policy:{EnableLiveTvManagement:permission}});
     if(pathname==='/Users/abc/Configuration') {
       assert.equal(method,'POST');
       const next=JSON.parse(body);
@@ -240,7 +323,7 @@ async function test() {
       const params=new URL(url).searchParams;
       const first=Date.parse(params.get('MinEndDate'));
       assert.equal(first%1800000,0);
-      assert.equal(Date.parse(params.get('MaxStartDate'))-first,14400000);
+      assert.equal(Date.parse(params.get('MaxStartDate'))-first,guideHours*3600000);
       return json({Items:[{ChannelId:'ab12',Id:'abc1',IsSeries:true,...flags,Name:'News',StartDate:new Date(first-1000).toISOString(),
         EndDate:new Date(first+3600000).toISOString()}]});
     }
@@ -303,6 +386,7 @@ async function test() {
     assert.deepEqual(await run('member',{index:0,pin:'1234'}),{ready:true});
     assert.equal(vault.active.userId,'a');
     assert.deepEqual(vault.serviceGroup(vault.active),[]);
+    assert.deepEqual(vault.homeAccounts(),[vault.active]);
     assert.equal(vault.active.layout,undefined);
     assert.deepEqual(vault.active.layouts['user:abc'],parentLayout);
     assert.deepEqual(vault.active.hidden,[]);
@@ -449,6 +533,13 @@ async function test() {
       await assert.rejects(server.musicPage('abe-123:items~../invalid:0:0'));
       const {guide}=await server.browse('/guide/0');
       assert.equal(guide[0].title,'ABC · News');
+      guideHours=12;
+      const search=await server.guideWindow(0);
+      guideHours=4;
+      assert.equal(search[0],'guide');
+      assert.equal(JSON.parse(search[1]).title,guide[0].title);
+      assert.ok(!search[1].includes('abc1'));
+      await assert.rejects(server.guideWindow(337));
       assert.equal(guide[0].start%1800,1799);
       assert.equal(guide[0].channel,undefined);
       assert.equal(guide[0].guid,undefined);
