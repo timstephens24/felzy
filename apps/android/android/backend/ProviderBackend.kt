@@ -145,6 +145,13 @@ private suspend fun PlexClient.searchVideos(query: String): List<MediaItem> {
     }
 }
 
+// Earlier beta.7 Android builds keyed Home shelves by provider, user and server.
+// Resolve only exact prefixes from this profile's included accounts.
+internal fun homeShelfTitle(title:String,aliases:Map<String,String>):String {
+    val old=aliases.keys.firstOrNull { title.startsWith(it+" · ") } ?: return title
+    return aliases.getValue(old)+title.removePrefix(old)
+}
+
 /** One active user. Only a successfully opened connection replaces the saved one. */
 internal class Account(val token: String, val server: String, val label: String, val browser: JellyfinConnection? = null) {
     fun homeIdentity(vault:String):String {

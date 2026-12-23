@@ -252,7 +252,9 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     val layout:JSONObject? get() {
         val old=prefs.getString(homeKey(),null)?.let { JSONObject(it) }
         val selected=prefs.getString("home-sources-"+homeProfile,null) ?: return old
-        return (old ?: JSONObject()).put("homeSources",JSONArray(selected))
+        val result=(old ?: JSONObject()).put("homeSources",JSONArray(selected))
+        combined?.takeIf { it.owner==homeProfile }?.resolveLayout(result)
+        return result
     }
     fun saveLayout(data:String) {
         val values=JSONObject(data)

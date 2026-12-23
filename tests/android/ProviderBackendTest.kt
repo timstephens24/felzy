@@ -16,6 +16,19 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun combinedShelfUpgradeMatchesOnlyIncludedAccountPrefixes() {
+        val aliases=mapOf("Jellyfin · Reader · Zeus" to "Jellyfin · Zeus")
+        val title="Jellyfin · Reader · Zeus · Recently Added TV"
+        val expected="Jellyfin · Zeus · Recently Added TV"
+        assertEquals(expected,homeShelfTitle(title,aliases))
+        assertEquals(expected,homeShelfTitle(expected,aliases))
+        assertEquals(title,homeShelfTitle(title,emptyMap()))
+        for(other in listOf("Emby · Reader · Zeus", "Jellyfin · Child · Zeus", "Jellyfin · Reader · Zeus II")){
+            val row=other+" · Continue Watching"
+            assertEquals(row,homeShelfTitle(row,aliases))
+        }
+    }
+
     @Test fun launcherLinksKeepServerAndActionSeparate() {
         val play = LauncherLink("plex-1", "123", false)
         assertEquals(play, LauncherLink.parse("felzy://play?server=plex-1&id=123"))

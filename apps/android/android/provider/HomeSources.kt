@@ -14,6 +14,18 @@ internal fun JSONObject?.homeConfig():Set<String> {
 // Only the current Home snapshot can resolve a ticket. Credentials never leave the host.
 internal class HomeSources(val owner:String) {
     val servers=JSONArray()
+    private val shelfAliases=mutableMapOf<String,String>()
+    fun resolveLayout(layout:JSONObject) {
+        if(shelfAliases.isEmpty())return
+        for(field in listOf("order","hidden")){
+            val titles=layout.optJSONArray(field) ?: continue
+            for(i in 0 until titles.length()){
+                val title=titles.optString(i)
+                val updated=homeShelfTitle(title,shelfAliases)
+                if(updated!=title)titles.put(i,updated)
+            }
+        }
+    }
     val art=mutableMapOf<Int,Pair<Feed,LiveCard>>()
     val feeds=mutableMapOf<String,Feed>()
     fun close(){
@@ -51,6 +63,10 @@ internal class HomeSources(val owner:String) {
             val data=JSONObject().put("key",key).put("label",label).put("current",primary).put("ticket",ticket)
             servers.put(data)
             val include=enabled&&"include:$key" in config
+            if(include)account.browser?.let {
+                val old=it.dialect.productName+" · "+account.label
+                if(old!=label)shelfAliases[old]=label
+            }
             if(!primary&&!include)continue
             try {
                 withTimeout(15000) {
