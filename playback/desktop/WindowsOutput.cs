@@ -97,6 +97,11 @@ sealed class DynamicRange {
         return DisplayConfigSetDeviceInfo(packet)==0;
     }
     public static byte[] Target(string name,out uint count) {
+        double hz;
+        return Target(name,out count,out hz);
+    }
+    public static byte[] Target(string name,out uint count,out double hz) {
+        hz=0;
         uint modes;
         byte[] found=null;
         if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0||count>256||modes>1024)return null;
@@ -108,6 +113,9 @@ sealed class DynamicRange {
             if(!String.Equals(name,System.Text.Encoding.Unicode.GetString(src,20,64).TrimEnd((char)0),StringComparison.OrdinalIgnoreCase))continue;
             if(found!=null)return null;
             found=Packet(9,32,paths,i*72+20);
+            // DISPLAYCONFIG_PATH_TARGET_INFO.refreshRate is a rational.
+            uint denominator=BitConverter.ToUInt32(paths,i*72+52);
+            if(denominator>0)hz=BitConverter.ToUInt32(paths,i*72+48)/(double)denominator;
         }
         return found;
     }
@@ -132,7 +140,7 @@ sealed class DynamicRange {
 // Match only modes advertised by the active monitor. Never save to the registry.
 sealed class DisplayMode {
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
-    struct Mode {
+    internal struct Mode {
         [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string device;
         public ushort spec,driver,size,extra;
         public int fields,x,y,orientation,fixedOutput;
@@ -161,32 +169,41 @@ sealed class DisplayMode {
         for(int i=0;i<2048;i++) {
             Mode m=new Mode { size=original.size };
             if(!EnumDisplaySettings(name,i,ref m)) break;
-            if(m.depth==original.depth && m.orientation==original.orientation && (m.flags&2)==0 && m.hz>=23) modes.Add(m);
+            modes.Add(m);
         }
+        Mode best=Select(original,modes,width,height,fps,resolution,rate);
+        if(best.fields==0)return;
+        if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,2,IntPtr.Zero)==0 &&
+           ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0) {
+            applied=best;
+            changed=true;
+        }
+    }
+    internal static Mode Select(Mode original,IEnumerable<Mode> advertised,int width,int height,double fps,bool resolution,bool rate) {
+        var modes=advertised.Where(m=>m.depth==original.depth && m.orientation==original.orientation && (m.flags&2)==0 && m.hz>=23).ToList();
         bool exact=resolution && width>=1280 && height>=720 && modes.Any(m=>m.width==width&&m.height==height);
         var usable=modes.Where(m=>m.width==(exact?width:original.width)&&m.height==(exact?height:original.height));
-        var best=usable.OrderBy(m=>Math.Abs(m.hz-original.hz)).FirstOrDefault();
+        // A size-only request must never choose an unrelated refresh rate.
+        var best=usable.FirstOrDefault(m=>m.hz==original.hz);
         if(rate && fps>=23 && fps<=120) {
             var match=usable.Where(m=>Math.Abs(m.hz-fps)<1).OrderBy(m=>m.hz==(int)fps?0:1).FirstOrDefault();
             if(match.hz!=0) best=match;
         }
-        if(best.hz==0)return;
-        if(best.hz==original.hz&&best.width==original.width&&best.height==original.height)return;
+        if(best.hz==0 || (best.hz==original.hz&&best.width==original.width&&best.height==original.height))return new Mode();
         // Request only frequency for rate matching. Never submit position,
         // depth or orientation, even when the enumerated mode contains them.
         best.fields=0x400000;
         if(best.width!=original.width||best.height!=original.height)best.fields|=0x180000;
-        if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,2,IntPtr.Zero)==0)
-            if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0){
-                applied=best;
-                changed=true;
-            }
+        return best;
+    }
+    internal static bool Owns(Mode current,Mode applied) {
+        return current.orientation==applied.orientation&&current.width==applied.width&&
+            current.height==applied.height&&current.hz==applied.hz;
     }
     public void Restore() {
         if(!changed) return;
         Mode current=new Mode { size=original.size };
-        if(!EnumDisplaySettings(name,-1,ref current)||current.orientation!=original.orientation||
-           current.width!=applied.width||current.height!=applied.height||current.hz!=applied.hz)return;
+        if(!EnumDisplaySettings(name,-1,ref current)||!Owns(current,applied))return;
         original.fields=applied.fields;
         if(ChangeDisplaySettingsEx(name,ref original,IntPtr.Zero,0,IntPtr.Zero)==0)changed=false;
     }
@@ -215,6 +232,16 @@ sealed class DisplaySession {
     static readonly System.Web.Script.Serialization.JavaScriptSerializer json=new System.Web.Script.Serialization.JavaScriptSerializer();
     Process guard;
     string device;
+    double refresh;
+    public double Refresh(double fallback) {
+        if(!Changed)return fallback;
+        if(refresh==0) {
+            uint count;
+            double hz;
+            if(DynamicRange.Target(device,out count,out hz)!=null&&hz>1)refresh=hz;
+        }
+        return refresh>0?refresh:fallback;
+    }
     public bool Changed { get { return guard!=null&&!guard.HasExited; } }
     public bool StillFullscreen(IntPtr window) { return Changed&&Fullscreen(window,device); }
 
@@ -237,6 +264,7 @@ sealed class DisplaySession {
           catch(IOException) {Restore();}
     }
     public void Restore() {
+        refresh=0;
         if(guard==null)return;
         using(var process=guard) {
             guard=null;
@@ -255,10 +283,12 @@ sealed class DisplaySession {
         var mode=new DisplayMode();
         var hdr=new DynamicRange();
         try {
-            mode.Match(req.device,req.width,req.height,req.fps,req.size&&paths==1,req.rate);
+            // Enabling HDR can renegotiate the link and reset its refresh
+            // rate. Select the rate from the modes of the final color space.
+            hdr.Match(target,req.gamma);
             uint count;
-            if(target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))
-                hdr.Match(target,req.gamma);
+            if(Fullscreen(owner,req.device)&&target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))
+                mode.Match(req.device,req.width,req.height,req.fps,req.size&&paths==1&&count==1,req.rate);
             if(!mode.Changed&&!hdr.Changed)return;
             Console.WriteLine("changed");
             Console.ReadLine();
@@ -269,8 +299,8 @@ sealed class DisplaySession {
                 if(retry>0)System.Threading.Thread.Sleep(200);
                 uint count;
                 if(!target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))continue;
-                hdr.Restore();
                 mode.Restore();
+                hdr.Restore();
             }
         }
     }
