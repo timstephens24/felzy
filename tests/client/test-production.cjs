@@ -11,8 +11,9 @@ assert.match(activityKeys,/KEYCODE_MENU \|\| event.keyCode == KeyEvent.KEYCODE_I
 assert.ok(activityKeys.includes("event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP && lab.hasRecordedVideo()"));
 assert.ok(read('../android/app/src/main/java/ClientHost.kt').includes("!it.music && !it.isLiveStream()"));
 const clip=read('../android/Clip.java.in');
+assert.ok(clip.includes('private static final boolean FIRE_CUBE = "AFTGAZL".equals(android.os.Build.MODEL);'));
 const matGate=clip.slice(clip.indexOf("useMatFrames ="),clip.indexOf(";",clip.indexOf("useMatFrames ="))).replace(/\s+/g," ");
-assert.equal(matGate, 'useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic() && (("SEI804HM".equals(android.os.Build.PRODUCT) && "Homatics".equalsIgnoreCase(android.os.Build.BRAND)) || ("jarvis2".equals(android.os.Build.PRODUCT) && "onn".equalsIgnoreCase(android.os.Build.BRAND)))');
+assert.equal(matGate, 'useMatFrames = !live && plane && !mutedTrial && input != null && !input.getMusic() && (FIRE_CUBE || ("SEI804HM".equals(android.os.Build.PRODUCT) && "Homatics".equalsIgnoreCase(android.os.Build.BRAND)) || ("jarvis2".equals(android.os.Build.PRODUCT) && "onn".equalsIgnoreCase(android.os.Build.BRAND)))');
 assert.match(clip,/if \(useMatFrames && bitstream.contains\("truehd"\)\) \{\s*config.setOption\("audiotrack-audio-priority", "yes"\);\s*config.setOption\("audiotrack-mat-frames", "yes"\);/);
 assert.match(clip,/if \(useMatFrames && startMs > 0 && state == 1 &&\s*"spdif-truehd".equals\(player.getString\("audio-out-params\/format"\)\)\) \{\s*player.command\("seek", "0", "relative\+exact"\);/);
 assert.match(clip,/smoothTrueHdClock = !live && plane && !mutedTrial && input != null && !input.getMusic\(\)\s*&& NativeFelControl.INSTANCE.getBackend\(\) == NativeFelBackend.ONN_DVFEL/);
