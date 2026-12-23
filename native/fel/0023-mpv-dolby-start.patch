@@ -1,0 +1,67 @@
+--- a/player/video.c
++++ b/player/video.c
+@@ -1297,4 +1297,5 @@
+ 
+     extern bool ao_is_onn_4k_pro(void);
++    extern bool ao_early_dolby_display(void);
+     // Give the audio synchronizer the first decoded PTS, but keep that
+     // picture queued until the pull clock starts. Do not wait on audio
+@@ -1315,13 +1316,17 @@
+         bool core = format == AF_FORMAT_S_DTS && rate == 48000;
+         bool initial = af_fmt_is_pcm(format) || core;
+-        // On the onn 4K Pro a late switch to Dolby Vision interrupts DD+
+-        // after receiver lock. Present the first P8 frame during the existing
+-        // audio lead so the HDMI mode settles before the movie audio starts.
+-        bool early_dv = format == AF_FORMAT_S_EAC3 && vo_c->track &&
++        // Allow the HDMI mode switch during the existing silent lead.
++        // Once the receiver locks, a late switch can interrupt DD/DD+.
++        bool p8 = format == AF_FORMAT_S_EAC3 && vo_c->track &&
+             vo_c->track->stream && vo_c->track->stream->codec &&
+-            vo_c->track->stream->codec->dv_profile == 8 && ao_is_onn_4k_pro();
++            vo_c->track->stream->codec->dv_profile == 8;
++        bool hdr_dd = format == AF_FORMAT_S_AC3 &&
++            (p->color.transfer == PL_COLOR_TRC_PQ ||
++             (p->color.primaries == PL_COLOR_PRIM_BT_2020 && p->color.hdr.max_luma > 0));
++        bool early = (p8 && ao_is_onn_4k_pro()) ||
++            ((p8 || hdr_dd) && ao_early_dolby_display());
+         if (((initial || (!mpctx->hrseek_active && dts_hd)) && ao_is_onn_4k_pro()) ||
+             (!mpctx->hrseek_active && mpctx->ao_chain->ao_startup_preroll_until > 0 &&
+-             (core || format == AF_FORMAT_S_AC3 || (format == AF_FORMAT_S_EAC3 && !early_dv)))) {
++             (core || (!early && (format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))))) {
+             mpctx->ao_chain->iec_first_pull = -1;
+             mpctx->ao_chain->dts_hd_start = dts_hd;
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -1717,4 +1717,22 @@
+         return 0;
+     }
++}
++
++static bool fire_cube3(void)
++{
++    char value[PROP_VALUE_MAX];
++    return __system_property_get("ro.product.model", value) > 0 &&
++           !strcmp(value, "AFTGAZL");
++}
++
++bool ao_early_dolby_display(void);
++bool ao_early_dolby_display(void)
++{
++    char value[PROP_VALUE_MAX];
++    return fire_cube3() ||
++           (__system_property_get("ro.product.name", value) > 0 &&
++            !strcmp(value, "SEI804HM") &&
++            __system_property_get("ro.product.brand", value) > 0 &&
++            !strcmp(value, "Homatics"));
+ }
+ 
+@@ -4626,5 +4644,8 @@
+         // (AudioTrack_initKeepAlive), and the core's queue in front of a raw
+         // track is a second (RAW_QUEUE_FLOOR_S), so a burst is no trip-wire.
+-        const int budget = raw_buffer_budget(ao->format);
++        // Keep-alive silence follows queued audio. Limit the Cube to two
++        // 768 kb/s DD+ frames, still respecting the driver minimum.
++        const int budget = ao->format == AF_FORMAT_S_EAC3 && fire_cube3()
++            ? 2 * 3072 : raw_buffer_budget(ao->format);
+         p->chunksize = MP_ALIGN_UP(MPMAX(buffer_size * 2, ka_default_burst(ao->format)), bps);
+         if (ao->format == AF_FORMAT_S_TRUEHD) {

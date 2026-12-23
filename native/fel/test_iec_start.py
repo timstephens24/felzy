@@ -18,7 +18,10 @@ test = r"""
 enum { STATUS_SYNCING, STATUS_READY, STATUS_PLAYING };
 enum { PCM, AF_FORMAT_S_AC3, AF_FORMAT_S_EAC3, TRUEHD, AF_FORMAT_S_DTS, DTSHD };
 #define MP_NOPTS_VALUE -1e90
-static bool onn;
+static bool onn, early_display;
+#define ao_early_dolby_display() early_display
+enum { PL_COLOR_TRC_PQ = 16, PL_COLOR_PRIM_BT_2020 = 9 };
+static struct { struct { int transfer, primaries; struct { float max_luma; } hdr; } color; } params, *p = &params;
 #define AF_FORMAT_S_DTSHD DTSHD
 #define af_fmt_is_pcm(f) ((f) == PCM)
 #define ao_is_onn_4k_pro() onn
@@ -71,6 +74,23 @@ int main(void) {
         check();
         assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3 || codec == AF_FORMAT_S_DTS));
     }
+    early_display = true;
+    codec = AF_FORMAT_S_AC3;
+    check(); assert(result == 1);
+    ctx.video_status = STATUS_SYNCING;
+    params.color.transfer = PL_COLOR_TRC_PQ;
+    check(); assert(!result);
+    params.color.transfer = 0;
+    params.color.primaries = PL_COLOR_PRIM_BT_2020;
+    params.color.hdr.max_luma = 1000;
+    check(); assert(!result);
+    codec = AF_FORMAT_S_EAC3;
+    check(); assert(!result);
+    video_codec.dv_profile = 0;
+    check(); assert(result == 1);
+    ctx.video_status = STATUS_SYNCING;
+    video_codec.dv_profile = 8;
+    early_display = false;
     onn = true;
     codec = AF_FORMAT_S_EAC3;
     check(); assert(!result);

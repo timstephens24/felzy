@@ -15,6 +15,8 @@ clock = src[src.index("static double pcm_project_delay("):]
 clock = clock[:clock.index("\n}") + 2]
 carrier = src[src.index("    if (p->onn_dts && !playhead"):]
 carrier = carrier[:carrier.index("    return MPCLAMP")]
+dolby = src[src.index("static bool fire_cube3(void)"):src.index("// Depth of the raw track")]
+budget = src[src.index("        const int budget = ao->format"):].split(";", 1)[0]
 test = r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -31,14 +33,24 @@ struct priv {
 #define PROP_VALUE_MAX 92
 enum { AF_FORMAT_S_DTS, AF_FORMAT_S_DTSHD, ROUTE_BITSTREAM };
 static const char *board = "jarvis2", *maker = "onn";
+static const char *model = "", *product = "";
 static int support = ROUTE_BITSTREAM;
 static struct { int ENCODING_IEC61937; } AudioFormat = {1};
 static int __system_property_get(const char *key, char *value) {
-    strcpy(value, !strcmp(key, "ro.product.device") ? board : maker);
+    strcpy(value, !strcmp(key, "ro.product.model") ? model :
+                  !strcmp(key, "ro.product.name") ? product :
+                  !strcmp(key, "ro.product.device") ? board : maker);
     return strlen(value);
 }
 #define AudioTrack_routeSupport(a,f,r,c) support
-""" + device + r"""
+""" + device + dolby + r"""
+#define AF_FORMAT_S_EAC3 99
+#define raw_buffer_budget(format) 24576
+static int queue_budget(int format) {
+    struct track { int format; } t = {format}, *ao = &t;
+""" + budget + r""";
+    return budget;
+}
 static int raw(int format, int raw_format) {
     struct track { int format; } t = {format}, *ao = &t;
 """ + route + r"""
@@ -57,6 +69,20 @@ static double burst(bool enabled, uint32_t written, uint32_t playhead) {
     return delay;
 }
 int main(void) {
+    assert(!ao_early_dolby_display());
+    product = "SEI804HM";
+    assert(!ao_early_dolby_display());
+    maker = "Homatics";
+    assert(ao_early_dolby_display());
+    assert(queue_budget(AF_FORMAT_S_EAC3) == 24576);
+    maker = "Amazon";
+    product = "gazelle";
+    model = "AFTGAZL";
+    assert(ao_early_dolby_display());
+    assert(queue_budget(AF_FORMAT_S_EAC3) == 6144);
+    assert(queue_budget(AF_FORMAT_S_DTS) == 24576);
+    model = product = "";
+    maker = "onn";
     assert(burst(true, 3848, 0) == 0.045);
     assert(burst(false, 3848, 0) == 0);
     assert(burst(true, 3848, 1) == 0);
