@@ -43,6 +43,8 @@ const after = counts(target)
 for (const [key, count] of after) {
   const [file, line] = key.split('\0')
   if (!checked.has(file)) continue
+  // Let the package checker name the two markers it rejects, once.
+  if (file === 'scripts/client/check-package.py' && line === 'UPSTREAM_NAMES = (b"plezy", b"edde746")' && count === 1) continue
   const old = prior.get(file)
   if (!old || count > (before.get(old + '\0' + line) || 0)) {
     console.error('Review legacy identity in ' + file)

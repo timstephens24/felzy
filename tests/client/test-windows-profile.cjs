@@ -40,9 +40,13 @@ if(!process.versions.electron){
     const roles=['senders','receivers'];
     if(phase==='seed'){
       save('servers.bin',JSON.stringify(state));
+      save('downloads.bin',JSON.stringify([{account:'one',id:'movie',bytes:4096}]));
+      save('pending-downloads.bin',JSON.stringify([{account:'two',id:'episode',bytes:32}]));
       for(const role of roles)save('cast-'+role+'-'+id+'.bin','paired-'+role);
     }else{
       const saved=JSON.parse(read('servers.bin'));
+      assert.deepEqual(JSON.parse(read('downloads.bin')),[{account:'one',id:'movie',bytes:4096}]);
+      assert.deepEqual(JSON.parse(read('pending-downloads.bin')),[{account:'two',id:'episode',bytes:32}]);
       if(phase==='restart')state.preferences.speed=1.5;
       assert.deepEqual(saved,state);
       const vault=require('./accounts.cjs').accounts(saved,next=>save('servers.bin',JSON.stringify(next)));

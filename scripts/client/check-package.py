@@ -14,6 +14,29 @@ MARKERS = (
     b"Test player controls", b"Offline demo", b"legacyLayout",
     b"FelzyTrial", b"FelzySoak", b"expandShelf:", b"homeLimits:",
 )
+UPSTREAM_NAMES = (b"plezy", b"edde746")
+
+
+def check_identity(names, read, bundle):
+    """Inspect shipped names and UI text while preserving credits and the database picker."""
+    product, author = UPSTREAM_NAMES
+    exceptions = (
+        b"licenses/common/" + product + b"/LICENSE",
+        b"Choose the beta 5 " + product + b".db file",
+        b"Android passthrough audio priority adapts " + author + b"'s mpv-build patch 0155",
+        b"https://github.com/" + author + b"/mpv-build/commit/e23dba3f6a779d353bf9bb8fae3a05b8de3b14a7",
+    )
+    for name in names:
+        if any(marker in name.lower().encode() for marker in UPSTREAM_NAMES):
+            raise SystemExit("Review upstream package path: " + name)
+        if name != bundle and not (name.startswith("resources/app/") and name.endswith((".cjs", ".js", ".html", ".json"))):
+            continue
+        data = read(name)
+        for text in exceptions:
+            data = data.replace(text, b"")
+        data = data.lower()
+        if any(marker in data for marker in UPSTREAM_NAMES):
+            raise SystemExit("Review upstream identity in renderer: " + name)
 
 
 def inspect_files(names, read, required, bundle):
@@ -43,6 +66,7 @@ def inspect_files(names, read, required, bundle):
                 errors.append("Retired renderer marker: " + marker.decode())
     if errors:
         raise SystemExit(chr(10).join(errors))
+    check_identity(names, read, bundle)
     print(f"PASS {bundle} and {len(names)} package entries")
 
 
