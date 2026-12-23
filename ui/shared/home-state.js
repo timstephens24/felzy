@@ -107,7 +107,7 @@ function catalogKeys(item) {
     .map(v=>JSON.stringify([item.kind,item.edition||'',v.toLowerCase()]));
 }
 
-function combinedHome(model) {
+function combinedHome(model,previous) {
   const config=model.layout?.homeSources;
   // Native hosts attach a snapshot to one profile and validate its nonce on visit.
   if(model.homeOwner&&model.homeOwner!==(model.homeProfile||model.layoutScope)){
@@ -125,8 +125,11 @@ function combinedHome(model) {
       title:server.libraries[i],sourceLabel:label,action:current?'library:'+i:route('section',id)
     }]);
     const provider=server.provider||label.split(' · ')[0];
-    const title=label.startsWith(provider+' · ')?label.slice(provider.length+3):label;
-    if(items.length)serverGroups.push({key,label,provider,title,current,items});
+    const title=server.serverName||label.split(' · ').pop();
+    const heading=title===provider?provider:provider+' · '+title;
+    if(provider==='Plex'||server.hasLiveTV||(current&&model.hasLiveTV))
+      items.push({title:'Live TV',action:current?'guide':route('guide','0')});
+    if(items.length)serverGroups.push({key,label:heading,provider,title,current,items});
     const optional=new Map();
     function offer(name,card){
       if(!optional.has(name))optional.set(name,[]);
@@ -165,11 +168,20 @@ function combinedHome(model) {
         if(!match.copies)match.copies=[{...match}];
         if(!match.copies.some(v=>v.action===item.action))match.copies.push(item);
       }else{
+        item.homeId=keys[0]||item.mediaId||item.action;
         items.push(item);
         for(const key of keys)seen.set(key,item);
       }
     }
-    return {title,items};
+    // Refresh routes and progress without shuffling a shelf under the cursor.
+    const before=previous?.rows.find(r=>r.title===title);
+    if(before){
+      const positions=new Map((before.allItems||before.items).map((v,i)=>[v.homeId,i]));
+      items.sort((a,b)=>(positions.get(a.homeId)??Infinity)-(positions.get(b.homeId)??Infinity));
+    }
+    if(items.length<=40)return {title,items};
+    return {title,allItems:items,items:[...items.slice(0,40),
+      {title:'More',action:'combinedMore:'+field,more:true,mediaId:'combinedMore:'+field}]};
   }
   const seen=new Set(extra.map(row=>row.title));
   const optional=optionalSections.filter(row=>!seen.has(row.title));

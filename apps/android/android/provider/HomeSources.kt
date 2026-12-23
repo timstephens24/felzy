@@ -44,7 +44,8 @@ internal class HomeSources(val owner:String) {
         for(account in candidates){
             val primary=account===selected
             val key=vault.homeIdentity(account)
-            val name=(account.browser?.dialect?.productName ?: "Plex")+" · "+account.label
+            val serverName=account.browser?.serverName ?: account.label
+            val name=(account.browser?.dialect?.productName ?: "Plex")+" · "+serverName
             val label=if(labels.add(name))name else name+" ("+(servers.length()+1)+")"
             val ticket=UUID.randomUUID().toString()
             val data=JSONObject().put("key",key).put("label",label).put("current",primary).put("ticket",ticket)
@@ -54,7 +55,8 @@ internal class HomeSources(val owner:String) {
             try {
                 withTimeout(15000) {
                     val target=if(primary)active else backend.open(account).also { feeds[ticket]=it }
-                    data.put("libraries",JSONArray(target.libraries.map { it.title }))
+                    data.put("serverName",serverName).put("hasLiveTV",target.liveTv!=null)
+                        .put("libraries",JSONArray(target.libraries.map { it.title }))
                         .put("sectionKeys",JSONArray(target.libraries.map { it.id }))
                         .put("musicSections",JSONArray(target.libraries.filter { it.kind==MediaKind.ARTIST }.map { it.id }))
                     if(!include)return@withTimeout

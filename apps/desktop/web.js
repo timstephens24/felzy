@@ -100,6 +100,12 @@ function Live() {
       if(target){
         const sections=await fetch('/libraries');
         if(!sections.ok)throw Error();
+        if(type==='guide'){
+          const directory=await sections.json();
+          if(directory.name!=='Plex'&&!directory.hasLiveTV)throw Error();
+          setPage({...directory,homeVisit:true,homeGuide:crypto.randomUUID()});
+          return;
+        }
         go(type==='lookup'?'/lookup/'+item:'/section/'+item+'/0',true);
       }else go('/library',true);
     }catch{

@@ -50,7 +50,7 @@ function library(account,vault,services) {
   };
   let subtitleResults;
   const music=new Map();
-  let currentLibrary,hasLiveTV=false;
+  let currentLibrary,hasLiveTV=false,serverName;
   let listings=[],playlists=[],playing,pending;
   const scheduled=new Map();
   async function stop() {
@@ -337,6 +337,7 @@ function library(account,vault,services) {
       sections.clear();
       const isTV=v=>String(v.CollectionType||v.Type).toLowerCase()==='livetv'||v.Type==='LiveTvChannelFolder';
       hasLiveTV=!plex&&data.Items.some(isTV);
+      if(!plex&&!serverName)serverName=await get('/System/Info/Public').then(info=>info.ServerName).catch(()=>undefined);
       add('Libraries',(plex?data.Directory:data.Items).flatMap(v=>{
         if(!plex&&isTV(v))return [];
         const id=plex?v.key:v.Id,title=plex?v.title:v.Name;
@@ -562,7 +563,7 @@ function library(account,vault,services) {
     }
     const sectionKeys=[...sections.keys()];
     const libraryIndex=/^\/(section|recommended|collections)\//.test(path)?sectionKeys.indexOf(path.split('/')[2]):undefined;
-    return {scope:path,shelfTitle,libraryIndex,canLoadStreams:!!query&&!detailed,seasons,seriesId,seasonWatched:seasonFlags,seriesTitle,seasonIndex,children:!!seasons||path.startsWith("/children/"),view,name,nav,rows,empty,query,searchTerm:view==='search'?decodeURIComponent(path.slice(8)):undefined,hasLiveTV,musicSections:[...sections.keys()].filter(id=>sectionTypes.get(id)===10),libraries:[...sections.values()],sectionKeys};
+    return {scope:path,serverName,shelfTitle,libraryIndex,canLoadStreams:!!query&&!detailed,seasons,seriesId,seasonWatched:seasonFlags,seriesTitle,seasonIndex,children:!!seasons||path.startsWith("/children/"),view,name,nav,rows,empty,query,searchTerm:view==='search'?decodeURIComponent(path.slice(8)):undefined,hasLiveTV,musicSections:[...sections.keys()].filter(id=>sectionTypes.get(id)===10),libraries:[...sections.values()],sectionKeys};
   }
   const chapterPaths=new Map();
   const chapterPath=path=>mediaPath(path)||typeof path==='string'&&/^\/library\/media\/\d+\/chapterImages\/\d+$/.test(path);

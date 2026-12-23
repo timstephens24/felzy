@@ -13,6 +13,23 @@ const {restore,navigate,windowStart}=require('./home-state');
     {...sections,key:'b',label:'Two',rows:[shelf(second,card('2',6),card('3',2,'tt123','Extended'))]},
     {key:'c',label:'Offline',unavailable:true}]};
   assert.equal(combinedHome(home),home);
+  const many=Array.from({length:52},(_,i)=>({...card(String(i),i),mediaId:'id'+i,facets:{played:i,added:i}}));
+  const large={...home,rows:[shelf(...many),{title:'Recently Added',items:many}],
+    layout:{homeSources:['all','include:a','include:b']},
+    homeServers:[{...home.homeServers[0],provider:'Plex'},
+      {...home.homeServers[1],label:'Jellyfin · Private · Zeus',serverName:'Zeus',ticket:'t',hasLiveTV:true,rows:[]}]};
+  const start=combinedHome(large);
+  assert.deepEqual(start.serverGroups.map(g=>g.items.at(-1).action),['guide','visit:t:guide:0']);
+  assert.equal(start.serverGroups[1].title,'Zeus');
+  assert.equal(start.serverGroups[1].label,'Jellyfin · Zeus');
+  for(const r of start.rows){
+    assert.equal(r.items.length,41);
+    assert.equal(r.items.at(-1).title,'More');
+    assert.equal(r.allItems.length,52);
+  }
+  many[0].facets={played:999,added:999};
+  const refresh=combinedHome(large,start);
+  assert.deepEqual(refresh.rows.map(r=>r.items[0].mediaId),['id51','id51']);
   const combine=(...exclusions)=>combinedHome({...home,layout:{homeSources:['all',...['a','b','c'].filter(k=>!exclusions.includes(k)).map(k=>'include:'+k),...exclusions]}}).rows;
   const [row]=combine();
   assert.equal(combine().length,1);

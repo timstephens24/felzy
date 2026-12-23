@@ -47,12 +47,12 @@ window.explorePage=()=>{
    Art={({hero})=>hero?<span data-testid="explore-art"/>:null}/>);
 };
 window.homeKey=key=>input.current(key);
-window.multiHome=(platform,profile,mobile=true)=>{
+window.multiHome=(platform,profile,mobile=true,many=false)=>{
  const item={title:'Other Film',art:platform==='android'?1000000:'snapshot:0',routeId:0,mediaId:'1',kind:'movie'};
  const model={name:'Plex',scope:platform,version:7,view:'home',libraries:[],rows:[],profileName:profile,
-   layoutScope:'same-display-name',homeProfile:platform+profile,homeOwner:platform+'Parent',layout:{homeSources:['all','include:b']},
-   homeServers:[{label:'Emby',ticket:'snapshot',key:'b',sectionKeys:['a'],libraries:['Kids'],
-     rows:[{title:'Recently Added',items:[item]}]}]};
+   layoutScope:'same-display-name',homeProfile:platform+profile,homeOwner:platform+(many?'Large':'Parent'),layout:{homeSources:['all','include:b']},
+   homeServers:[{label:'Emby · User · Zeus',serverName:'Zeus',hasLiveTV:true,ticket:'snapshot',key:'b',sectionKeys:['a'],libraries:['Kids'],
+     rows:[{title:'Recently Added',items:many?Array.from({length:51},(_,i)=>({...item,mediaId:String(i),routeId:i,title:'Film '+i})): [item]}]}]};
  root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
    Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
 };
@@ -131,7 +131,11 @@ window.screenFor('home');`;
        assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
        assert.equal(await button('Kids').count(),0);
        await tap('Servers');
-       await tap('Emby');
+       await tap('Zeus');
+       await tap('Live TV');
+       assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:guide:0');
+       await tap('Servers');
+       await tap('Zeus');
        await tap('Kids');
        assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
        await page.evaluate(p=>window.multiHome(p,'Child'),platform);
@@ -147,6 +151,14 @@ window.screenFor('home');`;
            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
          }
          assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
+         await page.evaluate(p=>window.multiHome(p,'Large',false,true),platform);
+         await button('Open Film 0').waitFor();
+         for(let i=0;i<40;i++)await page.evaluate(()=>window.homeKey('right'));
+         await button('More').waitFor();
+         await page.evaluate(()=>window.homeKey('select'));
+         await page.getByTestId('home-libraries').waitFor();
+         await page.evaluate(()=>window.homeKey('back'));
+         await page.getByTestId('home-home').waitFor();
        }
      }
      for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){

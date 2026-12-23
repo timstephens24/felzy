@@ -142,15 +142,57 @@ function providerIds(ids){
     return match?[[match[1],match[2]]]:[];
   }));
 }
+function EditorTitle({title,width,scale,color,active}){
+  const [length,setLength]=useState(0);
+  const offset=useRef(new Animated.Value(0)).current;
+  useLayoutEffect(()=>{
+    offset.setValue(0);
+    const distance=length-width;
+    if(!active||distance<=1)return;
+    const move=value=>Animated.timing(offset,{toValue:value,duration:Math.max(900,32*distance/scale),useNativeDriver:!web});
+    const animation=Animated.loop(Animated.sequence([Animated.delay(650),move(-distance),Animated.delay(1100),move(0)]));
+    animation.start();
+    return ()=>animation.stop();
+  },[active,length,width,scale,title]);
+  return <View style={{position:'absolute',left:12*scale,top:10*scale,width,overflow:'hidden',flexDirection:'row'}}>
+    <View style={{width:Math.max(width,title.length*22*scale),alignItems:'flex-start'}}>
+    <Animated.Text numberOfLines={1} onLayout={e=>setLength(e.nativeEvent.layout.width)}
+      style={{flexShrink:0,fontWeight:'600',fontSize:15*scale,color,transform:[{translateX:offset}]}}>{title}</Animated.Text>
+    </View>
+  </View>;
+}
 export default function Home(props){
   const [explore,setExplore]=useState(null);
   const {dispatch}=props;
-  const model=useMemo(()=>combinedHome(props.model),[props.model]);
+  const [more,setMore]=useState(null);
+  const previous=useRef(null);
+  const owner=JSON.stringify([props.model.layoutScope,props.model.homeProfile,props.model.layout?.homeSources]);
+  const model=useMemo(()=>combinedHome(props.model,previous.current?.owner===owner?previous.current.model:null),[props.model,owner]);
+  useLayoutEffect(()=>{
+    previous.current=model.serverGroups?{owner,model}:null;
+    if(!model.serverGroups||more&&more.owner!==owner)setMore(null);
+  },[model,owner]);
+  const full=more?.owner===owner&&model.rows.find(r=>r.title===more.title);
+  if(full)return <HomeScreen {...props} key={more.title} restoreExplore={restoreExplore} showExplore={rows=>{setMore(null);setExplore({owner:model.layoutScope,scope:model.scope,rows});}}
+    model={{...model,view:'libraries',scope:'more:'+full.title,shelfTitle:full.title,combinedGrid:true,
+      rows:[{title:full.title,items:full.allItems||full.items}]}}
+    dispatch={(action,...args)=>{
+      if(action==='back'||action==='home')return setMore(null);
+      return dispatch(action,...args);
+    }}/>;
+  function homeAction(action,...args){
+    if(action.startsWith('combinedMore:')){
+      const row=model.rows.find(r=>r.items.some(item=>item.action===action));
+      if(row)return setMore({title:row.title,owner});
+      return;
+    }
+    return dispatch(action,...args);
+  }
   const active=explore&&explore.owner===model.layoutScope&&explore.scope===model.scope;
   function restoreExplore(saved){
     setExplore({...saved,owner:model.layoutScope,scope:model.scope,restored:true});
   }
-  if(!active)return <HomeScreen {...props} model={model} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
+  if(!active)return <HomeScreen {...props} dispatch={homeAction} model={model} restoreExplore={restoreExplore} showExplore={rows=>setExplore({owner:model.layoutScope,scope:model.scope,rows})}/>;
   return <HomeScreen {...props} key="seerr" gridImage={null} warmPoster={null} Art={SeerrArt}
     restoreState={explore.restored?explore:null}
     model={{...model,scope:'seerr',view:'explore',rows:explore.rows,query:null,full:null,
@@ -351,7 +393,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const hasSeerr=presence?.key===presenceKey?presence.connected:memory.current.get(presenceKey);
   const groups=source.serverGroups;
   const serverNav=groups?.map((g,i)=>({
-    title:g.title===profile||groups.some(other=>g!==other&&other.title===g.title)?g.label:g.title,
+    title:g.title,
     provider:g.provider,action:'serverGroup:'+i
   }));
   const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(serverNav||(preferences.groupServers&&libraries.length?[
@@ -359,9 +401,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
   ]:shortcuts))];
   const homeIndex=nav.findIndex(v=>v.action==='home');
-  if(source.name==='Plex'||source.hasLiveTV) nav.push({title:tr('Live TV'),action:'guide'});
+  if(!groups&&(source.name==='Plex'||source.hasLiveTV)) nav.push({title:tr('Live TV'),action:'guide'});
   if(!groups&&libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
-  const rows=useMemo(()=>grid?gridRows(arrange(updated,prefs),columns,0,0):
+  const rows=useMemo(()=>grid?gridRows(source.combinedGrid?updated:arrange(updated,prefs),columns,0,0):
     source.view!=='home'?updated:updated.filter(r=>!excludedSections.includes(r.title))
       .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,excludedSections,order]);
   const letters=grid&&source.view!=='libraries'?alphabet:[];
@@ -629,6 +671,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[quick,picker]);
   const clock=t=>new Date(t*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:preferences.clockMode==='System'?undefined:preferences.clockMode==='12-hour'});
   const favorites=JSON.parse(preferences.favorites);
+  useLayoutEffect(()=>{
+    if(source.homeVisit&&source.homeGuide&&memory.current.get('openedGuide')!==source.homeGuide){
+      memory.current.set('openedGuide',source.homeGuide);
+      loadGuide();
+    }
+  },[source.homeVisit,source.homeGuide]);
   function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false,selection=null) {
     setGuide({previous:source.guide,slot,channel,edit,only,showNow,selection,requested:Date.now()});
     information('Live TV',['Loading TV guide…']);
@@ -2697,6 +2745,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const progress=item.progress||0;
     const started=progress>0||(mobile&&item.resumable&&item.runtime>0);
     return <>
+        {item.more&&<View style={{...box(0,0,w,h),backgroundColor:'#29292e',alignItems:'center',justifyContent:'center'}}><Text style={{color:white,fontSize:18*scale}}>More →</Text></View>}
         {!concealed(item)&&item.art!=null&&<ImageArt key={String(item.art)+modeFor(item)} preview={item.kind==='episode'&&modeFor(item)==='Thumbnail'} posterMode={modeFor(item)} item={item} style={box(0,0,w,h)}/>}
         {preferences.progress&&started&&<>
           {mobile&&<View pointerEvents="none" style={{...box(0,h*.7,w,h*.3),experimental_backgroundImage:'linear-gradient(to bottom, transparent, rgba(0,0,0,0.6))'}}/>}
@@ -3067,7 +3116,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   function editorRow(title,i,k) {
     const y=(mobile?0:60)+k*44,active=i===option;
     return <View key={title+i} style={{...frame(12,y,menuW-24,40),backgroundColor:active?'#333337':'#212124',borderRadius:12*scale}}>
-      {label(title,12,10,menuW-220,15,picker.isHidden(i)?muted:white)}
+      <EditorTitle title={title} width={(menuW-220)*scale} scale={scale} color={picker.isHidden(i)?muted:white} active={active}/>
       {[picker.isHidden(i)?'Show':'Hide','Move up','Move down'].map((name,c)=>{
         const enabled=picker.available(i,c),on=active&&button===c;
         return press(tr(name)+' '+title,{...frame(menuW-192+[0,72,118][c],3,c?42:68,34),borderRadius:16*scale,
@@ -3141,7 +3190,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         {grid&&<>
           {source.searchTerm&&!narrow&&label(rows.reduce((sum,r)=>sum+r.items.length,0)+' results for “'+source.searchTerm+'”',toolX(2)+toolbarW[2]+12,20,Math.max(1,toolX(3)-toolX(2)-toolbarW[2]-20),13,muted)}
           {web&&press('Back',frame(m-33,9,32,38),()=>run('back'),label('‹',6,-5,26,32),'back')}
-          {libraryList?label('Libraries',m,16,span,23):tools.map(([name],i)=>press(name,
+          {libraryList?label(source.combinedGrid?source.shelfTitle:'Libraries',m,16,span,23):tools.map(([name],i)=>press(name,
             {...frame(toolX(i),8,toolbarW[i],40),backgroundColor:i===tool?white:'#1d1d1e',borderRadius:21*scale,
               justifyContent:'center',alignItems:'center',flexDirection:'row'},()=>applyTool(i),
             <>{i>=3?glyph(i===3?'Shuffle':'Refresh',20,i===tool):<>

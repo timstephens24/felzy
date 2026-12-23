@@ -419,6 +419,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var homeOwner:String?
     private var visitOrigin:Service?
     private var homeLookup:String?
+    private var homeGuide:String?
 
     private var homeSnapshot:Library.Shelf?
     private var hasLiveTV=false
@@ -1942,6 +1943,7 @@ extension FelzyPlex {
         homeOwner=nil
         visitOrigin=nil
         homeLookup=nil
+        homeGuide=nil
     }
 
     private func homeKey(_ value:Library)->String {
@@ -2016,7 +2018,14 @@ extension FelzyPlex {
             }
             if current || include {
                 do {
-                    let views=current ? sections : try await value.sections().filter { $0["type"] as? String != "livetv" }
+                    let directoryRows=current ? sections : try await value.sections()
+                    let views=directoryRows.filter { $0["type"] as? String != "livetv" }
+                    data["provider"]=value.service.rawValue
+                    data["hasLiveTV"]=current ? hasLiveTV : directoryRows.contains { $0["type"] as? String=="livetv" }
+                    if value.service != .plex {
+                        let info=try? await value.get("/System/Info/Public",timeout:3)
+                        data["serverName"]=info?["ServerName"] as? String ?? URL(string:value.base)?.host ?? value.service.rawValue
+                    }
                     data["sectionKeys"]=views.map { $0["key"] as? String ?? "" }
                     data["libraries"]=views.map { $0["title"] as? String ?? "Library" }
                     data["musicSections"]=views.filter { $0["type"] as? String=="artist" }.compactMap { $0["key"] as? String }
@@ -2029,7 +2038,7 @@ extension FelzyPlex {
                             shelf.watching=count
                             shelf.homeRows=[("Recently Added",count..<items.count)]
                         } else {
-                            sources[ticket]=HomeSource(library:value,sections:views,items:items,watching:count,key:key,profile:member)
+                            sources[ticket]=HomeSource(library:value,sections:directoryRows,items:items,watching:count,key:key,profile:member)
                         }
                     }
                 } catch {
@@ -2058,9 +2067,12 @@ extension FelzyPlex {
                let id=source.items[i]["ratingKey"] as? String,Library.safe(id) {
                 let row=try await target.info(id)
                 next=Library.Shelf(title:"Saved Title",path:"",items:[row])
+            }else if parts[2]=="guide",parts[3]=="0",
+                     target.service == .plex || source.sections.contains(where: { $0["type"] as? String=="livetv" }) {
+                next=Library.Shelf(title:"Live TV",path:"")
             }else if parts[2]=="section",Library.safe(parts[3]),
                      !self.homeConfig(owner).contains(source.key+":"+parts[3]),
-                     let section=source.sections.first(where: { $0["key"] as? String==parts[3] }) {
+                     let section=source.sections.first(where: { $0["key"] as? String==parts[3] && $0["type"] as? String != "livetv" }) {
                 next=try await target.section(parts[3],title:section["title"] as? String ?? "Library",query:"0:0:0")
             }else{return}
             try Task.checkCancellation()
@@ -2070,6 +2082,7 @@ extension FelzyPlex {
             self.libraryFill?.cancel()
             self.visitOrigin=owner.service
             self.homeLookup=parts[2]=="lookup" ? next.scope:nil
+            self.homeGuide=parts[2]=="guide" ? UUID().uuidString:nil
             self.library=target
             self.members=[]
             self.titles=[]
@@ -2607,6 +2620,7 @@ extension FelzyPlex {
                          "rows":rows,"nav":nav,"sectionKeys":sections.map { $0["key"] as? String ?? "" },"libraries":sections.map { $0["title"] as? String ?? "Library" },"empty":"No titles available. Try another library or service."]
         if visitOrigin != nil {
             model["homeVisit"]=true
+            if let homeGuide { model["homeGuide"]=homeGuide }
             if homeLookup==shelf.scope { model["homeLookup"]=homeLookup }
         } else if view=="home" {
             model["homeOwner"]=homeOwner

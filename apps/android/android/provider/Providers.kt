@@ -49,6 +49,7 @@ class LivePage(val tab: Int, val heading: String, labels: List<String>, cards: L
     val homeServers get()=combined?.servers
     val homeOwner get()=combined?.owner
     var homeLookup:String?=null
+    var homeGuide:String?=null
     var linkedDetails = false
     @Volatile var labels = labels
         private set
@@ -448,7 +449,12 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val key=vault.homeIdentity(target.account)
         if("all" !in config||"include:$key" !in config)return
         val id=parts[3]
+        val guide=parts[2]=="guide"
         val item=when(parts[2]){
+            "guide" -> {
+                if(id!="0" || (target.account.browser!=null && target.liveTv==null))return
+                null
+            }
             "lookup" -> snapshot.art[id.toIntOrNull() ?: return]?.takeIf { it.first===target }?.second ?: return
             "section" -> {
                 if("$key:$id" in config||target.libraries.none { it.id==id })return
@@ -457,7 +463,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             else -> return
         }
         runTask("Opening server…"){
-            connect(target.account,origin=origin,visitItem=item?.mediaId,visitSection=if(item==null)id else null)
+            connect(target.account,origin=origin,visitItem=item?.mediaId,visitSection=if(parts[2]=="section")id else null,visitGuide=guide)
         }
     }
 
@@ -2590,7 +2596,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     private suspend fun connect(account: Account, server: com.timstephens24.felzy.plex.PlexServer? = null,
-        origin:Account?=null,visitItem:String?=null,visitSection:String?=null,returning:Boolean=false) {
+        origin:Account?=null,visitItem:String?=null,visitSection:String?=null,returning:Boolean=false,visitGuide:Boolean=false) {
         val next = backend.open(account, server)
         try {
             currentCoroutineContext().ensureActive()
@@ -2632,7 +2638,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         prepareServers(next)
         prefetchAccount(account)
         if(origin!=null){
-            display(2,account.label,emptyList())
+            display(2,account.label,emptyList(),openGuide=visitGuide)
+            if(visitGuide)return
             if(visitItem!=null)lookup(visitItem)
             else openLibrary(next.libraries.indexOfFirst { it.id==visitSection }) ?: returnHome()
             return
@@ -2702,10 +2709,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } else selections.getOrNull(index)?.invoke()
     }
 
-    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false, linkedDetails:Boolean=false) {
+    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false, linkedDetails:Boolean=false, openGuide:Boolean=false) {
         selections = entries.map { it.second }
         current = LivePage(tab, heading, entries.map { it.first }, cards, parents.isNotEmpty()).also { it.section = section; it.query = query; it.seasons=seasons; it.seasonIndex=seasonIndex; it.seasonWatched=seasonWatched
             it.combined=home
+            if(openGuide)it.homeGuide=java.util.UUID.randomUUID().toString()
             it.linkedDetails=linkedDetails
             if(lookup)it.homeLookup=java.util.UUID.randomUUID().toString()
             if (filling) {

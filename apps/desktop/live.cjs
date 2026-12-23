@@ -34,7 +34,7 @@ async function serve(secret,dir,vault,native,appVersion) {
         if(current)model=data;
         else cache.set(key,client);
         const {sectionKeys,libraries,musicSections,rows}=data;
-        return {...info,sectionKeys,libraries,musicSections,rows:current?undefined:rows};
+        return {...info,serverName:data.serverName,hasLiveTV:data.hasLiveTV,sectionKeys,libraries,musicSections,rows:current?undefined:rows};
       }catch(error){
         if(current&&!combined)throw error;
         return {...info,unavailable:true};
