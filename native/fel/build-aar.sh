@@ -39,9 +39,17 @@ apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
 mpv="$build/platforms/android/deps/mpv"
 mat_pause="$felzy/native/fel/0008-mpv-truehd-pause.patch"
-# The final patch revises hunks from 0003 and 0004. Their reverse checks
+tv_pause="$felzy/native/fel/0017-mpv-tv-audio-pause.patch"
+tv_preroll="$felzy/native/fel/0018-mpv-tv-pause-preroll.patch"
+# 0018 extends the silence writer from 0008. Its presence on a source
+# archive prevents a standalone reverse check of 0008.
+tv_patched=false
+if git -C "$mpv" apply --reverse --check "$tv_preroll" 2>/dev/null; then
+    tv_patched=true
+fi
+# 0008 revises hunks from 0003 and 0004. Their reverse checks
 # would fail on an already patched corresponding-source archive.
-if ! git -C "$mpv" apply --reverse --check "$mat_pause" 2>/dev/null; then
+if ! "$tv_patched" && ! git -C "$mpv" apply --reverse --check "$mat_pause" 2>/dev/null; then
     apply_once "$mpv" "$felzy/native/fel/0003-mpv-audiotrack-eac3-preroll.patch"
     apply_once "$mpv" "$felzy/native/fel/0004-mpv-mediacodec-start.patch"
 fi
@@ -64,7 +72,9 @@ apply_shared_mpv_patches() {
 }
 apply_shared_mpv_patches "$mpv"
 # Homatics runs the ARMv7 player with the startup hooks from 0003/0004.
-apply_once "$mpv" "$mat_pause"
+if ! "$tv_patched"; then
+    apply_once "$mpv" "$mat_pause"
+fi
 # 0015 extends both the AudioTrack and first-frame changes. Source
 # archives may already include them, or stop at an earlier patch.
 onn_clock="$felzy/native/fel/0015-mpv-onn-start-resume.patch"
@@ -77,6 +87,9 @@ if ! git -C "$mpv" apply --reverse --check "$onn_clock" 2>/dev/null; then
     apply_once "$mpv" "$felzy/native/fel/0013-mpv-onn-audiotrack.patch"
     apply_once "$mpv" "$onn_clock"
 fi
+apply_once "$mpv" "$tv_pause"
+apply_once "$mpv" "$tv_preroll"
+python3 "$felzy/native/fel/test_tv_pause.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_onn_route.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_iec_start.py" "$mpv"
 python3 "$felzy/native/fel/test_mat_pause.py" "$mpv" "$ffmpeg/libavformat/spdifenc.c"
@@ -132,11 +145,34 @@ base="$(cd "$base" && pwd -P)"
 test "$(source_revision "$base")" = "$(source_revision "$build")"
 # Source archives already contain the dependencies. download.sh skips them.
 bash "$base/platforms/android/download.sh"
-apply_shared_mpv_patches "$base/platforms/android/deps/mpv"
+base_mpv="$base/platforms/android/deps/mpv"
+apply_shared_mpv_patches "$base_mpv"
+apply_once "$base_mpv" "$tv_pause"
+tv_base="$felzy/native/fel/0019-mpv-tv-pause-base.patch"
+apply_once "$base_mpv" "$tv_base"
+python3 "$felzy/native/fel/test_tv_pause.py" "$base_mpv/audio/out/ao_audiotrack.c"
+
+# Check the preroll patch against the original base driver without
+# modifying the source that will be built and archived.
+check_preroll() (
+    local scratch
+    scratch="$(mktemp -d)"
+    trap 'rm -rf -- "$scratch"' EXIT
+    mkdir -p "$scratch/audio/out"
+    cp "$base_mpv/audio/out/ao_audiotrack.c" "$scratch/audio/out/"
+    git -C "$scratch" apply --reverse "$tv_base"
+    git -C "$scratch" apply --reverse "$tv_pause"
+    git -C "$scratch" apply --check --include=audio/out/ao_audiotrack.c "$1"
+    git -C "$base_mpv" apply --check --exclude=audio/out/ao_audiotrack.c "$1"
+)
 for patch in "$felzy"/native/fel/000[1234]-*.patch; do
     component=ffmpeg
     [[ "${patch##*/}" == 000[34]-* ]] && component=mpv
-    git -C "$base/platforms/android/deps/$component" apply --check "$patch"
+    if [[ "${patch##*/}" == 0003-* ]]; then
+        check_preroll "$patch"
+    else
+        git -C "$base/platforms/android/deps/$component" apply --check "$patch"
+    fi
 done
 mkdir -p dist/fel-tarballs
 (

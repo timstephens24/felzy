@@ -1,0 +1,52 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include <errno.h>
++#include <sys/system_properties.h>
+ #include <math.h>
+ #include <stdatomic.h>
+ #include <stdio.h>
+@@ -2999,6 +3000,11 @@
+     struct priv *p = ao->priv;
+     p->ka_enabled = false;
+     p->ka_pad_silence = ao->stream_silence && !af_fmt_is_spdif(ao->format);
++    const bool tv_pause = tv_pause_format(ao->format, p->samplerate, p->raw_passthrough) &&
++        (p->raw_passthrough || p->format == AudioFormat.ENCODING_IEC61937) &&
++        tv_audio_device();
++    if (tv_pause)
++        ao->stream_silence = true;
+     if (!ao->stream_silence || !af_fmt_is_spdif(ao->format))
+         return;
+     const int burst = ka_default_burst(ao->format);
+@@ -3176,6 +3182,10 @@
+             bytes = p->iec_burst - p->iec_pos;
+         bytes = MPMIN(bytes, p->chunksize) / ao->sstride * ao->sstride;
+         memset(p->chunk, 0, bytes);
++        if (p->ka_unit_51 && !p->iec_lost && !p->iec_pos && bytes == p->iec_burst)
++            fill_tv_silence(p->chunk, bytes, ao->format,
++                            p->ka_unit_stereo ? p->ka_unit_20 : p->ka_unit_51,
++                            p->ka_unit_stereo ? p->ka_unit_20_len : p->ka_unit_51_len);
+         (*env)->SetShortArrayRegion(env, p->shortarray, 0, bytes / 2, p->chunk);
+         if (MP_JNI_EXCEPTION_LOG(ao) < 0)
+             return -1;
+@@ -3244,12 +3254,16 @@
+     // Until the head has stood still for KA_HEAD_STILL_NS, or 0 once it has.
+     const int64_t still_in = KA_HEAD_STILL_NS - (now - p->ka_head_moved_ns);
+     const bool head_still = still_in <= 0;
+-    if (!head_still && delay * 1e9 >= KA_AHEAD_NS) {
++    // A 32 KiB direct buffer holds 347 ms of the 1008-byte DTS silence
++    // frames. Allow a complete buffer plus scheduling slack during pause.
++    const bool raw_dts = p->raw_passthrough && ao->format == AF_FORMAT_S_DTS;
++    const int64_t ahead_ns = raw_dts ? MP_TIME_MS_TO_NS(450) : KA_AHEAD_NS;
++    if (!head_still && delay * 1e9 >= ahead_ns) {
+         // Sleep half the way to the queue draining to KA_AHEAD_NS, or to
+         // the head counting as still, whichever comes first: the queue is
+         // judged from the smoothed head, which can lag the real one, and
+         // a wait of the whole way would be a bet on that estimate.
+-        const int64_t drained_in = (int64_t)(delay * 1e9) - KA_AHEAD_NS;
++        const int64_t drained_in = (int64_t)(delay * 1e9) - ahead_ns;
+         mp_cond_timedwait(&p->wakeup, &p->lock,
+                           MPMAX(MPMIN(drained_in, still_in) / 2, KA_POLL_NS));
+         return 0;
