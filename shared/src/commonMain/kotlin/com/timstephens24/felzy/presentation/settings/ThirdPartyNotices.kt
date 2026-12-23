@@ -125,6 +125,7 @@ internal object ThirdPartyNotices {
     private val harfBuzz = ThirdPartyNotice("HarfBuzz", "MIT-Modern-Variant", "https://github.com/harfbuzz/harfbuzz")
 
     private val common = listOf(
+        ThirdPartyNotice("Seerr", "MIT", "https://github.com/seerr-team/seerr"),
         ThirdPartyNotice("Plezy", "GPL-3.0-only", "https://github.com/edde746/plezy"),
         // The standard library's own third-party parts (BSD-3-Clause, BSL-1.0) are listed there.
         ThirdPartyNotice("Kotlin", "Apache-2.0", "https://github.com/JetBrains/kotlin/tree/master/license"),
