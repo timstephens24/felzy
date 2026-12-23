@@ -10,6 +10,16 @@ class DisplayModeSelectorTest {
     /** A mode as Android reports it: its refresh rate a float. */
     private fun mode(id: Int, width: Int, height: Int, rate: Float) = DisplayMode(id, width, height, rate.toDouble())
 
+    @Test
+    fun smallCropUsesSupportedRasterOnly() {
+        assertEquals(uhd60, DisplayModeSelector.matchingRaster(3836, 2156, allModes))
+        val exact = mode(9, 3836, 2156, 24f)
+        assertEquals(exact, DisplayModeSelector.matchingRaster(3836, 2156, allModes + exact))
+        assertNull(DisplayModeSelector.matchingRaster(3840, 1600, allModes))
+        assertNull(DisplayModeSelector.matchingRaster(3836, 2156, listOf(fhd24)))
+        assertNull(DisplayModeSelector.matchingRaster(3842, 2160, allModes))
+    }
+
     // A typical 4K TV: panel-native modes plus lower-resolution HDMI modes.
     private val uhd60 = mode(1, 3840, 2160, 60f)
     private val uhd50 = mode(2, 3840, 2160, 50f)

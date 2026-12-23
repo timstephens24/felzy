@@ -10,6 +10,13 @@ import kotlin.math.roundToInt
 object DisplayModeSelector {
     val NOMINAL_REFRESH_RATES = listOf(23.976, 24.0, 25.0, 29.97, 30.0, 48.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0)
 
+    /** Permit small encoder crops without promoting letterboxed films to a different resolution. */
+    fun matchingRaster(width: Int, height: Int, modes: List<DisplayMode>): DisplayMode? {
+        if (width <= 0 || height <= 0) return null
+        return modes.filter { it.width - width in 0..8 && it.height - height in 0..8 }
+            .minByOrNull { it.area }
+    }
+
     fun nominalRefreshRate(fps: Double): Double {
         if (!(fps > 0)) return 0.0
         val nearest = NOMINAL_REFRESH_RATES.minBy { abs(it - fps) }
