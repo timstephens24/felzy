@@ -276,7 +276,7 @@ class ClientHost(private val host: Activity) {
             }
             org.json.JSONObject().put("extras",clips).put("owner",page.extras?.first).put("scope","$name/$view/${page.heading}/${page.query}/${page.seasons.getOrNull(page.seasonIndex)?.first}")
                 .put("homeServers",page.homeServers).put("homeOwner",page.homeOwner)
-                .put("homeProfile",source.homeProfile).put("homeVisit",source.homeVisit).put("homeLookup",page.homeLookup)
+                .put("homeProfile",source.homeProfile).put("homeVisit",source.homeVisit).put("homeLookup",page.homeLookup).put("linkedDetails",page.linkedDetails)
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
                 .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverKeys",org.json.JSONArray(source.serverKeys)).put("currentServerKey",source.currentServerKey).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
@@ -287,6 +287,13 @@ class ClientHost(private val host: Activity) {
         }
     }
     @Volatile private var providers: Providers? = null
+    private var initialLink: LauncherLink? = null
+
+    fun launchTitle(link: LauncherLink) {
+        val source = providers
+        if (source == null) initialLink = link
+        else source.launchTitle(link, ::endPlayer)
+    }
     fun signIn(id:Int,address:String,user:String,password:String) {
         host.runOnUiThread { providers?.signIn(id,address.trim(),user.trim(),password) }
     }
@@ -435,7 +442,8 @@ class ClientHost(private val host: Activity) {
                         synchronized(this@ClientHost) { homeJson=null }
                         repaint()
                     }
-                    it.restore()
+                    it.restore(initialLink)
+                    initialLink = null
                 }
             }
         }

@@ -2,7 +2,7 @@ const {spawn}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const path=require('node:path');
-const {validMpvLine,defaults,colors,settingsPages,preferencesFor}=require('./preferences.js');
+const {validMpvLine,defaults,colors,isHexColor,subtitleColor,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
 function settings(saved,displays) {
@@ -12,6 +12,7 @@ function settings(saved,displays) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
+  if(isHexColor(saved.text))p.text=saved.text;
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
   p.matchRange=process.platform==='win32'&&saved.matchRange===true;
   p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
@@ -40,7 +41,7 @@ function config(p,item,live,encoded,music=false) {
     'audio-normalize-downmix':yes(p.normalize),'sub-delay':p.subtitleDelay,
     'sub-font':p.subtitleFont==='Roboto'?'Segoe UI':p.subtitleFont,
     'sub-font-size':p.font*720/p.renderSize,'sub-bold':yes(p.bold),'sub-italic':yes(p.italic),
-    'sub-color':colors[p.text],'sub-border-size':p.border,'sub-border-color':colors[p.outline],
+    'sub-color':subtitleColor(p.text),'sub-border-size':p.border,'sub-border-color':colors[p.outline],
     'sub-back-color':'#'+Math.round(255*p.opacity/100).toString(16).padStart(2,'0')+colors[p.background].slice(1),
     'sub-use-margins':yes(p.margins),'sub-align-y':p.position.toLowerCase(),'sub-pos':p.subtitlePos,
     'sub-ass-override':p.ass.toLowerCase(),'sub-spacing':p.subtitleSpacing,'sub-scale':p.subtitleScale/100,

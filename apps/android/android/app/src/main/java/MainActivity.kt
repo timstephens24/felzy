@@ -23,6 +23,7 @@ class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         intent.replaceExtras(null as android.os.Bundle?)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleLauncher(intent)
         if (touchClient()) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
@@ -35,6 +36,19 @@ class MainActivity : ReactActivity() {
             }
         }
     }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleLauncher(intent)
+    }
+
+    private fun handleLauncher(intent: android.content.Intent) {
+        if (intent.action != android.content.Intent.ACTION_VIEW ||
+            intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val url = intent.dataString ?: return
+        intent.data = null
+        com.timstephens24.felzy.lab.LauncherLink.parse(url)?.let { lab.launchTitle(it) }
+    }
+
     val lab by lazy { com.timstephens24.felzy.lab.ClientHost(this).apply {
         if (touchClient()) playbackChanged = { playing ->
             runOnUiThread {

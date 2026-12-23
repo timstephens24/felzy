@@ -3,7 +3,7 @@ import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,val
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {isHexColor,subtitleColor,themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
 import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
@@ -1699,6 +1699,20 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         savePreferences(next);
         again(next);
       };
+      if(key==='text'){
+        const custom=isHexColor(current.text);
+        const selected=custom?choices.length:Math.max(0,choices.indexOf(current.text));
+        const labels=[...choices.map(localize),localize('Custom color')+(custom?' · '+current.text:'')];
+        const open=()=>choose(localize(title),labels,selected,n=>{
+          if(n<choices.length)return save(choices[n]);
+          promptText(localize(title),'#RRGGBB',open,raw=>{
+            const color='#'+raw.trim().replace(/^#/,'').toUpperCase();
+            if(!isHexColor(color))return information(localize('Invalid color'),['#RRGGBB'],{back:open});
+            save(color);
+          });
+        },{anchor:'profile',back:()=>again(),checked:selected,swatches:[...choices.map(subtitleColor),custom?current.text:null]});
+        return open();
+      }
       if(key==='audio'||key==='subtitle'||key==='subtitleSearch')return languagePicker(title,choices,choices.indexOf(current[key]),
         n=>save(choices[n]),{anchor:'profile',back:()=>again()});
       if(key==='volume')return choose(title,choices.filter(v=>v<=current.maxVolume).map(v=>v+'%'),Math.max(0,choices.indexOf(current.volume)),n=>save(choices[n]),{anchor:'profile',back:()=>again(),checked:choices.indexOf(current.volume)});
@@ -1978,6 +1992,13 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(memory.current.delete('returnToServers')&&source.serverLabels){
       return void manageServers(source.serverLabels,undefined,source.serverLabels.length);
     }
+    if(source.linkedDetails&&source.homeLookup&&source.rows[0]?.items[0]&&
+       memory.current.get('openedHomeLookup')!==source.homeLookup){
+      memory.current.set('openedHomeLookup',source.homeLookup);
+      setPicker(null);
+      showDetails(source.rows[0].items[0]);
+      return;
+    }
     if(source.homeVisit&&(source.homeLookup||source.scope.startsWith('/lookup/'))&&source.rows[0]?.items[0]&&!panel&&
        memory.current.get('openedHomeLookup')!== (source.homeLookup||source.scope)){
       if(source.homeLookup)memory.current.set('openedHomeLookup',source.homeLookup);
@@ -1989,7 +2010,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(preferences.ask) return directory('profiles');
     const index=libraries.indexOf(preferences.startup);
     if(index>=0&&preferences.startup!=='Home') run('library:'+index);
-  },[source.scope]);
+  },[source.scope,source.homeLookup]);
   function trace(event) {
     if(!preferences.debug) return;
     const log=memory.current.get('events')||[];

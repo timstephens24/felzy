@@ -13,7 +13,9 @@ function trackIndex(tracks,preference) {
   const pattern=new RegExp('\\b('+languages[n]+'|'+codes[n]+')\\b','i');
   return tracks.findIndex(name=>pattern.test(name))+1;
 }
-const colors={White:'#ffffff',Yellow:'#ffe467',Cyan:'#80eeff',Black:'#000000',Grey:'#777777'};
+const colors={White:'#ffffff',Yellow:'#ffe467',Cyan:'#80eeff',Black:'#000000',Grey:'#777777','Medium Grey':'#808080'};
+function isHexColor(value){return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);}
+function subtitleColor(value){return isHexColor(value)?value:Object.hasOwn(colors,value)?colors[value]:colors.White;}
 const scopes=['Don’t Save','Everywhere','Per Library','Per Show or Movie'];
 const defaults={
   playerChanges:'{}',shaderScope:scopes[0],speedScope:scopes[0],fitScope:scopes[0],syncScope:scopes[0],zoomScope:scopes[0],
@@ -84,7 +86,7 @@ function portableControls(platform,mobile){
 function exportPreferences(current,platform,mobile){
   const baseline=preferencesFor({},platform,mobile),values={};
   for(const [key,choices] of portableControls(platform,mobile))
-    if(current[key]!==baseline[key]&&choices.includes(current[key]))values[key]=current[key];
+    if(current[key]!==baseline[key]&&(choices.includes(current[key])||(key==='text'&&isHexColor(current[key]))))values[key]=current[key];
   if(current.theme==='Custom')Object.assign(values,Object.fromEntries(Object.values(paletteKeys).map(k=>[k,current[k]])));
   return JSON.stringify({felzy:1,values});
 }
@@ -98,7 +100,7 @@ function importPreferences(text,current,platform,mobile){
       if(typeof value!=='string'||!/^#[a-f0-9]{6}$/i.test(value))throw Error('Invalid color');
     }else{
       if(!fields.has(key))continue;
-      if(!fields.get(key).includes(value))throw Error('Invalid choice');
+      if(!fields.get(key).includes(value)&&!(key==='text'&&isHexColor(value)))throw Error('Invalid choice');
     }
     next[key]=value;
   }
@@ -414,7 +416,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     'Text style':[
       field('Font Size','font',[24,30,34,38,42,48,54,64]),
-      field('Text Color','text',['White','Yellow','Cyan','Black']),field('Bold','bold'),
+      field('Text Color','text',['White','Medium Grey','Yellow','Cyan','Black']),field('Bold','bold'),
       field('Italic','italic'),field('Position','position',['Bottom','Center','Top']),
       field('Use margins','margins'),action('Typography')
     ],
@@ -531,4 +533,4 @@ function captureErrors(enabled,platform,version,host=globalThis){
     uninstallReport=()=>{if(errors.getGlobalHandler()===handler)errors.setGlobalHandler(previous);};
   }
 }
-module.exports={deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={isHexColor,subtitleColor,deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

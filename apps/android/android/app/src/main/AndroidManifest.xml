@@ -16,7 +16,15 @@
         <provider android:name="com.timstephens24.felzy.lab.ExternalVideo" android:authorities="${applicationId}.external"
             android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".MainActivity" android:launchMode="${felzyLaunchMode}" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner" android:exported="true" android:screenOrientation="fullUser" android:supportsPictureInPicture="true"
-                android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode|density|screenLayout|smallestScreenSize"/>
+                android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode|density|screenLayout|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="felzy" android:host="play"/>
+                <data android:scheme="felzy" android:host="details"/>
+            </intent-filter>
+        </activity>
         <activity-alias android:name=".FelzyHome" android:targetActivity=".MainActivity"
                 android:exported="true" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner">
             <intent-filter>

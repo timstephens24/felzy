@@ -6,7 +6,7 @@ import NativePlayback from './NativePlayback';
 import DesktopLogin from './DesktopLogin';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
-import {defaults,colors} from './preferences';
+import {defaults,colors,subtitleColor} from './preferences';
 import {releaseInfo} from './releases';
 import {Player,useInput} from './host';
 
@@ -53,7 +53,7 @@ function Playback({item,close,preferences:p}) {
     if(key==='select') setPaused(p=>!p);
   },[close]));
   return <View testID="stream-player" style={{flex:1,justifyContent:'center',alignItems:'center',gap:18}}>
-    <style>{'video::cue {color:'+colors[p.text]+';background-color:'+background+';font-size:'+p.font+'px;font-weight:'+
+    <style>{'video::cue {color:'+subtitleColor(p.text)+';background-color:'+background+';font-size:'+p.font+'px;font-weight:'+
       (p.bold?'bold':'normal')+';font-style:'+(p.italic?'italic':'normal')+';text-shadow:'+shadow+';}'}</style>
     {failed?<Text style={{color:'white'}}>{item.stream?'Live playback failed ('+failed+')':'This format could not play on this desktop.'}</Text>:
       <Player onClick={p.clickPause?()=>setPaused(v=>!v):undefined} seek={seek} preferences={p} style={{width:'96%',height:'80%',objectFit:p.fit==='Cover'?'cover':'contain'}} stream={item.stream||'/stream/'+item.art}

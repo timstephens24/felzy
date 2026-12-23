@@ -97,10 +97,12 @@ public final class Clip {
         } catch (org.json.JSONException ignored) { return new org.json.JSONObject(); }
     }
     private static String color(String name) {
+        if (name.matches("#[a-fA-F0-9]{6}")) return name.substring(1);
         switch(name) {
             case "Yellow": return "ffe467";
             case "Cyan": return "80eeff";
             case "Grey": return "777777";
+            case "Medium Grey": return "808080";
             case "Black": return "000000";
             default: return "ffffff";
         }

@@ -49,6 +49,7 @@ class LivePage(val tab: Int, val heading: String, labels: List<String>, cards: L
     val homeServers get()=combined?.servers
     val homeOwner get()=combined?.owner
     var homeLookup:String?=null
+    var linkedDetails = false
     @Volatile var labels = labels
         private set
     @Volatile var cards = cards
@@ -1735,7 +1736,21 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         if(profile!=null) bindings.keys.mapNotNull { imported[it] } else imported.values.toList()
     }
 
-    fun restore() {
+    private var pendingLink: LauncherLink? = null
+
+    fun launchTitle(link: LauncherLink, stop: () -> Unit) {
+        if (JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("ask")) return
+        val active = feed
+        if (active == null) {
+            if (vault.read() != null && accessPick == null) pendingLink = link
+            return
+        }
+        if (accessPage != null || active.account.server != link.server) return
+        stop()
+        lookup(link.id, link)
+    }
+
+    fun restore(link: LauncherLink? = null) {
         if (importable) {
             val callback = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
@@ -1763,6 +1778,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 return
             }
         }
+        if (link != null && !vault.needsImport) launchTitle(link) {}
         restoreSession(null)
     }
 
@@ -1970,6 +1986,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     fun menu() {
+        pendingLink = null
         access("providers",labels=listOf("Plex","Jellyfin","Emby")) { firstService(it) }
     }
 
@@ -2344,15 +2361,35 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     val layoutScope get() = java.util.UUID.nameUUIDFromBytes(homeKey().toByteArray()).toString()
 
-    fun lookup(id:String) {
+    fun lookup(id:String, link: LauncherLink? = null) {
         val active=feed ?: return
         if(!id.matches(Regex("[a-zA-Z0-9_-]+"))) return
         runTask("Opening title…") {
-            val cards=listOfNotNull(active.lookup(id)?.card("Saved Title"))
-            if(active===feed) {
-                parents.clear()
-                display(2,"Saved Title",cards.map(::entry),cards,lookup=homeVisit)
+            val item = active.lookup(id)
+            if (active !== feed) return@runTask
+            if (link != null && !link.details && item != null) {
+                val video = when {
+                    item.isMovie || item.isEpisode -> item
+                    item.isShow || item.isSeason -> {
+                        val episodes = if (item.isSeason) active.children(id) else active.seriesEpisodes(id).orEmpty()
+                        com.timstephens24.felzy.model.firstUnwatchedEpisode(episodes) ?: episodes.firstOrNull()
+                    }
+                    else -> null
+                }
+                if (active !== feed) return@runTask
+                if (video != null) {
+                    // A cold launcher start has no populated Home page to return to.
+                    if (current?.cards?.isEmpty() == true) {
+                        val cards = listOf(item.card("Saved Title"))
+                        display(2, "Saved Title", cards.map(::entry), cards)
+                    }
+                    openVideo(active, video, true)
+                    return@runTask
+                }
             }
+            val cards=listOfNotNull(item?.card("Saved Title"))
+            parents.clear()
+            display(2,"Saved Title",cards.map(::entry),cards,lookup=homeVisit || link != null, linkedDetails=link != null)
         }
     }
 
@@ -2450,6 +2487,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
     }
 
     private fun chooseSavedServer() {
+        pendingLink = null
         val saved=vault.stored().mapNotNull { vault.read(it) }
         if(saved.isEmpty())return
         val names=saved.map { (it.browser?.dialect?.productName ?: "Plex")+" · "+it.label }
@@ -2599,6 +2637,14 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             else openLibrary(next.libraries.indexOfFirst { it.id==visitSection }) ?: returnHome()
             return
         }
+        val link = pendingLink
+        pendingLink = null
+        if (link != null && link.server == account.server) {
+            hideAccess()
+            display(0, account.label, emptyList())
+            lookup(link.id, link)
+            return
+        }
         if (next.plex != null) access("busy","Loading Home…")
         display(0, account.label, emptyList())
         navigate(0)
@@ -2656,10 +2702,11 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         } else selections.getOrNull(index)?.invoke()
     }
 
-    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false) {
+    private fun display(tab: Int, heading: String, entries: List<Pair<String, () -> Unit>>, cards: List<LiveCard> = emptyList(), section: MediaLibrary? = null, query: String? = null, seasons:List<Pair<String,String>> = emptyList(), seasonIndex:Int=0, seasonWatched:List<Boolean> = emptyList(), filling:Boolean=false, home:HomeSources?=null, lookup:Boolean=false, linkedDetails:Boolean=false) {
         selections = entries.map { it.second }
         current = LivePage(tab, heading, entries.map { it.first }, cards, parents.isNotEmpty()).also { it.section = section; it.query = query; it.seasons=seasons; it.seasonIndex=seasonIndex; it.seasonWatched=seasonWatched
             it.combined=home
+            it.linkedDetails=linkedDetails
             if(lookup)it.homeLookup=java.util.UUID.randomUUID().toString()
             if (filling) {
                 it.filling = true

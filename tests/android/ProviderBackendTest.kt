@@ -16,6 +16,25 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class ProviderBackendTest {
+    @Test fun launcherLinksKeepServerAndActionSeparate() {
+        val play = LauncherLink("plex-1", "123", false)
+        assertEquals(play, LauncherLink.parse("felzy://play?server=plex-1&id=123"))
+        assertEquals(play.copy(details=true), LauncherLink.parse("felzy://details?id=123&server=plex-1"))
+        assertEquals(play, LauncherLink.parse("felzy://play?content_id=felzy_plex-1_123"))
+        for (url in listOf("https://play?server=x&id=123", "felzy://details?id=123", "felzy://play?server=x&id=",
+            "felzy://play?server=x&id=1&id=2", "felzy://play?server=x&id=..%2Fsecret",
+            "felzy://play?server=x&id=1&profile=owner", "felzy://play/path?server=x&id=1")) {
+            assertNull(LauncherLink.parse(url), url)
+        }
+    }
+
+    @Test fun subtitleColorMigrationOnlyAcceptsRgb() {
+        fun color(hex:String) = PreviousSettings.convert(mapOf("subtitle_text_color" to "\"$hex\""))["text"]?.toString()
+        assertEquals("\"Medium Grey\"",color("#808080"))
+        assertEquals("\"#ABCDEF\"",color("#abcdef"))
+        assertNull(color("#12345678"))
+    }
+
     @Test fun plexScheduleVerifiesRemovalAndDoesNotDeleteTheRule() = runTest {
         val menu=RecordingMenu()
         val dvr=com.timstephens24.felzy.livetv.FakeLiveTv()
