@@ -22,6 +22,7 @@ assert.ok(clip.includes('player.setProperty("autosync", smooth ? "30" : "0")'));
 for(const flag of ['matchRate','matchResolution'])assert.ok(clip.includes(flag+' = input != null && !input.getMusic()'));
 assert.ok(clip.includes("modeHold && (FIRE_CUBE || useMatFrames) && input.getOutputWidth()>0"));
 assert.ok(!clip.includes('config.setOption("audio-stream-silence"'));
+assert.match(clip,/else if \(!bitstream\.isEmpty\(\)\) \{\s*config\.setOption\("audio-spdif",bitstream\);(?:\s*\/\/[^\n]*)*\s*if \(FIRE_CUBE && !live && input != null && !input\.getMusic\(\)\)\s*config\.setOption\("audiotrack-stream-silence-limit", "0"\);/);
 assert.ok(clip.includes('modeHold = tv && !input.getMusic()'));
 assert.ok(read('tvos/Plex.swift').includes('guard songRow == nil,let window'));
 assert.doesNotMatch(read('../android/provider/Providers.kt'),/AlertDialog\.Builder/);

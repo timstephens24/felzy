@@ -1455,8 +1455,14 @@ public final class Clip {
                                     // The muted test uses only its AC-3 fixture. Real media uses route-checked formats.
                                     if (probe)
                                         config.setOption("audio-spdif", "ac3");
-                                    else if (!bitstream.isEmpty())
+                                    else if (!bitstream.isEmpty()) {
                                         config.setOption("audio-spdif",bitstream);
+                                        // On Cube 3 the 60s silence timeout flushes the direct track.
+                                        // Keep its clock through long pauses. Native format checks
+                                        // still control silence and stop feeding on HDMI stalls.
+                                        if (FIRE_CUBE && !live && input != null && !input.getMusic())
+                                            config.setOption("audiotrack-stream-silence-limit", "0");
+                                    }
                                     if (useMatFrames && bitstream.contains("truehd")) {
                                         config.setOption("audiotrack-audio-priority", "yes");
                                         config.setOption("audiotrack-mat-frames", "yes");
