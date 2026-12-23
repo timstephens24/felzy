@@ -33,7 +33,10 @@ static struct context {
     double video_speed, delay, video_pts;
     struct picture *next_frames[1];
 } ctx;
-static struct { bool is_sparse; } vc;
+static struct codec { int dv_profile; } video_codec = {8};
+static struct stream { struct codec *codec; } stream = {&video_codec};
+static struct track { struct stream *stream; } track = {&stream};
+static struct { bool is_sparse; struct track *track; } vc = {.track=&track};
 static struct { bool untimed, initial_audio_sync; double audio_delay; } options;
 static struct driver { const char *name; } driver = {"mediacodec"};
 static struct { struct driver *driver; } out = {&driver};
@@ -69,6 +72,22 @@ int main(void) {
         assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_EAC3 || codec == AF_FORMAT_S_DTS));
     }
     onn = true;
+    codec = AF_FORMAT_S_EAC3;
+    check(); assert(!result);
+    for (int profile = 0; profile <= 7; profile++) {
+        ctx.video_status = STATUS_SYNCING;
+        video_codec.dv_profile = profile;
+        check(); assert(result == 1);
+    }
+    ctx.video_status = STATUS_SYNCING;
+    vc.track = NULL;
+    check(); assert(result == 1);
+    vc.track = &track;
+    video_codec.dv_profile = 8;
+    for (codec = AF_FORMAT_S_AC3; codec <= AF_FORMAT_S_DTS; codec++) {
+        ctx.video_status = STATUS_SYNCING;
+        check(); assert(result == (codec == AF_FORMAT_S_AC3 || codec == AF_FORMAT_S_DTS));
+    }
     chain.ao_startup_preroll_until = 0;
     for (codec = PCM; codec <= DTSHD; codec++) {
         ctx.hrseek_active = true;

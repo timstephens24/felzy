@@ -1,0 +1,19 @@
+--- a/player/video.c
++++ b/player/video.c
+@@ -1314,9 +1314,15 @@
+         bool dts_hd = format == AF_FORMAT_S_DTSHD && rate == 192000;
+         bool core = format == AF_FORMAT_S_DTS && rate == 48000;
+         bool initial = af_fmt_is_pcm(format) || core;
++        // On the onn 4K Pro a late switch to Dolby Vision interrupts DD+
++        // after receiver lock. Present the first P8 frame during the existing
++        // audio lead so the HDMI mode settles before the movie audio starts.
++        bool early_dv = format == AF_FORMAT_S_EAC3 && vo_c->track &&
++            vo_c->track->stream && vo_c->track->stream->codec &&
++            vo_c->track->stream->codec->dv_profile == 8 && ao_is_onn_4k_pro();
+         if (((initial || (!mpctx->hrseek_active && dts_hd)) && ao_is_onn_4k_pro()) ||
+             (!mpctx->hrseek_active && mpctx->ao_chain->ao_startup_preroll_until > 0 &&
+-             (core || format == AF_FORMAT_S_AC3 || format == AF_FORMAT_S_EAC3))) {
++             (core || format == AF_FORMAT_S_AC3 || (format == AF_FORMAT_S_EAC3 && !early_dv)))) {
+             mpctx->ao_chain->iec_first_pull = -1;
+             mpctx->ao_chain->dts_hd_start = dts_hd;
+             mpctx->video_pts = mpctx->next_frames[0]->pts;
