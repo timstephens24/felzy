@@ -1,0 +1,36 @@
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -1857,6 +1857,24 @@
+     MP_JNI_LOCAL_FREEP(&afmt);
+     MP_JNI_LOCAL_FREEP(&attr);
+     return support;
++}
++
++// On the Box R 4K Plus, Automatic can re-encode direct AC-3 as
++// E-AC-3 and DTS core as DTS-HD MA. Retain the original IEC bursts
++// only when Android confirms bitstream support for this exact route.
++static bool homatics_carrier(struct ao *ao, int channel_config)
++{
++    if (!AudioFormat.ENCODING_IEC61937 ||
++        (ao->format != AF_FORMAT_S_AC3 && ao->format != AF_FORMAT_S_DTS) ||
++        ao->samplerate != 48000)
++        return false;
++    char value[PROP_VALUE_MAX];
++    return __system_property_get("ro.product.name", value) > 0 &&
++           !strcmp(value, "SEI804HM") &&
++           __system_property_get("ro.product.brand", value) > 0 &&
++           !strcmp(value, "Homatics") &&
++           AudioTrack_routeSupport(ao, AudioFormat.ENCODING_IEC61937,
++                                   ao->samplerate, channel_config) == ROUTE_BITSTREAM;
+ }
+ 
+ // Process-wide, like the route: once a raw TrueHD track has failed, every
+@@ -4473,6 +4491,8 @@
+         int rate_mult = 1;
+         jint raw_format = p->cfg_raw_passthrough
+                         ? raw_encoding_for_format(ao->format, &rate_mult) : 0;
++        if (raw_format && homatics_carrier(ao, p->channel_config))
++            raw_format = 0;
+         if (ao->format == AF_FORMAT_S_TRUEHD) {
+             const jint encoding = AudioTrack_trueHdEncoding(ao);
+             if (!encoding)

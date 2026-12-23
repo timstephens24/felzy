@@ -89,6 +89,7 @@ if ! git -C "$mpv" apply --reverse --check "$onn_clock" 2>/dev/null; then
 fi
 apply_once "$mpv" "$tv_pause"
 apply_once "$mpv" "$tv_preroll"
+apply_once "$mpv" "$felzy/native/fel/0020-mpv-homatics-carrier.patch"
 python3 "$felzy/native/fel/test_tv_pause.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_onn_route.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_iec_start.py" "$mpv"
@@ -150,6 +151,7 @@ apply_shared_mpv_patches "$base_mpv"
 apply_once "$base_mpv" "$tv_pause"
 tv_base="$felzy/native/fel/0019-mpv-tv-pause-base.patch"
 apply_once "$base_mpv" "$tv_base"
+apply_once "$base_mpv" "$felzy/native/fel/0020-mpv-homatics-carrier.patch"
 python3 "$felzy/native/fel/test_tv_pause.py" "$base_mpv/audio/out/ao_audiotrack.c"
 
 # Check the preroll patch against the original base driver without
