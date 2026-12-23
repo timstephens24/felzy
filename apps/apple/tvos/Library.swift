@@ -58,7 +58,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 if butler {
                     let response=try await library.get("/butler")
                     let supported=["BackupDatabase","OptimizeDatabase","RefreshLibraries","RefreshEpgGuides","GenerateChapterThumbs","DeepMediaAnalysis"]
-                    return (response["ButlerTask"] as? [Row] ?? []).compactMap { row in
+                    let tasks=response["ButlerTasks"] as? Row ?? response
+                    guard let rows=tasks["ButlerTask"] as? [Row] else { throw Problem.offline }
+                    return rows.compactMap { row in
                         guard let name=row["name"] as? String,supported.contains(name) else { return nil }
                         return Entry(id:name,name:row["title"] as? String ?? name,state:"Butler",progress:nil)
                     }

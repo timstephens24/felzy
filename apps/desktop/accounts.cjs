@@ -159,8 +159,10 @@ function accounts(state,save) {
       const list=async()=>{
         if(butler){
           const supported=['BackupDatabase','OptimizeDatabase','RefreshLibraries','RefreshEpgGuides','GenerateChapterThumbs','DeepMediaAnalysis'];
-          const {MediaContainer}=await (await request(active,'/butler')).json();
-          return (MediaContainer.ButlerTask||[]).filter(t=>supported.includes(t.name))
+          const {ButlerTasks,MediaContainer}=await (await request(active,'/butler')).json();
+          const tasks=(ButlerTasks??MediaContainer)?.ButlerTask;
+          if(!Array.isArray(tasks))throw Error('Invalid Plex task list');
+          return tasks.filter(t=>supported.includes(t.name))
             .map(t=>({id:t.name,name:t.title||t.name,ticket:randomUUID()}));
         }
         const {MediaContainer}=await (await request(active,'/library/sections')).json();

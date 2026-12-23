@@ -13,7 +13,7 @@ async function test() {
     global.fetch=async(url,{method})=>{
       if(service==='Plex'){
         if(url===account.base+'/library')return admin?Response.json({MediaContainer:{Directory:[]}}):new Response(null,{status:403});
-        if(url===account.base+'/butler')return Response.json({MediaContainer:{ButlerTask:[
+        if(url===account.base+'/butler')return Response.json({ButlerTasks:{ButlerTask:[
           {name:'BackupDatabase',title:'Backup'},{name:'AutomaticUpdates'},{name:'../bad'}]}});
         if(url===account.base+'/library/sections'){
           reads++;

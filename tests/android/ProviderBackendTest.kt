@@ -64,7 +64,7 @@ class ProviderBackendTest {
             suspend fun run(suffix:String="")=admin.run("tasks:$menu$suffix",server,"Example","abc",{true}) { path,method ->
                 check(online)
                 val data=when(path) {
-                    "/butler" -> """{"MediaContainer":{"ButlerTask":[{"name":"BackupDatabase"},{"name":"AutomaticUpdates"}]}}"""
+                    "/butler" -> """{"ButlerTasks":{"ButlerTask":[{"name":"BackupDatabase"},{"name":"AutomaticUpdates"}]}}"""
                     "/library" -> if(allowed)"""{"MediaContainer":{"Directory":[]}}""" else throw SecurityException()
                     "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"1","title":"Films"}]}}"""
                     "/Users/abc" -> """{"Id":"abc","Policy":{"IsAdministrator":$allowed}}"""

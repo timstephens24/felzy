@@ -40,7 +40,9 @@ internal class ServerAdmin {
             suspend fun list():List<Entry> {
                 if(butler) {
                     val allowed=setOf("BackupDatabase","OptimizeDatabase","RefreshLibraries","RefreshEpgGuides","GenerateChapterThumbs","DeepMediaAnalysis")
-                    return container("/butler")["ButlerTask"]?.jsonArray.orEmpty().mapNotNull {
+                    val response=call("/butler",null).jsonObject
+                    val tasks=(response["ButlerTasks"] ?: response.getValue("MediaContainer")).jsonObject
+                    return tasks.getValue("ButlerTask").jsonArray.mapNotNull {
                         val row=it.jsonObject
                         val name=row.text("name") ?: return@mapNotNull null
                         if(name in allowed)Entry(name,row.text("title") ?: name,"Butler") else null
