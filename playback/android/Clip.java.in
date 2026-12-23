@@ -643,7 +643,14 @@ public final class Clip {
                 position = (int)roomPosition;
             }
             if (length != null) duration = Math.max(0, length.intValue());
+            boolean wasPaused = paused;
             paused = Boolean.TRUE.equals(player.getFlag("pause"));
+            // Let the TV's own idle timer run while paused. Never update a replacement surface.
+            if (paused != wasPaused && !touchClient(host)) {
+                host.runOnUiThread(() -> {
+                    if (generation == token && view != null) view.setKeepScreenOn(!paused);
+                });
+            }
             ended = Boolean.TRUE.equals(player.getFlag("eof-reached"));
             boolean waiting = Boolean.TRUE.equals(player.getFlag("paused-for-cache"));
             if (waiting != buffering) android.util.Log.d("FelzyPlayback", waiting ? "cache-wait" : "cache-ready");

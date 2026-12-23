@@ -76,8 +76,20 @@ class MainActivity : ReactActivity() {
         if(requestCode!=7801) return super.onActivityResult(requestCode,resultCode,data)
         lab.voice(if(resultCode==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
     }
+    // Screen-off can precede onStop or leave the activity started. Close the HDMI
+    // session once, via the same progress-saving path as leaving the player.
+    private val tvSleep = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (intent.action == android.content.Intent.ACTION_SCREEN_OFF) lab.endPlayer()
+        }
+    }
+    private var watchingSleep = false
     override fun onStart() {
         super.onStart()
+        if (!touchClient()) {
+            registerReceiver(tvSleep, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+            watchingSleep = true
+        }
         lab.foreground(true)
     }
     fun listen() {
@@ -102,6 +114,10 @@ class MainActivity : ReactActivity() {
         }
     }
     override fun onStop() {
+        if (watchingSleep) {
+            unregisterReceiver(tvSleep)
+            watchingSleep = false
+        }
         cancelSelect()
         lab.foreground(false)
         super.onStop()
