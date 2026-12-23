@@ -56,12 +56,13 @@ window.multiHome=(platform,profile,mobile=true,many=false)=>{
  root.render(<Home key={platform+profile+mobile} mobile={mobile} model={model} dispatch={issue} input={input} memory={memory}
    Art={({item})=><span data-testid="remote-art">{String(item.art)}</span>}/>);
 };
-window.dvrHome=(name,restricted)=>{
- const scope='dvr'+name+restricted;
+window.dvrHome=(name,restricted,remote=false)=>{
+ const scope='dvr'+name+restricted+remote;
  const guide=[{title:'Station · News',start:Date.now()/1000-60,end:Date.now()/1000+120}];
  let serial=0;
  function dispatch(kind){
    issue(kind);
+   if(kind==='back')return;
    if(kind==='guide:0')return draw(guide);
    const labels=kind.startsWith('cancelrule:')?[]:restricted?['denied']:['rules',
      JSON.stringify({type:'air',ticket:'one',name:'Pilot',status:'Scheduled'}),
@@ -69,7 +70,7 @@ window.dvrHome=(name,restricted)=>{
    draw(guide,{kind,labels,serial:scope+ ++serial});
  }
  function draw(list,directory){
-   const model={name,scope,profileName:'Reader',hasLiveTV:true,view:'home',libraries:[],rows:[],guide:list,directory};
+   const model={name,scope,profileName:'Reader',hasLiveTV:true,view:'home',libraries:[],rows:[],guide:list,directory,homeVisit:remote,homeGuide:remote?scope:null};
    root.render(<Home key={scope} mobile model={model} input={input} memory={memory} dispatch={dispatch} Art={()=>null}/>);
  }
  draw();
@@ -162,6 +163,10 @@ window.screenFor('home');`;
        }
      }
      for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){
+       await page.evaluate(([n,r])=>window.dvrHome(n,r,true),[name,restricted]);
+       await button('Scheduled').waitFor();
+       await page.evaluate(()=>window.homeKey('back'));
+       assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'back');
        await page.evaluate(([n,r])=>window.dvrHome(n,r),[name,restricted]);
        await tap('Live TV');
        await tap('Scheduled');

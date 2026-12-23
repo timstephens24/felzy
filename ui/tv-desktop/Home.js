@@ -677,6 +677,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       loadGuide();
     }
   },[source.homeVisit,source.homeGuide]);
+  function leaveGuide(){
+    setEpg(null);
+    // A server-menu guide has no underlying library to return to.
+    if(source.homeVisit&&source.homeGuide)dispatch('back');
+  }
   function loadGuide(slot=0,channel=0,edit=null,only=epg?.only??preferences.favoritesOnly,showNow=false,selection=null) {
     setGuide({previous:source.guide,slot,channel,edit,only,showNow,selection,requested:Date.now()});
     information('Live TV',['Loading TV guide…']);
@@ -696,7 +701,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       // A new guide response replaces the provider's index-to-program mapping.
       setEpg(null);
       if(guide.selection)return information('Guide Results',['Unable to verify this airing.'],{back:guide.selection.back});
-      if(!guide.edit)return choose('No listings available',['Refresh Guide','Scheduled'],0,i=>i?directory('recordings'):loadGuide());
+      if(!guide.edit)return choose('No listings available',['Refresh Guide','Scheduled'],0,i=>i?directory('recordings'):loadGuide(),source.homeGuide?{back:leaveGuide}:{});
       return information('Live TV',['No listings available'],{back:()=>guide.edit(preferences)});
     }
     if(guide.edit) {
@@ -853,7 +858,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(i===0) loadGuide();
       if(i===1) choose('Choose day',Array.from({length:8},(_,d)=>new Date((now+d*86400)*1000).toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'})),0,d=>loadGuide(d*48,epg.channel));
       if(i===2) loadGuide(epg.slot,epg.channel);
-      if(i===3) setEpg(null);
+      if(i===3) leaveGuide();
       if(i===4) loadGuide(epg.slot,0,null,!epg.only);
     });
   }
@@ -931,7 +936,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         renderItem={({item,index})=>channelRow(item,index)}/>:
         epg.channels.slice(start,start+visible).map((item,j)=>channelRow(item,start+j))}
       {time<=now&&<View pointerEvents="none" style={{...frame(left+(now-time)/1800*unit,top-5,2,mobile?Math.max(0,H-top-86/scale):visible*rowHeight+5),backgroundColor:'#ff9624'}}/>}
-      {!mobile&&press('Back to sidebar',frame(7,H-28,75,27),()=>setEpg(null),label('‹  Back',9,6,110,14),'return')}
+      {!mobile&&press('Back to sidebar',frame(7,H-28,75,27),leaveGuide,label('‹  Back',9,6,110,14),'return')}
     </View>;
   }
   function dismiss() {
@@ -2432,7 +2437,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         if(key==='up'||key==='down')commit({...cursor,row:-1,tab:Math.max(0,Math.min(nav.length-1,tab+(key==='up'?-1:1)))});
         return;
       }
-      if(key==='back') return setEpg(null);
+      if(key==='back') return leaveGuide();
       if(epg.tab!=null) {
         if(key==='select') return guideAction(guideIndices[epg.tab]);
         if(key==='down') setEpg({...epg,tab:null});
@@ -3139,7 +3144,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {mobile?<MobileHome {...{palette,model,Art,run,activate,contextEvents,profile,posterContent,caption,expanded:expandedShelf,setExpanded:setExpandedShelf,tools,
         panel,record,actions,detailIcons,trackLabels,peers,openPeer,wideCard,concealed,facts,seasons,season,selectSeason,grid,posterTitle}}
         episodeIndex={episodeRow&&!overview ? cursor.indices[0]||0:0}
-        guideView={epg&&guideScreen()} leaveGuide={()=>setEpg(null)}
+        guideView={epg&&guideScreen()} leaveGuide={leaveGuide}
         headingText={heading} back={()=>panel?closePanel():run('back')}/>:<>
       {header&&(!grid||panel)&&hero(header)}
       {integrated&&!panel&&active===0&&seasonTabs()}
