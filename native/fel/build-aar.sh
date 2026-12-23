@@ -35,7 +35,22 @@ apply_once() {
         git -C "$source" apply --reverse --check "$patch"
     fi
 }
-apply_once "$ffmpeg" "$felzy/native/fel/0001-mediacodec-native-fel.patch"
+# Chroma changes a hunk introduced by 0001. Verify the underlying FEL
+# patch in a scratch copy when rebuilding a patched source archive.
+fel_patch="$felzy/native/fel/0001-mediacodec-native-fel.patch"
+chroma_patch="$felzy/native/fel/0011-mediacodec-chroma.patch"
+if git -C "$ffmpeg" apply --reverse --check "$chroma_patch" 2>/dev/null; then
+    (
+        scratch=$(mktemp -d)
+        trap 'rm -rf -- "$scratch"' EXIT
+        cd "$ffmpeg"
+        cp --parents libavcodec/{bsf/hevc_mp4toannexb.c,mediacodec.c,mediacodec.h,mediacodecdec.c,mediacodecdec_common.c,mediacodecdec_common.h} "$scratch"
+        git -C "$scratch" apply --reverse "$chroma_patch"
+        git -C "$scratch" apply --reverse --check "$fel_patch"
+    )
+else
+    apply_once "$ffmpeg" "$fel_patch"
+fi
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
 apply_once "$ffmpeg" "$felzy/native/fel/0011-mediacodec-chroma.patch"
 mpv="$build/platforms/android/deps/mpv"
