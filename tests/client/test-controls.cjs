@@ -100,7 +100,7 @@ async function combinedServers(browser) {
     await click('Done');
     await click('Apply');
     await button('Open First').waitFor();
-    assert.equal(await button('Open Second').count(),0);
+    await button('Open Second').waitFor({state:'detached',timeout:5000});
     assert.ok(requests.some(([a,,parent])=>a===list[1]&&parent==='b'));
     const switched=await page.request.post(origin+'/accounts',{headers:{Origin:origin},form:{action:'switch',index:4}});
     assert.equal(switched.status(),200);

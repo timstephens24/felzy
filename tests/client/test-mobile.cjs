@@ -390,7 +390,7 @@ window.screenFor('home');`;
      await page.getByPlaceholder('IP address or hostname').waitFor();
      assert.equal(await page.getByPlaceholder('Username').inputValue(),'');
      await page.evaluate(()=>window.screenFor('form','Jellyfin'));
-     assert.equal(await page.getByPlaceholder('Password').count(),0);
+     await page.getByPlaceholder('Password').waitFor({state:'detached'});
      await page.getByPlaceholder('IP address or hostname').fill('https://example.invalid');
      await tap('Quick Connect');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['signIn','https://example.invalid','',0]);
