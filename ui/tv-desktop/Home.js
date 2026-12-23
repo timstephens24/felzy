@@ -1346,7 +1346,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[source.directory]);
   const configInput=useRef(null);
   const [configEditor,editConfig]=useState(null);
-  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName);
+  const pages=settingsPages(Platform.OS,source.name==='Plex',libraries,source.playbackDisplays,mobile,source.servicesAvailable,source.canSwitchIcon,source.platformName,source.fireCube3);
   const serviceRequest=useRef(null);
   function languagePicker(title,choices,index,select,props) {
     function show(query=''){

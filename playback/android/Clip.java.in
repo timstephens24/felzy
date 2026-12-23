@@ -295,6 +295,9 @@ public final class Clip {
 
     private String decoderOptions(Activity host, PlaySource input, boolean plane, org.json.JSONObject prefs) {
         String base = "ndk_codec=0,priority=0";
+        // Fire TV AV owns the filter choices. Only opt in on its supported Cube decoder.
+        if (FIRE_CUBE && "gazelle".equals(android.os.Build.DEVICE) && plane && prefs.optBoolean("fireTvChroma", false))
+            base += ",ftav_chroma=1";
         if (input == null || input.getDoviProfile() == null) return base;
         String mode;
         switch (prefs.optString("dvProcessing","Auto")) {

@@ -19,6 +19,13 @@ for(const platform of ['android','ios','web']){
   assert.equal(pref.importPreferences(saved,defaults,platform,false).text,custom.text);
   assert.equal(config(settings(custom,[]),{}).options['sub-color'],custom.text);
 }
+const fireFilters=(platform,cube)=>settingsPages(platform,true,[],[],false,false,false,'',cube)
+  .Advanced.some(row=>row?.key==='fireTvChroma');
+assert.equal(defaults.fireTvChroma,false);
+assert.equal(fireFilters('android',true),true);
+assert.equal(fireFilters('android',false),false);
+assert.equal(fireFilters('ios',true),false);
+assert.equal(fireFilters('web',true),false);
 const song=config({...defaults,matchRate:true,matchResolution:true,matchRange:true,hdr:true,switchDelay:5},{},false,false,true);
 assert.deepEqual([song.rate,song.size,song.range,song.delay,song.options.vid],[false,false,false,0,'no']);
 const displays=[{id:'external',label:'External'}];
