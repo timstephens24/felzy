@@ -5,7 +5,7 @@ const path=require('node:path');
 const {validMpvLine,defaults,colors,isHexColor,subtitleColor,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
-function settings(saved,displays) {
+function settings(saved,displays,platform=process.platform) {
   const p={...defaults};
   saved=preferencesFor(saved,'web');
   for(const row of Object.values(settingsPages('web',true,[],displays)).flat().filter(Boolean)) {
@@ -14,7 +14,11 @@ function settings(saved,displays) {
   }
   if(isHexColor(saved.text))p.text=saved.text;
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
-  p.matchRange=process.platform==='win32'&&saved.matchRange===true;
+  if(platform==='win32'){
+    p.matchRate=saved.windowsMatchRate===true;
+    p.matchResolution=saved.windowsMatchResolution===true&&displays?.length===1;
+    p.matchRange=saved.windowsMatchRange===true;
+  }else p.matchRange=false;
   p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
   p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
@@ -129,6 +133,13 @@ function playbackWindow(win,screen,p) {
     } else if((p.closeFullscreen||(!full&&p.playbackFullscreen))&&win.isFullScreen())win.setFullScreen(false);
   };
 }
+// Check again at launch. Monitor count can change while the settings page
+// is open, and moving the window is independent of changing a display mode.
+function windowsDisplayOptions(init,win,screen) {
+  const displays=screen?.getAllDisplays()||[];
+  const full=displays.length>0&&win.isFullScreen();
+  return {rate:full&&init.rate,size:full&&displays.length===1&&init.size,range:full&&init.range};
+}
 function controller(getWindow,screen) {
   const playbackDisplays=screen?()=>{
     const primary=screen.getPrimaryDisplay().id;
@@ -191,6 +202,7 @@ function controller(getWindow,screen) {
     let child;
     try {
       if(process.platform==='win32'){
+        Object.assign(init,windowsDisplayOptions(init,getWindow(),screen));
         const h=getWindow().getNativeWindowHandle();
         init.handle=h.length===8?Number(h.readBigUInt64LE()):h.readUInt32LE();
         child=spawn(path.join(dir,'FelzyPlayer.exe'),[],{cwd:dir,windowsHide:true,stdio:['pipe','pipe','ignore']});
@@ -292,4 +304,4 @@ function controller(getWindow,screen) {
     }
   };
 }
-module.exports={controller,config,settings,playbackWindow,floatingPlayback};
+module.exports={controller,config,settings,playbackWindow,floatingPlayback,windowsDisplayOptions};

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Linq;
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Forms;
 
 // Probe the active multimedia endpoint without opening an exclusive stream.
 static class AudioRoute {
@@ -66,7 +69,7 @@ sealed class DynamicRange {
     [DllImport("user32")] static extern int DisplayConfigGetDeviceInfo([In,Out] byte[] packet);
     [DllImport("user32")] static extern int DisplayConfigSetDeviceInfo([In] byte[] packet);
     byte[] target;
-    bool original,attempted;
+    bool original;
     public bool Changed { get; private set; }
     static byte[] Packet(int kind,int size,byte[] paths,int index) {
         var data=new byte[size];
@@ -93,22 +96,24 @@ sealed class DynamicRange {
         packet[20]=(byte)(value?1:0);
         return DisplayConfigSetDeviceInfo(packet)==0;
     }
-    public void Match(IntPtr owner,string gamma) {
-        if(attempted||String.IsNullOrEmpty(gamma)||gamma=="unknown")return;
-        attempted=true;
-        uint count,modes;
-        if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0||count>256||modes>1024)return;
+    public static byte[] Target(string name,out uint count) {
+        uint modes;
+        byte[] found=null;
+        if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0||count>256||modes>1024)return null;
         var paths=new byte[count*72];
-        if(QueryDisplayConfig(2,ref count,paths,ref modes,new byte[modes*64],IntPtr.Zero)!=0)return;
-        string name=System.Windows.Forms.Screen.FromHandle(owner).DeviceName;
+        if(QueryDisplayConfig(2,ref count,paths,ref modes,new byte[modes*64],IntPtr.Zero)!=0)return null;
         for(int i=0;i<count;i++){
             var src=Packet(1,84,paths,i*72);
-            if(DisplayConfigGetDeviceInfo(src)!=0||
-               !String.Equals(name,System.Text.Encoding.Unicode.GetString(src,20,64).TrimEnd((char)0),StringComparison.OrdinalIgnoreCase))continue;
-            if(target!=null)return;
-            target=Packet(9,32,paths,i*72+20);
+            if(DisplayConfigGetDeviceInfo(src)!=0)return null;
+            if(!String.Equals(name,System.Text.Encoding.Unicode.GetString(src,20,64).TrimEnd((char)0),StringComparison.OrdinalIgnoreCase))continue;
+            if(found!=null)return null;
+            found=Packet(9,32,paths,i*72+20);
         }
-        if(target==null)return;
+        return found;
+    }
+    public void Match(byte[] id,string gamma) {
+        if(String.IsNullOrEmpty(gamma)||gamma=="unknown")return;
+        target=id;
         int command;
         bool? current=State(target,out command);
         bool desired=gamma=="pq"||gamma=="hlg";
@@ -120,7 +125,7 @@ sealed class DynamicRange {
         if(!Changed)return;
         int command;
         var state=State(target,out command);
-        if(state==original||Set(command,original))Changed=false;
+        if(state.HasValue&&(state==original||Set(command,original)))Changed=false;
     }
 }
 
@@ -139,7 +144,7 @@ sealed class DisplayMode {
     }
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string device,int index,ref Mode mode);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string name,ref Mode mode,IntPtr window,int flags,IntPtr data);
-    Mode original;
+    Mode original,applied;
     string name;
     bool changed;
     public static int RefreshRate(string device) {
@@ -147,14 +152,11 @@ sealed class DisplayMode {
         return EnumDisplaySettings(device,-1,ref mode)&&mode.hz>1?mode.hz:0;
     }
     public bool Changed { get { return changed; } }
-    public void Match(IntPtr parent,int width,int height,double fps,bool resolution,bool rate) {
-        // Re-evaluate against the original monitor mode when a shader toggles.
-        if(!changed) {
-            if(!resolution&&!rate)return;
-            name=System.Windows.Forms.Screen.FromHandle(parent).DeviceName;
-            original.size=(ushort)Marshal.SizeOf(typeof(Mode));
-            if(!EnumDisplaySettings(name,-1,ref original)) return;
-        }
+    public void Match(string device,int width,int height,double fps,bool resolution,bool rate) {
+        if(!resolution&&!rate)return;
+        name=device;
+        original.size=(ushort)Marshal.SizeOf(typeof(Mode));
+        if(!EnumDisplaySettings(name,-1,ref original))return;
         var modes=new List<Mode>();
         for(int i=0;i<2048;i++) {
             Mode m=new Mode { size=original.size };
@@ -169,14 +171,107 @@ sealed class DisplayMode {
             if(match.hz!=0) best=match;
         }
         if(best.hz==0)return;
-        if(best.hz==original.hz&&best.width==original.width&&best.height==original.height){Restore();return;}
-        best.fields=0x5c0000;
+        if(best.hz==original.hz&&best.width==original.width&&best.height==original.height)return;
+        // Request only frequency for rate matching. Never submit position,
+        // depth or orientation, even when the enumerated mode contains them.
+        best.fields=0x400000;
+        if(best.width!=original.width||best.height!=original.height)best.fields|=0x180000;
         if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,2,IntPtr.Zero)==0)
-            if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0)changed=true;
+            if(ChangeDisplaySettingsEx(name,ref best,IntPtr.Zero,4,IntPtr.Zero)==0){
+                applied=best;
+                changed=true;
+            }
     }
     public void Restore() {
         if(!changed) return;
-        original.fields=0x5c0000;
+        Mode current=new Mode { size=original.size };
+        if(!EnumDisplaySettings(name,-1,ref current)||current.orientation!=original.orientation||
+           current.width!=applied.width||current.height!=applied.height||current.hz!=applied.hz)return;
+        original.fields=applied.fields;
         if(ChangeDisplaySettingsEx(name,ref original,IntPtr.Zero,0,IntPtr.Zero)==0)changed=false;
+    }
+}
+
+// Own display changes outside libmpv's process. The pipe reaches EOF even
+// when the player is killed before its finally block can run.
+sealed class DisplaySession {
+    public class Request {
+        public long window;
+        public string device,gamma;
+        public int width,height;
+        public double fps;
+        public bool size,rate;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window,out Rect rect);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr window);
+    static bool Fullscreen(IntPtr window,string name) {
+        Rect r;
+        if(IsIconic(window)||!GetWindowRect(window,out r))return false;
+        var screen=Screen.FromHandle(window);
+        var b=screen.Bounds;
+        return screen.DeviceName==name&&r.left==b.Left&&r.top==b.Top&&r.right==b.Right&&r.bottom==b.Bottom;
+    }
+    static readonly System.Web.Script.Serialization.JavaScriptSerializer json=new System.Web.Script.Serialization.JavaScriptSerializer();
+    Process guard;
+    string device;
+    public bool Changed { get { return guard!=null&&!guard.HasExited; } }
+    public bool StillFullscreen(IntPtr window) { return Changed&&Fullscreen(window,device); }
+
+    public void Match(IntPtr window,int width,int height,double fps,bool size,bool rate,string gamma) {
+        Restore();
+        if(!size&&!rate&&gamma==null)return;
+        device=Screen.FromHandle(window).DeviceName;
+        if(!Fullscreen(window,device))return;
+        var request=new Request { window=window.ToInt64(),device=device,width=width,height=height,
+            fps=fps,size=size,rate=rate,gamma=gamma };
+        try {
+            guard=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--display-session") {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
+            });
+            guard.StandardInput.WriteLine(json.Serialize(request));
+            guard.StandardInput.Flush();
+            var reply=guard.StandardOutput.ReadLineAsync();
+            if(!reply.Wait(5000)||reply.Result!="changed")Restore();
+        } catch(System.ComponentModel.Win32Exception) {Restore();}
+          catch(IOException) {Restore();}
+    }
+    public void Restore() {
+        if(guard==null)return;
+        using(var process=guard) {
+            guard=null;
+            try {process.StandardInput.Close();}catch(IOException){}
+            process.WaitForExit(4000);
+        }
+    }
+
+    public static void Run() {
+        var req=json.Deserialize<Request>(Console.ReadLine());
+        var owner=new IntPtr(req.window);
+        if(!Fullscreen(owner,req.device))return;
+        uint paths;
+        var target=DynamicRange.Target(req.device,out paths);
+        if(target==null)return;
+        var mode=new DisplayMode();
+        var hdr=new DynamicRange();
+        try {
+            mode.Match(req.device,req.width,req.height,req.fps,req.size&&paths==1,req.rate);
+            uint count;
+            if(target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))
+                hdr.Match(target,req.gamma);
+            if(!mode.Changed&&!hdr.Changed)return;
+            Console.WriteLine("changed");
+            Console.ReadLine();
+        } finally {
+            // DISPLAY numbers can be reused after hotplug. Never restore
+            // a different panel or overwrite a mode chosen during playback.
+            for(int retry=0;retry<3&&(mode.Changed||hdr.Changed);retry++){
+                if(retry>0)System.Threading.Thread.Sleep(200);
+                uint count;
+                if(!target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))continue;
+                hdr.Restore();
+                mode.Restore();
+            }
+        }
     }
 }
