@@ -35,6 +35,8 @@ static class NativePlayer {
     static DateTime resumeDisplay;
     static DateTime matchDeadline;
     static bool startingPaused;
+    static bool fromBeginning;
+    static DateTime redrawAfter;
     static bool loaded,matched,matchRate,matchSize,exiting;
     static string codecs="";
     static int footer,activity;
@@ -129,8 +131,11 @@ static class NativePlayer {
             case "pause":
                 startingPaused=false;
                 resumeDisplay=DateTime.MinValue;
+                redrawAfter=DateTime.MinValue;
                 mpv_set_property_string(player,"pause",n==1?"yes":"no");break;
             case "seek":case "jump":
+                fromBeginning=false;
+                redrawAfter=DateTime.MinValue;
                 mpv_command_string(player,"seek "+n+(parts[0]=="jump"?" absolute+exact":" relative+exact"));break;
             case "fit":mpv_set_property_string(player,"panscan",n==1?"1":"0");break;
             case "speed":case "audioDelay":case "subtitleDelay":case "zoom":
@@ -209,6 +214,16 @@ static class NativePlayer {
             return sample=d;
         } catch(Exception) {return sample=null;}
     }
+    // D3D11 can keep the SDR rendering of the paused first frame until the
+    // next decoded frame. Redraw it once at the same timestamp while audio
+    // is still paused. Never reposition a resumed file, live TV or HLS.
+    static void RedrawHdrFrame() {
+        if(!fromBeginning||!display.Changed||!display.HdrEnabledByPlayer||Read("pause")!="yes")return;
+        string target=Read("video-target-params/gamma");
+        if((target=="gamma2.2"||target=="bt.1886")&&Read("seekable")=="yes"&&
+           Read("partially-seekable")!="yes"&&Number("duration")>0&&Number("time-pos")==0)
+            mpv_command_string(player,"seek 0 relative+exact");
+    }
     static object[] chapters;
     static void Tick() {
         if(exiting)return;
@@ -241,14 +256,22 @@ static class NativePlayer {
             if(startingPaused) {
                 startingPaused=false;
                 resumeDisplay=DateTime.UtcNow.AddSeconds(display.Changed?switchDelay:0);
+                if(fromBeginning&&display.HdrEnabledByPlayer&&switchDelay>0)
+                    redrawAfter=DateTime.UtcNow.AddMilliseconds(400);
             } else if(display.Changed&&switchDelay>0&&Read("pause")=="no") {
                 mpv_set_property_string(player,"pause","yes");
                 resumeDisplay=DateTime.UtcNow.AddSeconds(switchDelay);
             }
         }
-        if(resumeDisplay!=DateTime.MinValue&&DateTime.UtcNow>=resumeDisplay) {
-            resumeDisplay=DateTime.MinValue;
-            mpv_set_property_string(player,"pause","no");
+        if(resumeDisplay!=DateTime.MinValue) {
+            var now=DateTime.UtcNow;
+            if(now>=resumeDisplay) {
+                redrawAfter=resumeDisplay=DateTime.MinValue;
+                mpv_set_property_string(player,"pause","no");
+            } else if(redrawAfter!=DateTime.MinValue&&now>=redrawAfter) {
+                redrawAfter=DateTime.MinValue;
+                RedrawHdrFrame();
+            }
         }
         Point cursor=Cursor.Position;
         if(cursor!=pointer) {
@@ -305,6 +328,7 @@ static class NativePlayer {
             // A mode change can block the render thread. Preroll the first
             // frame without advancing the audio clock through that interval.
             startingPaused=matchSize||matchRate||matchRange;
+            fromBeginning=!start.options.ContainsKey("start")&&!start.options.ContainsKey("demuxer-lavf-format");
             if(startingPaused)Opt("pause","yes");
             if(start.formats.Length>0) {
                 var supported=AudioRoute.Probe();

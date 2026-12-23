@@ -112,9 +112,10 @@ assert.equal(preferencesFor({},'web').versionChoice,'Server Default');
 assert.equal(preferencesFor({},'ios').buffer,2);
 assert.equal(preferencesFor({buffer:8},'ios').buffer,8);
 assert.equal(preferencesFor({},'android').buffer,6);
-for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true]){
+for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true])
+for(const os of platform==='web'?['','Windows']:['']){
   let count=0;
-  const pages=settingsPages(platform,plex,[],displays,mobile),seen=new Set(),keys=new Set();
+  const pages=settingsPages(platform,plex,[],displays,mobile,false,false,os),seen=new Set(),keys=new Set();
   const order=name=>pages[name].filter(Boolean).map(v=>v.go||v.key);
   assert.deepEqual(order('Settings'),['General','Appearance','Video & Audio','Subtitles','Account preferences','Manage Libraries','Advanced','About']);
   assert.deepEqual(order('Video & Audio').slice(0,4),['Video output','Audio','Playback controls','Behavior']);
@@ -134,10 +135,10 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
       keys.add(row.key);
       for(const value of row.choices||[false,true]){
         const saved=JSON.parse(JSON.stringify({displayDefaults:true,trackDefaults:1,maxVolume:300,[row.key]:value}));
-        const label=[platform,name,row.key,value].join(' ');
+        const label=[platform,os,name,row.key,value].join(' ');
         assert.equal(preferencesFor(saved,platform,mobile)[row.key],value,label);
         if(platform==='web'){
-          const p=settings(saved,displays);
+          const p=settings(saved,displays,os==='Windows'?'win32':'linux');
           assert.equal(p[row.key],value,label);
           const args=config(p,{art:'7',picks:[1,2]},false,false);
           assert.doesNotMatch(JSON.stringify(args),/NaN|undefined|Infinity/,label);
@@ -156,7 +157,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   }
   for(const key of ['showEndTime','showChapterTitle','showPlaybackPercent','groupServers','unwatchedCounts','chapterFallback','skipIntroMode','skipCreditsMode','audioDelay','subtitleDelay','syncScope','hardware'])
     assert(keys.has(key),platform+' '+key);
-  assert.equal(keys.has('switchDelay'),!mobile||platform==='android');
+  assert.equal(keys.has(os==='Windows'?'windowsSwitchDelay':'switchDelay'),!mobile||platform==='android');
   if(mobile){
     assert.equal(keys.has('matchResolution'),false);
     assert.equal(keys.has('matchRate'),platform==='android');
@@ -168,7 +169,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   assert.equal(keys.has('passthrough'),platform!=='ios'||!mobile);
   assert.equal(keys.has('disableDolbyVision'),platform==='ios'&&!mobile);
   assert.equal(seen.has('Downloads'),platform==='web');
-  console.log(platform,mobile?'touch':'',plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
+  console.log(platform,mobile?'touch':os,plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
 }
 const legacy={match_content_frame_rate:false,match_content_resolution:false,disable_dolby_vision:true,
   subtitle_border_size:0,subtitle_position:75,skip_intro_mode:'auto',audio_passthrough:false};

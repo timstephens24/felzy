@@ -8,16 +8,18 @@ const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):
 function settings(saved,displays,platform=process.platform) {
   const p={...defaults};
   saved=preferencesFor(saved,'web');
-  for(const row of Object.values(settingsPages('web',true,[],displays)).flat().filter(Boolean)) {
+  const pages=settingsPages('web',true,[],displays,false,false,false,platform==='win32'?'Windows':'');
+  for(const row of Object.values(pages).flat().filter(Boolean)) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
   if(isHexColor(saved.text))p.text=saved.text;
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
   if(platform==='win32'){
-    p.matchRate=saved.windowsMatchRate===true;
-    p.matchResolution=saved.windowsMatchResolution===true&&displays?.length===1;
-    p.matchRange=saved.windowsMatchRange===true;
+    p.matchRate=p.windowsMatchRate;
+    p.matchResolution=p.windowsMatchResolution&&displays?.length===1;
+    p.matchRange=p.windowsMatchRange;
+    p.switchDelay=p.windowsSwitchDelay;
   }else p.matchRange=false;
   p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
   p.audioDevice=saved.audioDevice;

@@ -233,6 +233,7 @@ sealed class DisplaySession {
     Process guard;
     string device;
     double refresh;
+    public bool HdrEnabledByPlayer { get; private set; }
     public double Refresh(double fallback) {
         if(!Changed)return fallback;
         if(refresh==0) {
@@ -259,12 +260,15 @@ sealed class DisplaySession {
             guard.StandardInput.WriteLine(json.Serialize(request));
             guard.StandardInput.Flush();
             var reply=guard.StandardOutput.ReadLineAsync();
-            if(!reply.Wait(5000)||reply.Result!="changed")Restore();
+            if(!reply.Wait(5000))Restore();
+            else if(reply.Result=="hdr")HdrEnabledByPlayer=true;
+            else if(reply.Result!="changed")Restore();
         } catch(System.ComponentModel.Win32Exception) {Restore();}
           catch(IOException) {Restore();}
     }
     public void Restore() {
         refresh=0;
+        HdrEnabledByPlayer=false;
         if(guard==null)return;
         using(var process=guard) {
             guard=null;
@@ -290,7 +294,7 @@ sealed class DisplaySession {
             if(Fullscreen(owner,req.device)&&target.SequenceEqual(DynamicRange.Target(req.device,out count)??new byte[0]))
                 mode.Match(req.device,req.width,req.height,req.fps,req.size&&paths==1&&count==1,req.rate);
             if(!mode.Changed&&!hdr.Changed)return;
-            Console.WriteLine("changed");
+            Console.WriteLine(hdr.Changed&&req.gamma=="pq"?"hdr":"changed");
             Console.ReadLine();
         } finally {
             // DISPLAY numbers can be reused after hotplug. Never restore
