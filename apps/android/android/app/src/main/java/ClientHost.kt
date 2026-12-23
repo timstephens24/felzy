@@ -243,6 +243,7 @@ class ClientHost(private val host: Activity) {
                 val name = card?.section?.ifBlank { page.heading } ?: if (libraryList) "Libraries" else "Browse"
                 val item = org.json.JSONObject().put("action","item:$i").put("title",title)
                 if (card != null) {
+                    item.put("homeSection",card.homeSection)
                     if (page.tab==4 && card.mediaId.startsWith("discover-")) item.put("action","discover:$i")
                     val info = (page.metadata?.takeIf { it.first == i }?.second ?: card).forDisplay(highest)
                     (info.ratingIds ?: card.ratingIds)?.let { item.put("ratingIds",org.json.JSONObject(it)) }

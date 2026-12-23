@@ -114,33 +114,45 @@ function combinedHome(model) {
     return {...model,rows:[],homeServers:undefined};
   }
   if(model.view!=='home'||!config?.includes('all')||!model.homeServers)return model;
-  const watching=[],recent=[],extra=[],libraries=[];
+  const watching=[],recent=[],extra=[],serverGroups=[],optionalSections=[];
   for(const server of model.homeServers) {
     const {key,label,current}=server;
     if(!config.includes('include:'+key)||server.unavailable)continue;
     const excluded=id=>config.includes(key+':'+id);
     const route=(type,id)=>'visit:'+(server.ticket||key)+':'+type+':'+id;
     const sections=server.sectionKeys||[];
-    const items=sections.flatMap((id,i)=>excluded(id)||server.musicSections?.includes(id)?[]:[{
+    const items=sections.flatMap((id,i)=>excluded(id)?[]:[{
       title:server.libraries[i],sourceLabel:label,action:current?'library:'+i:route('section',id)
     }]);
-    if(items.length){
-      if(model.preferences?.groupServers===false){
-        if(!libraries.length)libraries.push({title:'Libraries',items:[]});
-        libraries[0].items.push(...items);
-      }else libraries.push({title:label+' · Libraries',items});
+    const provider=server.provider||label.split(' · ')[0];
+    const title=label.startsWith(provider+' · ')?label.slice(provider.length+3):label;
+    if(items.length)serverGroups.push({key,label,provider,title,current,items});
+    const optional=new Map();
+    function offer(name,card){
+      if(!optional.has(name))optional.set(name,[]);
+      optional.get(name).push({...card});
     }
     for(const row of server.rows??(current?model.rows:[])) {
+      if(/^(?:.* · )?libraries$/i.test(row.title))continue;
       const cards=row.items.filter(item=>!excluded(item.homeSection)).map(item=>({
         ...item,sourceLabel:label,...(server.ticket?{version:model.version}:{}),...(current?{}:{
           mediaId:key+':'+(item.mediaId??item.art),art:server.ticket?item.art:key+'/'+item.art,
           action:route('lookup',server.ticket?item.routeId:item.art),remoteHome:true
         })
       }));
-      if(/^(continue watching|on deck)$/i.test(row.title))watching.push(...cards);
-      else if(/^recently added(?: movies| tv| shows| episodes)?$/i.test(row.title))recent.push(...cards);
-      else if(cards.length)extra.push({title:label+' · '+row.title,items:cards});
+      const progress=/^(continue watching|on deck)$/i.test(row.title);
+      const added=/^recently added(?: movies| tv| shows| episodes)?$/i.test(row.title);
+      if(progress||added){
+        (progress?watching:recent).push(...cards);
+        // Retain each contribution before merging duplicates across providers.
+        for(const card of cards){
+          offer(row.title,card);
+          const index=card.homeSection==null?-1:sections.indexOf(String(card.homeSection));
+          if(index>=0)offer(server.libraries[index]+' · '+row.title,card);
+        }
+      }else if(cards.length)extra.push({title:label+' · '+row.title,items:cards});
     }
+    for(const [name,items] of optional)optionalSections.push({title:label+' · '+name,items});
   }
   function merge(title,cards,field) {
     const seen=new Map(),items=[];
@@ -159,8 +171,10 @@ function combinedHome(model) {
     }
     return {title,items};
   }
-  return {...model,rows:[merge('Continue Watching',watching,'played'),merge('Recently Added',recent,'added'),
-    ...libraries,...extra].filter(row=>row.items.length)};
+  const seen=new Set(extra.map(row=>row.title));
+  const optional=optionalSections.filter(row=>!seen.has(row.title));
+  return {...model,serverGroups,optionalSections:optional,rows:[merge('Continue Watching',watching,'played'),merge('Recently Added',recent,'added'),
+    ...extra].filter(row=>row.items.length)};
 }
 
 module.exports={combinedHome,activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};

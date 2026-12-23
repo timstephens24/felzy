@@ -89,7 +89,7 @@ internal class HomeSources(val owner:String) {
                 val handle=1000000+art.size
                 art[handle]=target to card
                 val item=JSONObject().put("title",card.title).put("kind",card.kind).put("art",handle)
-                    .put("routeId",handle).put("mediaId",card.mediaId).put("edition",card.edition)
+                    .put("homeSection",card.homeSection).put("routeId",handle).put("mediaId",card.mediaId).put("edition",card.edition)
                     .put("year",card.year).put("summary",card.summary.take(500)).put("caption",card.subtitle)
                     .put("progress",card.percent).put("runtime",card.runtime).put("watched",card.watched)
                     .put("facets",JSONObject(card.facets)).put("resumable",card.resumable)

@@ -129,6 +129,9 @@ window.screenFor('home');`;
        assert.equal(await page.getByTestId('remote-art').first().textContent(),platform==='android'?'1000000':'snapshot:0');
        await tap('Other Film');
        assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
+       assert.equal(await button('Kids').count(),0);
+       await tap('Servers');
+       await tap('Emby');
        await tap('Kids');
        assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
        await page.evaluate(p=>window.multiHome(p,'Child'),platform);
@@ -139,9 +142,10 @@ window.screenFor('home');`;
          await button('Open Other Film').waitFor();
          await page.evaluate(()=>window.homeKey('select'));
          assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:lookup:0');
-         await page.evaluate(()=>window.homeKey('down'));
-         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-         await page.evaluate(()=>window.homeKey('select'));
+         for(const key of ['left','down','right','select']){
+           await page.evaluate(k=>window.homeKey(k),key);
+           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+         }
          assert.equal(await page.evaluate(()=>window.commands.at(-1)[0]),'visit:snapshot:section:a');
        }
      }

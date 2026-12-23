@@ -620,6 +620,7 @@ class LiveCard internal constructor(
         val index=bestTvVersion(versions)
         return if(index==0)this else LiveCard(title,section,subtitle,facts,summary,percent,item,poster,backdrop,versions[index])
     }
+    val homeSection get() = item.libraryId
     val multipleVersions get()=item.mediaVersions.orEmpty().size>1
     val kind get() = if (item.kind == MediaKind.COLLECTION) "collection" else if (item.isShow) "show" else if (item.isSeason) "season" else if (item.isEpisode) "episode" else "movie"
     val year get() = item.year

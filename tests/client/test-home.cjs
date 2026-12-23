@@ -14,22 +14,29 @@ const {restore,navigate,windowStart}=require('./home-state');
     {key:'c',label:'Offline',unavailable:true}]};
   assert.equal(combinedHome(home),home);
   const combine=(...exclusions)=>combinedHome({...home,layout:{homeSources:['all',...['a','b','c'].filter(k=>!exclusions.includes(k)).map(k=>'include:'+k),...exclusions]}}).rows;
-  const [row,one,two]=combine();
+  const [row]=combine();
+  assert.equal(combine().length,1);
   assert.equal(row.items.length,4);
   assert.deepEqual(row.items[0].copies.map(v=>v.action),['visit:b:lookup:1','item:1']);
   assert.equal(row.items[1].mediaId,'b:2');
-  assert.equal(one.items[0].action,'library:0');
-  assert.equal(two.items[0].action,'visit:b:section:2');
+
   assert.deepEqual(combine('b'),combine('b:2'));
   assert.equal(combine('a','b').length,0);
   assert.equal(first.sourceLabel,undefined);
   const flat=combinedHome({...home,preferences:{groupServers:false},
     layout:{homeSources:['all','include:a','include:b']}});
-  assert.equal(flat.rows[1].title,'Libraries');
-  assert.deepEqual(flat.rows[1].items.map(item=>item.sourceLabel),['One','Two']);
+  assert.equal(flat.rows.length,1);
+  assert.deepEqual(flat.serverGroups.map(g=>g.items[0].action),['library:0','visit:b:section:2']);
+  assert.deepEqual(flat.optionalSections.map(r=>r.title),['One · Continue Watching','One · Movies · Continue Watching',
+    'Two · Continue Watching','Two · Movies · Continue Watching']);
+  assert.ok(flat.optionalSections.every(row=>row.items.every(item=>!item.copies)));
+  assert.equal(flat.optionalSections.at(-1).items[0].action,'visit:b:lookup:1');
+  const excluded=combinedHome({...home,layout:{homeSources:['all','include:a','include:b','include:c','b:2']}});
+  assert.deepEqual(excluded.serverGroups.map(g=>g.label),['One']);
+  assert.ok(excluded.optionalSections.every(r=>r.title.startsWith('One · ')));
   const recent=combinedHome({...home,rows:[{title:'Recently Added',items:[card('4',2)]}],
     layout:{homeSources:['all','include:a']}});
-  assert.deepEqual(recent.rows.map(r=>r.title),['Recently Added','One · Libraries']);
+  assert.deepEqual(recent.rows.map(r=>r.title),['Recently Added']);
   for(const platform of ['android','apple']){
     const streams=['Plex','Jellyfin','Emby'].map((label,i)=>{
       const item=card('123',10+i,'tt123');
@@ -49,7 +56,7 @@ const {restore,navigate,windowStart}=require('./home-state');
     assert.equal(copies[0].art,platform==='android'?1000002:'snapshot-2:0');
     assert.equal(copies[0].version,27);
     assert.equal(combined.rows[1].items[0].sourceLabel,'Plex');
-    assert.equal(combined.rows[3].items[0].action,'visit:snapshot-1:section:2');
+    assert.equal(combined.serverGroups[1].items[0].action,'visit:snapshot-1:section:2');
     const switched={...model,layoutScope:'child'};
     switched.rows=[shelf(first)];
     assert.equal(combinedHome(switched).homeServers,undefined);

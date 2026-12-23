@@ -72,6 +72,17 @@ async function combinedServers(browser) {
     await button('Open Second').waitFor();
     await button('Open Third').waitFor();
     await button('Open Fourth').waitFor();
+    if(!await button('Two').isVisible())await click('Menu');
+    await click('Two');
+    await button('Movies').waitFor();
+    await button('Kids').waitFor();
+    await page.keyboard.press('Escape');
+    if(!await button('One').isVisible())await click('Menu');
+    await click('One');
+    await click('Edit Home Sections');
+    await page.getByText(/Emby · Two · (Continue Watching|Recently Added)/).first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     const snapshot=await (await page.request.get(origin+'/library')).json();
     assert.ok(!JSON.stringify(snapshot).includes('fixture'));
     assert.ok(snapshot.homeServers.some(s=>s.unavailable));

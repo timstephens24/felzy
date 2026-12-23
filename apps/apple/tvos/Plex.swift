@@ -2060,7 +2060,7 @@ extension FelzyPlex {
                 next=Library.Shelf(title:"Saved Title",path:"",items:[row])
             }else if parts[2]=="section",Library.safe(parts[3]),
                      !self.homeConfig(owner).contains(source.key+":"+parts[3]),
-                     let section=source.sections.first(where: { $0["key"] as? String==parts[3] && $0["type"] as? String != "artist" }) {
+                     let section=source.sections.first(where: { $0["key"] as? String==parts[3] }) {
                 next=try await target.section(parts[3],title:section["title"] as? String ?? "Library",query:"0:0:0")
             }else{return}
             try Task.checkCancellation()
@@ -2577,6 +2577,7 @@ extension FelzyPlex {
                 data["caption"] = "S\(season) E\(episode) · "+title
             }
             let action = item["discover"] as? Bool == true ? "discover:\(i)" : "item:\(i)"
+            if let id=item["librarySectionID"], !(id is NSNull) { data["homeSection"]=String(describing:id) }
             if ticket != nil { data["routeId"]=i }
             let card:Row = ["action":action,"art":"\(ticket ?? shelf.scope):\(i)",
                     "title":series.map { $0+" · "+title } ?? title,"detail":detail,

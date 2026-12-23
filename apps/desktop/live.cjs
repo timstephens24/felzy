@@ -23,7 +23,7 @@ async function serve(secret,dir,vault,native,appVersion) {
       let label=source.label||source.service;
       for(let n=2;labels.has(label);n++)label=(source.label||source.service)+' ('+n+')';
       labels.add(label);
-      const info={key,label,current};
+      const info={key,label,current,provider:source.service};
       if(!current&&(!combined||!config.includes('include:'+key)))return info;
       const client=current?primary:library(source,vault);
       const excluded=config.filter(v=>v.startsWith(key+':')).map(v=>v.slice(key.length+1));

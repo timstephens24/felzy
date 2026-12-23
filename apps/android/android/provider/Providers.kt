@@ -451,7 +451,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val item=when(parts[2]){
             "lookup" -> snapshot.art[id.toIntOrNull() ?: return]?.takeIf { it.first===target }?.second ?: return
             "section" -> {
-                if("$key:$id" in config||target.libraries.none { it.id==id&&it.kind!=MediaKind.ARTIST })return
+                if("$key:$id" in config||target.libraries.none { it.id==id })return
                 null
             }
             else -> return

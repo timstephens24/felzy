@@ -221,7 +221,7 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
   const explore=model.view==='explore';
   const home=(model.view==='home'||explore)&&!panel&&!shelfRow;
   const [search,setSearch]=useState(false),[term,setTerm]=useState('');
-  const tabs=[['Home','Home','home'],['Libraries','VideoLibrary','libraryGroup'],
+  const tabs=[['Home','Home','home'],[model.serverGroups?.length?'Servers':'Libraries','VideoLibrary','libraryGroup'],
     ...(model.nav.some(n=>n.action==='guide')?[['Live TV','Tv','guide']]:[]),
     ...(model.nav.some(n=>n.action==='explore')?[['Explore','Explore','explore']]:[])];
   const columns=Math.max(2,Math.floor(area/112)),size=Math.floor((area-12*(columns-1))/columns);

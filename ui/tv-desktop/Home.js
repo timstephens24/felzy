@@ -241,10 +241,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   // server snapshot. Bridge that short window, scoped to this profile.
   const [changes,setChanges]=useState(()=>Object.fromEntries(
     Object.entries(memory.current.get(watchKey)||{}).filter(([,v])=>v.until>Date.now())));
+  const homeRows=useMemo(()=>source.view==='home'&&source.optionalSections?.length
+    ?[...source.rows,...source.optionalSections]:source.rows,[source.view,source.rows,source.optionalSections]);
   const updated=useMemo(()=>{
-    if(!Object.keys(changes).length)return source.rows;
-    return source.rows.map(group=>{
-      const watching=source.view==='home'&&/^(continue watching|on deck)$/i.test(group.title);
+    if(!Object.keys(changes).length)return homeRows;
+    return homeRows.map(group=>{
+      const watching=source.view==='home'&&/(?:^| · )(continue watching|on deck)$/i.test(group.title);
       const items=group.items.flatMap(item=>{
         const change=changes[mediaKey(item)];
         if(!change)return [item];
@@ -254,13 +256,16 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       });
       return {...group,items};
     }).filter(group=>group.items.length);
-  },[source.rows,source.view,changes]);
+  },[homeRows,source.view,changes]);
   const [order,setOrder]=useState(()=>layout.order||[]);
   const [sections,setSections]=useState(()=>layout.hidden||[]);
   useLayoutEffect(()=>{
     setOrder(layout.order||[]);
     setSections(layout.hidden||[]);
   },[layoutKey]);
+  // Combined shelves stay merged until their individual sources are enabled.
+  const excludedSections=useMemo(()=>[...sections,...(source.optionalSections||[])
+    .map(row=>row.title).filter(title=>!order.includes(title))],[sections,order,source.optionalSections]);
   const filter=Object.keys(prefs.filters).length;
   const [tool,setTool]=useState(source.query&&!source.rows.length?1:-1);
   useLayoutEffect(()=>{
@@ -344,16 +349,21 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     setPresence({key:presenceKey,connected});
   },[source.serviceView]);
   const hasSeerr=presence?.key===presenceKey?presence.connected:memory.current.get(presenceKey);
-  const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(preferences.groupServers&&libraries.length?[
+  const groups=source.serverGroups;
+  const serverNav=groups?.map((g,i)=>({
+    title:g.title===profile||groups.some(other=>g!==other&&other.title===g.title)?g.label:g.title,
+    provider:g.provider,action:'serverGroup:'+i
+  }));
+  const nav=[{title:profile,action:'account'},...((hasSeerr||source.name==='Plex')&&preferences.explore?['Explore','Search','Home']:['Search','Home']).map(title=>({title:tr(title),action:title.toLowerCase()})),...(serverNav||(preferences.groupServers&&libraries.length?[
     {title:source.name+' Libraries',action:'libraryGroup'},
     ...(showServerPicker?[{title:tr('Manage Servers'),action:'libraryServer'}]:[])
-  ]:shortcuts)];
+  ]:shortcuts))];
   const homeIndex=nav.findIndex(v=>v.action==='home');
   if(source.name==='Plex'||source.hasLiveTV) nav.push({title:tr('Live TV'),action:'guide'});
-  if(libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
+  if(!groups&&libraries.length) nav.push({title:tr('Edit Libraries'),action:'edit'});
   const rows=useMemo(()=>grid?gridRows(arrange(updated,prefs),columns,0,0):
-    source.view!=='home'?updated:updated.filter(r=>!sections.includes(r.title))
-      .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,sections,order]);
+    source.view!=='home'?updated:updated.filter(r=>!excludedSections.includes(r.title))
+      .sort((a,b)=>rank(a.title)-rank(b.title)),[updated,source.view,grid,prefs,columns,excludedSections,order]);
   const letters=grid&&source.view!=='libraries'?alphabet:[];
   useLayoutEffect(()=>{if(grid&&!rows.length&&tool<0&&!panel) setTool(1);},[grid,rows.length,panel]);
   const targets=useMemo(()=>grid?letterIndex(rows):[],[rows,grid]);
@@ -978,7 +988,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
           const server=servers[i-1];
           if(!server)return apply();
           const {key,label,sectionKeys=[],libraries=[]}=server;
-          const ids=sectionKeys.filter(id=>!server.musicSections?.includes(id));
+          const ids=sectionKeys;
           const show=(n=0)=>choose(label,['Include server · '+(selected.has('include:'+key)?'On':'Off'),
             ...ids.map(id=>libraries[sectionKeys.indexOf(id)]+' · '+(selected.has(key+':'+id)?'Off':'On')),
             'Done'],n,j=>{
@@ -999,7 +1009,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       setSections(hidden);
     });
   }
-  useLayoutEffect(()=>{if(source.view==='home') memory.current.set('homeTitles:'+layoutKey,source.rows.map(r=>r.title));},[source.rows,source.view,layoutKey]);
+  useLayoutEffect(()=>{if(source.view==='home') memory.current.set('homeTitles:'+layoutKey,[...new Set(homeRows.map(r=>r.title))]);},[homeRows,source.view,layoutKey]);
   function editLibraries(list,index,back,peek=false) {
     if(!libraries.length)return information(tr('Edit Libraries'),[tr('No libraries available')],{back});
     const rows=libraries.map((name,id)=>({name,id})).sort((a,b)=>libraryRank(a.name)-libraryRank(b.name));
@@ -1965,7 +1975,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         again(n?reset:current);
       },{anchor:'profile',back:()=>again()});
       if(go==='back') return back();
-      if(go==='editHome') return editHome(sections,0,undefined,0,()=>again());
+      if(go==='editHome') return editHome(excludedSections,0,undefined,0,()=>again());
       if(go==='edit') return editLibraries(hidden,0,()=>again());
       if(go==='offline') return dispatch('offline');
       if(go==='downloadFolder') return download();
@@ -2043,7 +2053,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       const selectProfileOption=item=>{
       if(item==='Home sources')return homeSources();
       if(item==='My Lists') return lists();
-      if(item==='Edit Home Sections') return editHome(sections,0,undefined,0,()=>run('account'));
+      if(item==='Edit Home Sections') return editHome(excludedSections,0,undefined,0,()=>run('account'));
       if(item==='Settings') return run('settings');
       if(item==='Watch Together'&&source.nativePlayer)return dispatch('watchRoom');
       if(item==='Watch Together'&&!web){
@@ -2092,6 +2102,14 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(musicSection(index))return musicLibrary(source.sectionKeys[index],()=>setPicker(null));
     }
     if(action==='libraryServer')return directory('servers');
+    if(action.startsWith('serverGroup:')){
+      const group=groups?.[Number(action.split(':')[1])];
+      if(!group)return;
+      return choose(group.label,group.items.map(v=>v.title),0,i=>run(group.items[i].action),
+        {anchor:'profile',peek,libraryPicker:mobile,back:mobile?()=>run('libraryGroup'):undefined});
+    }
+    if(action==='libraryGroup'&&serverNav?.length)
+      return choose('Servers',serverNav.map(g=>g.title),0,i=>run(serverNav[i].action),{libraryPicker:mobile});
     if(action==='libraryGroup') {
       const active=mobile&&!epg&&source.view==='collection'
         ?shortcuts.find(v=>v.action==='library:'+source.libraryIndex):null;
@@ -2640,9 +2658,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const sidebarAction=expanded?nav[tab]?.action:null;
   useLayoutEffect(()=>{
     if(picker&&!picker.peek)return;
-    if(sidebarAction==='account'||sidebarAction==='edit')run(sidebarAction,true);
+    if(sidebarAction==='account'||sidebarAction==='edit'||sidebarAction?.startsWith('serverGroup:'))run(sidebarAction,true);
     else if(picker?.peek)setPicker(null);
-  },[sidebarAction]);
+  },[sidebarAction,groups]);
   const systemBack=expanded&&source.view==='home'&&!picker&&!epg;
   useLayoutEffect(()=>{
     if(Platform.OS!=='ios'||!Platform.isTV||!TVEventControl) return;
@@ -2765,6 +2783,12 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     return <Image source={{uri:glyphs[dark?name+'Dark':name]}} resizeMode="contain" style={{width:size*scale,height:size*scale}}/>;
   }
   function icon(action,color,title) {
+    if(action.startsWith('serverGroup:')){
+      const provider=serverNav[Number(action.split(':')[1])]?.provider;
+      return <View pointerEvents="none" style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
+        {glyph(['Plex','Emby','Jellyfin'].includes(provider)?provider:'VideoLibrary',19,color===ink)}
+      </View>;
+    }
     const symbol={home:'Home',explore:'Explore',search:'Search',guide:'LiveTv',libraryServer:'VideoLibrary',edit:'Edit',libraryGroup:'VideoLibrary'}[action]||
       (/movie|film|cinema|video/i.test(title)?'Movie':'Tv');
     return <View style={{...frame(0,0,48,34),alignItems:'center',justifyContent:'center'}}>
@@ -2807,7 +2831,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {press('Menu',frame(6,6,open?110:44,44),()=>musicRail?setMusicTab(expanded?null:entryTab):epg?(expanded?closeSidebar():openGuideSidebar()):panel?setDetailTab(expanded?null:entryTab):commit({...cursor,row:expanded&&rows.length?0:-1,tab:entryTab}),
         <Image source={mark} resizeMode="contain" style={open?frame(10,9,78,28):frame(8,12,22,22)}/>,'menu')}
       {open&&preferences.serverLabel&&label(source.name,24,58,160,13,muted)}
-      {open&&offset===0&&<>{label('Libraries',26,126+34*homeIndex,72,11,muted,'600')}
+      {open&&offset===0&&<>{label(groups?'Servers':'Libraries',26,126+34*homeIndex,72,11,muted,'600')}
         <View style={{...frame(88,133+34*homeIndex,90,1),backgroundColor:'#353535'}}/></>}
       {visible.map(({title,action},i)=>{
         const index=i+(open?offset:0);
@@ -2815,7 +2839,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
         const selected=index===currentTab;
         const y=navY+i*34+(index>homeIndex&&offset===0?22:0);
         const nameStart=open?55:42;
-        const nameEnd=!open?130:['account','edit'].includes(action)?139:164;
+        const nameEnd=!open?130:(['account','edit'].includes(action)||action.startsWith('serverGroup:'))?139:164;
         const box=open?frame(16,y,168,34):frame(12,y,width,34);
         return press(title,{...box,borderRadius:18*scale,backgroundColor:on?white:selected?(compact?'#202020':'#383838'):'transparent'},
           ()=>{
@@ -2839,7 +2863,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
               <Text numberOfLines={1} ellipsizeMode="tail" style={{color,fontSize:12*scale,fontWeight:'500',
                 includeFontPadding:false,textAlign:'left'}}>{title}</Text>
             </View>}
-            {open&&(action==='account'||action==='edit')&&chevron(141,5,24,color)}
+            {open&&(action==='account'||action==='edit'||action.startsWith('serverGroup:'))&&chevron(141,5,24,color)}
 </>,action,
           open?()=>musicRail?setMusicTab(index):panel?setDetailTab(index):commit({...cursor,row:-1,from:cursor.from||0,tab:index}):undefined,
           web?{'aria-current':selected?'page':undefined}:{accessibilityState:{selected}});
