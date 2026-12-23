@@ -169,6 +169,12 @@ window.render({loading:true});`;
    await stats.getByText('HDMI · Dolby TrueHD Atmos · Passthrough',{exact:true}).waitFor();
    await page.evaluate(()=>window.render({paused:false,audio:[{name:'Dolby Atmos',selected:true}],diagnostics:{...window.sample,route:'HDMI','audio-out-params/format':'s16'}}));
    await stats.getByText('HDMI · PCM',{exact:true}).waitFor();
+   for(const [sourceTransfer,range,transfer] of [['smpte2084','HDR10','PQ'],['arib-std-b67','HLG','HLG'],[null,'SDR','BT.1886']]){
+     await page.evaluate(sourceTransfer=>window.render({paused:false,diagnostics:{sourceTransfer,
+       'video-params/primaries':'bt.2020','video-params/gamma':'bt.1886'}}),sourceTransfer);
+     for(const value of [range,transfer,'BT.1886'])await stats.getByText(value,{exact:true}).first().waitFor();
+     assert.equal(await stats.getByText('Player Transfer',{exact:true}).count(),sourceTransfer?1:0);
+   }
    await key('playbackInfo');
    await stats.waitFor({state:'hidden'});
    await page.waitForFunction(()=>window.commands.at(-1)[0]==='diagnostics:off');

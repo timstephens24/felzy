@@ -208,7 +208,11 @@ public final class Clip {
             android.view.Display.Mode mode=host.getWindowManager().getDefaultDisplay().getMode();
             d.put("display",mode.getPhysicalWidth()+" × "+mode.getPhysicalHeight());
             d.put("refresh",mode.getRefreshRate());
-            if(source!=null)d.put("profile",source.getDoviProfile());
+            PlaySource playing=source;
+            if(playing!=null) {
+                d.put("profile",playing.getDoviProfile());
+                d.put("sourceTransfer",playing.getSourceTransfer());
+            }
             d.put("policy",dvPolicy);
             if(felActive && snapshot!=null) {
                 d.put("backend",NativeFelControl.INSTANCE.getBackend()==NativeFelBackend.FIRE_TV_AV?"Fire TV AV":"Onn dvfel");

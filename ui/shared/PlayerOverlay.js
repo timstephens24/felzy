@@ -44,7 +44,11 @@ function playbackDashboard(s,d){
   const fel=d.fel?.active===1?d.fel:null;
   const profile=Number(d.profile||d['current-tracks/video/dolby-vision-profile']);
   const level=d['current-tracks/video/dolby-vision-level'];
-  const gamma=d['video-params/gamma'];
+  // MediaCodec can report BT.1886 for PQ video. Keep the file tag separate from mpv's frame properties.
+  const playerGamma=d['video-params/gamma'];
+  const tag=d.sourceTransfer?.trim().toLowerCase();
+  const gamma=['pq','smpte2084','smpte-st-2084'].includes(tag)?'pq':
+    ['hlg','arib-std-b67'].includes(tag)?'hlg':playerGamma;
   const range=profile?'Dolby Vision P'+profile:gamma==='pq'?'HDR10':gamma==='hlg'?'HLG':gamma?'SDR':'';
   const width=d.width||s.width,height=d.height||s.height;
   const aspect=Number(d['video-params/aspect'])||width/height;
@@ -97,6 +101,7 @@ function playbackDashboard(s,d){
   row(source,bits?'Bit Depth':'Pixel Format',bits?bits+'-bit':pixel);
   row(source,'Primaries',nice(d['video-params/primaries']));
   row(source,'Transfer',nice(gamma));
+  if(playerGamma&&gamma!==playerGamma)row(processing,'Player Transfer',nice(playerGamma));
   row(source,'Matrix',nice(d['video-params/colormatrix']));
   row(source,'Audio Format',track?.name);
   if(fel){

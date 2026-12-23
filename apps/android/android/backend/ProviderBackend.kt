@@ -724,6 +724,7 @@ class PlaySource internal constructor(
     @Volatile var queue = "[]"
     @Volatile var queueIndex = -1
     var skips: List<LongArray> = emptyList()
+    var sourceTransfer: String? = null
     var hdrSource = false
     var doviProfile: Int? = null
     var outputWidth = 0
@@ -797,6 +798,7 @@ internal fun directSource(origin: String, item: MediaItem, result: PlaybackIniti
             if(sideId!=null)source.subtitleTrack= -1-result.subtitleSidecars.filter { accepted(it.track.url) }.indexOfFirst { it.sourceStreamId==sideId }
         }
         val criteria = result.mediaInfo?.displayCriteria
+        source.sourceTransfer = criteria?.transfer
         source.hdrSource=streams.any { it.hdr || it.dolbyVision } ||
             criteria?.transfer?.lowercase() in setOf("pq","smpte2084","smpte-st-2084","hlg","arib-std-b67")
         source.outputWidth = criteria?.width ?: version?.width ?: 0
