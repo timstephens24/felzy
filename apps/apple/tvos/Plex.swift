@@ -3763,8 +3763,13 @@ private enum CastTrust {
     }
 }
 
+// Both names use the same listener and pairing store. The first entry
+// remains the v2 protocol domain, including on an older staged host.
+private let castServiceTypes = (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String]) ?? []
+private let castPairingService = castServiceTypes.first ?? ""
+
 @MainActor private final class TVCastSession: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    private var browser: NetServiceBrowser?
+    private var browsers=[NetServiceBrowser]()
     private var peers=[NetService]()
     private var socket:URLSessionWebSocketTask?
     private var key:SymmetricKey?
@@ -3775,11 +3780,11 @@ private enum CastTrust {
     private var library:Library?
     private weak var root:UIViewController?
     private weak var prompt:CastMenu?
-    private var service:String { (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String])?.first ?? "" }
+    private let service=castPairingService
     private let sender=TVCastReceiver.deviceID
 
     func close() {
-        browser?.stop();browser=nil
+        browsers.forEach { $0.stop() };browsers=[]
         peers.forEach { $0.stop() }; peers=[]
         socket?.cancel(with:.goingAway,reason:nil);socket=nil
         key=nil;sequence=0;library=nil
@@ -3812,13 +3817,18 @@ private enum CastTrust {
         self.root=root;self.library=library;video=item
         if key != nil { controls();return }
         guard !service.isEmpty else{return}
-        let b=NetServiceBrowser()
-        browser=b;b.delegate=self
-        b.searchForServices(ofType:service+".",inDomain:"local.")
+        browsers.forEach { $0.stop() };browsers=[]
+        peers.forEach { $0.stop() };peers=[]
+        for type in castServiceTypes {
+            let browser=NetServiceBrowser()
+            browsers.append(browser);browser.delegate=self
+            browser.searchForServices(ofType:type+".",inDomain:"local.")
+        }
+        let first=browsers.first
         menu("Searching for Felzy Receivers…",[]) {_ in}
         DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
-            guard let self,self.browser === b else{return}
-            b.stop();self.browser=nil
+            guard let self,let first,self.browsers.first === first else{return}
+            self.browsers.forEach { $0.stop() };self.browsers=[]
             var seen=Set<String>()
             self.peers=self.peers.filter { peer in
                 guard let data=peer.txtRecordData(),
@@ -3858,12 +3868,12 @@ private enum CastTrust {
         }
     }
     func netServiceBrowser(_ browser:NetServiceBrowser,didFind service:NetService,moreComing:Bool) {
-        guard browser === self.browser,peers.count<32 else{return}
+        guard browsers.contains(where:{$0 === browser}),peers.count<32*castServiceTypes.count else{return}
         peers.append(service)
         service.delegate=self;service.resolve(withTimeout:2.8)
     }
     func netServiceBrowser(_ browser:NetServiceBrowser,didRemove service:NetService,moreComing:Bool) {
-        if browser === self.browser {peers.removeAll { $0 == service }}
+        if browsers.contains(where:{$0 === browser}) {peers.removeAll { $0 == service }}
     }
     private func connect(_ peer:NetService) {
         let addresses=(peer.addresses ?? []).compactMap { data -> String? in
@@ -4034,7 +4044,8 @@ private enum CastTrust {
     private var pending=false
     private var name=""
     private var challenge=Data()
-    private var service:String { (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String])?.first ?? "" }
+    private let service=castPairingService
+    private var aliases=[NetService]()
     private weak var prompt:CastMenu?
     var open:((Row,Row) async throws -> Void)?
     var command:((Row)->Void)?
@@ -4060,6 +4071,7 @@ private enum CastTrust {
         suspendListener()
     }
     private func suspendListener() {
+        aliases.forEach { $0.stop() };aliases=[]
         listener?.cancel();listener=nil
         drop()
     }
@@ -4082,7 +4094,21 @@ private enum CastTrust {
         guard let server=try? NWListener(using:params) else{return}
         listener=server
         let info=["id":id,"name":appleCastName,"platform":applePlatform,"kind":appleCastKind]
-        server.service=NWListener.Service(name:appleCastName,type:service,domain:"local.",txtRecord:NetService.data(fromTXTRecord:info.mapValues { Data($0.utf8) }))
+        let record=NetService.data(fromTXTRecord:info.mapValues { Data($0.utf8) })
+        server.service=NWListener.Service(name:appleCastName,type:service,domain:"local.",txtRecord:record)
+        server.stateUpdateHandler={ [weak self,weak server] state in
+            Task { @MainActor in
+                guard let self,let server,self.listener === server else{return}
+                self.aliases.forEach { $0.stop() };self.aliases=[]
+                guard case .ready=state,let port=server.port else{return}
+                for type in castServiceTypes.dropFirst() {
+                    let alias=NetService(domain:"local.",type:type+".",name:appleCastName,port:Int32(port.rawValue))
+                    guard alias.setTXTRecord(record) else{continue}
+                    self.aliases.append(alias)
+                    alias.publish()
+                }
+            }
+        }
         server.newConnectionHandler={ [weak self] peer in
             Task { @MainActor in
                 guard let self,self.listener === server,self.connection==nil,UIApplication.shared.applicationState == .active else {peer.cancel();return}

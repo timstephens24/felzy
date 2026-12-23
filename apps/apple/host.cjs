@@ -46,9 +46,12 @@ for(const file of fs.readdirSync(template,{recursive:true})) {
     let text=fs.readFileSync(src,'utf8');
     if(file.endsWith('Info.plist')) {
       const discovery=fs.readFileSync(path.join(__dirname,'../../../shared/src/commonMain/kotlin/com/timstephens24/felzy/cast/CastDiscovery.kt'),'utf8');
-      const service=discovery.match(/SERVICE_TYPE: String = "(_[a-z0-9-]+[.]_tcp)"/)[1];
+      // Protocol v2 uses the original type as its pairing domain. Preserve
+      // that entry first regardless of declaration order in Kotlin.
+      const services=['SERVICE_TYPE','FELZY_SERVICE_TYPE'].map(key=>
+        discovery.match(new RegExp('const val '+key+': String = "(_[a-z0-9-]+[.]_tcp)"'))[1]);
       text=text.replace('<dict>',`<dict>
-    <key>NSBonjourServices</key><array><string>${service}</string></array>
+    <key>NSBonjourServices</key><array>${services.map(type=>`<string>${type}</string>`).join('')}</array>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to your media server.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>

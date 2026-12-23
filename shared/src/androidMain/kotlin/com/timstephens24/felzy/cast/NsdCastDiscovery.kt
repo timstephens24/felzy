@@ -28,9 +28,13 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
     }
 
     override fun advertise(instance: String, port: Int, txt: Map<String, String>): AutoCloseable {
+        return advertiseCastServices { type -> advertise(type, instance, port, txt) }
+    }
+
+    private fun advertise(type: String, instance: String, port: Int, txt: Map<String, String>): AutoCloseable {
         val info = NsdServiceInfo().apply {
             serviceName = instance
-            serviceType = CastDiscovery.SERVICE_TYPE
+            serviceType = type
             this.port = port
             txt.forEach { (key, value) -> setAttribute(key, value) }
         }
@@ -62,14 +66,16 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
 
     override fun browse(): Flow<List<CastService>> = callbackFlow {
         val lock = Any()
-        val services = LinkedHashMap<String, CastService>()
-        val found = HashSet<String>()
+        // Keep one resolve queue across both browsers on Android 13 and earlier.
+        fun key(info: NsdServiceInfo) = info.serviceType.trim('.') to info.serviceName
+        val services = LinkedHashMap<Pair<String, String>, CastService>()
+        val found = HashSet<Pair<String, String>>()
         val pending = ArrayDeque<NsdServiceInfo>()
         var resolving = false
         var stopped = false
 
         fun publish() {
-            trySend(services.values.toList())
+            trySend(mergeCastServices(services.values))
         }
 
         fun resolveNext() {
@@ -83,8 +89,8 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
                         resolving = false
                         val hosts = hostsOf(serviceInfo).sortedBy { it !is Inet4Address }.mapNotNull { it.hostAddress }
                         // A service lost while it resolved stays out.
-                        if (serviceInfo.serviceName in found && hosts.isNotEmpty()) {
-                            services[serviceInfo.serviceName] = CastService(
+                        if (key(next) in found && hosts.isNotEmpty()) {
+                            services[key(next)] = CastService(
                                 instance = serviceInfo.serviceName,
                                 hosts = hosts,
                                 port = serviceInfo.port,
@@ -106,7 +112,7 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
             })
         }
 
-        val listener = object : NsdManager.DiscoveryListener {
+        fun listener() = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
 
             override fun onDiscoveryStopped(serviceType: String) = Unit
@@ -121,8 +127,8 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 synchronized(lock) {
-                    found += serviceInfo.serviceName
-                    pending.removeAll { it.serviceName == serviceInfo.serviceName }
+                    found += key(serviceInfo)
+                    pending.removeAll { key(it) == key(serviceInfo) }
                     pending.addLast(serviceInfo)
                     resolveNext()
                 }
@@ -130,22 +136,32 @@ class NsdCastDiscovery(context: Context) : CastDiscovery {
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 synchronized(lock) {
-                    found -= serviceInfo.serviceName
-                    pending.removeAll { it.serviceName == serviceInfo.serviceName }
-                    if (services.remove(serviceInfo.serviceName) != null) publish()
+                    found -= key(serviceInfo)
+                    pending.removeAll { key(it) == key(serviceInfo) }
+                    if (services.remove(key(serviceInfo)) != null) publish()
                 }
             }
         }
         publish()
-        nsd.discoverServices(CastDiscovery.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        awaitClose {
-            synchronized(lock) { stopped = true }
+        val browsers = mutableListOf<NsdManager.DiscoveryListener>()
+        fun stop(listener: NsdManager.DiscoveryListener) {
             try {
                 nsd.stopServiceDiscovery(listener)
             } catch (e: IllegalArgumentException) {
                 // NsdManager forgets the listener of a browse that failed to start.
                 Log.w(TAG, e) { "Browsing had not started" }
             }
+        }
+        try {
+            for (type in CastDiscovery.types) {
+                val browser = listener()
+                nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, browser)
+                browsers += browser
+            }
+            awaitClose()
+        } finally {
+            synchronized(lock) { stopped = true }
+            browsers.forEach(::stop)
         }
     }.conflate()
 
