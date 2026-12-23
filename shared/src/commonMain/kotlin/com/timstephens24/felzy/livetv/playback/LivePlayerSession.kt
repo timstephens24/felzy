@@ -252,20 +252,7 @@ class LivePlayerSession(
      * buffer's start; asked when that is over a minute back, unless the launch answered.
      */
     private suspend fun startOffset(session: LiveTvPlaybackSession): Long? {
-        val buffer = session.captureBuffer ?: return null
-        val beginsAt = session.program.beginsAt ?: return null
-        val now = clock.now().epochSeconds
-        val programOffset = beginsAt - buffer.startedAt.roundToLong()
-        val fromProgramStart = programOffset > buffer.seekStartSeconds && now - beginsAt > PROMPT_HISTORY_SECONDS
-        val start = if (fromProgramStart) beginsAt else buffer.seekableStartEpoch
-        if (now - start <= PROMPT_HISTORY_SECONDS) return null
-        val fromStart = when (launch.startPosition) {
-            LiveTvStartPosition.BEGINNING -> true
-            LiveTvStartPosition.LIVE -> false
-            LiveTvStartPosition.ASK -> askWatchFromStart(((now - start) / 60.0).roundToLong())
-        }
-        if (!fromStart) return null
-        return if (fromProgramStart) programOffset else buffer.seekStartSeconds.roundToLong()
+        return liveStartOffset(session, launch.startPosition, clock.now().epochSeconds, ::askWatchFromStart)
     }
 
     /** The watch-from-start question; a dismissal watches live. */
@@ -934,7 +921,6 @@ class LivePlayerSession(
         const val LIVE_EDGE_SECONDS = 15
 
         /** History beyond this, in seconds, asks whether to watch from the start. */
-        private const val PROMPT_HISTORY_SECONDS = 60
 
         /** The highest rung of the retry ladder. */
         private const val MAX_FALLBACK_LEVEL = 2
@@ -950,4 +936,27 @@ class LivePlayerSession(
         private val PROGRAM_RETRY = 5.minutes
         private val STREAM_HEADERS = mapOf("Accept-Language" to "en")
     }
+}
+
+/** Shared capture-relative start for in-app and launcher tunes. */
+suspend fun liveStartOffset(
+    session: LiveTvPlaybackSession,
+    position: LiveTvStartPosition,
+    nowSeconds: Long,
+    askWatchFromStart: suspend (Long) -> Boolean,
+): Long? {
+    val buffer = session.captureBuffer ?: return null
+    val beginsAt = session.program.beginsAt ?: return null
+    val now = nowSeconds
+    val programOffset = beginsAt - buffer.startedAt.roundToLong()
+    val fromProgramStart = programOffset > buffer.seekStartSeconds && now - beginsAt > 60
+    val start = if (fromProgramStart) beginsAt else buffer.seekableStartEpoch
+    if (now - start <= 60) return null
+    val fromStart = when (position) {
+        LiveTvStartPosition.BEGINNING -> true
+        LiveTvStartPosition.LIVE -> false
+        LiveTvStartPosition.ASK -> askWatchFromStart(((now - start) / 60.0).roundToLong())
+    }
+    if (!fromStart) return null
+    return if (fromProgramStart) programOffset else buffer.seekStartSeconds.roundToLong()
 }

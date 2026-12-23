@@ -21,6 +21,9 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="felzy" android:host="open"/>
+                <data android:scheme="felzy" android:host="live"/>
+                <data android:scheme="felzy" android:host="external-player"/>
                 <data android:scheme="felzy" android:host="play"/>
                 <data android:scheme="felzy" android:host="details"/>
             </intent-filter>

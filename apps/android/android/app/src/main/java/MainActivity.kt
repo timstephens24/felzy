@@ -73,6 +73,7 @@ class MainActivity : ReactActivity() {
         }
     } }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+        if (com.timstephens24.felzy.lab.ExternalVideo.activityResult(requestCode,resultCode,data)) return
         if(requestCode!=7801) return super.onActivityResult(requestCode,resultCode,data)
         lab.voice(if(resultCode==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
     }

@@ -454,11 +454,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   function startMode(item,start) {
     if(preferences.externalPlayer!=='Felzy'&&['movie','episode'].includes(item.kind)&&
        /^item:[a-zA-Z0-9_-]+$/.test(item.action)&&!memory.current.get('roomIntent')){
-      const external=item.action.replace('item:','external:');
+      const external=item.action.replace('item:',Platform.OS==='android'&&restart?'externalStart:':'external:');
       return choose('Open in another player?',[preferences.externalPlayer,'Play in Felzy','Cancel'],0,i=>{
         if(i===0)return dispatch(external);
         if(i===1)start(partial(item)&&!restart?'resume':'play');
-      },{rule:Platform.OS==='ios'?'Requires an existing download.':'Plays the original file. Felzy cannot track progress.'});
+      },{rule:Platform.OS==='ios'?'Requires an existing download.':Platform.OS==='android'?undefined:'Plays the original file. Felzy cannot track progress.'});
     }
     if(source.view==='home'&&item.mediaId!=null){
       const here=pos.current;

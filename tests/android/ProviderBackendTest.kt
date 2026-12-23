@@ -30,15 +30,58 @@ class ProviderBackendTest {
     }
 
     @Test fun launcherLinksKeepServerAndActionSeparate() {
-        val play = LauncherLink("plex-1", "123", false)
+        val play = LauncherLink(com.timstephens24.felzy.links.DeepLink.Play(com.timstephens24.felzy.links.PlayTarget.Item(com.timstephens24.felzy.model.ServerId("plex-1"), "123")))
         assertEquals(play, LauncherLink.parse("felzy://play?server=plex-1&id=123"))
         assertEquals(play.copy(details=true), LauncherLink.parse("felzy://details?id=123&server=plex-1"))
         assertEquals(play, LauncherLink.parse("felzy://play?content_id=felzy_plex-1_123"))
         for (url in listOf("https://play?server=x&id=123", "felzy://details?id=123", "felzy://play?server=x&id=",
             "felzy://play?server=x&id=1&id=2", "felzy://play?server=x&id=..%2Fsecret",
-            "felzy://play?server=x&id=1&profile=owner", "felzy://play/path?server=x&id=1")) {
+            "felzy://play?server=x&id=1&profile=owner&pin=1234", "felzy://play/path?server=x&id=1")) {
             assertNull(LauncherLink.parse(url), url)
         }
+    }
+
+    @Test fun launcherCatalogDetailsAndBetaFiveRoutes() {
+        for (type in listOf("movie", "show")) for (id in listOf("tmdb=18823", "imdb=tt1234567", "tvdb=43", "plex=abcd123")) {
+            val query = "type=$type&$id&profile=Tim%20Test&mode=shuffle"
+            val play = requireNotNull(LauncherLink.parse("felzy://play?$query"))
+            assertEquals("Tim Test", play.request.profile)
+            assertEquals(play.copy(details = true), LauncherLink.parse("felzy://details?$query"))
+            assertEquals(com.timstephens24.felzy.links.PlayMode.SHUFFLE,
+                (play.request as com.timstephens24.felzy.links.DeepLink.Play).mode)
+        }
+        for (route in listOf("open", "open?profile=Tim", "live?channel=ABC&server=host&start=live",
+            "live?channel=7&start=beginning", "external-player/success/123?position=20", "external-player/cancel/123",
+            "external-player/error/123", "play?server=x&id=1&profile=owner&mode=next")) {
+            val url = "felzy://$route"
+            assertEquals(requireNotNull(com.timstephens24.felzy.links.DeepLink.parse(url)), requireNotNull(LauncherLink.parse(url)).request)
+        }
+        for (route in listOf("play?type=movie&tmdb=no", "details?type=show&imdb=invalid", "play?type=movie&tmdb=2&id=3&server=x",
+            "open?profile=", "live?channel=7&start=bad", "external-player/success", "open?profile=a&profile=b",
+            "play?server=x&id=1&mode=bad", "details?server=x&id=1&content_id=felzy_x_1"))
+            assertNull(LauncherLink.parse("felzy://$route"))
+    }
+
+    @Test fun launcherProfileSelectionDoesNotGuess() {
+        data class User(val id: String, val name: String, val locked: Boolean)
+        val users = listOf(User("one", "Tim", true), User("two", "Tim", false))
+        fun select(ref: String) = com.timstephens24.felzy.links.matchLinkProfile(users, ref, { it.id }, { it.id }, { it.name })
+        assertNull(select("TIM"))
+        assertNull(select("missing"))
+        assertEquals(users.first(), select("ONE"))
+        assertEquals(true, select("one")?.locked)
+    }
+
+    @Test fun launcherReturnsRequireTheExactPlayerSession() {
+        val service = com.timstephens24.felzy.playback.players.ExternalPlayerService
+        val links = service.returnLinks("unique-session")
+        fun result(url:String) = service.pendingResult(url, "unique-session", 90000L, false)
+        assertNull(result(links.success + "-other"))
+        assertNull(result(links.success + "/extra"))
+        assertNull(result("felzy://play?server=one&id=2"))
+        assertEquals(12000L, result(links.cancel + "?position=12&duration=90")?.positionMs)
+        assertEquals(false, result(links.success)?.completed)
+        assertEquals(true, result(links.error)?.error)
     }
 
     @Test fun subtitleColorMigrationOnlyAcceptsRgb() {

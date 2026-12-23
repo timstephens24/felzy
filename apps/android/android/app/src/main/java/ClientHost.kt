@@ -139,9 +139,10 @@ class ClientHost(private val host: Activity) {
                 }
                 action.startsWith("songStart:") -> source.song(action.substringAfter(':'),resume=false)
                 action.startsWith("song:") -> source.song(action.substringAfter(':'))
-                action.startsWith("external:") && index!=null -> source.externalVideo(page,index) { url,choice ->
+                (action.startsWith("external:") || action.startsWith("externalStart:")) && index!=null ->
+                    source.externalVideo(page,index,action.startsWith("externalStart:")) { video,choice,duration,returned ->
                     source.revokeExternal={ ExternalVideo.clear() }
-                    ExternalVideo.open(host,url,choice)
+                    ExternalVideo.open(host,video,choice,duration,returned)
                 }
                 action=="castPicker" -> source.castVideo(page)
                 action.startsWith("cast:") && index!=null -> source.castVideo(page,index)
@@ -292,6 +293,11 @@ class ClientHost(private val host: Activity) {
     private var initialLink: LauncherLink? = null
 
     fun launchTitle(link: LauncherLink) {
+        val request = link.request
+        if (request is com.timstephens24.felzy.links.DeepLink.ExternalPlayerReturn) {
+            ExternalVideo.consume(request.url)
+            return
+        }
         val source = providers
         if (source == null) initialLink = link
         else source.launchTitle(link, ::endPlayer)

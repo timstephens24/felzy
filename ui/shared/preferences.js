@@ -313,7 +313,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Continue Watching action','continueAction',['Details','Play']),
       field('Episode action','episodeAction',['Details','Play']),
       field('Specials ordering','specialsOrder',['Server order','Air date','Specials last']),
-      (android||desktop||mobile)&&field('Video player','externalPlayer',desktop?['Felzy','VLC','mpv','Choose application']:android?['Felzy','VLC','mpv','System chooser']:['Felzy','Open downloaded file in…']),
+      (android||desktop||mobile)&&field('Video player','externalPlayer',desktop?['Felzy','VLC','mpv','Choose application']:android?['Felzy','VLC','mpv','mpvrx','MX Player','Just Player','System chooser']:['Felzy','Open downloaded file in…']),
       field('Open Shows At','showStart',['First Unwatched Episode','Show Overview']),
       field('Start shuffled titles from the beginning','shuffleBeginning'),field('Default Version','versionChoice',['Highest Bitrate','Server Default']),
       action('Remember Player Changes'),

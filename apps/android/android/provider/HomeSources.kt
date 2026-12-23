@@ -36,22 +36,9 @@ internal class HomeSources(val owner:String) {
     suspend fun load(active:Feed,original:List<LiveCard>,vault:AccountVault,backend:ProviderBackend,
                      config:Set<String>,global:Boolean):List<LiveCard> {
         val selected=active.account
-        val candidates=mutableListOf(selected)
         val enabled="all" in config
         var cards=original
-        if(vault.primaryHome(selected)){
-            for(name in vault.stored()){
-                val other=runCatching { vault.read(name) }.getOrNull() ?: continue
-                if(other.browser?.dialect!=selected.browser?.dialect&&vault.primaryHome(other))candidates.add(other)
-            }
-        }
-        val plex=candidates.firstOrNull { it.browser==null }
-        if(plex!=null&&enabled){
-            val available=try { withTimeoutOrNull(4500){backend.plex.fetchServers(plex.token)} }
-                catch(e:CancellationException){throw e} catch(_:Exception){null}
-            available.orEmpty().distinctBy { it.clientIdentifier }.filter { it.clientIdentifier!=plex.server }
-                .forEach { candidates.add(Account(plex.token,it.clientIdentifier,it.name)) }
-        }
+        val candidates=vault.linkedAccounts(selected,backend,enabled)
         val labels=mutableSetOf<String>()
         for(account in candidates){
             val primary=account===selected
@@ -118,4 +105,24 @@ internal class HomeSources(val owner:String) {
         }
         return groups
     }
+}
+
+
+// Home and launcher lookups share the exact same unlocked-vault and member boundaries.
+internal suspend fun AccountVault.linkedAccounts(selected: Account, backend: ProviderBackend, enabled: Boolean): List<Account> {
+    val candidates=mutableListOf(selected)
+    if(this.primaryHome(selected)){
+        for(name in this.stored()){
+            val other=runCatching { read(name) }.getOrNull() ?: continue
+            if(other.browser?.dialect!=selected.browser?.dialect&&this.primaryHome(other))candidates.add(other)
+        }
+    }
+    val plex=candidates.firstOrNull { it.browser==null }
+    if(plex!=null&&enabled){
+        val available=try { withTimeoutOrNull(4500){backend.plex.fetchServers(plex.token)} }
+            catch(e:CancellationException){throw e} catch(_:Exception){null}
+        available.orEmpty().distinctBy { it.clientIdentifier }.filter { it.clientIdentifier!=plex.server }
+            .forEach { candidates.add(Account(plex.token,it.clientIdentifier,it.name)) }
+    }
+    return candidates
 }

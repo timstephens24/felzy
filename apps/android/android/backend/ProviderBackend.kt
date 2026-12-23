@@ -214,7 +214,12 @@ internal class Feed(
     private val userPreferences: JellyfinAccountPreferences? = null,
     val stampLibrary: suspend (MediaItem) -> MediaItem = { it },
     val seriesEpisodes: suspend (String) -> List<MediaItem>? = { plex?.fetchClientSideEpisodeQueue(it) },
+    private val catalogSearch: JellyfinSearch? = null,
 ) {
+    suspend fun catalog(target: com.timstephens24.felzy.links.PlayTarget.Catalog): List<MediaItem> =
+        if (plex != null) plex.findByExternalIds(target.ids, target.kind, plexGuid = target.plexGuid).orEmpty()
+        else catalogSearch?.findByExternalIds(target.ids, target.kind, plexGuid = target.plexGuid).orEmpty()
+
     val admin=ServerAdmin()
     val recordingMenu=RecordingMenu()
     // Album rows carry track identity. Playback still fetches the current stream and quality.
@@ -334,6 +339,13 @@ internal class Feed(
         return emptyList()
     }
 
+    suspend fun externalStop(item: MediaItem, positionMs: Long, durationMs: Long?) {
+        val playback = requireNotNull(browserPlayback)
+        val session = java.util.UUID.randomUUID().toString()
+        playback.reportPlaybackStarted(item.id, positionMs.milliseconds, durationMs?.milliseconds, session, "DirectPlay")
+        playback.reportPlaybackStopped(item.id, positionMs.milliseconds, durationMs?.milliseconds, session)
+    }
+
     suspend fun replayDownload(item: MediaItem, offsetMs: Long, recordedAt: Long) {
         val position = offsetMs.milliseconds
         val duration = item.durationMs?.milliseconds
@@ -382,6 +394,16 @@ internal class ProviderBackend(
         // A Home card can omit versions. Re-resolve the selected part and all of its tracks together.
         val best=bestTvVersion(result.availableVersions)
         return if(best==result.selectedMediaIndex) result else load(PlaybackInitializationOptions(item,best))
+    }
+
+    suspend fun catalog(feed: Feed, target: com.timstephens24.felzy.links.PlayTarget.Catalog): List<MediaItem> {
+        if (feed.plex == null || target.plexHash != null) return feed.catalog(target)
+        val cloud = PlexDiscoverClient(PlexDiscoverSession(feed.account.token, deviceId), http,
+            { java.util.Locale.getDefault().toLanguageTag() }, product = CLIENT_NAME)
+        val hash = try {
+            com.timstephens24.felzy.catalog.plex.PlexCatalogSource(cloud).resolveItemIds(target.kind, target.ids)?.plex
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return feed.catalog(target.copy(plexHash = hash))
     }
 
     suspend fun explore(feed: Feed): List<LiveCard> = coroutineScope {
@@ -530,7 +552,7 @@ internal class ProviderBackend(
                 { id, members, offset ->
                     if (members) collections.fetchCollectionPage(id,offset,120,null,null)
                     else collections.fetchCollectionsPage(id,offset,120)
-                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue)
+                }, { browse.fetchRelatedHubs(it, 10) }, browse::fetchItem, { search.searchItems(it, 60) }, null, { core.transport.close() }, images, tv.takeIf { it.isAvailable() }, core::withApiKey,userPreferences,browse::stampLibrary,browse::fetchClientSideEpisodeQueue,search)
             } catch (e: Exception) {
                 core.transport.close()
                 throw e

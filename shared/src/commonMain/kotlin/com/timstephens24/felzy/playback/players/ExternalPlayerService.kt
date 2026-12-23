@@ -257,22 +257,9 @@ class ExternalPlayerService(
         }
         callbackSession = null
 
-        val reportedDuration = callbackNumber(link.query["duration"])
-        val msPerUnit = msPerUnit(reportedDuration, session.item.durationMs)
-        val durationMs = reportedDuration?.let { (it * msPerUnit).roundToLong() }
-        val positionMs = callbackNumber(link.query["position"])?.let { (it * msPerUnit).roundToLong() }
-        // A reported position always wins. Without one, success means the video finished only for players that call it
-        // on completion (not VLC, which calls it on every stop).
-        val successMeansFinished = KnownPlayers.xCallbackPlayer(session.playerId)?.successMeansFinished ?: true
-        val result = when (link.segments[0]) {
-            SUCCESS -> ExternalPlaybackResult(positionMs, durationMs, completed = positionMs == null && successMeansFinished)
-            CANCEL -> ExternalPlaybackResult(positionMs, durationMs)
-            else -> ExternalPlaybackResult(null, null, error = true)
-        }
-        callbackLog {
-            "result ${link.segments[0]} from ${session.playerId}: position=${link.query["position"]} duration=${link.query["duration"]} " +
-                "-> msPerUnit $msPerUnit, $result (item durationMs ${session.item.durationMs})"
-        }
+        val result = callbackResult(link, session.item.durationMs,
+            KnownPlayers.xCallbackPlayer(session.playerId)?.successMeansFinished ?: true)
+        callbackLog { "result ${link.segments[0]} from ${session.playerId}: $result" }
         report(ExternalPlaybackEnded(session.item, session.backend, session.mediaSourceId, session.partTimeline, result))
         return true
     }
@@ -367,6 +354,28 @@ class ExternalPlayerService(
             val uri = subtitle.url.takeIf { it.isNotEmpty() } ?: return null
             val path = if (uri.startsWith("file:")) UriComponent.decode(uri.removePrefix("file://").removePrefix("file:")) else uri
             return ExternalPlayerSubtitle(path, subtitle.title?.trim()?.takeIf { it.isNotEmpty() }, subtitle.isDefault)
+        }
+
+        /** Only an exact, pending session may consume a player return. */
+        fun pendingResult(url: String, session: String, itemDurationMs: Long?, successMeansFinished: Boolean): ExternalPlaybackResult? {
+            val link = AppLink.parse(url) ?: return null
+            if (link.scheme != SCHEME || link.host != RETURN_HOST || link.segments.size != 2 ||
+                link.segments[1] != session || link.segments[0] !in setOf(SUCCESS, CANCEL, ERROR)) return null
+            return callbackResult(link, itemDurationMs, successMeansFinished)
+        }
+
+        private fun callbackResult(link: AppLink, itemDurationMs: Long?, successMeansFinished: Boolean): ExternalPlaybackResult {
+            val reportedDuration = callbackNumber(link.query["duration"])
+            val msPerUnit = msPerUnit(reportedDuration, itemDurationMs)
+            val durationMs = reportedDuration?.let { (it * msPerUnit).roundToLong() }
+            val positionMs = callbackNumber(link.query["position"])?.let { (it * msPerUnit).roundToLong() }
+            // A reported position always wins. Without one, success means the video finished only for players that call it
+            // on completion (not VLC, which calls it on every stop).
+            return when (link.segments[0]) {
+                SUCCESS -> ExternalPlaybackResult(positionMs, durationMs, completed = positionMs == null && successMeansFinished)
+                CANCEL -> ExternalPlaybackResult(positionMs, durationMs)
+                else -> ExternalPlaybackResult(null, null, error = true)
+            }
         }
 
         private fun callbackNumber(value: String?): Double? = value?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
