@@ -440,6 +440,27 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const songQueue=s.music?memory?.current.get('nowPlaying'):null;
   const songIndex=songQueue?.current??0, songs=songQueue?.tracks||[];
   const [musicControl,focusMusic]=useState(1),[songFocus,focusSong]=useState(-1);
+  const [editingSong,setEditingSong]=useState(null);
+  const [,redrawQueue]=useState(0);
+  function songActions(i){
+    return [['play',i===songIndex?'Restart':'Play'],...(i===songIndex?[]:[['next','Play Next']]),
+      ...(i>0?[['up','Move Up']]:[]),...(i+1<songs.length?[['down','Move Down']]:[]),['remove','Remove']];
+  }
+  function editSong(i,n){
+    setEditingSong(null);
+    const action=songActions(i)[n]?.[0];
+    if(!action||!songQueue)return;
+    if(action==='play')return i===songIndex?command('jump',0):changeSong(i);
+    const changed=songQueue.edit(i,action);
+    if(changed)return changeSong(songQueue.current,true);
+    focusSong(Math.min(songs.length-1,i+(action==='up'?-1:action==='down'?1:0)));
+    redrawQueue(v=>v+1);
+  }
+  function toggleShuffle(){
+    songQueue?.shuffle();
+    focusSong(-1);
+    redrawQueue(v=>v+1);
+  }
   const leaving=useRef(false);
   function changeSong(index,finished=false){
     if(leaving.current)return;
@@ -449,19 +470,28 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     command('back');
   }
   function transport(index){
+    if(index===3)return toggleShuffle();
     if(index===1)return command(s.failed||s.ended?'back':'toggle');
     if(index===0&&!songIndex)return command('jump',0);
     changeSong(songIndex+index-1);
   }
   function key(k){
     if(s.music){
+      if(editingSong){
+        const {i,n}=editingSong;
+        if(k==='back'||k==='left')setEditingSong(null);
+        else if(k==='select')editSong(i,n);
+        else if(k==='up'||k==='down')setEditingSong({i,n:Math.max(0,Math.min(songActions(i).length-1,n+(k==='up'?-1:1)))});
+        return;
+      }
+      if(songQueue&&(k==='context'||(k==='right'&&songFocus>=0)))return setEditingSong({i:songFocus<0?songIndex:songFocus,n:0});
       if(k==='back')return command('back');
       if(k==='toggle')return transport(1);
       if(k==='select')return songFocus<0?transport(musicControl):songFocus===songIndex?transport(1):changeSong(songFocus);
       if(songFocus>=0){
         if(k==='left'||(k==='up'&&songFocus===0))focusSong(-1);
         else if(k==='up'||k==='down')focusSong(Math.min(songs.length-1,songFocus+(k==='up'?-1:1)));
-      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===2)){
+      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===(songQueue?3:2))){
         if(songs.length)focusSong(Math.min(songIndex+1,songs.length-1));
       }else if(k==='left'||k==='right')focusMusic(Math.max(0,musicControl+(k==='right'?1:-1)));
       else if(k==='forward'||k==='rewind')quickSeek(k==='forward'?1:-1);
@@ -621,24 +651,30 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     const start=portrait?430:38,qx=portrait?24:378,qw=portrait?432:w-qx-40;
     const capacity=Math.max(1,Math.floor((height/unit-start-126)/57));
     const from=Math.max(0,Math.min(songs.length-capacity-1,Math.max(0,songFocus-songIndex-capacity)))+songIndex+1;
-    const begin=songFocus>=0&&songFocus<songIndex?Math.max(0,songFocus):from;
+    const begin=songFocus>=0&&songFocus<songIndex?songFocus:from;
     const row=(i,y)=>{
       const track=songs[i],active=i===songIndex,on=songFocus===i;
       if(!track&&!active)return null;
-      return <Pressable key={i} accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+      return <View key={i} style={box(qx,y,qw,54)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+        onLongPress={()=>track&&setEditingSong({i,n:0})}
         onPress={()=>active?transport(1):changeSong(i)} onFocus={()=>focusSong(i)}
-        style={{...box(qx,y,qw,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
+        style={{...box(0,0,qw-44,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
         <View style={{...box(10,6,42,42),overflow:'hidden',borderRadius:4*unit,backgroundColor:'#303039'}}>
           {songQueue?.cover({width:42*unit,height:42*unit})}
         </View>
-        <View style={{...box(66,5,qw-145,44),justifyContent:'center'}}>
+        <View style={{...box(66,5,qw-189,44),justifyContent:'center'}}>
           {text(track?.title||s.title,16,on?'#16161a':active?accent:white)}
           {text(track?.artist||artist||songQueue?.album||'',13,on?'#444':muted)}
         </View>
-        <View style={{...box(qw-75,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
+        <View style={{...box(qw-119,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
           {text(clock(Math.floor(+track?.duration/1000)||(active?duration:0)),14,on?'#222':muted)}
         </View>
-      </Pressable>;
+        </Pressable>
+        {track&&<Pressable accessibilityRole="button" accessibilityLabel={'Queue options · '+track.title}
+          onPress={()=>setEditingSong({i,n:0})} style={{...box(qw-44,0,44,54),alignItems:'center',justifyContent:'center'}}>
+          {text('•••',17,on?accent:white)}</Pressable>}
+      </View>;
     };
     const y=cover+48;
     return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#0e0e13'}}>
@@ -669,10 +705,27 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
           style={{...box(left+span/2-25+(i-1)*78,y+124,50,50),backgroundColor:on?white:'#27272c',opacity:disabled ? .35 : 1,
             alignItems:'center',justifyContent:'center',borderRadius:25*unit}}>{icon(name,on,26*unit)}</Pressable>;
       })}
-      <View style={box(qx,start,300,25)}>{text('Now Playing',16)}</View>
+      {songQueue&&<Pressable accessibilityRole="button" accessibilityLabel={songQueue.shuffled?'Restore original order':'Shuffle'}
+        onPress={toggleShuffle} onFocus={()=>{focusMusic(3);focusSong(-1);}}
+        style={{...box(qx+qw-173,start-10,173,36),borderRadius:18*unit,alignItems:'center',justifyContent:'center',
+          backgroundColor:musicControl===3&&songFocus<0?white:'#292932'}}>
+        {text(songQueue.shuffled?'Restore order':'Shuffle',15,musicControl===3&&songFocus<0?'#16161a':accent)}
+      </Pressable>}
+      <View style={box(qx,start,qw-180,25)}>{text('Now Playing',16)}</View>
       {row(songIndex,start+30)}
       {songs.length>1&&<View style={box(qx,start+100,360,25)}>{text(begin<=songIndex?'Queue':'Next Up',16)}</View>}
       {Array.from({length:capacity},(_,i)=>row(begin+i+(begin<=songIndex&&begin+i>=songIndex?1:0),start+130+i*57))}
+      {editingSong&&<View style={{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'#000b',alignItems:'center',justifyContent:'center'}}>
+        <View style={{width:Math.min(390,width-32),padding:14,backgroundColor:'#1e1e25',borderRadius:18}}>
+          {text(songs[editingSong.i]?.title,18,white,{marginBottom:12})}
+          {[...songActions(editingSong.i),['close','Cancel']].map(([id,title],n)=>
+            <Pressable key={id} accessibilityRole="button" accessibilityLabel={title}
+              onPress={()=>editSong(editingSong.i,n)} style={{height:Math.min(48,(height-94)/6),borderRadius:8,justifyContent:'center',
+                paddingLeft:14,backgroundColor:n===editingSong.n?white:'transparent'}}>
+              {text(title,16,n===editingSong.n?'#15151b':id==='remove'?'#ff8686':white)}
+            </Pressable>)}
+        </View>
+      </View>}
     </View>;
   }
   if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>

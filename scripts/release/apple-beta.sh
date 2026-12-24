@@ -24,7 +24,7 @@ if [[ "$sdk" == appletvos ]]; then folder=tvosArm64; fi
 kit="$root/shared/build/bin/$folder/releaseFramework"
 test -f "$kit/FelzyKit.framework/FelzyKit"
 mkdir -p "$host/generated" "$out"
-cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
+cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js music-queue.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
 # Use the host's platform-specific storyboard header and the shared sidebar wordmark.
