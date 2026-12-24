@@ -175,21 +175,21 @@ function Live() {
   }
   const writes=useRef(Promise.resolve());
   const preferences={...defaults,...page?.preferences,...memory.current.get('preferences')};
-  const checkedRelease=useRef(false);
+  const checkedRelease=useRef(0);
   const [newRelease,setNewRelease]=useState('');
   useEffect(()=>{
     if(!page?.appVersion||preferences.checkAtStartup!==true){setNewRelease('');return;}
     const task=new AbortController();
     let busy=false;
     async function check(){
-      if(checkedRelease.current||busy||navigator.onLine===false)return;
+      if(Date.now()-checkedRelease.current<6*60*60*1000||busy||navigator.onLine===false)return;
       busy=true;
       try{
         const response=await fetch('/releases',{signal:task.signal});
         if(!response.ok)return;
         const {available,newer}=releaseInfo(await response.json(),page.appVersion);
         if(task.signal.aborted)return;
-        checkedRelease.current=true;
+        checkedRelease.current=Date.now();
         if(newer)setNewRelease(available[0].version);
       }catch{}finally{busy=false;}
     }
@@ -220,10 +220,12 @@ function Live() {
     const timer=setInterval(refreshHome,60000);
     window.addEventListener('online',refreshHome);
     window.addEventListener('focus',refreshHome);
+    document.addEventListener('visibilitychange',refreshHome);
     return ()=>{
       task.abort();clearInterval(timer);
       window.removeEventListener('online',refreshHome);
       window.removeEventListener('focus',refreshHome);
+      document.removeEventListener('visibilitychange',refreshHome);
     };
   },[page,selected,room,downloads,search,tuning]);
   useEffect(()=>{

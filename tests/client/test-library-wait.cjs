@@ -13,7 +13,7 @@ const source=require('fs').readFileSync('../index.js','utf8')
     window.warmed=[];
     window.paints=[];
     const GridProbe=props=>{window.paints.push(props.item.art);return <GridImage {...props}/>;};
-    const NativeModules={Transport:{report(){},homeLogo(){return 0;},homeArt(v,i){return i===0&&!window.ready?0:i+1;},scene(action){
+    const NativeModules={Transport:{async profileRequest(request){if(JSON.parse(request).op==='read')return '';throw Error('Unexpected profile request');},report(){},homeLogo(){return 0;},homeArt(v,i){return i===0&&!window.ready?0:i+1;},scene(action){
       if(action.startsWith('page:'))window.request=action;
       if(action==='paint:2')return 'paint';
       if(action==='library:0')window.busy=true;
@@ -38,7 +38,9 @@ const source=require('fs').readFileSync('../index.js','utf8')
 (async()=>{
  const js=require('esbuild').buildSync({stdin:{contents:source,resolveDir:require('path').resolve(__dirname,'..'),loader:'jsx'},
    bundle:true,write:false,loader:{'.js':'jsx','.png':'dataurl'},nodePaths:require.resolve.paths('react'),
-   alias:{'react-native':'react-native-web'},define:{global:'globalThis','process.env.NODE_ENV':'"production"'}}).outputFiles[0].text;
+   // The Android and portable toolchains can both be installed. The
+   // browser fixture must resolve hooks against react-dom's own React.
+   alias:{react:require.resolve('react'),'react-native':'react-native-web'},define:{global:'globalThis','process.env.NODE_ENV':'"production"'}}).outputFiles[0].text;
  const browser=await chromium.launch({executablePath:process.argv[2]});
  try{
    const page=await browser.newPage();

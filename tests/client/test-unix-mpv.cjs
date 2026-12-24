@@ -166,6 +166,8 @@ for(const service of ['Plex','Jellyfin','Emby']){
     tracker.sample({status:'playing',position:12,duration:60,paused:true});
     tracker.sample({status:'closed'});
     const checkpoint=tracker.finish();
+    tracker.sample({status:'playing',position:1,duration:99});
+    assert.deepEqual(tracker.finish(),checkpoint);
     assert.equal(checkpoint.resume,12);
     assert(!checkpoint.watched);
     await new Promise(resolve=>setImmediate(resolve));
@@ -376,6 +378,10 @@ for(const service of ['Plex','Jellyfin','Emby']){
     const tracker=await media.offlineTracker('7');
     tracker.sample({status:'playing',position:10,duration:120});
     tracker.finish();
+    const key=progress.list(a)[0].key;
+    tracker.sample({status:'playing',position:2,duration:120});
+    tracker.finish();
+    assert.equal(progress.list(a)[0].key,key);
     assert.equal((await library(a,{progress:open()}).offlineTracker('7')).resume,10);
     assert.equal(progress.list({...a,profileId:'two'}).length,0);
     assert.equal(progress.list({...a,base:'https://other.invalid'}).length,0);
