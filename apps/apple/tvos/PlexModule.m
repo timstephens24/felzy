@@ -1,4 +1,5 @@
 #import <CommonCrypto/CommonKeyDerivation.h>
+#import <CommonCrypto/CommonCryptoError.h>
 #import <React/RCTEventEmitter.h>
 #import <React/RCTBridgeModule.h>
 #import "Plex.h"
@@ -13,7 +14,7 @@ RCT_EXPORT_METHOD(profileRequest:(NSString *)request resolve:(RCTPromiseResolveB
     static dispatch_once_t once;
     dispatch_once(&once, ^{worker=dispatch_queue_create("felzy.profiles",DISPATCH_QUEUE_SERIAL);});
     dispatch_async(worker, ^{
-        NSDictionary *args=[NSJSONSerialization JSONObjectWithData:[request dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        NSDictionary *args=[NSJSONSerialization JSONObjectWithData:[request dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
         NSString *raw=[prefs stringForKey:@"localProfilesV1"] ?: @"";
         NSString *op=args[@"op"];
@@ -37,8 +38,8 @@ RCT_EXPORT_METHOD(profileRequest:(NSString *)request resolve:(RCTPromiseResolveB
         }
         if([op isEqual:@"write"]){
             NSString *data=args[@"data"];
-            NSDictionary *next=[NSJSONSerialization JSONObjectWithData:[data dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
-            NSDictionary *before=raw.length?[NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
+            NSDictionary *next=[NSJSONSerialization JSONObjectWithData:[data dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+            NSDictionary *before=raw.length?[NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL]:nil;
             NSInteger revision=[args[@"revision"] integerValue];
             if(data.length<=2097152 && [before[@"revision"] integerValue]==revision &&
                [next[@"revision"] integerValue]==revision+1 && [next[@"version"] integerValue]==1){

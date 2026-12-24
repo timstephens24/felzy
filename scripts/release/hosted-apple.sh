@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 root=$PWD
-export FELZY_BETA_VERSION=1.0.0-beta.6
+export FELZY_BETA_VERSION=1.0.0-beta.8
 export FELZY_TV_BUILD=$((111 + BETA_BUILD))
 host=$RUNNER_TEMP/rn
 cd build/client/portable

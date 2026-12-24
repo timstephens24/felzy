@@ -30,7 +30,7 @@ case "$1" in
     case "$2" in
       CFBundleIdentifier) echo "com.timstephens24.felzy.$SUFFIX" ;;
       CFBundleVersion) echo 99 ;;
-      FelzyBetaVersion) echo 1.0.0-beta.6 ;;
+      FelzyBetaVersion) echo 1.0.0-beta.8 ;;
     esac ;;
 esac
 """)

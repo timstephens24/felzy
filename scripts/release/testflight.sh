@@ -30,7 +30,7 @@ fi
 test "$(cat "$out/revision")" = "$revision"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "com.timstephens24.felzy.$suffix"
 test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$build"
-test "$(plutil -extract FelzyBetaVersion raw "$app/Info.plist")" = 1.0.0-beta.6
+test "$(plutil -extract FelzyBetaVersion raw "$app/Info.plist")" = 1.0.0-beta.8
 codesign --verify --deep --strict "$app"
 python3 scripts/client/check-package.py apple "$app"
 if [[ "$mode" == upload-testflight ]]; then
