@@ -16,6 +16,10 @@ async function poll(side,field){
   try{
     const payload={version:1,changes:[]};
     const {address}=await one.request({action:'listen',address:local()[0],payload});
+    assert.equal(address,'127.0.0.1:48642');
+    const other=await two.request({action:'listen',address:local()[0],payload});
+    assert(other.address.startsWith('127.0.0.1:')&&other.address!==address);
+    await two.request({action:'cancel'});
     await two.request({action:'connect',address,payload});
     const left=await poll(one,'code'),right=await poll(two,'code');
     assert.equal(left.code,right.code);

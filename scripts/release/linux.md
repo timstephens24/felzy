@@ -41,7 +41,16 @@ both extracted payloads without installing.
 
 The target needs system mpv, a running unlocked Secret Service or KWallet,
 desktop GTK libraries and unprivileged user namespaces for Chromium sandboxing.
-Use Java 21 for casting and service connections. Launch the AppImage directly or pass
+Use Java 21 or later for casting, service connections and profile exchange.
+Desktop pairing also needs the Java keytool utility. On a trusted LAN restrict
+inbound TCP to the intended interface and peer subnet. Felzy prefers 48640 for
+Cast, 48641 for Sync profiles and 48642 for desktop pairing. The profile
+listeners run only during a manual exchange. If another process owns a port,
+check the actual port displayed by the host and retry when the preferred
+port is available, or host on the other device. Both directions exchange
+records. There is no need to open the entire dynamic port range.
+
+Launch the AppImage directly or pass
 `--appimage-extract-and-run` when FUSE is unavailable. The Debian package
 provides `felzy-beta`. Test account storage, actual video and audio output,
 controls, and server reporting separately from packaging.

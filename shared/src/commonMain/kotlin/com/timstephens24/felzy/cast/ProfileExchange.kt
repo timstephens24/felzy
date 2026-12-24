@@ -4,6 +4,7 @@ import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 
@@ -12,7 +13,11 @@ import kotlinx.serialization.json.*
  * Only the selected private IPv4 interface listens. No discovery, background
  * service or reusable pairing. Every exchange requires both users to confirm.
  */
-class ProfileExchange {
+class ProfileExchange internal constructor(private val preferredPort: Int) {
+    // Mobile and TV listeners keep their OS-assigned port. Desktops can
+    // request a predictable port for a narrowly scoped host firewall rule.
+    constructor() : this(0)
+
     private class Session {
         val status = MutableStateFlow(buildJsonObject {})
         val approval = CompletableDeferred<Unit>()
@@ -85,7 +90,16 @@ class ProfileExchange {
         val selector = SelectorManager(Dispatchers.IO)
         try {
             val socket = if (host) {
-                val server = aSocket(selector).tcp().bind(ip, 0)
+                val server = if (preferredPort == 0) {
+                    aSocket(selector).tcp().bind(ip, 0)
+                } else try {
+                    aSocket(selector).tcp().bind(ip, preferredPort) { reuseAddress = true }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A second local instance can still display its actual port.
+                    aSocket(selector).tcp().bind(ip, 0)
+                }
                 try {
                     session.status.value = buildJsonObject { put("address", "$ip:${server.port}") }
                     server.accept()

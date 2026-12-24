@@ -154,8 +154,23 @@ function profileLink(vault,addresses=networks){
           run.server=tls.createServer(options,socket=>attach(run,socket));
           run.server.maxConnections=2;
           await new Promise((resolve,reject)=>{
-            run.server.once('error',reject);
-            run.server.listen(0,address,resolve);
+              // Keep desktop pairing separate from portable profile exchange.
+              const server=run.server;
+              const ready=()=>{server.off('error',failed);resolve();};
+              let port=48642;
+              function failed(error){
+                if(port&&error.code==='EADDRINUSE'&&current===run){
+                  port=0;
+                  server.listen(port,address);
+                }else{
+                  server.off('error',failed);
+                  server.off('listening',ready);
+                  reject(error);
+                }
+              }
+              server.on('error',failed);
+              server.once('listening',ready);
+              server.listen(port,address);
           });
           run.address=address+':'+run.server.address().port;
         }else{

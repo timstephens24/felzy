@@ -1,5 +1,5 @@
 // Run after exportCast on a test host with a private IPv4 address.
-// Uses only a selected local interface, synthetic data and ephemeral ports.
+// Uses a selected local interface, synthetic data and a second competing host.
 const assert=require('node:assert/strict');
 const {profileLink}=require('./profile-link.cjs');
 const host=profileLink({}),guest=profileLink({});
@@ -27,6 +27,7 @@ const wait=async(link,key)=>{
     async function start(){
       await call(host,'listen',{address:ip,payload:big});
       const {address}=await wait(host,'address');
+      assert.equal(address,ip+':48641');
       await call(guest,'connect',{address,payload});
       const a=await wait(host,'code'),b=await wait(guest,'code');
       assert.match(a.code,/^[0-9]{10}$/);
@@ -45,6 +46,13 @@ const wait=async(link,key)=>{
     assert.deepEqual((await wait(host,'packet')).packet,payload);
     assert.deepEqual((await wait(guest,'packet')).packet,big);
     assert((await call(host,'status')).closed);
+    await call(host,'listen',{address:ip,payload});
+    assert.equal((await wait(host,'address')).address,ip+':48641');
+    await call(guest,'listen',{address:ip,payload});
+    const fallback=(await wait(guest,'address')).address;
+    assert(fallback.startsWith(ip+':')&&fallback!==ip+':48641');
+    await call(guest,'cancel');
+    await call(host,'cancel');
     console.log('PASS shared device exchange, endpoint filters, user consent, cancellation, reconnect and Unicode payload');
   }finally{host.close();guest.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

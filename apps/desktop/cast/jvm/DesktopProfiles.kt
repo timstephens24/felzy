@@ -4,7 +4,7 @@ import java.net.NetworkInterface
 
 /** The desktop uses the mobile transport only while its pairing screen is open. */
 fun main() {
-    val exchange = ProfileExchange()
+    val exchange = ProfileExchange(preferredPort = 48641)
     val reader = System.`in`.bufferedReader(Charsets.UTF_8)
     while (true) {
         val request = reader.readLine() ?: break
