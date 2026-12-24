@@ -1,3 +1,4 @@
+#import <CommonCrypto/CommonKeyDerivation.h>
 #import <React/RCTEventEmitter.h>
 #import <React/RCTBridgeModule.h>
 #import "Plex.h"
@@ -7,6 +8,48 @@
 
 @implementation PlexControl
 RCT_EXPORT_MODULE()
+RCT_EXPORT_METHOD(profileRequest:(NSString *)request resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+    static dispatch_queue_t worker;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{worker=dispatch_queue_create("felzy.profiles",DISPATCH_QUEUE_SERIAL);});
+    dispatch_async(worker, ^{
+        NSDictionary *args=[NSJSONSerialization JSONObjectWithData:[request dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+        NSString *raw=[prefs stringForKey:@"localProfilesV1"] ?: @"";
+        NSString *op=args[@"op"];
+        if([op isEqual:@"read"]){resolve(raw);return;}
+        if([op isEqual:@"random"]){
+            resolve([[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""]);
+            return;
+        }
+        if([op isEqual:@"derive"]){
+            NSString *pin=args[@"pin"],*salt=args[@"salt"];
+            if([pin isKindOfClass:NSString.class] && [salt isKindOfClass:NSString.class] &&
+               pin.length>=4 && pin.length<=8 && salt.length==32){
+                unsigned char bytes[32];
+                int status=CCKeyDerivationPBKDF(kCCPBKDF2,pin.UTF8String,strlen(pin.UTF8String),
+                    (const unsigned char *)salt.UTF8String,strlen(salt.UTF8String),kCCPRFHmacAlgSHA256,600000,bytes,sizeof(bytes));
+                if(status==kCCSuccess){
+                    resolve([[NSData dataWithBytes:bytes length:sizeof(bytes)] base64EncodedStringWithOptions:0]);
+                    return;
+                }
+            }
+        }
+        if([op isEqual:@"write"]){
+            NSString *data=args[@"data"];
+            NSDictionary *next=[NSJSONSerialization JSONObjectWithData:[data dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            NSDictionary *before=raw.length?[NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
+            NSInteger revision=[args[@"revision"] integerValue];
+            if(data.length<=2097152 && [before[@"revision"] integerValue]==revision &&
+               [next[@"revision"] integerValue]==revision+1 && [next[@"version"] integerValue]==1){
+                [prefs setObject:data forKey:@"localProfilesV1"];
+                resolve(@"");
+                return;
+            }
+        }
+        reject(@"profile",@"Profile operation unavailable",nil);
+    });
+}
 + (BOOL)requiresMainQueueSetup { return YES; }
 - (dispatch_queue_t)methodQueue { return dispatch_get_main_queue(); }
 - (NSArray *)supportedEvents { return @[@"FelzyPlexChanged", @"FelzyRemoteSelection"]; }

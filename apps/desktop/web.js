@@ -67,6 +67,11 @@ function Playback({item,close,preferences:p}) {
   </View>;
 }
 
+async function profileRequest(data){
+  const result=await fetch('/local-profiles',{method:'POST',body:JSON.stringify(data)});
+  if(!result.ok)throw Error('Profile operation failed. Reopen the app and retry.');
+  return result.json();
+}
 function Live() {
   const [path,setPath]=useState('/library');
   const [profile,setProfile]=useState({});
@@ -566,7 +571,7 @@ function Live() {
   }
   return <>{newRelease&&<button onClick={()=>setNewRelease('')} title="Dismiss" style={{position:'fixed',bottom:20,right:24,zIndex:80,borderRadius:16,padding:'12px 18px',background:'#202431',color:'#fff',border:'1px solid #6d7182'}}>
     Felzy {newRelease} available · See About for release notes ×</button>}{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
-    Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
+    Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} profileRequest={page.profileHost?profileRequest:null} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
     {adding&&<DesktopLogin service={adding.service} onCancel={cancel} onReady={()=>location.reload()}/>}
   </>;
 }

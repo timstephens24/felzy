@@ -14,7 +14,7 @@ build=$4
 test -d "$host/ios/FelzyPortable.xcworkspace"
 grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = com.timstephens24.felzy.$suffix;" "$host/ios/FelzyPortable.xcodeproj/project.pbxproj"
 test -f "$host/node_modules/react-native/package.json"
-version=1.0.0-beta.6.2
+version=1.0.0-beta.8
 root=$(cd ../../.. && pwd)
 arch=IosArm64
 if [[ "$sdk" == appletvos ]]; then arch=TvosArm64; fi
@@ -24,13 +24,23 @@ if [[ "$sdk" == appletvos ]]; then folder=tvosArm64; fi
 kit="$root/shared/build/bin/$folder/releaseFramework"
 test -f "$kit/FelzyKit.framework/FelzyKit"
 mkdir -p "$host/generated" "$out"
-cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js music-queue.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
+cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js music-queue.js profile-sync.js local-profiles.js LocalProfiles.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
 # Use the host's platform-specific storyboard header and the shared sidebar wordmark.
 python3 - "$host/ios/FelzyPortable" "$sdk" <<'PY'
-import pathlib, shutil, sys, xml.etree.ElementTree as ET
+import pathlib, plistlib, re, shutil, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
+# Prepared hosts may only advertise the legacy cast name.
+info = root / 'Info.plist'
+config = plistlib.loads(info.read_bytes())
+cast = pathlib.Path('../../../shared/src/commonMain/kotlin/com/timstephens24/felzy/cast/CastDiscovery.kt')
+services = config.setdefault('NSBonjourServices', [])
+for symbol in ('FELZY_SERVICE_TYPE', 'SERVICE_TYPE'):
+    service = re.search(r'const val ' + symbol + r': String = "([^"]+)"', cast.read_text()).group(1)
+    if service not in services:
+        services.append(service)
+info.write_bytes(plistlib.dumps(config, sort_keys=False))
 art = root / 'Images.xcassets' / 'FelzyLaunch.imageset'
 art.mkdir(exist_ok=True)
 shutil.copyfile('felzy-wordmark.png', art / 'wordmark.png')

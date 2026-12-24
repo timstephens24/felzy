@@ -1,0 +1,241 @@
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Platform,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
+import {localStore,scopeOf} from './local-profiles';
+
+// The host memory survives Home, detail and native-player transitions.
+// A fresh process has no unlocked profile, even if it crashed during play.
+const sessions=new WeakMap();
+export default function LocalProfiles({screen:Screen,...props}){
+  const {model,memory,dispatch,profileRequest}=props;
+  let session=sessions.get(memory);
+  if(!session){
+    const store=localStore(profileRequest);
+    session={store,ready:store.load()};
+    sessions.set(memory,session);
+  }
+  const {store}=session;
+  const [,refresh]=useState(0);
+  const [ready,setReady]=useState(false),[open,setOpen]=useState(false),[error,setError]=useState(false);
+  useLayoutEffect(()=>{
+    let live=true;
+    session.ready.then(()=>{if(live)setReady(true);},()=>{if(live)setError(true);});
+    return ()=>{live=false;};
+  },[session]);
+  if(!ready)return <View style={center}><Text style={label}>{error?'Local profiles could not be opened. Restart Felzy.':'Opening…'}</Text></View>;
+  const status=store.view();
+  if(open||status.locked)return <Manager key={status.locked?"locked":"manager"} store={store} input={props.input} model={model}
+    sync={Platform.OS==='web'?profileRequest:null}
+    finish={changed=>{
+      if(changed){
+        memory.current.clear();
+        memory.current.set('started',true);
+        if(!store.view().locked){
+          const preferences=store.model(model).preferences||{};
+          memory.current.set('preferences',preferences);
+          dispatch('preferences:'+JSON.stringify(preferences));
+          if(model.view!=='home')dispatch('home');
+        }
+      }
+      setOpen(false);
+      // Unlocking on startup also needs a render when the menu was closed.
+      refresh(v=>v+1);
+    }}/>;
+  const current=store.model(model);
+  function send(action,...args){
+    if(action==='localProfiles'){setOpen(true);return;}
+    if(status.active&&(action.startsWith('layout:')||action.startsWith('preferences:'))){
+      const split=action.indexOf(':'),key=action.slice(0,split);
+      store.update(status.active,scopeOf(model),key,JSON.parse(action.slice(split+1))).catch(()=>setError(true));
+      if(key==='layout')return;
+    }
+    return dispatch(action,...args);
+  }
+  return <View style={{flex:1}}>
+    <Screen {...props} key={status.active||'base'} model={{...current,localProfiles:true}} dispatch={send}/>
+    {error&&<Text style={{...label,backgroundColor:'#8d2727',padding:8}}>Could not save profile changes. Reopen Felzy.</Text>}
+  </View>;
+}
+const center={flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#0b0b0f'};
+const label={color:'#fafafa',fontSize:17};
+const screenTitle={bind:'Set up imported profile',create:'Create profile',edit:'Edit profile',delete:'Delete profile',switch:'Unlock profile'};
+
+function Manager({store,model,input,finish,sync}){
+  const [view,show]=useState({}),[focus,select]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
+  const [link,setLink]=useState(null);
+  const selections=useRef({});
+  const request=async(action,args={})=>{
+    wait(true);warn('');
+    try{
+      const response=await sync({op:'sync',action,...args});
+      if(response.closed)throw Error('Connection closed.');
+      if(response.packet){
+        const conflicts=await store.receive(response.packet);
+        if(!conflicts.length)return finish(true);
+        selections.current={};
+        setLink({packet:response.packet,conflicts});
+      }else setLink(response);
+      select(0);
+    }catch(e){
+      setLink(null);warn(e.message||'Unable to connect.');await sync({op:'sync',action:'cancel'}).catch(()=>{});
+    }finally{wait(false);}
+  };
+  useEffect(()=>{
+    if(!link||link.addresses||link.packet||busy||link.code&&!link.approved)return;
+    const timer=setTimeout(()=>request('status'),750);
+    return ()=>clearTimeout(timer);
+  },[link,busy]);
+  useEffect(()=>()=>{if(sync&&link)sync({op:'sync',action:'cancel'}).catch(()=>{});},[!!link]);
+  const status=store.view(),fields=useRef({}),inputs=useRef([]),scroll=useRef(null);
+  const {op,user}=view;
+  function navigate(next={}){
+    fields.current={name:next.user?.name||''};select(0);warn('');show(next);
+    scroll.current?.scrollTo({y:0,animated:false});
+  }
+  function back(){
+    if(busy)return;
+    if(link){
+      setLink(null);navigate();
+      return;
+    }
+    if(op||user)return navigate();
+    if(!status.locked)finish(false);
+  }
+  async function submit(action=op,target=user){
+    if(busy)return;
+    const data=fields.current;
+    if((action==='create'||action==='edit'||action==='bind')&&data.newPin!==data.confirm)return warn('The new PINs do not match.');
+    wait(true);
+    try{
+      await store.change({op:action,id:target?.id,name:data.name,pin:data.pin,
+        newPin:view.removePin?'':data.newPin||undefined},model);
+      finish(true);
+    }catch(e){warn(e.message||'Could not save changes.');wait(false);}
+  }
+  const actions=[],entries=[];
+  function button(title,fn,danger=false){
+    const i=actions.length;actions.push(fn);
+    entries.push(<Pressable accessibilityRole="button" accessibilityLabel={title} key={i} disabled={busy}
+      onFocus={()=>select(i)} onPress={fn} style={{backgroundColor:i===focus?'#fcaf42':'#24242e',padding:13,
+      minHeight:46,borderRadius:10,marginVertical:3}}>
+      <Text style={{...label,color:i===focus?'#121212':danger?'#ff8986':'white'}}>{title}</Text>
+    </Pressable>);
+  }
+  function field(key,title,secret=false){
+    const i=actions.length;
+    actions.push(()=>inputs.current[i]?.focus());
+    entries.push(<View key={key} style={{marginBottom:10}}>
+      <Text style={{...label,fontSize:14,color:'#b9bac7',marginBottom:4}}>{title}</Text>
+      <TextInput ref={el=>{inputs.current[i]=el;}} accessibilityLabel={title} defaultValue={fields.current[key]||''}
+        secureTextEntry={secret} autoCorrect={false} autoCapitalize="none" keyboardType={secret?'number-pad':'default'}
+        editable={!busy} maxLength={secret?8:40} onChangeText={v=>{fields.current[key]=v;}}
+        onFocus={()=>select(i)} onSubmitEditing={()=>{select(i+1);inputs.current[i+1]?.focus();}}
+        style={{...label,backgroundColor:'#1c1d27',borderRadius:9,padding:10,borderWidth:2,
+          borderColor:i===focus?'#fcaf42':'#393947'}}/>
+    </View>);
+  }
+  let title='Local profiles',description='Profiles share signed-in servers. Viewing history stays with the server account.';
+  if(link){
+    title='Sync profiles';
+    description='Only share with trusted devices on your local network. Both screens must show the same code.';
+    if(link.addresses){
+      description='Open Sync profiles on both desktops. Host on one and enter its address on the other. Both sides must approve each exchange.';
+      async function start(action,address){
+        try{
+          const payload=await store.prepare(model);
+          await request(action,{payload,address});
+        }catch(e){warn(e.message);}
+      }
+      for(const address of link.addresses)button('Host on '+address,()=>start('listen',address));
+      field('address','Other desktop address and port');
+      button('Connect',()=>start('connect',fields.current.address?.trim()));
+      for(const token of store.mappings(model)){
+        button('Use '+model.name+' Home layout '+token.slice(0,8)+' here',async()=>{
+          try{await store.bindMapping(token,model);finish(true);}catch(e){warn(e.message);}
+        });
+      }
+      for(const peer of link.peers)button('Forget paired desktop '+peer.slice(0,8),async()=>{
+        await sync({op:'sync',action:'forget',peer});await request('list');
+      },true);
+    }else if(link.conflicts){
+      const [key,...remaining]=link.conflicts;
+      const name=status.profiles.find(p=>p.id===key.split('/')[0])?.name;
+      description=(name||'Profile')+' · '+key.split('/').slice(1).join(' · ')+' changed on both devices.';
+      for(const choice of ['local','remote'])button(choice==='local'?'Keep this device':'Use the other device',async()=>{
+        selections.current[key]=choice;
+        if(remaining.length)return setLink({...link,conflicts:remaining});
+        try{await store.receive(link.packet,selections.current);finish(true);}catch(e){warn(e.message);}
+      });
+    }else if(link.code){
+      title=link.code.slice(0,5)+' '+link.code.slice(5);
+      if(link.approved)description='Waiting for the other device to approve…';
+      else button(link.known?'Codes match · Sync':'Codes match · Pair and sync',()=>request('approve',{peer:link.peer}));
+    }else description=link.address?'Enter '+link.address+' on the other desktop. Waiting for a connection…':'Connecting…';
+    button('Cancel',back);
+  }else if(op){
+    title=screenTitle[op];
+    description=op==='delete'?'Remove '+user.name+' and its local settings? Your server account and downloads will stay on this device.':
+      op==='switch'?user.name:'Use a PIN to lock this profile when Felzy starts or you switch away.';
+    if(user?.protected)field('pin','Current PIN',true);
+    if(op==='create'||op==='edit'||op==='bind'){
+      field('name','Profile name');
+      if(!view.removePin){
+        field('newPin',user?.protected?'New PIN (blank keeps current PIN)':user?.pending?'New local PIN (required for protected imports)':'Optional PIN (4–8 digits)',true);
+        field('confirm','Confirm new PIN',true);
+      }
+      if(user?.protected)button(view.removePin?'Keep PIN':'Remove PIN',()=>show({...view,removePin:!view.removePin}));
+    }
+    button(op==='delete'?'Confirm deletion':op==='switch'?'Unlock':'Save',()=>submit(),op==='delete');
+    button('Cancel',back);
+  }else if(user){
+    title=user.name;
+    if(user.id!==status.active)button('Switch to profile',()=>user.protected?navigate({op:'switch',user}):submit('switch',user));
+    button('Edit name or PIN',()=>navigate({op:'edit',user}));
+    if(user.id===status.active&&user.protected)button('Lock now',()=>submit('lock'));
+    if(user.id!==status.active)button('Delete profile',()=>navigate({op:'delete',user}),true);
+    button('Back',back);
+  }else{
+    if(status.locked)description='Choose a profile to continue.';
+    for(const row of status.profiles){
+      if(row.pending){
+        if(!status.locked)button('Set up '+row.name,()=>navigate({op:'bind',user:row}));
+        continue;
+      }
+      button(row.name+(row.protected?' · PIN':'')+(row.id===status.active?' · Current':''),
+        ()=>status.locked?row.protected?navigate({op:'switch',user:row}):submit('switch',row):navigate({user:row}));
+    }
+    if(!status.locked){
+      button('Create profile',()=>navigate({op:'create'}));
+      if(sync&&status.active)button('Sync profiles',()=>request('list'));
+      button('Back',back);
+    }
+  }
+  useLayoutEffect(()=>{
+    function key(k){
+      if(busy)return;
+      if(k==='back')return back();
+      if(k==='select')return actions[focus]?.();
+      if(k==='up'||k==='down'){
+        const i=Math.max(0,Math.min(actions.length-1,focus+(k==='up'?-1:1)));
+        select(i);scroll.current?.scrollTo({y:Math.max(0,(i-3)*53),animated:false});
+      }
+    }
+    const keyboard=e=>{
+      if(e.target?.tagName==='INPUT'&&e.key!=='Escape')return;
+      const k={Escape:'back',ArrowDown:'down',ArrowUp:'up',Enter:'select'}[e.key];
+      if(k){e.preventDefault();key(k);}
+    };
+    input.current=key;
+    if(Platform.OS==='web')window.addEventListener('keydown',keyboard);
+    return ()=>{
+      if(input.current===key)input.current=null;
+      if(Platform.OS==='web')window.removeEventListener('keydown',keyboard);
+    };
+  });
+  return <View style={center}><View style={{width:'92%',maxWidth:500,maxHeight:'94%',padding:18}}>
+    <Text style={{...label,fontWeight:'700',fontSize:26}}>{title}</Text>
+    <Text style={{...label,color:'#babac5',fontSize:15,marginVertical:14}}>{description}</Text>
+    {!!error&&<Text style={{...label,color:'#ff9292',marginBottom:10}}>{error}</Text>}
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{entries}</ScrollView>
+    {busy&&<Text style={label}>Saving…</Text>}
+  </View></View>;
+}

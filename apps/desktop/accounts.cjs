@@ -502,6 +502,10 @@ function accounts(state,save) {
       this.profileName=info.title||info.username;
       return publicPortrait(info.thumb);
     },
+    get syncIdentity(){return state.profileLink;},
+    saveSyncIdentity(profileLink){update({profileLink});},
+    get localProfiles(){return state.localProfiles||'';},
+    saveLocalProfiles(data){update({localProfiles:data});},
     get preferences(){return state.preferences||{};},
     savePreferences(preferences){update({preferences});},
     async watch(id,add){

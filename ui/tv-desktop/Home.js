@@ -1,3 +1,4 @@
+import LocalProfiles from './LocalProfiles';
 import {musicQueue,restoreQueue} from './music-queue';
 import {releaseInfo,aboutItems} from './releases';
 import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,validAudioDevice,exportPreferences,importPreferences} from './preferences';
@@ -163,6 +164,9 @@ function EditorTitle({title,width,scale,color,active}){
   </View>;
 }
 export default function Home(props){
+  return props.profileRequest?<LocalProfiles screen={ProfileHome} {...props}/>:<ProfileHome {...props}/>;
+}
+function ProfileHome(props){
   const [explore,setExplore]=useState(null);
   const {dispatch}=props;
   const [more,setMore]=useState(null);
@@ -219,7 +223,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const scale=mobile?width/W:Math.min(width/W,height/(narrow?660:520));
   const H=mobile?height/scale:Math.min(height/scale,narrow?930:720);
 
-  const layoutKey='homeLayout:'+(source.homeProfile||source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
+  const layoutKey='homeLayout:'+(source.localId?source.localId+':':'')+(source.homeProfile||source.layoutScope||JSON.stringify([source.name,source.profileName,source.libraries]));
   const layout=memory.current.get(layoutKey)||source.layout||{};
   const artKeys=['heroArt','logos','seasonPosters','spoilers'];
   const [artVersion,refreshArt]=useState(0);
@@ -2164,9 +2168,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     if(!peek&&panel&&action!=='room') {setPanel(null);setRelated(-1);}
     if(['account','downloads','room'].includes(action)) {
       const options=['Switch Profile','Watch Together','Downloads','Edit Home Sections','Manage Servers','Settings','My Lists'];
+      if(source.localProfiles&&!source.homeVisit)options.push('Local profiles');
       if(source.homeServers)options.push('Home sources');
       if(source.homeVisit)options.splice(options.indexOf('Switch Profile'),1);
       const selectProfileOption=item=>{
+      if(item==='Local profiles')return dispatch('localProfiles');
       if(item==='Home sources')return homeSources();
       if(item==='My Lists') return lists();
       if(item==='Edit Home Sections') return editHome(excludedSections,0,undefined,0,()=>run('account'));

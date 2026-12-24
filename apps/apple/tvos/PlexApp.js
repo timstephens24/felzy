@@ -196,7 +196,7 @@ function Connected({state:s}) {
     {access?<PlexAccess mobile={mobile} key={s.page+':'+(access.code||access.title||'')} model={access} input={input}
       signIn={(url,user,password)=>plex.signIn(url,user,password)} pick={pickAccess} cancel={()=>send(['link','error','account'].includes(s.page)?'up':'back')}/>:
     s.page==='dashboard'||s.loadingShelf?<View style={{flex:1}}>
-      <Home mobile={mobile} libraryLoading={!mobile&&s.loadingShelf&&s.loadingLibrary} TVEventControl={TVEventControl} key={JSON.stringify([s.model.layoutScope,s.model.scope])} model={s.model} input={input} memory={memory} dispatch={send} Art={Art}/>
+      <Home profileRequest={data=>plex.profileRequest(JSON.stringify(data))} mobile={mobile} libraryLoading={!mobile&&s.loadingShelf&&s.loadingLibrary} TVEventControl={TVEventControl} key={JSON.stringify([s.model.layoutScope,s.model.scope])} model={s.model} input={input} memory={memory} dispatch={send} Art={Art}/>
       {mobile&&s.loadingShelf&&<View style={{position:'absolute',left:0,right:0,top:0,bottom:0,backgroundColor:'rgba(0,0,0,0.42)',alignItems:'center',justifyContent:'center'}}>
         <ActivityIndicator size="large" color="#fff"/>
       </View>}

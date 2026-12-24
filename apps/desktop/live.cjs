@@ -12,6 +12,7 @@ async function serve(secret,dir,vault,native,appVersion) {
   let account=vault.active,signingIn=false,external;
   let media=account&&library(account,vault,native?.services);
   let homeMedia=new Map();
+  const link=vault.saveSyncIdentity?require('./profile-link.cjs').profileLink(vault):null;
   async function browseHome(owner,primary){
     const config=owner.layout?.homeSources||[];
     const combined=config.includes('all')&&!vault.visiting;
@@ -207,6 +208,17 @@ async function serve(secret,dir,vault,native,appVersion) {
           res.setHeader('Content-Type','application/json');
           return res.end(JSON.stringify(values));
         }
+        if(req.url==='/local-profiles'&&vault.saveLocalProfiles){
+          let body='';
+          for await(const chunk of req){
+            if(body.length+chunk.length>2097152)return end(413);
+            body+=chunk;
+          }
+          const data=JSON.parse(body);
+          const result=data.op==='sync'&&link?await link.request(data):await require('./profile-host.cjs').profileRequest(vault,data);
+          res.setHeader('Content-Type','application/json');
+          return res.end(JSON.stringify(result));
+        }
         if(req.url==='/preferences') {
           let body='';
           for await(const chunk of req) {
@@ -298,6 +310,7 @@ async function serve(secret,dir,vault,native,appVersion) {
         if(vault.visiting)model.homeVisit=true;
         if(model.libraries) {model.platformName=({win32:'Windows',linux:'Linux',darwin:'macOS'})[process.platform];model.servicesAvailable=!!native?.services;model.appVersion=appVersion;model.nativePlayer=!!native;if(native?.playbackDisplays)model.playbackDisplays=native.playbackDisplays();model.canCast=!!native?.cast;model.preferences=vault.preferences;}
         if(model.libraries) {
+          if(vault.saveLocalProfiles)model.profileHost=true;
           model.providerTools=true;
           model.serverCount=vault.serverCount||1;
           model.layout=vault.active?.layout||account.layout;
@@ -348,6 +361,7 @@ async function serve(secret,dir,vault,native,appVersion) {
   });
   if(native?.receive)native.receiver=native.receive('http://127.0.0.1:'+server.address().port);
   const close=async()=>{
+    link?.close();
     native?.services?.close();
     native?.receiver?.close();
     native?.cast?.close();
