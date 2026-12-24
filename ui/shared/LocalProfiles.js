@@ -24,7 +24,7 @@ export default function LocalProfiles({screen:Screen,...props}){
   if(!ready)return <View style={center}><Text style={label}>{error?'Local profiles could not be opened. Restart Felzy.':'Opening…'}</Text></View>;
   const status=store.view();
   if(open||status.locked)return <Manager key={status.locked?"locked":"manager"} store={store} input={props.input} model={model}
-    sync={Platform.OS==='web'?profileRequest:null}
+    sync={profileRequest}
     finish={changed=>{
       if(changed){
         memory.current.clear();
@@ -62,11 +62,15 @@ const screenTitle={bind:'Set up imported profile',create:'Create profile',edit:'
 function Manager({store,model,input,finish,sync}){
   const [view,show]=useState({}),[focus,select]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
   const [link,setLink]=useState(null);
-  const selections=useRef({});
+  const selections=useRef({}),transport=useRef('portable');
+  const sendLink=async data=>{
+    const reply=await sync({op:'sync',transport:transport.current,...data});
+    return typeof reply==='string'?JSON.parse(reply):reply;
+  };
   const request=async(action,args={})=>{
     wait(true);warn('');
     try{
-      const response=await sync({op:'sync',action,...args});
+      const response=await sendLink({action,...args});
       if(response.closed)throw Error('Connection closed.');
       if(response.packet){
         const conflicts=await store.receive(response.packet);
@@ -76,7 +80,7 @@ function Manager({store,model,input,finish,sync}){
       }else setLink(response);
       select(0);
     }catch(e){
-      setLink(null);warn(e.message||'Unable to connect.');await sync({op:'sync',action:'cancel'}).catch(()=>{});
+      setLink(null);warn(e.message||'Unable to connect.');await sendLink({action:'cancel'}).catch(()=>{});
     }finally{wait(false);}
   };
   useEffect(()=>{
@@ -84,7 +88,7 @@ function Manager({store,model,input,finish,sync}){
     const timer=setTimeout(()=>request('status'),750);
     return ()=>clearTimeout(timer);
   },[link,busy]);
-  useEffect(()=>()=>{if(sync&&link)sync({op:'sync',action:'cancel'}).catch(()=>{});},[!!link]);
+  useEffect(()=>()=>{if(sync&&link)sendLink({action:'cancel'}).catch(()=>{});},[!!link]);
   const status=store.view(),fields=useRef({}),inputs=useRef([]),scroll=useRef(null);
   const {op,user}=view;
   function navigate(next={}){
@@ -138,7 +142,8 @@ function Manager({store,model,input,finish,sync}){
     title='Sync profiles';
     description='Only share with trusted devices on your local network. Both screens must show the same code.';
     if(link.addresses){
-      description='Open Sync profiles on both desktops. Host on one and enter its address on the other. Both sides must approve each exchange.';
+      description=link.temporary?'Choose Sync profiles on both devices. Host on one and enter its address on the other. Check both codes every time.':
+        'Choose Desktop pairing on both desktops. Host on one and enter its address on the other.';
       async function start(action,address){
         try{
           const payload=await store.prepare(model);
@@ -146,7 +151,7 @@ function Manager({store,model,input,finish,sync}){
         }catch(e){warn(e.message);}
       }
       for(const address of link.addresses)button('Host on '+address,()=>start('listen',address));
-      field('address','Other desktop address and port');
+      field('address','Other device address and port');
       button('Connect',()=>start('connect',fields.current.address?.trim()));
       for(const token of store.mappings(model)){
         button('Use '+model.name+' Home layout '+token.slice(0,8)+' here',async()=>{
@@ -168,8 +173,8 @@ function Manager({store,model,input,finish,sync}){
     }else if(link.code){
       title=link.code.slice(0,5)+' '+link.code.slice(5);
       if(link.approved)description='Waiting for the other device to approve…';
-      else button(link.known?'Codes match · Sync':'Codes match · Pair and sync',()=>request('approve',{peer:link.peer}));
-    }else description=link.address?'Enter '+link.address+' on the other desktop. Waiting for a connection…':'Connecting…';
+      else button(link.temporary||link.known?'Codes match · Sync':'Codes match · Pair and sync',()=>request('approve',{peer:link.peer}));
+    }else description=link.address?'Enter '+link.address+' on the other device. Waiting for a connection…':'Connecting…';
     button('Cancel',back);
   }else if(op){
     title=screenTitle[op];
@@ -205,7 +210,10 @@ function Manager({store,model,input,finish,sync}){
     }
     if(!status.locked){
       button('Create profile',()=>navigate({op:'create'}));
-      if(sync&&status.active)button('Sync profiles',()=>request('list'));
+      if(sync&&status.active){
+        button('Sync profiles',()=>{transport.current='portable';request('list');});
+        if(Platform.OS==='web')button('Desktop pairing',()=>{transport.current='desktop';request('list');});
+      }
       button('Back',back);
     }
   }

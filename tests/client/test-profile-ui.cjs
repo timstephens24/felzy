@@ -20,8 +20,17 @@ async function test(browser){
   const {profileRequest}=require('./profile-host.cjs');
   await page.route('**/library',r=>r.fulfill({json:{nav:[],name:'Plex',scope:'demo',layoutScope:'a',view:'home',
     profileHost:true,profileName:'Account',preferences:{},libraries:['Films'],rows:[{title:'Recent',items}]}}));
+  const calls=[];
   await page.route('**/local-profiles',async r=>{
-    const result=await profileRequest(vault,r.request().postDataJSON());
+    const msg=r.request().postDataJSON();
+    // Exercise the serialized response returned by Android and Apple.
+    if(msg.op==='sync'){
+      calls.push([msg.transport,msg.action]);
+      const reply=msg.action==='list'?{addresses:['local'],peers:[],temporary:true}:
+        msg.action==='listen'?{address:'local'}:{closed:true};
+      return r.fulfill({contentType:'application/json',body:JSON.stringify(JSON.stringify(reply))});
+    }
+    const result=await profileRequest(vault,msg);
     return r.fulfill({contentType:'application/json',body:JSON.stringify(result)});
   });
   await page.route('**/preferences',r=>r.fulfill({status:204}));
@@ -37,6 +46,13 @@ async function test(browser){
     await page.locator('input').nth(2).fill('4729');
     await click('Save');
     await menu('Casey');
+    await click('Sync profiles');
+    await click('Host on local');
+    await page.getByText(/Waiting for a connection/).waitFor();
+    const cancelled=page.waitForRequest(r=>r.url().endsWith('/local-profiles')&&r.postDataJSON().action==='cancel');
+    await click('Cancel');
+    await cancelled;
+    assert.deepEqual(calls.slice(0,2),[['portable','list'],['portable','listen']]);
     await click('Casey');
     await click('Lock now');
     await page.reload();

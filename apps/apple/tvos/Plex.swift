@@ -9,6 +9,20 @@ import AVFoundation
 import CryptoKit
 import Security
 
+// Called serially by the profile worker, never from the playback queue.
+@objc(FelzyProfileExchange) final class FelzyProfileExchange: NSObject {
+    #if canImport(FelzyKit)
+    nonisolated(unsafe) private static let exchange = ProfileExchange()
+    #endif
+    @objc(request:interfaces:) static func request(_ wire: String, interfaces: String) -> String {
+        #if canImport(FelzyKit)
+        return exchange.request(wire: wire, interfaces: interfaces)
+        #else
+        return #"{"closed":true}"#
+        #endif
+    }
+}
+
 #if os(iOS)
 private let applePlatform="iOS", appleCastKind="HANDHELD"
 @MainActor private var appleCastName:String {

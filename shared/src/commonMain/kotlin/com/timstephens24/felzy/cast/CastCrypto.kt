@@ -76,6 +76,17 @@ internal object CastCrypto {
     fun sessionKey(secret: ByteArray, receiverNonce: ByteArray, senderNonce: ByteArray): ByteArray =
         hkdf(hkdf(secret, receiverNonce + senderNonce, "plezy-cast-session"), ByteArray(0), "encryption")
 
+    // The profile channel has no cast credentials, discovery, or remembered
+    // trust. Use distinct labels and a fresh, full 32-bit comparison each time.
+    fun profileSession(shared: ByteArray, host: ByteArray, guest: ByteArray): Pairing {
+        val salt = sha256(lengthPrefixed(host, guest))
+        val code = hkdf(shared, salt, "felzy-profiles-v1-code").take(4)
+            .fold(0L) { n, b -> (n shl 8) or (b.toLong() and 255L) }
+        return Pairing(hkdf(shared, salt, "felzy-profiles-v1-session"), code.toString().padStart(10, '0'))
+    }
+
+    fun profileCommitment(hello: ByteArray): ByteArray = sha256("felzy-profiles-v1".encodeToByteArray() + hello)
+
     fun frameNonce(direction: Direction, counter: Long): ByteArray {
         val nonce = ByteArray(12)
         for (i in 0..3) nonce[i] = (direction.word ushr (24 - 8 * i)).toByte()

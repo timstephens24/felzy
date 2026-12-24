@@ -218,6 +218,13 @@ class Transport(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
                 val raw = store.getString("data", "") ?: ""
                 val result = when(message.getString("op")) {
                     "read" -> raw
+                    "sync" -> {
+                        val interfaces = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                            .filter { it.isUp && !it.isLoopback }
+                            .flatMap { it.inetAddresses.toList() }
+                            .mapNotNull { it.hostAddress }
+                        exchange.request(request, interfaces.joinToString(","))
+                    }
                     "random" -> java.util.UUID.randomUUID().toString().replace("-", "")
                     "derive" -> {
                         val pin = message.getString("pin")
@@ -247,6 +254,7 @@ class Transport(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
     }
     private companion object {
         val profileWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val exchange by lazy { com.timstephens24.felzy.cast.ProfileExchange() }
     }
 
     @ReactMethod fun listen() {

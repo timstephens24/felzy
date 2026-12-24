@@ -1,5 +1,9 @@
 #import <Foundation/Foundation.h>
 
+@interface FelzyProfileExchange : NSObject
++ (NSString *)request:(NSString *)wire interfaces:(NSString *)interfaces;
+@end
+
 @interface FelzyPlex : NSObject
 + (void)signIn:(NSString *)address user:(NSString *)user password:(NSString *)password;
 + (void)command:(NSString *)key;

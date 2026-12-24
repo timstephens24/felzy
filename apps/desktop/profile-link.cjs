@@ -22,7 +22,49 @@ async function credentials(){
     return {pfx:await fs.readFile(store,'base64'),passphrase,peers:[]};
   }finally{await fs.rm(store,{force:true});await fs.rmdir(folder);}
 }
+// Phone, TV and desktop use the same shared transport for a portable
+// session. It runs in a dedicated process with no cast identity or discovery.
+function portableLink(){
+  let child,pending,idle;
+  function close(){
+    clearTimeout(idle);
+    const old=child;
+    child=undefined;
+    old?.kill();
+    pending?.({closed:true});
+    pending=null;
+  }
+  function request(command){
+    if(command.action==='cancel'){close();return {closed:true};}
+    if(pending)throw Error('Another exchange request is pending.');
+    if(!child){
+      const java=process.platform==='win32'?path.join(__dirname,'jre/bin/java.exe'):require('./unix-mpv.cjs').java();
+      const proc=child=require('node:child_process').spawn(java,
+        ['-Dstdout.encoding=UTF-8','-cp',path.join(__dirname,'cast/*'),'com.timstephens24.felzy.cast.DesktopProfilesKt'],
+        {windowsHide:true,stdio:['pipe','pipe','ignore']});
+      const stop=()=>{if(child===proc)close();};
+      proc.on('exit',stop);proc.on('error',stop);proc.stdin.on('error',stop);
+      require('node:readline').createInterface({input:proc.stdout}).on('line',line=>{
+        if(child!==proc||!pending)return;
+        let data;
+        try{data=JSON.parse(line);}catch{return;}
+        const resolve=pending;
+        pending=null;
+        resolve(data);
+      });
+    }
+    clearTimeout(idle);
+    idle=setTimeout(close,130000);
+    return new Promise(resolve=>{
+      const timer=setTimeout(close,15000);
+      pending=data=>{clearTimeout(timer);resolve(data);};
+      child.stdin.write(JSON.stringify(command)+'\n');
+    });
+  }
+  return {request,close};
+}
 function profileLink(vault,addresses=networks){
+  const portable=portableLink();
   let current,creating;
   function close(){
     const run=current;
@@ -80,7 +122,9 @@ function profileLink(vault,addresses=networks){
       }
     });
   }
-  async function request({action,address,payload,peer}){
+  async function request(command){
+    const {action,address,payload,peer}=command;
+    if(command.transport==='portable')return portable.request(command);
     if(action==='cancel'){close();return {};}
     if(action==='list')return {addresses:addresses(),peers:vault.syncIdentity?.peers||[]};
     if(action==='forget'){
@@ -140,6 +184,6 @@ function profileLink(vault,addresses=networks){
     }
     return {address:run.address,code:run.code,peer:run.peer,known,approved:!!run.approved};
   }
-  return {request,close};
+  return {request,close(){portable.close();close();}};
 }
 module.exports={profileLink};

@@ -3,6 +3,25 @@
 #import <React/RCTEventEmitter.h>
 #import <React/RCTBridgeModule.h>
 #import "Plex.h"
+#import <ifaddrs.h>
+#import <arpa/inet.h>
+#import <net/if.h>
+
+static NSString *profileInterfaces(void) {
+    struct ifaddrs *head = NULL;
+    if (getifaddrs(&head) != 0) return @"";
+    NSMutableArray<NSString *> *addresses = [NSMutableArray array];
+    for (struct ifaddrs *p = head; p; p = p->ifa_next) {
+        if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET ||
+            !(p->ifa_flags & IFF_UP) || (p->ifa_flags & IFF_LOOPBACK) ||
+            strncmp(p->ifa_name, "en", 2) != 0) continue;
+        char address[INET_ADDRSTRLEN];
+        if (inet_ntop(AF_INET, &((struct sockaddr_in *)p->ifa_addr)->sin_addr, address, sizeof(address)))
+            [addresses addObject:[NSString stringWithUTF8String:address]];
+    }
+    freeifaddrs(head);
+    return [addresses componentsJoinedByString:@","];
+}
 
 @interface PlexControl : RCTEventEmitter <RCTBridgeModule>
 @end
@@ -18,6 +37,10 @@ RCT_EXPORT_METHOD(profileRequest:(NSString *)request resolve:(RCTPromiseResolveB
         NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
         NSString *raw=[prefs stringForKey:@"localProfilesV1"] ?: @"";
         NSString *op=args[@"op"];
+        if ([op isEqual:@"sync"]) {
+            resolve([FelzyProfileExchange request:request interfaces:profileInterfaces()]);
+            return;
+        }
         if([op isEqual:@"read"]){resolve(raw);return;}
         if([op isEqual:@"random"]){
             resolve([[NSUUID.UUID.UUIDString lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""]);

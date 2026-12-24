@@ -35,6 +35,7 @@ root = pathlib.Path(sys.argv[1])
 info = root / 'Info.plist'
 config = plistlib.loads(info.read_bytes())
 cast = pathlib.Path('../../../shared/src/commonMain/kotlin/com/timstephens24/felzy/cast/CastDiscovery.kt')
+config['NSLocalNetworkUsageDescription'] = 'Connect to media servers and exchange profiles with devices you approve.'
 services = config.setdefault('NSBonjourServices', [])
 for symbol in ('FELZY_SERVICE_TYPE', 'SERVICE_TYPE'):
     service = re.search(r'const val ' + symbol + r': String = "([^"]+)"', cast.read_text()).group(1)

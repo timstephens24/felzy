@@ -52,7 +52,7 @@ for(const file of fs.readdirSync(template,{recursive:true})) {
         discovery.match(new RegExp('const val '+key+': String = "(_[a-z0-9-]+[.]_tcp)"'))[1]);
       text=text.replace('<dict>',`<dict>
     <key>NSBonjourServices</key><array>${services.map(type=>`<string>${type}</string>`).join('')}</array>
-    <key>NSLocalNetworkUsageDescription</key><string>Connect to your media server.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Connect to media servers and exchange profiles with devices you approve.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
       <key>UIApplicationSupportsMultipleScenes</key><false/>
