@@ -1,6 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
-import {localStore,scopeOf} from './local-profiles';
+import {localStore,scopeOf,replacementFor} from './local-profiles';
 
 // The host memory survives Home, detail and native-player transitions.
 // A fresh process has no unlocked profile, even if it crashed during play.
@@ -95,7 +95,11 @@ function Manager({store,model,input,finish,sync}){
   useEffect(()=>()=>{if(sync&&link)sendLink({action:'cancel'}).catch(()=>{});},[!!link]);
   const status=store.view(),fields=useRef({}),inputs=useRef([]),scroll=useRef(null);
   const {op,user}=view;
+  const replacement=user&&replacementFor(status.profiles,user.id);
+  const keyboardField=useRef(null);
+  const headerAction=editing?'Done':link||op||user?'Back':'Done';
   function navigate(next={}){
+    setEditing(false);keyboardField.current=null;
     fields.current={name:next.user?.name||''};select(0);warn('');show(next);
     scroll.current?.scrollTo({y:0,animated:false});
   }
@@ -136,7 +140,7 @@ function Manager({store,model,input,finish,sync}){
       <TextInput ref={el=>{inputs.current[i]=el;}} accessibilityLabel={title} defaultValue={fields.current[key]||''}
         secureTextEntry={secret} autoCorrect={false} autoCapitalize="none" keyboardType={secret?'number-pad':'default'}
         editable={!busy} maxLength={secret?8:40} onChangeText={v=>{fields.current[key]=v;}}
-        onFocus={()=>{select(i);if(ios)setEditing(true);}} onBlur={()=>{if(ios)setEditing(false);}}
+        onFocus={()=>{select(i);if(ios){keyboardField.current=inputs.current[i];setEditing(true);}}} onBlur={()=>{if(ios)setEditing(false);}}
         onSubmitEditing={()=>{select(i+1);inputs.current[i+1]?.focus();}}
         style={{...label,backgroundColor:'#1c1d27',borderRadius:9,padding:10,borderWidth:2,
           borderColor:i===focus?'#fcaf42':'#393947'}}/>
@@ -185,6 +189,9 @@ function Manager({store,model,input,finish,sync}){
     title=screenTitle[op];
     description=op==='delete'?'Remove '+user.name+' and its local settings? Your server account and downloads will stay on this device.':
       op==='switch'?user.name:'Use a PIN to lock this profile when Felzy starts or you switch away.';
+    if(op==='delete'&&user.id===status.active&&replacement){
+      description+=' '+(replacement.protected?'Unlock '+replacement.name+' with its PIN to continue.':'Switch to '+replacement.name+' after deletion.');
+    }
     if(user?.protected)field('pin','Current PIN',true);
     if(op==='create'||op==='edit'||op==='bind'){
       field('name','Profile name');
@@ -198,15 +205,11 @@ function Manager({store,model,input,finish,sync}){
     button('Cancel',back);
   }else if(user){
     title=user.name;
-    if(user.id===status.active){
-      description=status.profiles.some(row=>row.id!==user.id&&!row.pending)
-        ?'This profile is current. To delete it, switch to another profile, then select this one again.'
-        :'Keep at least one local profile. Create another profile before deleting this one.';
-    }
+    if(!replacement)description='Keep at least one local profile. Create another profile before deleting this one.';
     if(user.id!==status.active)button('Switch to profile',()=>user.protected?navigate({op:'switch',user}):submit('switch',user));
     button('Edit name or PIN',()=>navigate({op:'edit',user}));
     if(user.id===status.active&&user.protected)button('Lock now',()=>submit('lock'));
-    if(user.id!==status.active)button('Delete profile',()=>navigate({op:'delete',user}),true);
+    if(replacement)button('Delete profile',()=>navigate({op:'delete',user}),true);
     button('Back',back);
   }else{
     if(status.locked)description='Choose a profile to continue.';
@@ -252,9 +255,11 @@ function Manager({store,model,input,finish,sync}){
   return <ProfileContainer behavior={ios?'padding':undefined} style={center}><View style={{width:'92%',maxWidth:500,maxHeight:'94%',padding:18}}>
     <View style={{flexDirection:'row',alignItems:'center'}}>
       <Text style={{...label,fontWeight:'700',fontSize:26,flex:1}}>{title}</Text>
-      {ios&&editing&&<Pressable accessibilityRole="button" accessibilityLabel="Hide keyboard"
-        onPress={()=>inputs.current[focus]?.blur()} style={{paddingHorizontal:12,minHeight:44,justifyContent:'center'}}>
-        <Text style={{...label,color:'#fcaf42'}}>Done</Text>
+      {ios&&(editing||!status.locked||op)&&<Pressable accessibilityRole="button" disabled={busy}
+        accessibilityLabel={editing?'Hide keyboard':headerAction}
+        onPress={editing?()=>{keyboardField.current?.blur();setEditing(false);}:back}
+        style={{paddingHorizontal:12,minWidth:54,minHeight:44,justifyContent:'center',alignItems:'center'}}>
+        <Text style={{...label,color:'#fcaf42'}}>{headerAction}</Text>
       </Pressable>}
     </View>
     <Text style={{...label,color:'#babac5',fontSize:15,marginVertical:14}}>{description}</Text>

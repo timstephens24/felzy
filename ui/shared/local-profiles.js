@@ -10,6 +10,10 @@ function overlay(base,profile){
   for(const k of personal)delete next[k];
   return {...next,...pick(profile.prefs,personal)};
 }
+function replacementFor(profiles,id){
+  const available=profiles.filter(row=>row.id!==id&&!row.pending);
+  return available.find(row=>row.original)||available[0];
+}
 function localStore(call,onChange=()=>{}){
   let state,unlocked,tail=Promise.resolve();
   const serial=fn=>{
@@ -20,7 +24,7 @@ function localStore(call,onChange=()=>{}){
   const active=()=>state.profiles.find(p=>p.id===state.active);
   const locked=p=>!!p&&(p.pending||p.pin&&unlocked!==p.id);
   const view=()=>({active:state.active,locked:!!locked(active()),profiles:state.profiles.map(p=>({
-    id:p.id,name:p.name,protected:!!p.pin,pending:!!p.pending
+    id:p.id,name:p.name,original:!!p.original,protected:!!p.pin,pending:!!p.pending
   }))});
   async function save(next){
     capture(next);
@@ -89,12 +93,14 @@ function localStore(call,onChange=()=>{}){
     }
     delete dest.misses;delete dest.retry;
     if(op==='delete'){
-      if(next.profiles.filter(t=>!t.pending).length<=1)throw Error('Keep at least one local profile.');
-      if(id===next.active)throw Error('Switch to another profile before deleting this one.');
+      const replacement=replacementFor(next.profiles,id);
+      if(!replacement)throw Error('Keep at least one local profile.');
+      if(id===next.active)next.active=replacement.id;
       next.profiles=next.profiles.filter(t=>t.id!==id);
       next.deleted.push(id);
     }else if(op==='switch'||op==='create')next.active=dest.id;
     await save(next);
+    if(op==='delete'&&id===current.id)unlocked=undefined;
     if(op==='switch'||op==='create')unlocked=dest.id;
     onChange();
     return view();
@@ -151,4 +157,4 @@ function localStore(call,onChange=()=>{}){
   });}
   return {load,view,model,change,update,prepare,receive,mappings,bindMapping};
 }
-module.exports={localStore,scopeOf};
+module.exports={localStore,scopeOf,replacementFor};

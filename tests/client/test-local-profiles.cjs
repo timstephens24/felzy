@@ -15,16 +15,28 @@ function host(){
   const restarted=phone.open();
   await restarted.load();
   assert.equal(restarted.view().active,qa.active);
-  await assert.rejects(restarted.change({op:'delete',id:qa.active}),/Switch to another profile/);
+  await restarted.prepare(source);
   const original=qa.profiles.find(row=>row.name==='Default');
-  await restarted.change({op:'switch',id:original.id});
+
   await restarted.change({op:'delete',id:qa.active});
   const restored=phone.open();
   await restored.load();
   assert.equal(restored.view().active,original.id);
   assert.deepEqual(restored.view().profiles,[original]);
   assert.equal(restored.model(source).preferences.theme,source.preferences.theme);
-  console.log('PASS restart, reject active deletion, switch to Default and remove QA');
+  await assert.rejects(restored.change({op:'delete',id:original.id}),/Keep at least/);
+  assert((await restored.prepare(source)).changes.some(row=>row.key===qa.active+'/deleted'));
+  await restored.change({op:'edit',id:original.id,name:'Owner',newPin:'5623'});
+  await restored.change({op:'switch',id:original.id,pin:'5623'});
+  const temp=await restored.change({op:'create',name:'Temp',newPin:'9911'},source);
+  await assert.rejects(restored.change({op:'delete',id:temp.active,pin:'1234'}),/Incorrect/);
+  assert.equal(restored.view().active,temp.active);
+  const after=await restored.change({op:'delete',id:temp.active,pin:'9911'});
+  assert.equal(after.active,original.id);
+  assert(after.locked);
+  assert.throws(()=>restored.model(source),/locked/);
+  await restored.change({op:'switch',id:original.id,pin:'5623'});
+  console.log('PASS current deletion, restart, last-profile guard, tombstone and protected fallback');
 
   const a=host(),b=host(),one=a.open(),two=b.open();
   await one.load();await two.load();
