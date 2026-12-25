@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const fromHost=require('node:module').createRequire(process.cwd()+'/package.json');
 const source=fs.readFileSync('LocalProfiles.js','utf8');
-const {code}=fromHost('@babel/core').transformSync(source+'\nexport {Manager};',{
+const {code}=fromHost('@babel/core').transformSync(source+'\nexport {Manager,syncEndpoint};',{
   configFile:false,babelrc:false,plugins:['transform-react-jsx','transform-modules-commonjs'].map(p=>fromHost.resolve('@babel/plugin-'+p))
 });
 const state=[];
@@ -19,14 +19,14 @@ const react={
   useLayoutEffect(){},useEffect(){}
 };
 react.useRef=react.useRef.bind(react);
-const native={Platform:{OS:'ios'},KeyboardAvoidingView:'avoider',TextInput:'input',ScrollView:'scroll'};
+const native={useWindowDimensions:()=>({width:1920,height:1080}),Platform:{OS:'ios'},KeyboardAvoidingView:'avoider',TextInput:'input',ScrollView:'scroll'};
 const mod={};
 new Function('exports','require',code)(mod,id=>id==='react'?react:id==='react-native'?native:id==='./local-profiles'?fromHost('./local-profiles'):{});
 let finished=false;
 const profiles=[{id:'a',name:'Default',original:true},{id:'b',name:'QA'}];
-function render(){
+function render(tv=false){
   cursor=0;
-  tree=mod.Manager({store:{view:()=>({active:'b',profiles}),mappings:()=>[],change:data=>{saved=data;}},finish(){finished=true;},sync:async()=>({addresses:[],peers:[],temporary:true}),model:{},});
+  tree=mod.Manager({tv,store:{view:()=>({active:'b',profiles}),mappings:()=>[],change:data=>{saved=data;}},finish(){finished=true;},sync:async()=>({addresses:[],peers:[],temporary:true}),model:{},});
   assert.equal(tree.type,'avoider');
   assert.equal(tree.props.behavior,'padding');
 }
@@ -37,7 +37,13 @@ function find(predicate,node=tree){
 }
 const button=name=>find(n=>n.props?.accessibilityLabel===name);
 (async()=>{
+  assert.equal(mod.syncEndpoint(' 192.168.1.5 '),'192.168.1.5:48641');
+  assert.equal(mod.syncEndpoint('192.168.1.5:51234'),'192.168.1.5:51234');
+  assert.equal(mod.syncEndpoint(''),'');
+  render(true);
+  assert.equal(button('Create profile').style.minHeight,92);
   render();
+  assert.equal(button('Create profile').style.minHeight,46);
   button('Done').onPress();
   assert(finished);
   button('Default').onPress();

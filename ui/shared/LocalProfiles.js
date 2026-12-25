@@ -1,5 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
+import {KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {localStore,scopeOf,replacementFor} from './local-profiles';
 
 // The host memory survives Home, detail and native-player transitions.
@@ -24,7 +24,7 @@ export default function LocalProfiles({screen:Screen,...props}){
   if(!ready)return <View style={center}><Text style={label}>{error?'Local profiles could not be opened. Restart Felzy.':'Opening…'}</Text></View>;
   const status=store.view();
   if(open||status.locked)return <Manager key={status.locked?"locked":"manager"} store={store} input={props.input} model={model}
-    sync={profileRequest}
+    tv={!props.mobile&&Platform.OS!=='web'} sync={profileRequest}
     finish={changed=>{
       if(changed){
         memory.current.clear();
@@ -65,7 +65,17 @@ const screenTitle={bind:'Set up imported profile',create:'Create profile',edit:'
 const ios=Platform.OS==='ios'&&!Platform.isTV;
 const ProfileContainer=ios?KeyboardAvoidingView:View;
 
-function Manager({store,model,input,finish,sync}){
+function syncEndpoint(value){
+  const address=value?.trim()||'';
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)?address+':48641':address;
+}
+
+function Manager({store,model,input,finish,sync,tv}){
+  const {width,height}=useWindowDimensions();
+  // Use the same reference canvas as TV Home.
+  const scale=tv?Math.min(width/960,height/520):1;
+  const label={color:'#fafafa',fontSize:17*scale};
+  const lastAddress=useRef('');
   const [editing,setEditing]=useState(false);
   const [view,show]=useState({}),[focus,select]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
   const [link,setLink]=useState(null);
@@ -137,22 +147,22 @@ function Manager({store,model,input,finish,sync}){
   function button(title,fn,danger=false){
     const i=actions.length;actions.push(fn);
     entries.push(<Pressable accessibilityRole="button" accessibilityLabel={title} key={i} disabled={busy}
-      onFocus={()=>select(i)} onPress={fn} style={{backgroundColor:i===focus?'#fcaf42':'#24242e',padding:13,
-      minHeight:46,borderRadius:10,marginVertical:3}}>
+      onFocus={()=>select(i)} onPress={fn} style={{backgroundColor:i===focus?'#fcaf42':'#24242e',padding:13*scale,
+      minHeight:46*scale,borderRadius:10*scale,marginVertical:3*scale}}>
       <Text style={{...label,color:i===focus?'#121212':danger?'#ff8986':'white'}}>{title}</Text>
     </Pressable>);
   }
   function field(key,title,secret=false){
     const i=actions.length;
     actions.push(()=>inputs.current[i]?.focus());
-    entries.push(<View key={key} style={{marginBottom:10}}>
-      <Text style={{...label,fontSize:14,color:'#b9bac7',marginBottom:4}}>{title}</Text>
+    entries.push(<View key={key} style={{marginBottom:10*scale}}>
+      <Text style={{...label,fontSize:14*scale,color:'#b9bac7',marginBottom:4*scale}}>{title}</Text>
       <TextInput ref={el=>{inputs.current[i]=el;}} accessibilityLabel={title} defaultValue={fields.current[key]||''}
         secureTextEntry={secret} autoCorrect={false} autoCapitalize="none" keyboardType={secret?'number-pad':'default'}
         editable={!busy} maxLength={secret?8:40} onChangeText={v=>{fields.current[key]=v;}}
         onFocus={()=>{select(i);if(ios){keyboardField.current=inputs.current[i];setEditing(true);}}} onBlur={()=>{if(ios)setEditing(false);}}
         onSubmitEditing={()=>{select(i+1);inputs.current[i+1]?.focus();}}
-        style={{...label,backgroundColor:'#1c1d27',borderRadius:9,padding:10,borderWidth:2,
+        style={{...label,backgroundColor:'#1c1d27',borderRadius:9*scale,padding:10*scale,borderWidth:2*scale,
           borderColor:i===focus?'#fcaf42':'#393947'}}/>
     </View>);
   }
@@ -165,14 +175,21 @@ function Manager({store,model,input,finish,sync}){
         'Choose Desktop pairing on both desktops. Host on one and enter its address on the other.';
       async function start(action,address,receiveOnly=false){
         try{
+          if(action==='connect'){
+            lastAddress.current=address||'';
+            address=syncEndpoint(address);
+          }
           const payload=await store.prepare(model,{receiveOnly});
           await request(action,{payload,address});
         }catch(e){warn(e.message);}
       }
       for(const address of link.addresses)button('Host on '+address,()=>start('listen',address));
-      field('address','Other device address and port');
+      if(fields.current.address===undefined)fields.current.address=lastAddress.current;
+      field('address','IP address (port 48641 unless specified)');
       button('Connect',()=>start('connect',fields.current.address?.trim()));
       if(link.temporary)button('Connect and receive only',()=>start('connect',fields.current.address?.trim(),true));
+      if(tv&&link.temporary)for(const address of link.addresses)
+        button('Host and receive only on '+address,()=>start('listen',address,true));
       for(const token of store.mappings(model)){
         button('Use '+model.name+' Home layout '+token.slice(0,8)+' here',async()=>{
           try{await store.bindMapping(token,model);finish(true);}catch(e){warn(e.message);}
@@ -248,7 +265,7 @@ function Manager({store,model,input,finish,sync}){
       if(k==='select')return actions[focus]?.();
       if(k==='up'||k==='down'){
         const i=Math.max(0,Math.min(actions.length-1,focus+(k==='up'?-1:1)));
-        select(i);scroll.current?.scrollTo({y:Math.max(0,(i-3)*53),animated:false});
+        select(i);scroll.current?.scrollTo({y:Math.max(0,(i-3)*53*scale),animated:false});
       }
     }
     const keyboard=e=>{
@@ -263,9 +280,9 @@ function Manager({store,model,input,finish,sync}){
       if(Platform.OS==='web')window.removeEventListener('keydown',keyboard);
     };
   });
-  return <ProfileContainer behavior={ios?'padding':undefined} style={center}><View style={{width:'92%',maxWidth:500,maxHeight:'94%',padding:18}}>
+  return <ProfileContainer behavior={ios?'padding':undefined} style={center}><View style={{width:'92%',maxWidth:500*scale,maxHeight:'94%',padding:18*scale}}>
     <View style={{flexDirection:'row',alignItems:'center'}}>
-      <Text style={{...label,fontWeight:'700',fontSize:26,flex:1}}>{title}</Text>
+      <Text style={{...label,fontWeight:'700',fontSize:26*scale,flex:1}}>{title}</Text>
       {ios&&(editing||!status.locked||op)&&<Pressable accessibilityRole="button" disabled={busy}
         accessibilityLabel={editing?'Hide keyboard':headerAction}
         onPress={editing?()=>{keyboardField.current?.blur();setEditing(false);}:back}
@@ -273,8 +290,8 @@ function Manager({store,model,input,finish,sync}){
         <Text style={{...label,color:'#fcaf42'}}>{headerAction}</Text>
       </Pressable>}
     </View>
-    <Text style={{...label,color:'#babac5',fontSize:15,marginVertical:14}}>{description}</Text>
-    {!!error&&<Text style={{...label,color:'#ff9292',marginBottom:10}}>{error}</Text>}
+    <Text style={{...label,color:'#babac5',fontSize:15*scale,marginVertical:14*scale}}>{description}</Text>
+    {!!error&&<Text style={{...label,color:'#ff9292',marginBottom:10*scale}}>{error}</Text>}
     <ScrollView ref={scroll} keyboardDismissMode={ios?'on-drag':undefined} keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{entries}</ScrollView>
     {busy&&<Text style={label}>Saving…</Text>}
   </View></ProfileContainer>;
