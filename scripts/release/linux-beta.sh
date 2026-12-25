@@ -43,6 +43,7 @@ package() (
     chmod 755 "$root/electron" "$root/chrome-sandbox"
     mv "$root/electron" "$root/felzy-beta"
     cp -R "$payload" "$root/resources/app"
+    cp "$here/../../apps/desktop/linux-uhd.conf" "$root/resources/app/"
     cp "$root/resources/app/icon.png" tree/usr/share/pixmaps/felzy-beta.png
     cat > tree/usr/share/applications/felzy-beta.desktop <<'DESKTOP'
 [Desktop Entry]

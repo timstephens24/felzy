@@ -24,8 +24,26 @@ function legacyHint(binary){
 function nativeWayland(env=process.env){
   return !!env.WAYLAND_DISPLAY&&(env.FELZY_WAYLAND==='1'||!env.DISPLAY);
 }
-function options(init,apple,wsl,legacy=false){
+// Only use the measured Alder Lake-N path on a single GPU. Count DRM
+// cards, ignoring connector directories and render nodes.
+function singleAlderLakeN(sys=fs){
+  try{
+    const root='/sys/class/drm';
+    const cards=sys.readdirSync(root).filter(name=>/^card\d+$/.test(name));
+    if(cards.length!==1)return false;
+    const read=key=>sys.readFileSync(path.join(root,cards[0],'device',key),'utf8').trim();
+    return read('vendor')==='0x8086'&&read('device')==='0x46d4';
+  }catch{return false;}
+}
+function options(init,apple,wsl,legacy=false,sys=fs){
   const o={...init.options};
+  // Leave manual filters alone. mpv evaluates the actual decoded stream,
+  // including after a track switch, and restores its defaults on SDR.
+  if(!apple&&!wsl&&o.vo==='gpu-next'&&o.vid!=='no'&&!o.scale&&!o.cscale&&
+      !o['hdr-compute-peak']&&singleAlderLakeN(sys)){
+    const profile=path.join(__dirname,'linux-uhd.conf');
+    if(sys.existsSync(profile))o.include=profile;
+  }
   if(!apple&&legacy&&o['target-colorspace-hint']==='auto')delete o['target-colorspace-hint'];
   delete o['gpu-api'];
   for(const k of ['config','http-header-fields','sub-files-append','terminal'])delete o[k];

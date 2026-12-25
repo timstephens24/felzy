@@ -14,6 +14,54 @@ test('Linux skips automatic color hints only for flag-only mpv',()=>{
   assert.equal(options(init,false,false,true)[key],'no');
 });
 const {controller,config,settings}=require('./native.cjs');
+function drm({cards=['card1'],vendor='0x8086',device='0x46d4',profile=true}={}){
+  return {
+    readdirSync:()=>[...cards,'renderD128','card1-HDMI-A-1','version'],
+    readFileSync:file=>({vendor,device})[path.basename(file)]+'\n',
+    existsSync:file=>profile&&file===path.join(__dirname,'linux-uhd.conf')
+  };
+}
+test('Linux single GPU defaults adapt only UHD PQ rendering without overriding the player',()=>{
+  const init=config(settings({},[],'linux'),{},false,false);
+  const original={...init.options};
+  for(const surface of [{wayland:true},{surface:42}]){
+    const input={...init,...surface};
+    const out=options(input,false,false,false,drm());
+    assert.equal(out.include,path.join(__dirname,'linux-uhd.conf'));
+    const {include,...rest}=out;
+    assert.deepEqual(rest,options(input,false,false,false,drm({cards:[]})));
+    assert(require('node:fs').existsSync(include));
+  }
+  assert.deepEqual(init.options,original);
+  for(const sys of [drm({cards:[]}),drm({cards:['card0','card1']}),drm({vendor:'0x1002'}),
+      drm({device:'0x0000'}),drm({profile:false}),{readdirSync(){throw Error('unavailable')}}]){
+    assert.equal(options(init,false,false,false,sys).include,undefined);
+  }
+  assert.equal(options(init,true,false,false,drm()).include,undefined);
+  assert.equal(options(init,false,true,false,drm()).include,undefined);
+});
+test('mpv applies the chroma and peak profile to UHD PQ alone',
+  {skip:process.platform!=='linux'||!process.env.FELZY_TEST_MEDIA},()=>{
+    const {spawnSync}=require('node:child_process');
+    const profile=path.join(__dirname,'linux-uhd.conf');
+    for(const [width,transfer,active] of [[3840,'smpte2084',true],[1920,'smpte2084',false],[3840,'bt709',false]]){
+      // Tiny synthetic frames drive the actual auto-profile engine without a display.
+      const probe=spawnSync('mpv',['--no-config','--load-scripts=no','--include='+profile,
+        '--vo=null','--ao=null','--frames=12','--cscale=bicubic','--hdr-compute-peak=auto',
+        '--term-status-msg=filters=${options/cscale}/${options/hdr-compute-peak}',
+        'av://lavfi:color=s='+width+'x64:d=1,setparams=color_trc='+transfer],{encoding:'utf8',timeout:8000});
+      const report=probe.stdout+probe.stderr;
+      assert.equal(probe.status,0,report);
+      assert.match(report,active?/filters=bilinear\/no/:/filters=bicubic\/auto/,report);
+      if(!active)assert.doesNotMatch(report,/filters=bilinear/);
+    }
+  });
+test('Linux UHD profile respects manual scaler, chroma and peak settings and skips music',()=>{
+  for(const saved of [{scaler:'Lanczos'},{mpvConfig:'cscale=bicubic'},{linuxHdrPeak:'Off'},{}]){
+    const init=config(settings(saved,[],'linux'),{},false,false,!Object.keys(saved).length);
+    assert.deepEqual(options(init,false,false,false,drm()),options(init,false,false,false,drm({cards:[]})));
+  }
+});
 const {setTimeout:wait}=require('node:timers/promises');
 test('native output follows platform, user settings and transport constraints',()=>{
   const init=config(settings({hardware:true,directSurface:true}),{},false,false);

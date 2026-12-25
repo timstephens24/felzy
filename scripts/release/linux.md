@@ -131,6 +131,16 @@ profile progress and physical display changes require separate tests.
 
 ### Lower GPU load during HDR playback on Linux
 
+With the default video scaler and automatic HDR peak detection, Felzy
+uses a lighter rendering profile on single-GPU Intel Alder Lake-N systems
+with PCI product 46d4. It applies only to PQ video at least 3840 pixels
+wide. It keeps mpv's default luma scaler, uses bilinear chroma
+upsampling and disables peak detection. Fine color detail and highlight
+mapping may change. The profile leaves decoding, frame dropping, audio
+and display modes alone. An explicit video scaler, custom chroma scaler
+or manual peak setting bypasses this profile. Choose Lanczos explicitly
+to compare the normal mpv path with automatic peak detection.
+
 Start with the default settings. If Advanced Information shows player
 drops with no decoder drops when converting 4K HDR to SDR, try these
 settings on that device.
@@ -153,8 +163,11 @@ the desktop settings before launching `FELZY_WAYLAND=1 felzy-beta`.
 Select Start Playback in Fullscreen for fullscreen video in mpv's own
 window. Check the TV's picture mode during the title. The desktop can
 send an HDR signal even while an embedded player converts video to SDR.
-A Dolby Vision profile describes the source. It does not confirm Dolby
-Vision output. Restore the desktop's previous HDR setting after testing.
+A Dolby Vision profile describes the source. A PQ target and HDR static
+metadata can correspond to HDR10 even on a Dolby Vision display.
+[mpv's color space hints](https://mpv.io/manual/stable/#options-target-colorspace-hint-mode)
+do not send the full Dolby Vision metadata. Verify the active mode on
+the display. Restore the desktop's previous HDR setting after testing.
 
 For a receiver that supports encoded audio, check its input format during
 playback. A stereo PCM system default may require selecting the receiver's

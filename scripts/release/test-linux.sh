@@ -26,6 +26,7 @@ for arch in amd64 arm64; do
     for f in package.json serverAddress.js accounts.cjs services.cjs web/account.js web/app.js desktop.cjs unix-mpv.cjs player/shaders/ambient.glsl cast/shared-jvm.jar openwatchparty-license.txt; do
         test -s "$player/resources/app/$f"
     done
+    test -s "$player/resources/app/linux-uhd.conf"
     test ! -e "$player/resources/default_app.asar"
     # Native runtime understands the same squashfs layout for either target.
     offset=$(python3 - "$image" <<'PY'
