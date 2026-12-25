@@ -209,13 +209,13 @@ for(const service of ['Plex','Jellyfin','Emby']){
 }
 
 // Exercise the real IPC parser without a display, media file or installed mpv.
-function playerFixture(t,init={},match){
+function playerFixture(t,init={},match,apple=false){
   const {EventEmitter,once}=require('node:events');
   const {Duplex}=require('node:stream');
   const commands=[];
   const ipc=new Duplex({read(){},write(bytes,encoding,done){commands.push(JSON.parse(bytes));done();}});
   const child=Object.assign(new EventEmitter(),{stdio:[,,,ipc]});
-  require('./unix-mpv.cjs').bindPlayer(child,{options:{},url:'fixture',...init},match,n=>n?['preset.glsl']:[]);
+  require('./unix-mpv.cjs').bindPlayer(child,{options:{},url:'fixture',...init},match,n=>n?['preset.glsl']:[],apple);
   t.after(()=>{child.emit('close');ipc.destroy();});
   const event=m=>ipc.push(JSON.stringify(m)+'\n');
   const property=(name,data)=>{
@@ -225,6 +225,34 @@ function playerFixture(t,init={},match){
   const sample=async()=> (await once(child,'sample'))[0];
   return {child,commands,event,property,sample};
 }
+
+test('Mac DTS timing follows the decoded track without stacking filters on seek',async t=>{
+  const {commands,property,event}=playerFixture(t,{surface:1,formats:[]},undefined,true);
+  const audio=codec=>property('audio-codec-name',codec);
+  const filters=()=>commands.map(m=>m.command).filter(c=>c[0]==='af');
+  audio('aac');event({event:'file-loaded'});audio('dts');
+  audio('dts');property('time-pos',25);audio(null);audio('dts');
+  await wait(0);
+  assert.equal(filters().length,1);
+  const [add]=filters();
+  assert.deepEqual(add.slice(0,2),['af','add']);
+  assert.match(add[2],/^@felzy-dts:lavfi=\[asetpts=/);
+  assert.match(add[2],/between\(\(PTS-PREV_OUTPTS\)\*TB,-0\.08,0\)/);
+  audio('truehd');audio('ac3');audio('dts');
+  await wait(0);
+  assert.deepEqual(filters(),[add,['af','remove','@felzy-dts'],add]);
+  assert(!commands.some(({command:c})=>c[1]==='framedrop'||c[1]==='video-sync'));
+});
+
+test('DTS timing leaves other players, passthrough, music and existing filters alone',async t=>{
+  for(const [apple,init] of [[false,{}],[true,{surface:undefined}],[true,{formats:['dts-hd']}],
+      [true,{options:{vid:'no'}}],[true,{options:{af:'loudnorm'}}],[true,{options:{'demuxer-lavf-format':'hls'}}]]){
+    const {commands,property,event}=playerFixture(t,{surface:1,formats:[],...init},undefined,apple);
+    property('audio-codec-name','dts');event({event:'file-loaded'});
+    await wait(0);
+    assert(!commands.some(m=>m.command[0]==='af'));
+  }
+});
 
 test('display matching waits for fullscreen to complete and starts once',async t=>{
   let full=false,calls=0;

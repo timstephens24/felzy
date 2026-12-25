@@ -107,8 +107,15 @@ function launch(init){
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
   return bindPlayer(child,init);
 }
-function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
+// Short overlaps in DTS timestamps can make the CoreAudio clock jump.
+// Advance one decoded frame on an overlap. Keep forward gaps, larger
+// discontinuities and the first timestamp after a filter reset intact.
+const dtsTiming="@felzy-dts:lavfi=[asetpts='if(isnan(PREV_OUTPTS),PTS,if(between((PTS-PREV_OUTPTS)*TB,-0.08,0),PREV_OUTPTS+NB_SAMPLES/SR/TB,PTS))']";
+function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders,apple=mac){
   child.embedded=!!init.surface;
+  const checkDts=apple&&child.embedded&&!init.formats?.length&&!init.options.af&&
+    init.options.vid!=='no'&&init.options['demuxer-lavf-format']!=='hls';
+  let correctingDts=false;
   const ipc=child.stdio[3];
   const state={position:0,duration:0,tracks:[],chapters:[],effect:0,effectError:''};
   let loaded=false,finished=false,sampling=false,displayJob,resume;
@@ -206,6 +213,15 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
       if(m.data!=null)state[key]=m.data;
       else if(key==='tracks'||key==='chapters')state[key]=[];
       else delete state[key];
+      // Follow the actual decoder, including track switches. An unavailable
+      // property during a seek is not evidence of a different codec.
+      if(checkDts&&key==='sound'&&state.sound&&!finished){
+        const dts=state.sound==='dts';
+        if(dts!==correctingDts){
+          send('af',dts?'add':'remove',dts?dtsTiming:'@felzy-dts');
+          correctingDts=dts;
+        }
+      }
       if((key==='gamma'||key==='dv')&&(['pq','hlg'].includes(state.gamma)||state.dv>0)){
         const latest=shaderRequests.get(nextRequest);
         if(latest?latest.effect:state.effect)child.control('shader',latest?.effect||state.effect);
