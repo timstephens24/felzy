@@ -136,8 +136,8 @@ profile progress and physical display changes require separate tests.
 
 With the default video scaler and automatic HDR peak detection, Felzy
 uses a lighter rendering profile on single-GPU Intel Alder Lake-N systems
-with PCI product 46d4. It applies only to PQ video at least 3840 pixels
-wide. It keeps mpv's default luma scaler, uses bilinear chroma
+with PCI product 46d4. It applies only to PQ video at least 3200 pixels
+wide to include cropped 4K encodes. It keeps mpv's default luma scaler, uses bilinear chroma
 upsampling and disables peak detection. Fine color detail and highlight
 mapping may change. The profile leaves decoding, frame dropping, audio
 and display modes alone. An explicit video scaler, custom chroma scaler

@@ -44,7 +44,9 @@ test('mpv applies the chroma and peak profile to UHD PQ alone',
   {skip:process.platform!=='linux'||!process.env.FELZY_TEST_MEDIA},()=>{
     const {spawnSync}=require('node:child_process');
     const profile=path.join(__dirname,'linux-uhd.conf');
-    for(const [width,transfer,active] of [[3840,'smpte2084',true],[1920,'smpte2084',false],[3840,'bt709',false]]){
+    // A UHD encode can be slightly cropped on both axes.
+    for(const [width,transfer,active] of [[3840,'smpte2084',true],[3836,'smpte2084',true],
+        [2560,'smpte2084',false],[1920,'smpte2084',false],[3840,'bt709',false]]){
       // Tiny synthetic frames drive the actual auto-profile engine without a display.
       const probe=spawnSync('mpv',['--no-config','--load-scripts=no','--include='+profile,
         '--vo=null','--ao=null','--frames=12','--cscale=bicubic','--hdr-compute-peak=auto',
