@@ -1,5 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Platform,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
+import {KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {localStore,scopeOf} from './local-profiles';
 
 // The host memory survives Home, detail and native-player transitions.
@@ -59,7 +59,11 @@ const center={flex:1,alignItems:'center',justifyContent:'center',backgroundColor
 const label={color:'#fafafa',fontSize:17};
 const screenTitle={bind:'Set up imported profile',create:'Create profile',edit:'Edit profile',delete:'Delete profile',switch:'Unlock profile'};
 
+const ios=Platform.OS==='ios'&&!Platform.isTV;
+const ProfileContainer=ios?KeyboardAvoidingView:View;
+
 function Manager({store,model,input,finish,sync}){
+  const [editing,setEditing]=useState(false);
   const [view,show]=useState({}),[focus,select]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
   const [link,setLink]=useState(null);
   const selections=useRef({}),transport=useRef('portable');
@@ -132,7 +136,8 @@ function Manager({store,model,input,finish,sync}){
       <TextInput ref={el=>{inputs.current[i]=el;}} accessibilityLabel={title} defaultValue={fields.current[key]||''}
         secureTextEntry={secret} autoCorrect={false} autoCapitalize="none" keyboardType={secret?'number-pad':'default'}
         editable={!busy} maxLength={secret?8:40} onChangeText={v=>{fields.current[key]=v;}}
-        onFocus={()=>select(i)} onSubmitEditing={()=>{select(i+1);inputs.current[i+1]?.focus();}}
+        onFocus={()=>{select(i);if(ios)setEditing(true);}} onBlur={()=>{if(ios)setEditing(false);}}
+        onSubmitEditing={()=>{select(i+1);inputs.current[i+1]?.focus();}}
         style={{...label,backgroundColor:'#1c1d27',borderRadius:9,padding:10,borderWidth:2,
           borderColor:i===focus?'#fcaf42':'#393947'}}/>
     </View>);
@@ -239,11 +244,17 @@ function Manager({store,model,input,finish,sync}){
       if(Platform.OS==='web')window.removeEventListener('keydown',keyboard);
     };
   });
-  return <View style={center}><View style={{width:'92%',maxWidth:500,maxHeight:'94%',padding:18}}>
-    <Text style={{...label,fontWeight:'700',fontSize:26}}>{title}</Text>
+  return <ProfileContainer behavior={ios?'padding':undefined} style={center}><View style={{width:'92%',maxWidth:500,maxHeight:'94%',padding:18}}>
+    <View style={{flexDirection:'row',alignItems:'center'}}>
+      <Text style={{...label,fontWeight:'700',fontSize:26,flex:1}}>{title}</Text>
+      {ios&&editing&&<Pressable accessibilityRole="button" accessibilityLabel="Hide keyboard"
+        onPress={()=>inputs.current[focus]?.blur()} style={{paddingHorizontal:12,minHeight:44,justifyContent:'center'}}>
+        <Text style={{...label,color:'#fcaf42'}}>Done</Text>
+      </Pressable>}
+    </View>
     <Text style={{...label,color:'#babac5',fontSize:15,marginVertical:14}}>{description}</Text>
     {!!error&&<Text style={{...label,color:'#ff9292',marginBottom:10}}>{error}</Text>}
-    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{entries}</ScrollView>
+    <ScrollView ref={scroll} keyboardDismissMode={ios?'on-drag':undefined} keyboardShouldPersistTaps="handled" style={{flexShrink:1}}>{entries}</ScrollView>
     {busy&&<Text style={label}>Saving…</Text>}
-  </View></View>;
+  </View></ProfileContainer>;
 }
