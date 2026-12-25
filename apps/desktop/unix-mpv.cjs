@@ -113,6 +113,32 @@ function embeddedMac(surface,opts){
   return child;
 }
 
+// Embedded mpv can suspend the X11 screensaver while the Wayland host
+// still powers down HDMI. Let Electron notify the desktop during video.
+function keepDisplayAwake(child,blocker){
+  let hold;
+  function release(){
+    if(hold===undefined)return;
+    const id=hold;
+    hold=undefined;
+    try{blocker.stop(id);}catch{} // The desktop may already be shutting down.
+  }
+  function update(state){
+    if(state.status!=='playing'||state.paused)return release();
+    if(hold===undefined){
+      try{hold=blocker.start('prevent-display-sleep');}
+      catch{child.off('sample',update);}
+    }
+  }
+  function finish(){
+    child.off('sample',update);
+    release();
+  }
+  child.on('sample',update);
+  child.once('error',finish);
+  child.once('close',finish);
+}
+
 // libuv creates a private, duplex socketpair for fd 3 on Unix. Keep paths,
 // playback grants and stream URLs off the command line and filesystem.
 function launch(init){
@@ -123,6 +149,9 @@ function launch(init){
     !mac&&init.options['target-colorspace-hint']==='auto'&&legacyHint(binary));
   const child=mac&&init.surface?embeddedMac(init.surface,opts):spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
+  if(process.platform==='linux'&&process.type==='browser'&&init.surface&&opts.vid!=='no'){
+    keepDisplayAwake(child,require('electron').powerSaveBlocker);
+  }
   return bindPlayer(child,init);
 }
 // Short overlaps in DTS timestamps can make the CoreAudio clock jump.
@@ -309,4 +338,4 @@ function kdeDisplay(fps,w,h){
 if(require.main===module&&process.platform==='linux'&&process.env.XDG_CURRENT_DESKTOP?.includes('KDE')){
   kdeDisplay(...process.argv.slice(2).map(Number));
 }
-module.exports={canRestore,nativeWayland,booleanHint,launch,bindPlayer,options,java,tracks,shaders,selectMode};
+module.exports={canRestore,nativeWayland,booleanHint,keepDisplayAwake,launch,bindPlayer,options,java,tracks,shaders,selectMode};

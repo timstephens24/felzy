@@ -481,15 +481,25 @@ window.screenFor('home');`;
      await tap('Playback Controls');
      await tap('Audio Only');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['listen']);
-     await page.evaluate(()=>window.screenFor('home'));
-     const homeTop=(await button('View All').boundingBox()).y;
+     await page.evaluate(()=>{
+       // The shorter player viewport belongs only to the overlay checks.
+       document.getElementById('root').style.cssText='';
+       window.screenFor('home');
+     });
+     const shelfTop=async()=>{
+       const link=button('View All');
+       // Compare the two layouts after the controls are visible and stable.
+       await link.tap({trial:true});
+       return (await link.boundingBox()).y;
+     };
+     const homeTop=await shelfTop();
      await tap('Explore');
      assert.match(await page.evaluate(()=>window.commands.at(-1)[0]),/^service:.*:seerr:browse:1:$/);
      await page.evaluate(()=>window.explorePage());
 
      await page.getByText('Watchlist',{exact:true}).waitFor();
      assert.equal(await page.getByTestId('explore-art').count(),0);
-     assert.equal((await button('View All').boundingBox()).y,homeTop);
+     assert.equal(await shelfTop(),homeTop);
      assert.equal(await page.getByText('Explore',{exact:true}).count(),1);
      await tap('View All');
      await tap('Back');

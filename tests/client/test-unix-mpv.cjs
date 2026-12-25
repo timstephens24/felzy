@@ -14,6 +14,25 @@ test('Linux skips automatic color hints only for flag-only mpv',()=>{
   assert.equal(options(init,false,false,true)[key],'no');
 });
 const {controller,config,settings}=require('./native.cjs');
+test('embedded video holds display power only while playing and releases it on every terminal path',()=>{
+  const {keepDisplayAwake}=require('./unix-mpv.cjs');
+  for(const end of ['close','error','ended','failed']){
+    const child=new (require('node:events').EventEmitter)(),events=[];
+    let id=0;
+    keepDisplayAwake(child,{start(kind){events.push(kind);return id++;},stop(id){events.push(id);}});
+    const sample=(status,paused=false)=>child.emit('sample',{status,paused});
+    sample('loading');sample('playing',true);
+    assert.deepEqual(events,[]);
+    sample('playing');sample('playing');sample('playing',true);sample('playing',true);
+    assert.deepEqual(events,['prevent-display-sleep',0]);
+    sample('playing');
+    if(end==='error'||end==='close')child.emit(end);
+    else sample(end);
+    child.emit('close');
+    sample('playing');
+    assert.deepEqual(events,['prevent-display-sleep',0,'prevent-display-sleep',1]);
+  }
+});
 function drm({cards=['card1'],vendor='0x8086',device='0x46d4',profile=true}={}){
   return {
     readdirSync:()=>[...cards,'renderD128','card1-HDMI-A-1','version'],
