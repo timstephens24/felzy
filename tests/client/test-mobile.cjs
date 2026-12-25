@@ -163,7 +163,14 @@ window.screenFor('home');`;
        }
      }
      for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){
-       await page.evaluate(([n,r])=>window.dvrHome(n,r,true),[name,restricted]);
+       // The previous provider also has a Scheduled button behind its dialog.
+       // Wait for the new guide request before sending Back to its input handler.
+       const start=await page.evaluate(([n,r])=>{
+         const index=window.commands.length;
+         window.dvrHome(n,r,true);
+         return index;
+       },[name,restricted]);
+       await page.waitForFunction(i=>window.commands.slice(i).some(([kind])=>kind==='guide:0'),start);
        await button('Scheduled').waitFor();
        await page.evaluate(()=>window.homeKey('back'));
        assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'back');
