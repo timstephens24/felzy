@@ -70,6 +70,14 @@ CONTROL
     # the UI in software while leaving native mpv rendering and decoding on GPU.
     cat > "$root/launch" <<'LAUNCH'
 #!/bin/sh
+# Portable sync locates java through JAVA_HOME. Desktop pairing also
+# needs keytool when a per-user runtime isn't on the system PATH.
+case ${JAVA_HOME:-} in
+  *:*) ;;
+  /*) if [ -x "$JAVA_HOME/bin/keytool" ] && ! command -v keytool >/dev/null 2>&1; then
+        export PATH="${PATH:+$PATH:}$JAVA_HOME/bin"
+      fi ;;
+esac
 if [ -n "$WAYLAND_DISPLAY" ] && { [ "$FELZY_WAYLAND" = 1 ] || [ -z "$DISPLAY" ]; }; then
   exec "$(dirname "$(readlink -f "$0")")/felzy-beta" --ozone-platform=wayland "$@"
 fi

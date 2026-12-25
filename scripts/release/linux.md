@@ -42,7 +42,10 @@ both extracted payloads without installing.
 The target needs system mpv, a running unlocked Secret Service or KWallet,
 desktop GTK libraries and unprivileged user namespaces for Chromium sandboxing.
 Use Java 21 or later for casting, service connections and profile exchange.
-Desktop pairing also needs the Java keytool utility. On a trusted LAN restrict
+Desktop pairing also needs the Java keytool utility. For a private runtime,
+set `JAVA_HOME` to its absolute directory before starting the packaged app.
+The launcher adds its bin directory to the app's search path if keytool
+is missing. Existing system commands keep precedence. On a trusted LAN restrict
 inbound TCP to the intended interface and peer subnet. Felzy prefers 48640 for
 Cast, 48641 for Sync profiles and 48642 for desktop pairing. The profile
 listeners run only during a manual exchange. If another process owns a port,

@@ -19,6 +19,20 @@ for arch in amd64 arm64; do
     dpkg-deb -x "$deb" "$work/$arch"
     player="$work/$arch/opt/felzy-beta"
     test -x "$player/launch"
+    # Run the real launcher with a shell stand-in, including for foreign packages.
+    probe="$work/launcher-$arch"
+    mkdir -p "$probe/bin" "$probe/local java/bin"
+    for tool in readlink dirname; do ln -s "$(command -v "$tool")" "$probe/bin/$tool"; done
+    cp "$player/launch" "$probe/launch"
+    printf '%s\n' '#!/bin/sh' 'command -v keytool' > "$probe/felzy-beta"
+    chmod +x "$probe/felzy-beta"
+    ln -s "$probe/felzy-beta" "$probe/local java/bin/keytool"
+    run_launcher() {
+        env -i PATH="$probe/bin" JAVA_HOME="$probe/local java" "$probe/launch"
+    }
+    test "$(run_launcher)" = "$probe/local java/bin/keytool"
+    ln -s "$probe/felzy-beta" "$probe/bin/keytool"
+    test "$(run_launcher)" = "$probe/bin/keytool"
     test "$(readlink "$work/$arch/usr/bin/felzy-beta")" = /opt/felzy-beta/launch
     grep -q -- '--ozone-platform=x11 --disable-gpu-compositing' "$player/launch"
     readelf -h "$player/felzy-beta" | grep -F "$machine"
