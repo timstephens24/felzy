@@ -1,6 +1,7 @@
 """Inspect shared client packages without launching, installing or signing them."""
 import argparse
 import hashlib
+import plistlib
 from pathlib import Path, PurePosixPath
 import zipfile
 
@@ -70,6 +71,38 @@ def inspect_files(names, read, required, bundle):
     print(f"PASS {bundle} and {len(names)} package entries")
 
 
+def check_apple(app):
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    if info.get("CFBundleDisplayName") != "Felzy Beta" or not info.get("FelzyBetaVersion"):
+        raise SystemExit("Missing Apple beta metadata")
+    if info.get("CFBundleIdentifier") == "com.timstephens24.felzy.mobile":
+        return
+    if info.get("CFBundleIdentifier") != "com.timstephens24.felzy.tvoslab":
+        raise SystemExit("Unexpected Apple bundle identifier")
+    if not any("felzy" in item.get("CFBundleURLSchemes", []) for item in info.get("CFBundleURLTypes", [])):
+        raise SystemExit("Missing Top Shelf URL scheme")
+    extension = app / "PlugIns/FelzyTopShelf.appex"
+    for name in ("Info.plist", "FelzyTopShelf", "PrivacyInfo.xcprivacy"):
+        path = extension / name
+        if not path.is_file() or not path.stat().st_size:
+            raise SystemExit("Missing Top Shelf file: " + name)
+    plugin = plistlib.loads((extension / "Info.plist").read_bytes())
+    expected = {
+        "CFBundleIdentifier": info["CFBundleIdentifier"] + ".TopShelfExtension",
+        "CFBundleExecutable": "FelzyTopShelf",
+        "CFBundlePackageType": "XPC!",
+        "CFBundleVersion": info["CFBundleVersion"],
+        "CFBundleShortVersionString": info["CFBundleShortVersionString"],
+    }
+    for key, value in expected.items():
+        if plugin.get(key) != value:
+            raise SystemExit("Unexpected Top Shelf " + key)
+    service = plugin.get("NSExtension", {})
+    if (service.get("NSExtensionPointIdentifier") != "com.apple.tv-top-shelf" or
+            service.get("NSExtensionPrincipalClass") != "FelzyTopShelf.TopShelfProvider"):
+        raise SystemExit("Invalid Top Shelf provider")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("android", "windows", "apple"))
@@ -119,10 +152,7 @@ def main():
                 raise SystemExit(f"Missing {size}px Windows executable icon")
         del executable
     else:
-        import plistlib
-        info = plistlib.loads((args.path / "Info.plist").read_bytes())
-        if info.get("CFBundleDisplayName") != "Felzy Beta":
-            raise SystemExit("Unexpected Apple display name")
+        check_apple(args.path)
         required = ["Info.plist", "FelzyPortable"]
         bundle = "main.jsbundle"
     names = {p.relative_to(args.path).as_posix() for p in args.path.rglob("*") if p.is_file()}
