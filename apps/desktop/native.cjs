@@ -219,7 +219,10 @@ function controller(getWindow,screen) {
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
         init.wayland=process.platform==='linux'&&require('./unix-mpv.cjs').nativeWayland();
-        if(!init.wayland&&win.getNativeWindowHandle){
+        if(init.wayland){
+          // The separate mpv surface cannot inherit Electron's fullscreen transition.
+          init.fullscreen=!song&&(p.playbackFullscreen||init.isFullscreen());
+        }else if(win.getNativeWindowHandle){
           const handle=win.getNativeWindowHandle();
           init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
           if(!init.surface)throw Error('Missing playback surface');

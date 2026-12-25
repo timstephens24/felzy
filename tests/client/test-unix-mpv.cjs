@@ -48,6 +48,32 @@ test('embedded video leaves controls, screen and fullscreen to Electron',()=>{
     assert.equal(o['input-default-bindings'],'no');
   }
 });
+test('native Wayland starts its own video window in the requested fullscreen state',
+  {skip:process.platform!=='linux'},async t=>{
+  const unix=require('./unix-mpv.cjs');
+  t.mock.method(unix,'nativeWayland',()=>true);
+  const intercepted=new Error('launch intercepted');
+  let launch;
+  t.mock.method(unix,'launch',init=>{
+    launch=options(init,false,false);
+    throw intercepted;
+  });
+  const display={id:1,label:'Monitor'};
+  const screen={getPrimaryDisplay:()=>display,getAllDisplays:()=>[display],getDisplayMatching:()=>display};
+  for(const [requested,alreadyFull,expected] of [[true,false,'yes'],[false,true,'yes'],[false,false,undefined]]){
+    // Electron may still be entering fullscreen when the player starts.
+    const win={isFullScreen:()=>alreadyFull,setFullScreen(){},isDestroyed:()=>false,
+      isMaximized:()=>false,getBounds:()=>({}),getNormalBounds:()=>({})};
+    const host=controller(()=>win,screen);
+    try{
+      const art=host.authorizeFile(__filename);
+      await assert.rejects(host.command({op:'start',id:'test',item:{art}},null,null,null,
+        {displayDefaults:true,playbackFullscreen:requested}),e=>e===intercepted);
+      assert.equal(launch['gpu-context'],'wayland');
+      assert.equal(launch.fullscreen,expected);
+    }finally{await host.close();}
+  }
+});
 test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:45000},async t=>{
   const host=controller(()=>({isFullScreen:()=>false}),null);
   const art=host.authorizeFile(path.resolve(process.env.FELZY_TEST_MEDIA));

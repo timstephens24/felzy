@@ -146,6 +146,29 @@ affect tone mapping. To undo the changes, return HDR Peak Detection
 to Auto and restore your previous scaler. These controls do not switch
 the display into HDR mode.
 
+### Checking HDR and HDMI audio
+
+On a compatible Wayland desktop, enable HDR on the intended output in
+the desktop settings before launching `FELZY_WAYLAND=1 felzy-beta`.
+Select Start Playback in Fullscreen for fullscreen video in mpv's own
+window. Check the TV's picture mode during the title. The desktop can
+send an HDR signal even while an embedded player converts video to SDR.
+A Dolby Vision profile describes the source. It does not confirm Dolby
+Vision output. Restore the desktop's previous HDR setting after testing.
+
+For a receiver that supports encoded audio, check its input format during
+playback. A stereo PCM system default may require selecting the receiver's
+HDMI device directly. Run `mpv --no-config --audio-device=help`, then
+enter the matching device ID under Audio Output Device → Custom mpv
+Device. Direct ALSA output may need exclusive access. Lower the receiver
+volume first. Encoded audio can bypass software volume control.
+
+Use normal playback speed, Auto channels, 100% player volume, no
+normalization or loudness processing, and enable Audio passthrough.
+Select only formats supported by the receiver. Check the receiver again
+after a long pause. Restore the previous device and audio settings when
+finished.
+
 ## AppImage corresponding sources
 
 The Linux packaging script also creates a shared source archive. Keep this
