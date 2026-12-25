@@ -9,6 +9,23 @@ function host(){
   return {vault,open:()=>localStore(data=>profileRequest(vault,data))};
 }
 (async()=>{
+  const phone=host(),initial=phone.open();
+  await initial.load();
+  const qa=await initial.change({op:'create',name:'QA'},source);
+  const restarted=phone.open();
+  await restarted.load();
+  assert.equal(restarted.view().active,qa.active);
+  await assert.rejects(restarted.change({op:'delete',id:qa.active}),/Switch to another profile/);
+  const original=qa.profiles.find(row=>row.name==='Default');
+  await restarted.change({op:'switch',id:original.id});
+  await restarted.change({op:'delete',id:qa.active});
+  const restored=phone.open();
+  await restored.load();
+  assert.equal(restored.view().active,original.id);
+  assert.deepEqual(restored.view().profiles,[original]);
+  assert.equal(restored.model(source).preferences.theme,source.preferences.theme);
+  console.log('PASS restart, reject active deletion, switch to Default and remove QA');
+
   const a=host(),b=host(),one=a.open(),two=b.open();
   await one.load();await two.load();
   assert.equal(one.model(source),source);

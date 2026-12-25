@@ -198,6 +198,11 @@ function Manager({store,model,input,finish,sync}){
     button('Cancel',back);
   }else if(user){
     title=user.name;
+    if(user.id===status.active){
+      description=status.profiles.some(row=>row.id!==user.id&&!row.pending)
+        ?'This profile is current. To delete it, switch to another profile, then select this one again.'
+        :'Keep at least one local profile. Create another profile before deleting this one.';
+    }
     if(user.id!==status.active)button('Switch to profile',()=>user.protected?navigate({op:'switch',user}):submit('switch',user));
     button('Edit name or PIN',()=>navigate({op:'edit',user}));
     if(user.id===status.active&&user.protected)button('Lock now',()=>submit('lock'));
