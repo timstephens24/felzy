@@ -1,6 +1,6 @@
 # Linux desktop beta
 
-The shared payload targets `1.0.0-beta.6.2`, build 1. Stage from the same
+The shared payload targets `1.0.0-beta.8`, build 5. Stage from the same
 revision as the renderer and cast runtime. Include serverAddress.js for
 local sign-in, Jellyfin Quick Connect and Emby Connect. Run the account
 tests in the staged portable directory with `node test-accounts.cjs` and
@@ -115,7 +115,7 @@ from the repository root with the amd64 Debian package.
 
 ```sh
 work=$(mktemp -d)
-dpkg-deb -x ~/felzy-packages/felzy-beta_1.0.0~beta.6.2_amd64.deb "$work"
+dpkg-deb -x ~/felzy-packages/felzy-beta_1.0.0~beta.8_amd64.deb "$work"
 bash scripts/release/test-linux-embed.sh "$work/opt/felzy-beta"
 ```
 
@@ -128,6 +128,23 @@ restore, resume and child teardown. It logs mpv's output and decoder.
 Verify control visibility and input manually. Audio, HDR, server playback,
 profile progress and physical display changes require separate tests.
 
+
+### Lower GPU load during HDR playback on Linux
+
+Start with the default settings. If Advanced Information shows player
+drops with no decoder drops when converting 4K HDR to SDR, try these
+settings on that device.
+
+1. In Settings → Video & Audio → Video Processing, set Video Scaler to
+   Bilinear.
+2. In Settings → Video & Audio → Video Output, set HDR Peak Detection
+   to Off.
+3. Restart the title and compare motion, highlights and fine detail.
+
+Bilinear scaling can soften the image. Turning off peak detection can
+affect tone mapping. To undo the changes, return HDR Peak Detection
+to Auto and restore your previous scaler. These controls do not switch
+the display into HDR mode.
 
 ## AppImage corresponding sources
 
@@ -147,7 +164,7 @@ a relink on the matching architecture with Docker and GNU tools as follows.
 cd ~/felzy-packages
 tar xzf Felzy-AppImage-sources.tar.gz
 cd Felzy-AppImage-sources
-bash appimage-relink.sh x86_64 ../Felzy-1.0.0-beta.6.2-x86_64.AppImage
+bash appimage-relink.sh x86_64 ../Felzy-1.0.0-beta.8-x86_64.AppImage
 ./relinked-x86_64.AppImage --appimage-extract
 ```
 

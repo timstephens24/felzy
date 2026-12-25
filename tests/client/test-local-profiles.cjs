@@ -3,7 +3,7 @@ const {localStore,scopeOf}=require('./local-profiles');
 const {profileRequest}=require('./profile-host.cjs');
 const source={name:'Plex',layoutScope:'private account',homeProfile:'private home',
   layout:{hidden:['Sports'],homeSources:['local server ID']},
-  preferences:{theme:'OLED',hdr:true,mpvConfig:'local command',favorites:'[42]'}};
+  preferences:{theme:'OLED',hdr:true,linuxHdrPeak:'Off',scaler:'Bilinear',mpvConfig:'local command',favorites:'[42]'}};
 function host(){
   const vault={saveLocalProfiles(data){this.localProfiles=data;}};
   return {vault,open:()=>localStore(data=>profileRequest(vault,data))};
@@ -17,6 +17,7 @@ function host(){
   assert(!a.vault.localProfiles.includes('"0385"'));
   assert.deepEqual(one.model(source).layout,{});
   assert.equal(one.model(source).preferences.hdr,true);
+  assert.equal(one.model(source).preferences.linuxHdrPeak,'Off');
   assert(!one.model(source).preferences.favorites);
   await one.update(id,scopeOf(source),'preferences',{theme:'Light',hdr:false});
   await one.update(id,scopeOf(source),'layout',{hidden:['News']});
@@ -29,7 +30,7 @@ function host(){
   await again.change({op:'edit',id,name:'Sam',pin:'0385'});
   await assert.rejects(one.change({op:'switch',id:first}),/unavailable/);
   const snapshot=await again.prepare(source);
-  for(const internal of ['private account','0385','local command','local server ID','private home','verifier','salt','hdr','favorites'])
+  for(const internal of ['private account','0385','local command','local server ID','private home','verifier','salt','hdr','linuxHdrPeak','scaler','favorites'])
     assert(!JSON.stringify(snapshot).includes('"'+internal+'"'));
   await two.change({op:'create',name:'Existing'},source);
   const other={...source,layoutScope:'different server'};

@@ -26,6 +26,27 @@ assert.equal(fireFilters('android',true),true);
 assert.equal(fireFilters('android',false),false);
 assert.equal(fireFilters('ios',true),false);
 assert.equal(fireFilters('web',true),false);
+const peakRow=(platform,os)=>settingsPages(platform,true,[],[],false,false,false,os)
+  ['Video output'].find(row=>row?.key==='linuxHdrPeak');
+assert.deepEqual(peakRow('web','Linux').choices,['Auto','Off']);
+for(const [platform,os] of [['web','Windows'],['web','macOS'],['android','Linux'],['ios','Linux']])
+  assert.equal(peakRow(platform,os),undefined);
+const linuxVideo=(saved,platform='linux',music=false)=>
+  config(settings(saved,[],platform),{},false,false,music).options;
+for(const linuxHdrPeak of [undefined,'Auto','off',true,'Off\nvo=null'])
+  assert.equal(linuxVideo({linuxHdrPeak})['hdr-compute-peak'],undefined);
+const lowPower={linuxHdrPeak:'Off',scaler:'Bilinear'};
+assert.equal(linuxVideo(lowPower)['hdr-compute-peak'],'no');
+assert.equal(linuxVideo(lowPower).scale,'bilinear');
+assert.equal(linuxVideo({linuxHdrPeak:'Off'}).scale,undefined);
+assert.equal(linuxVideo({...lowPower,mpvConfig:'scale=lanczos'}).scale,'lanczos');
+assert.equal(linuxVideo({hdrMapping:'Player'})['target-trc'],'bt.1886');
+assert.equal(linuxVideo(lowPower,'linux',true)['hdr-compute-peak'],undefined);
+for(const os of ['win32','darwin']){
+  const options=linuxVideo({...lowPower,hdrMapping:'Player'},os);
+  assert.equal(options['hdr-compute-peak'],undefined);
+  assert.equal(options['target-trc'],undefined);
+}
 const song=config({...defaults,matchRate:true,matchResolution:true,matchRange:true,hdr:true,switchDelay:5},{},false,false,true);
 assert.deepEqual([song.rate,song.size,song.range,song.delay,song.options.vid],[false,false,false,0,'no']);
 const displays=[{id:'external',label:'External'}];
@@ -113,7 +134,7 @@ assert.equal(preferencesFor({},'ios').buffer,2);
 assert.equal(preferencesFor({buffer:8},'ios').buffer,8);
 assert.equal(preferencesFor({},'android').buffer,6);
 for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true])
-for(const os of platform==='web'?['','Windows']:['']){
+for(const os of platform==='web'?['','Windows','Linux']:['']){
   let count=0;
   const pages=settingsPages(platform,plex,[],displays,mobile,false,false,os),seen=new Set(),keys=new Set();
   const order=name=>pages[name].filter(Boolean).map(v=>v.go||v.key);

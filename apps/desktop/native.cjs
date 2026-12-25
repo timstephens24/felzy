@@ -8,7 +8,7 @@ const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):
 function settings(saved,displays,platform=process.platform) {
   const p={...defaults};
   saved=preferencesFor(saved,'web');
-  const pages=settingsPages('web',true,[],displays,false,false,false,platform==='win32'?'Windows':'');
+  const pages=settingsPages('web',true,[],displays,false,false,false,platform==='win32'?'Windows':platform==='linux'?'Linux':'');
   for(const row of Object.values(pages).flat().filter(Boolean)) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
@@ -21,7 +21,6 @@ function settings(saved,displays,platform=process.platform) {
     p.matchRange=p.windowsMatchRange;
     p.switchDelay=p.windowsSwitchDelay;
   }else p.matchRange=false;
-  p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
   p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
   p.volume=Math.min(p.volume,p.maxVolume);
@@ -68,6 +67,8 @@ function config(p,item,live,encoded,music=false) {
   for(const line of p.mpvConfig.split('\n').filter(validMpvLine)){
     const [key,value]=line.split('=');o[key]=value;
   }
+  // Leave peak detection to mpv unless the user opts out on this Linux device.
+  if(!music&&p.linuxHdrPeak==='Off')o['hdr-compute-peak']='no';
   if(p.hdr&&p.hdrMapping==='Player'){
     o['target-colorspace-hint']='no';
     o['target-trc']='bt.1886';

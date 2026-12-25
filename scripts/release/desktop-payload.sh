@@ -7,7 +7,7 @@ generated=${FELZY_GENERATED:-build/client/android/generated}
 app=${1:?new payload directory required}
 mkdir "$app"
 mkdir "$app"/{web,player,cast}
-printf '%s\n' '{"name":"felzy-home","productName":"Felzy Beta","version":"1.0.0-beta.8","buildNumber":3,"main":"desktop.cjs"}' > "$app/package.json"
+printf '%s\n' '{"name":"felzy-home","productName":"Felzy Beta","version":"1.0.0-beta.8","buildNumber":5,"main":"desktop.cjs"}' > "$app/package.json"
 cp apps/desktop/{desktop,profile-link,profile-host,services,downloads,accounts,library,dvr,native,vod,live,cast,receiver}.cjs apps/desktop/account.html "$src"/{preferences.js,serverAddress.js,hls-license.txt,openwatchparty-license.txt,react-license.txt} "$app/"
 cp apps/desktop/unix-mpv.cjs "$app/"
 cp assets/branding/felzy.ico "$app/icon.ico"
