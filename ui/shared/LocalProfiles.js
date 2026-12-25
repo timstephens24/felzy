@@ -74,26 +74,33 @@ function Manager({store,model,input,finish,sync}){
     const reply=await sync({op:'sync',transport:transport.current,...data});
     return typeof reply==='string'?JSON.parse(reply):reply;
   };
-  const request=async(action,args={})=>{
-    wait(true);warn('');
+  const request=async(action,args={},cancelled=()=>false)=>{
+    const polling=action==='status';
+    let applying=false;
+    if(!polling){wait(true);warn('');}
     try{
       const response=await sendLink({action,...args});
+      if(cancelled())return;
       if(response.closed)throw Error('Connection closed.');
       if(response.packet){
+        applying=true;wait(true);
         const conflicts=await store.receive(response.packet);
         if(!conflicts.length)return finish(true);
         selections.current={};
         setLink({packet:response.packet,conflicts});
       }else setLink(response);
-      select(0);
+      if(!polling||response.packet||response.code&&!response.approved)select(0);
     }catch(e){
+      if(!applying&&cancelled())return;
       setLink(null);warn(e.message||'Unable to connect.');await sendLink({action:'cancel'}).catch(()=>{});
-    }finally{wait(false);}
+    }finally{if(!polling||applying)wait(false);}
   };
   useEffect(()=>{
     if(!link||link.addresses||link.packet||busy||link.code&&!link.approved)return;
-    const timer=setTimeout(()=>request('status'),750);
-    return ()=>clearTimeout(timer);
+    // A background poll must not toggle the form's saving UI or reopen a cancelled screen.
+    let cancelled=false;
+    const timer=setTimeout(()=>request('status',{},()=>cancelled),750);
+    return ()=>{cancelled=true;clearTimeout(timer);};
   },[link,busy]);
   useEffect(()=>()=>{if(sync&&link)sendLink({action:'cancel'}).catch(()=>{});},[!!link]);
   const status=store.view(),fields=useRef({}),inputs=useRef([]),scroll=useRef(null);

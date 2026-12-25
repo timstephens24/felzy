@@ -21,13 +21,17 @@ async function test(browser){
   await page.route('**/library',r=>r.fulfill({json:{nav:[],name:'Plex',scope:'demo',layoutScope:'a',view:'home',
     profileHost:true,profileName:'Account',preferences:{},libraries:['Films'],rows:[{title:'Recent',items}]}}));
   const calls=[];
+  let releasePoll,started;
+  const held=new Promise(resolve=>{releasePoll=resolve;});
+  const polling=new Promise(resolve=>{started=resolve;});
   await page.route('**/local-profiles',async r=>{
     const msg=r.request().postDataJSON();
     // Exercise the serialized response returned by Android and Apple.
     if(msg.op==='sync'){
       calls.push([msg.transport,msg.action]);
+      if(msg.action==='status'){started();await held;}
       const reply=msg.action==='list'?{addresses:['local'],peers:[],temporary:true}:
-        msg.action==='listen'?{address:'local'}:{closed:true};
+        msg.action==='listen'?{address:'local'}:msg.action==='status'?{code:'1234567890'}:{closed:true};
       return r.fulfill({contentType:'application/json',body:JSON.stringify(JSON.stringify(reply))});
     }
     const result=await profileRequest(vault,msg);
@@ -49,9 +53,16 @@ async function test(browser){
     await click('Sync profiles');
     await click('Host on local');
     await page.getByText(/Waiting for a connection/).waitFor();
+    await Promise.race([polling,page.waitForTimeout(3000).then(()=>{throw Error('No status poll');})]);
+    assert.equal(await page.getByText('Saving…').count(),0);
+    assert(await button('Cancel').isEnabled());
     const cancelled=page.waitForRequest(r=>r.url().endsWith('/local-profiles')&&r.postDataJSON().action==='cancel');
     await click('Cancel');
     await cancelled;
+    const returned=page.waitForResponse(r=>r.url().endsWith('/local-profiles')&&r.request().postDataJSON().action==='status');
+    releasePoll();
+    await returned;
+    await button('Sync profiles').waitFor();
     assert.deepEqual(calls.slice(0,2),[['portable','list'],['portable','listen']]);
     await click('Casey');
     await click('Lock now');
