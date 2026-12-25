@@ -26,7 +26,7 @@ let finished=false;
 const profiles=[{id:'a',name:'Default',original:true},{id:'b',name:'QA'}];
 function render(){
   cursor=0;
-  tree=mod.Manager({store:{view:()=>({active:'b',profiles}),mappings:()=>[],change:data=>{saved=data;}},finish(){finished=true;},sync:async()=>({addresses:[],peers:[]}),model:{},});
+  tree=mod.Manager({store:{view:()=>({active:'b',profiles}),mappings:()=>[],change:data=>{saved=data;}},finish(){finished=true;},sync:async()=>({addresses:[],peers:[],temporary:true}),model:{},});
   assert.equal(tree.type,'avoider');
   assert.equal(tree.props.behavior,'padding');
 }
@@ -40,10 +40,17 @@ const button=name=>find(n=>n.props?.accessibilityLabel===name);
   render();
   button('Done').onPress();
   assert(finished);
+  button('Default').onPress();
+  render();
+  assert(!button('Delete profile'));
+  assert(button('Edit PIN'));
+  button('Back').onPress();
+  render();
   button('Sync profiles').onPress();
   await new Promise(resolve=>setImmediate(resolve));
   render();
   assert(button('Connect'));
+  assert(button('Connect and receive only'));
   render();
   button('Back').onPress();
   render();

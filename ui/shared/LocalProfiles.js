@@ -42,7 +42,10 @@ export default function LocalProfiles({screen:Screen,...props}){
     }}/>;
   const current=store.model(model);
   function send(action,...args){
-    if(action==='localProfiles'){setOpen(true);return;}
+    if(action==='localProfiles'){
+      store.initialize(model).then(()=>setOpen(true),()=>setError(true));
+      return;
+    }
     if(status.active&&(action.startsWith('layout:')||action.startsWith('preferences:'))){
       const split=action.indexOf(':'),key=action.slice(0,split);
       store.update(status.active,scopeOf(model),key,JSON.parse(action.slice(split+1))).catch(()=>setError(true));
@@ -151,17 +154,18 @@ function Manager({store,model,input,finish,sync}){
     title='Sync profiles';
     description='Only share with trusted devices on your local network. Both screens must show the same code.';
     if(link.addresses){
-      description=link.temporary?'Choose Sync profiles on both devices. Host on one and enter its address on the other. Check both codes every time.':
+      description=link.temporary?'Default stays local. Choose Sync profiles on both devices. Host on one and enter its address on the other. Check both codes every time.':
         'Choose Desktop pairing on both desktops. Host on one and enter its address on the other.';
-      async function start(action,address){
+      async function start(action,address,receiveOnly=false){
         try{
-          const payload=await store.prepare(model);
+          const payload=await store.prepare(model,{receiveOnly});
           await request(action,{payload,address});
         }catch(e){warn(e.message);}
       }
       for(const address of link.addresses)button('Host on '+address,()=>start('listen',address));
       field('address','Other device address and port');
       button('Connect',()=>start('connect',fields.current.address?.trim()));
+      if(link.temporary)button('Connect and receive only',()=>start('connect',fields.current.address?.trim(),true));
       for(const token of store.mappings(model)){
         button('Use '+model.name+' Home layout '+token.slice(0,8)+' here',async()=>{
           try{await store.bindMapping(token,model);finish(true);}catch(e){warn(e.message);}
@@ -194,7 +198,7 @@ function Manager({store,model,input,finish,sync}){
     }
     if(user?.protected)field('pin','Current PIN',true);
     if(op==='create'||op==='edit'||op==='bind'){
-      field('name','Profile name');
+      if(!user?.original)field('name','Profile name');
       if(!view.removePin){
         field('newPin',user?.protected?'New PIN (blank keeps current PIN)':user?.pending?'New local PIN (required for protected imports)':'Optional PIN (4–8 digits)',true);
         field('confirm','Confirm new PIN',true);
@@ -205,11 +209,11 @@ function Manager({store,model,input,finish,sync}){
     button('Cancel',back);
   }else if(user){
     title=user.name;
-    if(!replacement)description='Keep at least one local profile. Create another profile before deleting this one.';
+    if(user.original)description='Default stays on this device. You can protect it with a PIN.';
     if(user.id!==status.active)button('Switch to profile',()=>user.protected?navigate({op:'switch',user}):submit('switch',user));
-    button('Edit name or PIN',()=>navigate({op:'edit',user}));
+    button(user.original?'Edit PIN':'Edit name or PIN',()=>navigate({op:'edit',user}));
     if(user.id===status.active&&user.protected)button('Lock now',()=>submit('lock'));
-    if(replacement)button('Delete profile',()=>navigate({op:'delete',user}),true);
+    if(!user.original&&replacement)button('Delete profile',()=>navigate({op:'delete',user}),true);
     button('Back',back);
   }else{
     if(status.locked)description='Choose a profile to continue.';

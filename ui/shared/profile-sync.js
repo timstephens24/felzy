@@ -52,7 +52,7 @@ function capture(state){
   if(!state.device)return;
   for(const id of state.deleted)put(state,id+'/deleted',true);
   for(const user of state.profiles){
-    if(user.pending)continue;
+    if(user.pending||user.original)continue;
     const id=user.id;
     put(state,id+'/profile',{name:user.name,protected:!!user.pin});
     for(const field of portable){
@@ -66,9 +66,14 @@ function capture(state){
     }
   }
 }
+function isLocal(state,key){
+  const id=key.split('/')[0];
+  return state.profiles.some(user=>user.original&&user.id===id);
+}
 function packet(state){
   const changes=[];
   for(const [key,record] of Object.entries(state.records)){
+    if(isLocal(state,key))continue;
     if(state.deleted.includes(key.split('/')[0])&&!key.endsWith('/deleted'))continue;
     changes.push({key,value:clean(key,record.value),clock:clockOf(record.clock)});
   }
@@ -83,6 +88,7 @@ function merge(local,remote,resolutions={}){
     const {key}=item;
     if(typeof key!=='string'||seen.has(key))throw Error('Duplicate record.');
     seen.add(key);
+    if(isLocal(state,key))continue;
     const value=clean(key,item.value),clock=clockOf(item.clock),own=state.records[key];
     if(own&&covers(own.clock,clock))continue;
     if(own&&!covers(clock,own.clock)){
@@ -97,13 +103,13 @@ function merge(local,remote,resolutions={}){
   if(conflicts.length)return {conflicts};
   for(const key of Object.keys(state.records)){
     const [id,kind]=key.split('/');
-    if(kind==='deleted'&&!state.deleted.includes(id))state.deleted.push(id);
+    if(!isLocal(state,key)&&kind==='deleted'&&!state.deleted.includes(id))state.deleted.push(id);
   }
   if(state.deleted.includes(state.active))throw Error('A peer deleted the current profile. Switch profiles before syncing.');
   state.profiles=state.profiles.filter(p=>!state.deleted.includes(p.id));
   for(const [key,{value}] of Object.entries(state.records)){
     const [id,kind]=key.split('/');
-    if(kind!=='profile'||state.deleted.includes(id))continue;
+    if(isLocal(state,key)||kind!=='profile'||state.deleted.includes(id))continue;
     let user=state.profiles.find(p=>p.id===id);
     if(!user){
       if(state.profiles.length>=16)throw Error('Too many profiles.');

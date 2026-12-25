@@ -34,10 +34,28 @@ function localStore(call,onChange=()=>{}){
   }
   function copy(){return JSON.parse(JSON.stringify(state));}
   const random=async()=>{const id=await call({op:'random'});if(!validId(id))throw Error('Storage unavailable');return id;};
+  async function ensureDefault(model){
+    const existing=state.profiles.find(p=>p.original);
+    if(existing)return;
+    const next=copy(),first=!next.profiles.length;
+    // Existing non-owner profiles may already have replaced the host preferences.
+    const owner={id:await random(),original:true,name:'Default',
+      prefs:first?pick(model.preferences,personal):{},layouts:first?{[scopeOf(model)]:model.layout||{}}:{}};
+    // Preserve a legacy custom profile named Default and its PIN as a separate identity.
+    if(next.profiles.some(p=>p.name.toLowerCase()==='default'))owner.name='Default (local)';
+    next.profiles.unshift(owner);
+    if(first)next.active=owner.id;
+    await save(next);
+  }
+  function initialize(model){return serial(async()=>{
+    await ensureDefault(model);
+    return view();
+  });}
   function load(){return serial(async()=>{
     const raw=await call({op:'read'});
     state=raw?JSON.parse(raw):{version:1,revision:0,profiles:[],deleted:[]};
     if(state.version!==1||!Array.isArray(state.profiles)||state.profiles.length&&!active())throw Error('Profile store unavailable');
+    if(state.profiles.length)await ensureDefault({});
     return view();
   });}
   async function check(p,pin){
@@ -56,6 +74,8 @@ function localStore(call,onChange=()=>{}){
     if(op==='lock'){unlocked=undefined;onChange();return view();}
     const current=active(),p=state.profiles.find(t=>t.id===id);
     if(op!=='switch'&&locked(current))throw Error('Unlock your profile first.');
+    if(p?.original&&op==='delete')throw Error('Default cannot be deleted.');
+    if(p?.original&&op==='edit'&&name!==p.name)throw Error('Default cannot be renamed.');
     if(op==='bind'){
       if(!p?.pending||!validName(name)||p.needsPin&&!newPin)throw Error('Name and local PIN required.');
     }else if(op!=='create'){
@@ -94,7 +114,7 @@ function localStore(call,onChange=()=>{}){
     delete dest.misses;delete dest.retry;
     if(op==='delete'){
       const replacement=replacementFor(next.profiles,id);
-      if(!replacement)throw Error('Keep at least one local profile.');
+      if(!replacement)throw Error('Default is unavailable.');
       if(id===next.active)next.active=replacement.id;
       next.profiles=next.profiles.filter(t=>t.id!==id);
       next.deleted.push(id);
@@ -118,9 +138,11 @@ function localStore(call,onChange=()=>{}){
     if(!user)return source;
     if(locked(user))throw Error('Profile locked.');
     const layout=user.layouts[scopeOf(source)]??(user.original?source.layout:null);
-    return {...source,layout:layout||{},profileName:user.name,localId:user.id,preferences:overlay(source.preferences,user)};
+    const result={...source,layout:layout||{},preferences:overlay(source.preferences,user)};
+    if(user.original&&state.profiles.length===1)return result;
+    return {...result,profileName:user.name,localId:user.id};
   }
-  function prepare(model){return serial(async()=>{
+  function prepare(model,{receiveOnly=false}={}){return serial(async()=>{
     if(!active()||locked(active()))throw Error('Unlock a local profile first.');
     const next=copy(),scope=scopeOf(model);
     if(!next.device){
@@ -128,10 +150,10 @@ function localStore(call,onChange=()=>{}){
     }
     if(!next.bindings[scope])next.bindings[scope]={id:await random(),provider:model.name};
     await save(next);
-    return packet(state);
+    return receiveOnly?{version:1,changes:[]}:packet(state);
   });}
   function receive(remote,choices={}){return serial(async()=>{
-    if(!state.device||locked(active()))throw Error('Unlock a local profile first.');
+    if(!state.device||!active()||locked(active()))throw Error('Unlock a local profile first.');
     const result=merge(state,remote,choices);
     if(result.conflicts.length)return result.conflicts;
     if(result.state.profiles.find(p=>p.id===state.active)?.pending)throw Error('Switch profiles before importing a protected profile.');
@@ -151,10 +173,10 @@ function localStore(call,onChange=()=>{}){
     next.bindings[scope]={id:token,provider:model.name};
     for(const user of next.profiles){
       const record=next.records[user.id+'/layout/'+token];
-      if(record)user.layouts[scope]={...user.layouts[scope],...record.value};
+      if(record&&!user.original)user.layouts[scope]={...user.layouts[scope],...record.value};
     }
     await save(next);
   });}
-  return {load,view,model,change,update,prepare,receive,mappings,bindMapping};
+  return {load,initialize,view,model,change,update,prepare,receive,mappings,bindMapping};
 }
 module.exports={localStore,scopeOf,replacementFor};
