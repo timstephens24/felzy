@@ -237,6 +237,16 @@ for(const [platform,mobile] of [['web',false],['android',false],['android',true]
 const {titleCase,shortcutAction,validRelay}=require('./preferences');
 assert.equal(shortcutAction('z','{"toggle":"Z"}'),'toggle');
 assert.equal(shortcutAction(' ','{}'),'toggle');
+assert.equal(shortcutAction('i','{}'),'playbackInfo');
+assert.equal(shortcutAction('I','{"toggle":"I"}'),'toggle');
+assert.equal(shortcutAction('i','{"playbackInfo":"P"}'),undefined);
+assert.equal(shortcutAction('p','{"playbackInfo":"P"}'),'playbackInfo');
+assert.equal(shortcutAction('f','{}'),'full');
+assert.equal(shortcutAction('F11','{}'),'full');
+assert.equal(shortcutAction('f','{"toggle":"F"}'),'toggle');
+assert.equal(shortcutAction('a','{}'),'nextAudio');
+assert.equal(shortcutAction('s','{}'),'nextSubtitle');
+assert.equal(shortcutAction('s','{"playbackInfo":"S"}'),'playbackInfo');
 assert.equal(shortcutAction('Backspace','invalid'),'back');
 assert(validRelay('https://relay.example/path'));
 for(const url of ['https://user@host','http://host','https://host?a=key'])assert(!validRelay(url));

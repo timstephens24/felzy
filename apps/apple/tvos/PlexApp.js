@@ -23,7 +23,7 @@ function useInput(send,screen,playing) {
     if(mobile&&!playing)return;
     const sub=emitter.addListener('FelzyRemoteSelection',key=>{
       if(mobile){
-        if(key==='toggle')send(key);
+        send(key);
         return;
       }
       clearTimeout(momentum.current);

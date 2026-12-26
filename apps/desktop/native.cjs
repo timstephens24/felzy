@@ -274,6 +274,12 @@ function controller(getWindow,screen) {
     if(process.platform==='win32'){
       createInterface({input:child.stdout}).on('line',line=>{try{receive(JSON.parse(line));}catch{}});
       child.stdin.write(JSON.stringify(init)+'\n');
+      // The Win32 child surface has its own size. Moving the Electron
+      // parent alone leaves video at the old dimensions after fullscreen.
+      const host=getWindow();
+      const layout=()=>child.control('footer',init.bottom);
+      host.on('resize',layout);
+      child.once('close',()=>host.removeListener('resize',layout));
     }else child.on('sample',receive);
     return s.state;
   }

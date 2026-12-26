@@ -1882,7 +1882,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(go==='shortcuts'){
         const keys=shortcutMap(current.shortcuts),actions=Object.keys(keys);
         const apply=shortcuts=>{const next={...current,shortcuts:JSON.stringify(shortcuts)};savePreferences(next);again(next);};
-        return choose('Keyboard Shortcuts',[...actions.map(k=>({full:'Fullscreen',toggle:'Play / Pause'}[k]||titleCase(k))+' · '+keys[k]),'Restore Defaults'],0,i=>{
+        return choose('Keyboard Shortcuts',[...actions.map(k=>({full:'Fullscreen',toggle:'Play / Pause',playbackInfo:'Advanced Playback Information',nextAudio:'Next Audio Track',nextSubtitle:'Next Subtitle'}[k]||titleCase(k))+' · '+(keys[k]||'Unassigned')),'Restore Defaults'],0,i=>{
           if(i===actions.length)return apply({});
           return promptText('Keyboard shortcut','Enter one letter or digit',()=>again(),raw=>{
             const key=raw.trim().toUpperCase();
@@ -2598,6 +2598,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(document.querySelector('[data-server-form]')) return;
       if(e.altKey||e.metaKey||e.ctrlKey) return;
       const action=shortcutAction(e.key,preferences.shortcuts);
+      if(['playbackInfo','nextAudio','nextSubtitle'].includes(action))return;
       if(action==='full'||(e.key==='Escape'&&document.fullscreenElement)) {
         e.preventDefault();e.stopPropagation();toggleScreen();return;
       }

@@ -458,7 +458,12 @@ window.screenFor('home');`;
      assert.equal(await page.getByRole('button',{name:/Format|Duration/}).count(),0);
      await tap('Back');
      await tap('Back');
-     await tap('Advanced Playback Information');
+     const jumps=await page.evaluate(()=>{
+       window.homeKey('left');window.homeKey('right');
+       return window.commands.filter(([op])=>op==='jump').slice(-2);
+     });
+     assert.deepEqual(jumps,[['jump',190],['jump',200]]);
+     await page.evaluate(()=>window.homeKey('playbackInfo'));
      const dashboard=page.getByTestId('playback-dashboard');
      await dashboard.waitFor();
      assert.equal(await dashboard.evaluate(el=>getComputedStyle(el.firstElementChild).flexDirection),viewport.width<720?'column':'row');

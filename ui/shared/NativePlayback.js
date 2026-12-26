@@ -62,17 +62,22 @@ export default function NativePlayback({memory,room,leaveRoom,item,preferences:p
     const interval=setInterval(styles,150);
     const keys=e=>{
       if(e.altKey||e.ctrlKey||e.metaKey)return;
-      const k=shortcutAction(e.key,p.shortcuts);
-      if(k==='full'){e.preventDefault();command('full');return;}
-      if(k){e.preventDefault();if(!e.repeat||['left','right','up','down'].includes(k))input.current?.(k);}
+      if(e.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName))return;
+      const k=shortcutAction(e.code==='Space'?' ':e.key,p.shortcuts);
+      if(!k)return;
+      e.preventDefault();e.stopPropagation();
+      if(e.repeat&&!['left','right','up','down'].includes(k))return;
+      if(k==='full')command('full');
+      else input.current?.(k);
     };
     const closed=()=>exit();
-    win.addEventListener('keydown',keys);window.addEventListener('keydown',keys);
+    win.addEventListener('keydown',keys,true);window.addEventListener('keydown',keys,true);
     win.addEventListener('beforeunload',closed);
     attach(win);
     return ()=>{
       clearInterval(interval);
-      win.removeEventListener('beforeunload',closed);window.removeEventListener('keydown',keys);
+      win.removeEventListener('beforeunload',closed);window.removeEventListener('keydown',keys,true);
+      win.removeEventListener('keydown',keys,true);
       if(!win.closed)win.close();
     };
   },[]);

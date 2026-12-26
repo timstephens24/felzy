@@ -203,7 +203,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     return send(k,v);
   }
   const {width,height}=useWindowDimensions();
-  const u=Math.min(width/960,height/540),w=width/u,h=height/u;
+  const u=Math.min(width/960,height/540)*(mobile?1:0.7),w=width/u,h=height/u;
   const p={...defaults,...s.preferences};
   const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
@@ -254,6 +254,9 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     ['subs','Subtitles'],['options','Settings'],['fit','Aspect Ratio'],['info','Advanced Playback Information'],...(web?[['full','Fullscreen']]:[])
   ].filter(([k])=>!live||['back','toggle','options','audio','subs','fit','info','full'].includes(k));
   const play=live?1:4;
+  const transportEnd=live?2:8;
+  const unavailable=!!controls[focus]?.[2];
+  useLayoutEffect(()=>{if(unavailable)setFocus(play);},[unavailable,play]);
   const fallback=!live&&!s.ended&&chapterMarker(p,chapters,s.markers||[],pos,duration);
   const skipped=useRef(new Set());
   useEffect(()=>{
@@ -408,6 +411,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(key==='info'){setStats(v=>v?null:'pinned');hide();return;}
       menu(key);select(Math.max(0,key==='chapters'?cur:key==='queue'?at:key==='quality'?s.qualities.indexOf(s.quality):key==='audio'||key==='subs'?(s[key]||[]).findIndex(v=>v.selected):settings[key]?.indexOf(current(key))??0));
     }else if(key==='rewind'||key==='forward'){
+      if(web&&!mobile)return quickSeek(key==='forward'?1:-1);
       const delta=(key==='rewind'?-1:1)*p.seek;
       command('jump',Math.min(duration,Math.max(0,pos+delta)));announce((delta>0?'+':'')+delta+' s');
     }else command(key);
@@ -509,14 +513,24 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(k==='select'||k==='back')command(k==='back'||cancelNext?'back':'next');
       return;
     }
+    if((k==='nextAudio'||k==='nextSubtitle')&&!s.ended&&!s.failed){
+      const type=k==='nextAudio'?'audio':'subs',tracks=s[type]||[];
+      const label=type==='audio'?'Audio':'Subtitles';
+      if(!tracks.length)return announce(label+' unavailable');
+      const next=tracks[(tracks.findIndex(t=>t.selected)+1)%tracks.length];
+      if(!next.selected)apply(type,next.id);
+      announce(label+' · '+(next.name||next.id));
+      return;
+    }
     if(k==='showControls'){
       if(!s.ended&&!s.failed)wake();
       return;
     }
-    if(web&&p.playerNavigation===false&&!page&&['up','down','left','right'].includes(k)){
-      if(!live&&duration>0&&(k==='left'||k==='right'))quickSeek(k==='right'?1:-1);
+    if(!page&&(mobile||web&&(!open||focus===play||focus===-1||p.playerNavigation===false))&&(k==='left'||k==='right')){
+      if(!live&&!s.ended&&!s.failed&&duration>0){scrub(null);quickSeek(k==='right'?1:-1);}
       return;
     }
+    if(web&&p.playerNavigation===false&&!page&&(k==='up'||k==='down'))return;
     keyboard.current=true;
     if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
     if(!s.ended&&!s.failed){
@@ -759,11 +773,11 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       {dashboardGroups}
     </View>}
     <Animated.View pointerEvents={open&&page!=='chapters'?'box-none':'none'} style={{...frame(0,0,w,h),opacity:page==='chapters'?0:fade}}>
-      <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:(showingSummary?194:88)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
-      <View pointerEvents="none" style={{position:'absolute',bottom:0,left:0,right:0,height:135*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:(showingSummary?194:64)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      <View pointerEvents="none" style={{position:'absolute',bottom:0,left:0,right:0,height:(live?72:100)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
       {showingSummary&&<Text numberOfLines={5} style={{...frame(48,78,w-96,108),color:white,fontSize:16*u,lineHeight:21*u}}>{summary}</Text>}
-      {logo(frame(38,10,134,66))}
-      <View style={{...(s.playerLogo?frame(188,14,w-236,55):frame(48,14,w-96,55)),justifyContent:'center'}}>
+      {logo(frame(38,5,110,54))}
+      <View style={{...(s.playerLogo?frame(162,4,w-210,56):frame(48,4,w-96,56)),justifyContent:'center'}}>
         {text(s.series||s.title||'Live TV',21)}
         {!live&&!!chapter&&!s.series&&text(chapter,15,muted)}
         {!!roomLabel&&text(roomLabel,15,accent)}
@@ -783,14 +797,21 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
         {text('−'+clock(Math.max(0,duration-pos))+(status?'  ·  '+status:''),p.showPlaybackPercent&&end?11:13,white,{...frame(w-244,10,148,24),textAlign:'right'})}
       </View>}
       {controls.map(([k,name,disabled],i)=>{
+        if(disabled)return null;
         const on=i===focus&&!page;
-        const x=i<(live?2:8)?60+i*45+(!live&&i>=4?(i===4?3:6):0):w-60-(controls.length-1-i)*45;
-        return hit(name,()=>{if(!disabled)enter(k);},{...frame(x-22,h-61,44,44),borderRadius:999,overflow:'hidden',...center,opacity:disabled?0.35:1},
-          <View style={{...center,width:34*u,height:34*u,borderRadius:999,overflow:'hidden',backgroundColor:on?white:k==='info'&&stats?accent:'#34343be6'}}>{icon(k==='back'?'stop':k,on)}</View>,()=>{if(!disabled){wake();setFocus(i);}});
+        const slot=controls.slice(0,i).filter(control=>!control[2]).length;
+        const x=i<transportEnd?60+slot*45+(!live&&i>=play?(i===play?3:6):0):w-60-(controls.length-1-i)*45;
+        return hit(name,()=>enter(k),{...frame(x-22,h-61,44,44),borderRadius:999,overflow:'hidden',...center},
+          <View style={{...center,width:34*u,height:34*u,borderRadius:999,overflow:'hidden',backgroundColor:on?white:k==='info'&&stats?accent:'#34343be6'}}>{icon(k==='back'?'stop':k,on)}</View>,()=>{wake();setFocus(i);});
       })}
-      {focus>=0&&!!controls[focus]&&!page&&focus!==(live?1:4)&&text(controls[focus][1]+(['rewind','forward'].includes(controls[focus][0])?' '+p.seek+'s':''),15,white,{...frame(48,h-125,w-96,25),textAlign:focus<(live?2:8)?'left':'right'})}
+      {focus>=0&&!!controls[focus]&&!page&&focus!==play&&
+        <View pointerEvents="none" style={{position:'absolute',bottom:(live?76:104)*u,
+          ...(focus<transportEnd?{left:38*u}:{right:38*u}),backgroundColor:'rgba(0,0,0,.76)',
+          paddingHorizontal:10*u,paddingVertical:4*u,borderRadius:8*u,maxWidth:(w-76)*u}}>
+          {text(controls[focus][1]+(['rewind','forward'].includes(controls[focus][0])?' '+p.seek+'s':''),15)}
+        </View>}
     </Animated.View>
-    {!open&&delta!==0&&<View pointerEvents="none" style={{...frame(delta>0?w-152:40,h/2-32,112,64),
+    {(!open||web&&!page)&&delta!==0&&<View pointerEvents="none" style={{...frame(delta>0?w-152:40,h/2-32,112,64),
       ...center,backgroundColor:'rgba(0,0,0,.68)',borderRadius:32*u}}>
       {text((delta>0?'+':'')+delta+' s',23,white)}
     </View>}

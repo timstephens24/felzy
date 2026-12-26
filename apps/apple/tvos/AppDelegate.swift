@@ -36,12 +36,21 @@ private final class PlaybackWindow: UIWindow {
     guard let presses = event as? UIPressesEvent, isKeyWindow,
           windowScene?.activationState == .foregroundActive,
           rootViewController?.presentedViewController == nil,
-          presses.allPresses.contains(where: { press in
-            guard press.phase == .began, let key = press.key else { return false }
-            return key.keyCode == .keyboardSpacebar &&
-              key.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty
-          }), !editing(self) else { return }
-    NotificationCenter.default.post(name: .init("FelzyRemoteSelection"), object: "toggle")
+          let key = presses.allPresses.first(where: { $0.phase == .began })?.key,
+          key.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty,
+          !editing(self) else { return }
+    let action: String
+    switch key.keyCode {
+    case .keyboardSpacebar: action = "toggle"
+    case .keyboardLeftArrow: action = "left"
+    case .keyboardRightArrow: action = "right"
+    case .keyboardI: action = "playbackInfo"
+    case .keyboardA: action = "nextAudio"
+    case .keyboardS: action = "nextSubtitle"
+    case .keyboardEscape: action = "back"
+    default: return
+    }
+    NotificationCenter.default.post(name: .init("FelzyRemoteSelection"), object: action)
   }
 }
 #endif

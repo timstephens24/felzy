@@ -9,9 +9,9 @@ const root=createRoot(document.body.appendChild(document.createElement('div')));
 const input={current:null},memory={current:new Map()};
 window.commands=[];window.input=input;window.memory=memory;
 window.render=preferences=>root.render(<Overlay key={String(preferences.paused)+String(preferences.scale)} input={input} memory={memory} command={(...args)=>window.commands.push(args)}
- state={{queue:preferences.queue,queueIndex:preferences.queueIndex,audio:preferences.audio,music:preferences.music,ended:preferences.ended,gpu:preferences.gpu,animeSingle:preferences.single,fastShaders:preferences.fast,animeTier:preferences.tiers,animeWidth:preferences.w,animeHeight:preferences.h,shaderScale:preferences.scale,shaderSwitch:preferences.direct,shaderLocked:preferences.locked,gamma:preferences.gamma,profile:preferences.profile,effect:preferences.effect,title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
+ state={{queue:preferences.queue,queueIndex:preferences.queueIndex,audio:preferences.audio,subs:preferences.subs,music:preferences.music,ended:preferences.ended,gpu:preferences.gpu,animeSingle:preferences.single,fastShaders:preferences.fast,animeTier:preferences.tiers,animeWidth:preferences.w,animeHeight:preferences.h,shaderScale:preferences.scale,shaderSwitch:preferences.direct,shaderLocked:preferences.locked,gamma:preferences.gamma,profile:preferences.profile,effect:preferences.effect,title:'Test Feature',diagnostics:preferences.diagnostics??(preferences.supportsDiagnostics?undefined:{
    display:'1920 × 1080','frame-drop-count':preferences.dropped||0,'video-params/max-cll':1000,'video-params/gamma':'pq','current-vo':'AVPlayer','audio-codec-name':'aac'}),supportsDiagnostics:preferences.supportsDiagnostics||!!preferences.diagnostics,series:preferences.series,episodeLabel:preferences.episodeLabel,summary:'A story about a journey.',markers:preferences.markers,paused:preferences.paused!==false,ready:!preferences.loading,info:['Plex','Decoder · VideoToolbox','Channels · 7.1','DV Profile · 7','Dropped Frames · '+(preferences.dropped||0)],duration:3600,position:900,speed:2,
- chapters:[{title:'Opening',time:0},{title:'Crossing',time:600}],preferences}}/>);
+ chapters:[{title:'Opening',time:0},{title:'Crossing',time:600},{title:'Finale',time:1200}],preferences}}/>);
 window.render({loading:true});`;
 (async()=>{
  const js=require('esbuild').buildSync({stdin:{contents:source,resolveDir:__dirname,loader:'jsx'},bundle:true,write:false,
@@ -27,6 +27,10 @@ window.render({loading:true});`;
    assert.equal((await page.locator('body').innerText()).trim(),'');
    await page.evaluate(()=>window.render({showPlaybackPercent:true,quietPause:false}));
    await page.getByText('Crossing',{exact:true}).waitFor();
+   for(const name of ['Previous Chapter','Next Chapter'])
+     assert.equal(await page.getByRole('button',{name,exact:true}).count(),1);
+   for(const name of ['Previous Episode','Next Episode'])
+     assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
    await page.getByText(/25%/).waitFor();
    await page.evaluate(()=>window.render({quietPause:false,showChapterTitle:false,showPlaybackPercent:false,showEndTime:false}));
    await page.getByText('Crossing',{exact:true}).waitFor({state:'hidden'});
@@ -55,9 +59,12 @@ window.render({loading:true});`;
      for(;el;el=el.parentElement)if(getComputedStyle(el).opacity==='0')return true;
      return false;
    });
-   await key('down');await key('up');await key('right');await key('right');
-   await page.waitForTimeout(950);
-   assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',960]);
+   await page.getByText('-10 s',{exact:true}).waitFor({state:'hidden'});
+   await key('down');await key('up');await key('right');
+   await page.getByText('+10 s',{exact:true}).waitFor();
+   await key('right');
+   await page.getByText('+20 s',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.commands.slice(-2)),[['jump',910],['jump',920]]);
    await key('back');
    await key('select');
    assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['toggle',undefined]);
@@ -102,7 +109,7 @@ window.render({loading:true});`;
    await page.getByRole('button',{name:'Chapter 2 · Crossing'}).waitFor();
    const before=await page.evaluate(()=>window.commands.length);
    await key('left');
-   await page.getByText('1 / 2',{exact:true}).waitFor();
+   await page.getByText('1 / 3',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.commands.length),before);
    await key('select');
    await page.getByRole('button',{name:'Close Chapters'}).waitFor({state:'hidden'});
@@ -282,5 +289,12 @@ window.render({loading:true});`;
    console.log('PASS live TV diagnostics, native FEL isolation, metadata, route changes and sampling lifetime');
    console.log('PASS episode heading, Menu toggle, bottom dashboard and file information');
    console.log('PASS overlay chapter title, percentage, visibility and ten-second forward seek');
+   await page.evaluate(()=>window.render({paused:false,audio:[{id:2,selected:true},{id:5,name:'Commentary'}],
+     subs:[{id:0,name:'Off'},{id:4,name:'English',selected:true}]}));
+   await page.waitForFunction(()=>!document.body.innerText.includes('Up Next'));
+   await key('nextAudio');
+   await key('nextSubtitle');
+   assert.deepEqual(await page.evaluate(()=>window.commands.slice(-2)),[['audio',5],['subs',0]]);
+   console.log('PASS audio shortcut advances and subtitles wrap to Off');
  }finally{await browser.close();}
 })();

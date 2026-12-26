@@ -46,17 +46,26 @@ function validRelay(url) {
 }
 function shortcutMap(raw) {
   const keys={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',select:'Enter',back:'Escape',toggle:'Space',full:'F11'};
-  try {
-    const saved=JSON.parse(raw);
-    for(const action of Object.keys(keys))if(/^[A-Z0-9]$/.test(saved?.[action])&&typeof saved[action]==='string')keys[action]=saved[action];
-  }catch{}
+  let saved;
+  try {saved=JSON.parse(raw);}catch{}
+  const valid=value=>typeof value==='string'&&/^[A-Z0-9]$/.test(value);
+  for(const action of Object.keys(keys))if(valid(saved?.[action]))keys[action]=saved[action];
+  // Keep existing letter assignments ahead of newly introduced defaults.
+  const extra={playbackInfo:'I',nextAudio:'A',nextSubtitle:'S'};
+  for(const action of Object.keys(extra)){
+    const key=saved?.[action];
+    if(valid(key)&&!Object.values(keys).includes(key))keys[action]=key;
+  }
+  for(const [action,key] of Object.entries(extra))keys[action]??=Object.values(keys).includes(key)?'':key;
   return keys;
 }
 function shortcutAction(key,raw) {
   const match=key===' '?'Space':key.length===1?key.toUpperCase():key;
   if(match==='Backspace')return 'back';
   if(match==='MediaPlayPause')return 'toggle';
-  return Object.entries(shortcutMap(raw)).find(([,v])=>v===match)?.[0];
+  const keys=shortcutMap(raw);
+  return Object.entries(keys).find(([,v])=>v&&v===match)?.[0]||
+    (match==='F'&&keys.full==='F11'?'full':undefined);
 }
 function validMpvLine(line) {
   return /^(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))$/.test(line);
