@@ -1,5 +1,6 @@
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
+const web=process.argv[3]||'build/web';
 
 async function test(browser){
   const page=await browser.newPage({viewport:{width:1440,height:810}});
@@ -12,8 +13,8 @@ async function test(browser){
   const back=()=>page.keyboard.press('Escape');
   await page.route('**/*',route=>{
     const path=new URL(route.request().url()).pathname;
-    if(path==='/jellyfin')return route.fulfill({contentType:'text/html',path:'build/web/index.html'});
-    if(path==='/app.js')return route.fulfill({contentType:'text/javascript',path:'build/web/app.js'});
+    if(path==='/jellyfin')return route.fulfill({contentType:'text/html',path:web+'/index.html'});
+    if(path==='/app.js')return route.fulfill({contentType:'text/javascript',path:web+'/app.js'});
     return route.fulfill({status:404});
   });
   const vault={localProfiles:"",saveLocalProfiles(data){this.localProfiles=data;}};
@@ -64,6 +65,21 @@ async function test(browser){
     await returned;
     await button('Sync profiles').waitFor();
     assert.deepEqual(calls.slice(0,2),[['portable','list'],['portable','listen']]);
+    await click('Sync profiles');
+    await click('Host on local');
+    await page.getByText(/Waiting for a connection/).waitFor();
+    const disconnected=page.waitForRequest(r=>r.url().endsWith('/local-profiles')&&r.postDataJSON().action==='cancel');
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await disconnected;
+    await button('Sync profiles').waitFor();
+    await page.waitForTimeout(850);
+    assert.equal(calls.filter(([,action])=>action==='cancel').length,2);
+    assert.equal(calls.at(-1)[1],'cancel');
     await click('Casey');
     await click('Lock now');
     await page.reload();

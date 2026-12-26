@@ -1,5 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {AppState,KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {localStore,scopeOf,replacementFor} from './local-profiles';
 
 // The host memory survives Home, detail and native-player transitions.
@@ -79,18 +79,20 @@ function Manager({store,model,input,finish,sync,tv}){
   const [editing,setEditing]=useState(false);
   const [view,show]=useState({}),[focus,select]=useState(0),[error,warn]=useState(''),[busy,wait]=useState(false);
   const [link,setLink]=useState(null);
+  const session=useRef(0);
   const selections=useRef({}),transport=useRef('portable');
   const sendLink=async data=>{
     const reply=await sync({op:'sync',transport:transport.current,...data});
     return typeof reply==='string'?JSON.parse(reply):reply;
   };
   const request=async(action,args={},cancelled=()=>false)=>{
+    const current=session.current;
     const polling=action==='status';
     let applying=false;
     if(!polling){wait(true);warn('');}
     try{
       const response=await sendLink({action,...args});
-      if(cancelled())return;
+      if(current!==session.current||cancelled())return;
       if(response.closed)throw Error('Connection closed.');
       if(response.packet){
         applying=true;wait(true);
@@ -101,9 +103,9 @@ function Manager({store,model,input,finish,sync,tv}){
       }else setLink(response);
       if(!polling||response.packet||response.code&&!response.approved)select(0);
     }catch(e){
-      if(!applying&&cancelled())return;
-      setLink(null);warn(e.message||'Unable to connect.');await sendLink({action:'cancel'}).catch(()=>{});
-    }finally{if(!polling||applying)wait(false);}
+      if(current!==session.current||(!applying&&cancelled()))return;
+      setLink(null);warn(e.message||'Unable to connect.');
+    }finally{if(current===session.current&&(!polling||applying))wait(false);}
   };
   useEffect(()=>{
     if(!link||link.addresses||link.packet||busy||link.code&&!link.approved)return;
@@ -112,7 +114,22 @@ function Manager({store,model,input,finish,sync,tv}){
     const timer=setTimeout(()=>request('status',{},()=>cancelled),750);
     return ()=>{cancelled=true;clearTimeout(timer);};
   },[link,busy]);
-  useEffect(()=>()=>{if(sync&&link)sendLink({action:'cancel'}).catch(()=>{});},[!!link]);
+  useLayoutEffect(()=>{
+    if(!sync||!link)return;
+    const current=session.current;
+    const cancel=()=>{
+      if(session.current!==current)return;
+      session.current++;
+      sendLink({action:'cancel'}).catch(()=>{});
+    };
+    const sub=AppState.addEventListener('change',state=>{
+      // Local Network permission prompts briefly make iOS inactive.
+      if(state!=='background')return;
+      cancel();
+      wait(false);setLink(null);navigate();
+    });
+    return ()=>{sub?.remove();cancel();};
+  },[!!link]);
   const status=store.view(),fields=useRef({}),inputs=useRef([]),scroll=useRef(null);
   const {op,user}=view;
   const replacement=user&&replacementFor(status.profiles,user.id);
@@ -174,12 +191,14 @@ function Manager({store,model,input,finish,sync,tv}){
       description=link.temporary?'Default stays local. Choose Sync profiles on both devices. Host on one and enter its address on the other. Check both codes every time.':
         'Choose Desktop pairing on both desktops. Host on one and enter its address on the other.';
       async function start(action,address,receiveOnly=false){
+        const current=session.current;
         try{
           if(action==='connect'){
             lastAddress.current=address||'';
             address=syncEndpoint(address);
           }
           const payload=await store.prepare(model,{receiveOnly});
+          if(current!==session.current)return;
           await request(action,{payload,address});
         }catch(e){warn(e.message);}
       }

@@ -10,10 +10,12 @@ node test-production.cjs --built
 node test-desktop-host.cjs
 node test-unix-mpv.cjs
 node test-accounts.cjs
+node test-local-profiles.cjs
 node test-home.cjs
 node test-frame-report.cjs
 node test-remote.cjs
 browser=${CHROME_BIN:-$(command -v google-chrome)}
+node test-profile-ui.cjs "$browser"
 node test-signin.cjs "$browser"
 node test-resume.cjs "$browser"
 node test-mobile.cjs "$browser"
