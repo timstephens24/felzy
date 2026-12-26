@@ -7,6 +7,9 @@ for(const file of ['index.js','web.js','host.web.js','../index.js','tvos/PlexApp
   assert.doesNotMatch(read(file),/legacyLayout|Test player controls|BrowseSession|FelzyTrial|FelzySoak|FelzySample|sample\.mp4|atlas\.png|['"]\.\.?\/App['"]/,file);
 }
 const activityKeys=read('../android/app/src/main/java/MainActivity.kt');
+const appleKeys=read('tvos/AppDelegate.swift');
+assert.match(appleKeys,/press\.phase == \.began[^]*?\.keyboardSpacebar[^]*?modifierFlags[^]*?!editing\(self\)[^]*?object: "toggle"/);
+assert.match(read('tvos/PlexApp.js'),/if\(mobile&&!playing\)return;[^]*?FelzyRemoteSelection[^]*?if\(key==='toggle'\)send\(key\)/);
 assert.match(activityKeys,/KEYCODE_MENU \|\| event.keyCode == KeyEvent.KEYCODE_INFO\) &&\s*lab.hasPlayback\(\) && !touchClient\(\)\) \{\s*if \(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0\) emitKey\("playbackInfo"\)/);
 assert.ok(activityKeys.includes("event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP && lab.hasRecordedVideo()"));
 assert.ok(read('../android/app/src/main/java/ClientHost.kt').includes("!it.music && !it.isLiveStream()"));

@@ -29,7 +29,7 @@ function fileDetails(s){
     ...(s.subs||[]).filter(t=>t.selected&&t.name).map(t=>'Subtitles · '+t.name)].filter(Boolean))];
 }
 // Native properties are grouped by meaning, never by searching the audio output for a video flag.
-function playbackDashboard(s,d){
+function playbackDashboard(s,d,mobile){
   const video=[],processing=[],system=[],audio=[],source=[],hdr=[];
   const waiting=!!s.supportsDiagnostics&&!d.display;
   const row=(group,label,value)=>{
@@ -76,7 +76,13 @@ function playbackDashboard(s,d){
   const seconds=d['demuxer-cache-duration'],bytes=+d['demuxer-cache-state/fw-bytes'];
   row(system,'Buffered',join(seconds!=null&&Number(seconds).toFixed(1)+' s',bytes>0&&(bytes/1048576).toFixed(1)+' MiB')||d.buffer?.replace(/^Buffer · /,''));
   const renderer=s.dropSummary??d['frame-drop-count'];
-  row(system,'Dropped Frames',renderer!=null?renderer+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
+  const decoderDrops=d['decoder-frame-drop-count'];
+  if(mobile){
+    row(system,'Dropped Frames',renderer??'—');
+    if(decoderDrops!=null)row(system,'Decoder Drops',decoderDrops);
+  }else{
+    row(system,'Dropped Frames',renderer!=null?renderer+(decoderDrops!=null?' (decoder '+decoderDrops+')':''):'—');
+  }
   row(system,'Last Transfer Rate',rate(d.rate*8));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
@@ -637,7 +643,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     .toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
   const chapter=cur>=0&&p.showChapterTitle?(chapters[cur].title||'Chapter '+(cur+1)):'';
   const status=[p.showPlaybackPercent&&duration>0&&Math.floor(100*ratio)+'%',end].filter(Boolean).join(' · ');
-  const columns=stats?playbackDashboard(s,s.diagnostics||{}):[];
+  const columns=stats?playbackDashboard(s,s.diagnostics||{},mobile):[];
   const logo=style=>!!s.playerLogo&&(web?<Image resizeMode="contain" style={style} source={{uri:s.playerLogo}}/>:
         Picture?<Picture handle={s.playerLogo} {...(!apple?{contain:true}:{})} style={style}/>:null);
   const stacked=mobile&&width<720;

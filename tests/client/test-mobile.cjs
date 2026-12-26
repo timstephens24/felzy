@@ -35,7 +35,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
-    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',diagnostics:{width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
+    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
     audio:[],subs:[],chapters:[{title:'Opening',time:0},{title:'Finale',time:900}]}}/>);
 };
 window.explorePage=()=>{
@@ -463,6 +463,10 @@ window.screenFor('home');`;
      await dashboard.waitFor();
      assert.equal(await dashboard.evaluate(el=>getComputedStyle(el.firstElementChild).flexDirection),viewport.width<720?'column':'row');
      await dashboard.getByText('Video',{exact:true}).waitFor();
+     const drops=dashboard.getByText('0 startup / 2 ongoing',{exact:true});
+     await drops.waitFor();
+     assert(await drops.evaluate(el=>el.scrollWidth<=el.clientWidth),'Player counter clipped');
+     assert.equal(await dashboard.getByText('Decoder Drops',{exact:true}).locator('..').getByText('0',{exact:true}).count(),1);
      assert(await dashboard.locator('img').count()>0);
      assert.equal(await dashboard.getByRole('button').count(),0);
      await button('Playback Controls').tap({position:{x:32,y:12}});

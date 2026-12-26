@@ -20,8 +20,12 @@ function useInput(send,screen,playing) {
     };
   },[screen]);
   useEffect(()=>{
-    if(mobile)return;
+    if(mobile&&!playing)return;
     const sub=emitter.addListener('FelzyRemoteSelection',key=>{
+      if(mobile){
+        if(key==='toggle')send(key);
+        return;
+      }
       clearTimeout(momentum.current);
       if(key==='touchTap'){
         if(playing)send('showControls');
