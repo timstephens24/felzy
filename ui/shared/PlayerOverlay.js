@@ -755,7 +755,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     </Pressable>
   </View>;
   if(loading)return <View style={{...frame(0,0,w,h),backgroundColor:'#000'}}/>;
-  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={menuTitle} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,hint,pip,listen,roomLabel}}
+  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={menuTitle} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,quickSeek,hint:delta?(delta>0?'+':'')+delta+' s':hint,pip,listen,roomLabel}}
     skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
     {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>

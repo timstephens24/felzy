@@ -342,17 +342,17 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
 }
 
 export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,
-  command,hint,pip,listen,roomLabel,skip,onSkip,closeMenu,back,next,left,summary,artwork,markers}){
+  command,hint,quickSeek,pip,listen,roomLabel,skip,onSkip,closeMenu,back,next,left,summary,artwork,markers}){
   const {width,height}=useWindowDimensions();
   const [expanded,expand]=useState(false);
   React.useEffect(()=>{if(!open||page)expand(false);},[open,page]);
   const tap=React.useRef(null);
   React.useEffect(()=>()=>clearTimeout(tap.current),[]);
   function touch(e){
-    const x=e.nativeEvent.locationX;
+    const x=e.nativeEvent.pageX??e.nativeEvent.locationX;
     if(tap.current){
       clearTimeout(tap.current);tap.current=null;
-      if(!s.live)enter(x<width/2?'rewind':'forward');
+      if(!s.live){if(duration>0)quickSeek(x<width/2?-1:1);}
       else enter('toggle');
     }else tap.current=setTimeout(()=>{tap.current=null;open?hide():wake();},240);
   }
@@ -377,7 +377,7 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
     style={{flexGrow:0}} contentContainerStyle={{flexGrow:1,justifyContent:'center'}}>{items.map(item=>action(item))}</ScrollView>;
   const subtitle=[...new Set([s.series&&episode,chapter,roomLabel].filter(Boolean))].join('  ·  ');
   const message=s.failed?'Playback Failed':s.buffering?'Buffering…':s.effectError||hint;
-  return <SafeAreaView style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'space-between'}}>
+  return <SafeAreaView style={{position:'absolute',top:0,left:0,right:0,bottom:0,overflow:'hidden',justifyContent:'space-between'}}>
     <Pressable style={{position:'absolute',top:0,left:0,right:0,bottom:0}} onPress={touch} accessibilityRole="button" accessibilityLabel="Playback Controls"/>
     {open&&!s.ended&&!page&&<View style={{...line,...shade,paddingHorizontal:pad}}>
       {logo({width:Math.min(134,width*.2),height:48,marginRight:10})}
@@ -396,7 +396,10 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
       backgroundColor:'#09090dce',borderRadius:14}} contentContainerStyle={{paddingVertical:10,
       flexDirection:width<720?'column':'row'}}>{dashboard}</ScrollView>}
     {!open&&!!message&&<Text pointerEvents="none" style={{...shade,color:'white',alignSelf:'center',position:'absolute',top:'46%'}}>{message}</Text>}
-    {open&&!page&&!s.ended&&<View testID="touch-transport" style={{...shade,paddingHorizontal:pad,paddingTop:0,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
+    {open&&!page&&!s.ended&&<View testID="touch-transport" style={{paddingHorizontal:pad,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
+      {/* Paint through the safe area without moving touch targets under the home indicator. */}
+      <View testID="transport-shade" pointerEvents="none" style={{position:'absolute',top:0,left:-width,right:-width,
+        bottom:-height,backgroundColor:shade.backgroundColor}}/>
       {!!message&&<Text pointerEvents="none" style={{...shade,position:'absolute',bottom:'100%',alignSelf:'center',
         color:'white',borderRadius:8}}>{message}</Text>}
       {width<600&&!!status&&!s.live&&<Text style={{color:soft,fontSize:12,textAlign:'right'}}>{status}</Text>}

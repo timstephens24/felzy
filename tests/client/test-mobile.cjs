@@ -35,7 +35,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
-    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:view!=='seeking',live:view==='startingLive',ready:view!=='startingLive'&&view!=='seeking',controlsReady:view==='seeking',position:200,duration:1800,preferences:{seek:10},
+    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:view!=='seeking'&&view!=='playing',live:view==='startingLive',ready:view!=='startingLive'&&view!=='seeking',controlsReady:view==='seeking',position:200,duration:1800,preferences:{seek:10},
     audio:[],subs:[],chapters:[{title:'Opening',time:0},{title:'Finale',time:900}]}}/>);
 };
 window.explorePage=()=>{
@@ -434,6 +434,20 @@ window.screenFor('home');`;
        document.getElementById('root').style.cssText='position:relative;height:calc(100vh - 60px)';
        window.screenFor('player');
      });
+     await page.evaluate(()=>window.screenFor('playing'));
+     const doubleTap=async x=>{
+       await page.touchscreen.tap(x,120);
+       await page.touchscreen.tap(x,120);
+     };
+     await button('Playback Controls').waitFor();
+     await doubleTap(viewport.width-60);
+     await page.getByText('+10 s',{exact:true}).waitFor();
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',210]);
+     await doubleTap(60);
+     await page.getByText('-10 s',{exact:true}).waitFor();
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',200]);
+     assert.equal(await page.getByTestId('touch-transport').count(),0);
+     await page.evaluate(()=>window.screenFor('player'));
      await tap('Playback Controls');
      await button('Forward').waitFor();
      assert.equal(await button('Resume').locator('img').first().getAttribute('src'),require('./PlayerIcons').PlayArrowDark);
@@ -479,6 +493,13 @@ window.screenFor('home');`;
      await dashboard.waitFor({state:'hidden'});
      await tap('Playback Controls');
      await page.getByTestId('chapter-marker').waitFor();
+     const shade=page.getByTestId('transport-shade');
+     const safeBar=page.getByTestId('touch-transport');
+     const safeBase=await safeBar.boundingBox();
+     await safeBar.evaluate(el=>el.style.marginBottom='34px');
+     const painted=await shade.boundingBox();
+     assert(painted.y+painted.height>=safeBase.y+safeBase.height,'shade extends behind home indicator');
+     await safeBar.evaluate(el=>el.style.marginBottom='');
      const transportBar=page.getByTestId('touch-transport');
      const beforeSeek=await transportBar.boundingBox();
      await tap('Forward');
