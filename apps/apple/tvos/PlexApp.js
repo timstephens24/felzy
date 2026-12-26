@@ -263,7 +263,7 @@ function Connected({state:s}) {
         {mobile&&s.listening&&<View pointerEvents="none" style={{...StyleSheet.absoluteFillObject,backgroundColor:'#090909',alignItems:'center',justifyContent:'center'}}>
           <Text style={{color:'white',fontSize:18}}>Audio Only</Text>
         </View>}
-        <PlayerOverlay mobile={mobile} listen={mobile&&(s.progressing||s.listening)?()=>send('listen'):null}
+        <PlayerOverlay mobile={mobile} listen={mobile&&(s.controlsReady||s.listening)?()=>send('listen'):null}
           pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,dropSummary,diagnostics:s.mpv?diagnostics:{
             width:videoWidth.current,height:videoHeight.current,'current-vo':'AVPlayer',
             'video-format':s.sourceDiagnostics?.videoCodec,'audio-codec-name':s.sourceDiagnostics?.audioCodec,

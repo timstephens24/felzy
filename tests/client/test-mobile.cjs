@@ -22,7 +22,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    audioTracks:['English'],subtitleTracks:['French']};
  const model={name:service,serviceView:{hasSeerr:service==='Plex'},hasLiveTV:service==='Emby',canCast:true,view:libraryIndex==null?'home':'collection',libraryIndex,profileName:'Reader',libraries:['Movies','Series'],
    scope:service,guide,localCopies,rows:[{title:'Featured',items:[row]}]};
- const shared={mobile:true,key:view+service+libraryIndex,input,memory};
+ const shared={mobile:true,key:(view==='seeking'?'player':view)+service+libraryIndex,input,memory};
  root.render(view==='home'?<Home {...shared} model={model} dispatch={issue} Art={({station,item})=>station?<span data-testid="channel-logo">{item.art}</span>:null}/>:
    view==='busy'?<PlexAccess {...shared} model={{kind:'busy',title:'Checking server…'}} cancel={()=>issue('cancel')}/>:
    view==='quick'?<PlexAccess {...shared} model={{kind:'choices',title:'Jellyfin Quick Connect',code:'482135',items:['Cancel']}}
@@ -35,7 +35,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
-    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
+    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:view!=='seeking',live:view==='startingLive',ready:view!=='startingLive'&&view!=='seeking',controlsReady:view==='seeking',position:200,duration:1800,preferences:{seek:10},
     audio:[],subs:[],chapters:[{title:'Opening',time:0},{title:'Finale',time:900}]}}/>);
 };
 window.explorePage=()=>{
@@ -485,6 +485,13 @@ window.screenFor('home');`;
      await page.getByText('+10 s',{exact:true}).waitFor();
      assert.deepEqual(await transportBar.boundingBox(),beforeSeek,'seek feedback must not resize the controls');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',210]);
+     const audioOnly=await button('Audio Only').boundingBox();
+     await page.evaluate(()=>window.screenFor('seeking'));
+     await button('Pause').waitFor();
+     assert.deepEqual(await button('Audio Only').boundingBox(),audioOnly);
+     assert.deepEqual(await transportBar.boundingBox(),beforeSeek);
+     await page.evaluate(()=>window.screenFor('player'));
+     await button('Resume').waitFor();
      await tap('Chapters');
      await tap(/^Finale/);
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',900]);

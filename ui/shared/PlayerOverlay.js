@@ -219,7 +219,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const queue=s.queue||[],at=s.queueIndex??-1,next=at>=0?queue[at+1]:null;
   const live=s.live,duration=s.duration||0,pos=preview??s.position??0;
   const ratio=duration?Math.min(1,Math.max(0,pos/duration)):0;
-  const loading=!s.ready&&!s.failed&&!s.ended;
+  const loading=!s.ready&&!s.controlsReady&&!s.failed&&!s.ended;
   const summary=String(s.summary||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
   const showingSummary=focus===-2&&!!summary;
   const open=visible||page||preview!==null||s.failed||s.ended;

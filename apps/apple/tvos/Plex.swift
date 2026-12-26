@@ -1100,6 +1100,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 }
             }
         }
+        // Once started, keep the overlay mounted while a seek awaits its first sample.
+        state["controlsReady"] = progressSeen
         if liveTimeline != nil {
             state["title"] = "Live TV"
             state["mode"] = "Live TV   "+clock(position)
