@@ -396,8 +396,9 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
       backgroundColor:'#09090dce',borderRadius:14}} contentContainerStyle={{paddingVertical:10,
       flexDirection:width<720?'column':'row'}}>{dashboard}</ScrollView>}
     {!open&&!!message&&<Text pointerEvents="none" style={{...shade,color:'white',alignSelf:'center',position:'absolute',top:'46%'}}>{message}</Text>}
-    {open&&!page&&!s.ended&&<View style={{...shade,paddingHorizontal:pad,paddingTop:0,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
-      {!!message&&<Text style={{color:'white',paddingTop:8}}>{message}</Text>}
+    {open&&!page&&!s.ended&&<View testID="touch-transport" style={{...shade,paddingHorizontal:pad,paddingTop:0,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
+      {!!message&&<Text pointerEvents="none" style={{...shade,position:'absolute',bottom:'100%',alignSelf:'center',
+        color:'white',borderRadius:8}}>{message}</Text>}
       {width<600&&!!status&&!s.live&&<Text style={{color:soft,fontSize:12,textAlign:'right'}}>{status}</Text>}
       {!s.live&&duration>0&&<View style={{...line,gap:14,paddingHorizontal:5}}>
         <Text style={{color:'white'}}>{clock(pos)}</Text>
