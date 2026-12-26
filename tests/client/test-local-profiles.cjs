@@ -105,7 +105,11 @@ function host(){
   await two.change({op:'bind',id,name:'Sam',newPin:'0596'});
   await two.change({op:'switch',id,pin:'0596'});
   assert.deepEqual(two.model(other).layout,{});
-  await two.bindMapping(two.mappings(other)[0],other);
+  const token=two.mappings(other)[0];
+  await assert.rejects(two.bindMapping(token,{...other,name:'Jellyfin'}),/Mapping unavailable/);
+  await two.bindMapping(token,other);
+  await assert.rejects(two.bindMapping(token,source),/Mapping unavailable/);
+  assert.deepEqual(two.model(source).layout,{});
   assert.deepEqual(two.model(other).layout,{hidden:['News']});
   assert.equal(two.model(other).preferences.theme,'Light');
   await two.update(id,scopeOf(other),'preferences',{theme:'Other'});
@@ -116,6 +120,14 @@ function host(){
   assert.equal(two.model(other).preferences.theme,'Other');
   assert.deepEqual(await two.receive(changed,{[key]:'remote'}),[]);
   assert.equal(two.model(other).preferences.theme,'New');
+  await two.update(id,scopeOf(other),'layout',{hidden:['Movies']});
+  await again.update(id,scopeOf(source),'layout',{hidden:['Shows']});
+  const layouts=await again.prepare(source),layoutKey=id+'/layout/'+token;
+  assert.deepEqual(await two.receive(layouts),[layoutKey]);
+  assert.deepEqual(two.model(other).layout,{hidden:['Movies']});
+  assert.deepEqual(await two.receive(layouts,{[layoutKey]:'remote'}),[]);
+  assert.deepEqual(two.model(other).layout,{hidden:['Shows']});
+  assert.deepEqual(two.model(source).layout,{});
   await assert.rejects(two.receive({version:1,changes:[{key:id+'/preference/mpvConfig',value:'whoops'}]}));
   await again.change({op:'switch',id:first});
   assert.deepEqual(again.model(source).layout,source.layout);
