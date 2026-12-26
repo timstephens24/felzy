@@ -65,9 +65,10 @@ const screenTitle={bind:'Set up imported profile',create:'Create profile',edit:'
 const ios=Platform.OS==='ios'&&!Platform.isTV;
 const ProfileContainer=ios?KeyboardAvoidingView:View;
 
-function syncEndpoint(value){
+const syncPort=transport=>transport==='desktop'?48642:48641;
+function syncEndpoint(value,transport){
   const address=value?.trim()||'';
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)?address+':48641':address;
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)?address+':'+syncPort(transport):address;
 }
 
 function Manager({store,model,input,finish,sync,tv}){
@@ -195,7 +196,7 @@ function Manager({store,model,input,finish,sync,tv}){
         try{
           if(action==='connect'){
             lastAddress.current=address||'';
-            address=syncEndpoint(address);
+            address=syncEndpoint(address,transport.current);
           }
           const payload=await store.prepare(model,{receiveOnly});
           if(current!==session.current)return;
@@ -204,7 +205,7 @@ function Manager({store,model,input,finish,sync,tv}){
       }
       for(const address of link.addresses)button('Host on '+address,()=>start('listen',address));
       if(fields.current.address===undefined)fields.current.address=lastAddress.current;
-      field('address','IP address (port 48641 unless specified)');
+      field('address','IP address (port '+syncPort(transport.current)+' unless specified)');
       button('Connect',()=>start('connect',fields.current.address?.trim()));
       if(link.temporary)button('Connect and receive only',()=>start('connect',fields.current.address?.trim(),true));
       if(tv&&link.temporary)for(const address of link.addresses)

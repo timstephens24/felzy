@@ -38,6 +38,8 @@ function find(predicate,node=tree){
 const button=name=>find(n=>n.props?.accessibilityLabel===name);
 (async()=>{
   assert.equal(mod.syncEndpoint(' 192.168.1.5 '),'192.168.1.5:48641');
+  assert.equal(mod.syncEndpoint(' 192.168.1.5 ','desktop'),'192.168.1.5:48642');
+  assert.equal(mod.syncEndpoint('192.168.1.5:51234','desktop'),'192.168.1.5:51234');
   assert.equal(mod.syncEndpoint('192.168.1.5:51234'),'192.168.1.5:51234');
   assert.equal(mod.syncEndpoint(''),'');
   render(true);

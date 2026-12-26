@@ -22,7 +22,7 @@ async function test(browser){
   await page.route('**/library',r=>r.fulfill({json:{nav:[],name:'Plex',scope:'demo',layoutScope:'a',view:'home',
     profileHost:true,profileName:'Account',preferences:{},libraries:['Films'],rows:[{title:'Recent',items}]}}));
   const calls=[];
-  let releasePoll,started;
+  let releasePoll,started,endpoint;
   const held=new Promise(resolve=>{releasePoll=resolve;});
   const polling=new Promise(resolve=>{started=resolve;});
   await page.route('**/local-profiles',async r=>{
@@ -30,6 +30,7 @@ async function test(browser){
     // Exercise the serialized response returned by Android and Apple.
     if(msg.op==='sync'){
       calls.push([msg.transport,msg.action]);
+      if(msg.action==='connect')endpoint=msg.address;
       if(msg.action==='status'){started();await held;}
       const reply=msg.action==='list'?{addresses:['local'],peers:[],temporary:true}:
         msg.action==='listen'?{address:'local'}:msg.action==='status'?{code:'1234567890'}:{closed:true};
@@ -80,6 +81,14 @@ async function test(browser){
     await page.waitForTimeout(850);
     assert.equal(calls.filter(([,action])=>action==='cancel').length,2);
     assert.equal(calls.at(-1)[1],'cancel');
+    for(const [mode,port] of [['Desktop pairing',48642],['Sync profiles',48641]]){
+      await click(mode);
+      await page.getByLabel('IP address (port '+port+' unless specified)').fill('192.168.1.5');
+      await page.getByRole('button',{name:'Connect',exact:true}).click();
+      await page.getByText('Connection closed.',{exact:true}).waitFor();
+      assert.equal(endpoint,'192.168.1.5:'+port);
+      await button('Desktop pairing').waitFor();
+    }
     await click('Casey');
     await click('Lock now');
     await page.reload();
