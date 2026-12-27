@@ -39,6 +39,9 @@ final class Library {
         p.position=99
         p.report("paused")
         p.report("stopped")
+        p.cachedRow=nil
+        p.report("playing")
+        p.cachedRow=["ratingKey":9]
         p.castGuest=other
         p.report("playing")
         p.castGuest=nil
