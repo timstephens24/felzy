@@ -348,12 +348,15 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
   React.useEffect(()=>{if(!open||page)expand(false);},[open,page]);
   const tap=React.useRef(null);
   React.useEffect(()=>()=>clearTimeout(tap.current),[]);
+  function doubleTap(direction){
+    if(s.live)enter('toggle');
+    else if(duration>0)quickSeek(direction);
+  }
   function touch(e){
     const x=e.nativeEvent.pageX??e.nativeEvent.locationX;
     if(tap.current){
       clearTimeout(tap.current);tap.current=null;
-      if(!s.live){if(duration>0)quickSeek(x<width/2?-1:1);}
-      else enter('toggle');
+      doubleTap(x<width/2?-1:1);
     }else tap.current=setTimeout(()=>{tap.current=null;open?hide():wake();},240);
   }
   const shade={backgroundColor:'rgba(0,0,0,.72)',padding:10};
@@ -378,7 +381,9 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
   const subtitle=[...new Set([s.series&&episode,chapter,roomLabel].filter(Boolean))].join('  ·  ');
   const message=s.failed?'Playback Failed':s.buffering?'Buffering…':s.effectError||hint;
   return <SafeAreaView style={{position:'absolute',top:0,left:0,right:0,bottom:0,overflow:'hidden',justifyContent:'space-between'}}>
-    <Pressable style={{position:'absolute',top:0,left:0,right:0,bottom:0}} onPress={touch} accessibilityRole="button" accessibilityLabel="Playback Controls"/>
+    {s.TapSurface?<s.TapSurface style={{position:'absolute',top:0,left:0,right:0,bottom:0}}
+      onSurfaceTap={({nativeEvent:{direction}})=>direction?doubleTap(direction):open?hide():wake()}/>:
+      <Pressable style={{position:'absolute',top:0,left:0,right:0,bottom:0}} onPress={touch} accessibilityRole="button" accessibilityLabel="Playback Controls"/>}
     {open&&!s.ended&&!page&&<View style={{...line,...shade,paddingHorizontal:pad}}>
       {logo({width:Math.min(134,width*.2),height:48,marginRight:10})}
       <Pressable disabled={!summary} accessibilityRole={summary?'button':undefined} accessibilityLabel={summary?'Show Summary':undefined} onPress={()=>{wake();expand(v=>!v);}} style={{flex:1,marginRight:10}}>

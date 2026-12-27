@@ -502,6 +502,14 @@ window.screenFor('home');`;
      await safeBar.evaluate(el=>el.style.marginBottom='');
      const transportBar=page.getByTestId('touch-transport');
      const beforeSeek=await transportBar.boundingBox();
+     // Let the preceding keyboard seek burst expire before the touch sequence.
+     await page.getByText(/^[+-]\d+ s$/).waitFor({state:'hidden'});
+     for(const [x,target] of [[viewport.width-60,210],[60,200]]){
+       await doubleTap(x);
+       await page.getByText(target===210?'+10 s':'-10 s',{exact:true}).waitFor();
+       assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',target]);
+       assert.deepEqual(await transportBar.boundingBox(),beforeSeek,'double tap must preserve visible controls');
+     }
      await tap('Forward');
      await page.getByText('+10 s',{exact:true}).waitFor();
      assert.deepEqual(await transportBar.boundingBox(),beforeSeek,'seek feedback must not resize the controls');

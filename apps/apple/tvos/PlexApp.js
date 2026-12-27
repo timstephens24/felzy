@@ -98,6 +98,7 @@ const emitter=new NativeEventEmitter(plex);
 const send=key=>plex.command(key);
 const ink='#0b0b0d';
 
+const TapSurface=mobile?requireNativeComponent('FelzyPlaybackSurface'):null;
 const NativeMpv=requireNativeComponent('FelzyMpv');
 function LaunchBrand(){
   return <View style={{flex:1,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
@@ -264,7 +265,7 @@ function Connected({state:s}) {
           <Text style={{color:'white',fontSize:18}}>Audio Only</Text>
         </View>}
         <PlayerOverlay mobile={mobile} listen={mobile&&(s.controlsReady||s.listening)?()=>send('listen'):null}
-          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,dropSummary,diagnostics:s.mpv?diagnostics:{
+          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,TapSurface,dropSummary,diagnostics:s.mpv?diagnostics:{
             width:videoWidth.current,height:videoHeight.current,'current-vo':'AVPlayer',
             'video-format':s.sourceDiagnostics?.videoCodec,'audio-codec-name':s.sourceDiagnostics?.audioCodec,
             'current-tracks/audio/demux-channel-count':s.sourceDiagnostics?.audioChannels

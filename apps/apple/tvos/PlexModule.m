@@ -106,6 +106,51 @@ RCT_EXPORT_METHOD(progress:(double)seconds width:(NSInteger)width) {
 @end
 
 #import <React/RCTViewManager.h>
+#if TARGET_OS_IOS && !TARGET_OS_TV
+// UIKit resolves tap counts before React receives an action. A seek must
+// never dispatch a single tap that toggles the overlay.
+@interface FelzyPlaybackSurface : UIView
+@property (nonatomic, copy) RCTDirectEventBlock onSurfaceTap;
+@end
+
+@implementation FelzyPlaybackSurface
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = @"Playback Controls";
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        UITapGestureRecognizer *single = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(singleTap:)];
+        UITapGestureRecognizer *pair = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTap:)];
+        pair.numberOfTapsRequired = 2;
+        [single requireGestureRecognizerToFail:pair];
+        [self addGestureRecognizer:single];
+        [self addGestureRecognizer:pair];
+    }
+    return self;
+}
+- (BOOL)accessibilityActivate {
+    if (!self.onSurfaceTap) return NO;
+    self.onSurfaceTap(@{@"direction": @0});
+    return YES;
+}
+- (void)singleTap:(UITapGestureRecognizer *)tap {
+    [self accessibilityActivate];
+}
+- (void)doubleTap:(UITapGestureRecognizer *)tap {
+    BOOL left = [tap locationInView:self].x < CGRectGetMidX(self.bounds);
+    if (self.onSurfaceTap) self.onSurfaceTap(@{@"direction": left ? @(-1) : @1});
+}
+@end
+
+@interface FelzyPlaybackSurfaceManager : RCTViewManager
+@end
+@implementation FelzyPlaybackSurfaceManager
+RCT_EXPORT_MODULE(FelzyPlaybackSurface)
+RCT_EXPORT_VIEW_PROPERTY(onSurfaceTap, RCTDirectEventBlock)
+- (UIView *)view { return [[FelzyPlaybackSurface alloc] initWithFrame:CGRectZero]; }
+@end
+#endif
+
 @interface FelzyHomeArtManager : RCTViewManager
 @end
 @implementation FelzyHomeArtManager
