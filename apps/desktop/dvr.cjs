@@ -52,7 +52,7 @@ async function tune(account,{dvr,channel}) {
   const params=new URLSearchParams({...identity,path:item.key,session,mediaIndex:0,partIndex:0,protocol:'hls',
     hasMDE:1,fastSeek:1,directPlay:0,directStream:0,directStreamAudio:0,location:'lan',subtitleSize:100,
     audioBoost:100,subtitles:'none',copyts:0,maxVideoBitrate:8000,videoResolution:'1920x1080',videoQuality:60,
-    'X-Plex-Platform':'Generic','X-Plex-Product':'Felzy Beta','X-Plex-Version':appVersion,
+    'X-Plex-Platform':'Generic','X-Plex-Product':'Felzy','X-Plex-Version':appVersion,
     'X-Plex-Client-Profile-Extra':'add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)'});
   const files=new Map([[0,universal+'start.m3u8?'+params]]);
   const ids=new Map();

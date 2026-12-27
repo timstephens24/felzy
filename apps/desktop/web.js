@@ -483,7 +483,7 @@ function Live() {
       if(code&&!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code))return setRoom({editing:true,error:true});
       setRoom({code});
     }}>
-    <img alt="Felzy Beta" src="/felzy-mark.png" style={{height:'2em'}}/>
+    <img alt="Felzy" src="/felzy-mark.png" style={{height:'2em'}}/>
     <h1 style={{margin:'.25em 0'}}>Watch Together</h1>
     <p>Enter a room code to join, or leave it blank to host. Then play the same movie or episode as everyone else.</p>
     <p style={{color:"#b8b8be",fontSize:".86em"}}>Felzy shares the title, duration and playback state with Open Watch Party and room members when playback starts. Everyone streams their own copy.</p>

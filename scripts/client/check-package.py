@@ -28,6 +28,11 @@ def check_identity(names, read, bundle):
         b"https://github.com/" + author + b"/mpv-build/commit/e23dba3f6a779d353bf9bb8fae3a05b8de3b14a7",
     )
     for name in names:
+        if name in ("resources/app/licenses/common/plezy/LICENSE", "resources/app/licenses/sources.json"):
+            upstream = Path(__file__).resolve().parents[2] / name.removeprefix("resources/app/")
+            if read(name).replace(b"\r\n", b"\n") != upstream.read_bytes().replace(b"\r\n", b"\n"):
+                raise SystemExit("Modified upstream license")
+            continue
         if any(marker in name.lower().encode() for marker in UPSTREAM_NAMES):
             raise SystemExit("Review upstream package path: " + name)
         if name != bundle and not (name.startswith("resources/app/") and name.endswith((".cjs", ".js", ".html", ".json"))):
@@ -73,11 +78,24 @@ def inspect_files(names, read, required, bundle):
 
 def check_apple(app):
     info = plistlib.loads((app / "Info.plist").read_bytes())
-    if info.get("CFBundleDisplayName") != "Felzy Beta" or not info.get("FelzyBetaVersion"):
+    bundle = info.get("CFBundleIdentifier")
+    stable = bundle == "com.timstephens24.felzy"
+    if stable:
+        if (info.get("CFBundleDisplayName") != "Felzy" or
+                info.get("CFBundleShortVersionString") != "1.0.0" or
+                info.get("FelzyBetaVersion") != "1.0.0"):
+            raise SystemExit("Wrong Apple release branding or version")
+        if info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"]:
+            if set(info.get("UIDeviceFamily", [])) != {1, 2}:
+                raise SystemExit("Expected iPhone and iPad support")
+            return
+        if info.get("CFBundleSupportedPlatforms") != ["AppleTVOS"]:
+            raise SystemExit("Unexpected Apple platform")
+    elif info.get("CFBundleDisplayName") != "Felzy Beta" or not info.get("FelzyBetaVersion"):
         raise SystemExit("Missing Apple beta metadata")
-    if info.get("CFBundleIdentifier") == "com.timstephens24.felzy.mobile":
+    if bundle == "com.timstephens24.felzy.mobile":
         return
-    if info.get("CFBundleIdentifier") != "com.timstephens24.felzy.tvoslab":
+    if not stable and bundle != "com.timstephens24.felzy.tvoslab":
         raise SystemExit("Unexpected Apple bundle identifier")
     if not any("felzy" in item.get("CFBundleURLSchemes", []) for item in info.get("CFBundleURLTypes", [])):
         raise SystemExit("Missing Top Shelf URL scheme")

@@ -1,5 +1,5 @@
 // Shared core version. Platform packaging supplies release labels and build counters.
 MARKETING_VERSION = 1.0.0
 // Remove the suffix on the release branch before a final build.
-FELZY_VERSION_SUFFIX = -alpha.1
-CURRENT_PROJECT_VERSION = 223
+FELZY_VERSION_SUFFIX =
+CURRENT_PROJECT_VERSION = 430

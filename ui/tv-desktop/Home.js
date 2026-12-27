@@ -2582,7 +2582,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       if(key==='up'&&pos.current.row===0) {focusSeason(season);return;}
     }
     if(key==='back'&&pos.current.row<0&&source.view==='home') {
-      if(web) return choose('Exit Felzy Beta?',['Cancel','Exit'],0,i=>{if(i) dispatch('exit');});
+      if(web) return choose('Exit Felzy?',['Cancel','Exit'],0,i=>{if(i) dispatch('exit');});
       return dispatch('exit');
     }
     const result=navigate(model,pos.current,key);

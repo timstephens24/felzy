@@ -330,7 +330,7 @@ class ListeningService : android.app.Service() {
         val launch=android.content.Intent(this,MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
         startForeground(158,builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Felzy Beta").setContentText("Audio Only · Return to Video")
+            .setContentTitle(applicationInfo.loadLabel(packageManager)).setContentText("Audio Only · Return to Video")
             .setContentIntent(android.app.PendingIntent.getActivity(this,0,launch,android.app.PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true).build())
         return START_NOT_STICKY

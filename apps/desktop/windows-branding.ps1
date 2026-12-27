@@ -18,7 +18,9 @@ if ((Get-FileHash $archive).Hash -ne 'A5C469283EA9D55727EEF46A27A0D57A0BEAE58F26
 tar.exe -xf $archive -C $cache package/bin/rcedit-x64.exe package/LICENSE
 if ($LASTEXITCODE) { throw 'Could not extract rcedit' }
 Add-Type -AssemblyName System.Drawing
-$source = [Drawing.Image]::FromFile((Resolve-Path "$PSScriptRoot/../../../assets/branding/$asset").Path)
+$art = "$PSScriptRoot/../../assets/branding/$asset"
+if (!(Test-Path -LiteralPath $art)) { $art = "$PSScriptRoot/../../../assets/branding/$asset" }
+$source = [Drawing.Image]::FromFile((Resolve-Path -LiteralPath $art).Path)
 $sizes = 16,20,24,32,40,48,64,96,128,256
 $writer = [IO.BinaryWriter]::new([IO.File]::Create("$app/icon.ico"))
 try {

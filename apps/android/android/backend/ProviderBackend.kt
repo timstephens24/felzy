@@ -63,7 +63,7 @@ private suspend fun <T> homeRows(fetch: suspend () -> List<T>): List<T> = try {
     emptyList()
 }
 
-internal const val CLIENT_NAME = "Felzy Beta"
+internal const val CLIENT_NAME = "Felzy"
 
 private suspend fun PlexClient.homeVideos(path: String): List<MediaItem> {
     val result = getWithFailover(path, mapOf("includeGuids" to 1, "X-Plex-Container-Size" to 24, "X-Plex-Container-Start" to 0),
@@ -480,7 +480,7 @@ internal class ProviderBackend(
     }
     suspend fun embyServers(name:String,password:String):List<ConnectServer> {
         val base="https://connect.emby.media/service"
-        val headers=mapOf("X-Application" to "Felzy Beta/$appVersion")
+        val headers=mapOf("X-Application" to "Felzy/$appVersion")
         fun encode(v:String)=java.net.URLEncoder.encode(v,"UTF-8")
         val auth=connectJson("$base/user/authenticate",headers,"nameOrEmail="+encode(name)+"&rawpw="+encode(password)).jsonObject
         val user=auth["User"]?.let { it as? JsonObject }?.get("Id")?.jsonPrimitive?.contentOrNull
@@ -502,7 +502,7 @@ internal class ProviderBackend(
         val info=JellyfinAuthService(http,identity,MediaBrowserDialect.EMBY).probe(server.address)
         check(info.machineId==server.machine && server.machine.isNotBlank() && server.key.isNotBlank())
         val headers=mapOf("X-Emby-Token" to server.key,"X-Emby-Authorization" to
-            "MediaBrowser Client=\"Felzy%20Beta\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"$appVersion\"")
+            "MediaBrowser Client=\"Felzy\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"$appVersion\"")
         val result=connectJson(server.address+"/Connect/Exchange?format=json&ConnectUserId="+server.user,headers,server=server).jsonObject
         val id=result.getValue("LocalUserId").jsonPrimitive.content
         val token=result.getValue("AccessToken").jsonPrimitive.content

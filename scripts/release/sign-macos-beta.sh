@@ -1,10 +1,10 @@
 #!/bin/bash
-# Sign only the local desktop beta. Never select a distribution identity.
+# Sign only the local desktop build. Never select a distribution identity.
 set -euo pipefail
-app=${1:?path to Felzy Beta.app}
-id=com.timstephens24.felzy.desktoplab
+app=${1:?path to Felzy.app}
+id=com.timstephens24.felzy
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$id" ]]
-[[ $(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist") == "Felzy Beta" ]]
+[[ $(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist") == "Felzy" ]]
 if [[ ${FELZY_MAC_SIGNING:-development} == adhoc ]]; then
     identity=-
 else

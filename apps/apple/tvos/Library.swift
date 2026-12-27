@@ -296,7 +296,7 @@ struct Library {
         func cloud(_ path:String,token:String?=nil) async throws -> Any {
             guard let url=URL(string:root+path) else { throw Problem.address }
             var req=URLRequest(url:url,timeoutInterval:15)
-            req.setValue("Felzy Beta/"+appVersion,forHTTPHeaderField:"X-Application")
+            req.setValue("Felzy/"+appVersion,forHTTPHeaderField:"X-Application")
             if let token { req.setValue(token,forHTTPHeaderField:"X-Connect-UserToken") }
             else {
                 req.httpMethod="POST"
@@ -350,7 +350,7 @@ struct Library {
         #else
         let device="Apple TV"
         #endif
-        var auth = "MediaBrowser Client=\"Felzy%20Beta\", Device=\"\(device)\", DeviceId=\"\(client)\", Version=\"\(Self.appVersion)\""
+        var auth = "MediaBrowser Client=\"Felzy\", Device=\"\(device)\", DeviceId=\"\(client)\", Version=\"\(Self.appVersion)\""
         if !token.isEmpty { auth += ", Token=\"\(token)\"" }
         var h = ["Authorization":auth,"X-Emby-Authorization":auth]
         if !token.isEmpty { h["X-Emby-Token"] = token }
@@ -1220,7 +1220,7 @@ struct Library {
         #endif
         let hls:Row=["Type":"Video","Context":"Streaming","Protocol":"hls","Container":"ts",
                      "VideoCodec":"h264","AudioCodec":"aac","MaxAudioChannels":"2","MinSegments":segments]
-        let profile:Row=["Name":"Felzy Beta","MaxStreamingBitrate":8000000,"DirectPlayProfiles":[Row](),
+        let profile:Row=["Name":"Felzy","MaxStreamingBitrate":8000000,"DirectPlayProfiles":[Row](),
                          "TranscodingProfiles":[hls]]
         let body:Row=["UserId":user,"DeviceProfile":profile,"AutoOpenLiveStream":true,
                       "EnableDirectPlay":false,"EnableDirectStream":false,"EnableTranscoding":true,

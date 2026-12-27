@@ -26,7 +26,7 @@ async function transcode(account,item,p,live=false,sidecarId=null) {
       EnableTranscoding:true,MaxStreamingBitrate:8000000};
     const info=await (await request(account,'/Items/'+id+'/PlaybackInfo?UserId='+account.userId+'&'+new URLSearchParams(settings),
       {...settings,UserId:account.userId,AllowVideoStreamCopy:false,AllowAudioStreamCopy:false,
-        DeviceProfile:{Name:'Felzy Beta',MaxStreamingBitrate:8000000,DirectPlayProfiles:[],
+        DeviceProfile:{Name:'Felzy',MaxStreamingBitrate:8000000,DirectPlayProfiles:[],
           TranscodingProfiles:[{Type:'Video',Context:'Streaming',Protocol:'hls',Container:'ts',
             VideoCodec:'h264',AudioCodec:'aac',MaxAudioChannels:'2',MinSegments:segments}]}})).json();
     const source=info.MediaSources?.[0];

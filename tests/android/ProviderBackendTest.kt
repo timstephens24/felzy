@@ -560,7 +560,7 @@ class ProviderBackendTest {
                 assertEquals(listOf("42", "10", "12"), feed.search("Orbit").map { it.id })
                 assertTrue(feed.image("/library/metadata/1/thumb", 240, 360).isNotEmpty())
                 assertEquals("/photo/:/transcode", http.requests.last().url.encodedPath)
-                assertEquals("Felzy Beta", http.requests.last().headers["X-Plex-Product"])
+                assertEquals("Felzy", http.requests.last().headers["X-Plex-Product"])
                 assertEquals("240", http.requests.last().url.parameters["width"])
                 val video = feed.resolve(MediaItem("42", BackendKind.PLEX, MediaKind.MOVIE))
                 assertTrue(video.url!!.startsWith("https://example.org/library/parts/7/file.mkv"))
@@ -644,7 +644,7 @@ class ProviderBackendTest {
             val deletes=mutableListOf<String>()
             val http = FakeHttp(this, handler = { request ->
                 if (request.url.encodedPath.endsWith("/Users/AuthenticateByName")) {
-                    assertTrue(request.headers["Authorization"].orEmpty().contains("Client=\"Felzy%20Beta\""))
+                    assertTrue(request.headers["Authorization"].orEmpty().contains("Client=\"Felzy\""))
                     assertTrue(request.headers["Authorization"].orEmpty().contains("Version=\"1.2.3\""))
                 }
                 val body = when {

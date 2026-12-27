@@ -101,7 +101,7 @@ const ink='#0b0b0d';
 const NativeMpv=requireNativeComponent('FelzyMpv');
 function LaunchBrand(){
   return <View style={{flex:1,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
-    <Image accessibilityLabel="Felzy Beta" source={require('./felzy-wordmark.png')} resizeMode="contain"
+    <Image accessibilityLabel="Felzy" source={require('./felzy-wordmark.png')} resizeMode="contain"
       style={mobile?{width:200,height:85}:{width:'28%',height:'22%'}}/>
   </View>;
 }

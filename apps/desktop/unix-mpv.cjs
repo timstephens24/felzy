@@ -64,7 +64,7 @@ function options(init,apple,wsl,legacy=false,sys=fs){
   if(init.screen>=0)o.screen=init.screen;
   if(init.fullscreen)o.fullscreen='yes';
   return {...o,'input-default-bindings':'yes','input-vo-keyboard':'yes','input-media-keys':'yes',
-    osc:'yes','drag-and-drop':'no','osd-level':1,title:'Felzy Beta','force-media-title':'Felzy Beta'};
+    osc:'yes','drag-and-drop':'no','osd-level':1,title:'Felzy','force-media-title':'Felzy'};
 }
 
 const fields={

@@ -5,7 +5,7 @@ react { autolinkLibrariesWithApp() }
 def beta = project.hasProperty('felzy.betaVersion')
 android {
     namespace 'com.timstephens24.felzy.rnlab'
-    def candidate = project.findProperty('felzyPrivateCandidate') == 'true'
+    def candidate = project.findProperty('felzyPrivateCandidate') == 'true' || project.hasProperty('felzyStable')
     def mobile = project.findProperty('felzyMobile') == 'true'
     def alpha = project.findProperty('felzyPrivateAlpha') == 'true'
     if ([alpha,candidate,mobile,beta].count { it } > 1) throw new GradleException('Select one Felzy target')
@@ -43,7 +43,7 @@ tasks.named('preBuild').configure { dependsOn branding }
 def roomNotice = tasks.register('prepareRoomNotice', Copy) {
     from '../../portable/generated/openwatchparty-license.txt'
     from '../../portable/react-license.txt'
-    if (beta) {
+    if (beta || project.hasProperty('felzyStable')) {
         from(rootProject.file('../../../licenses/android/native-fel-playback')) {
             into 'licenses/native-fel-playback'
         }

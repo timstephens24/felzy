@@ -25,6 +25,13 @@ def git(root: Path, *args: str) -> str:
 
 def validate(version: str, build: int, root: Path) -> None:
     marketing = re.search(r"(?m)^MARKETING_VERSION\s*=\s*(\S+)", (root / "version.xcconfig").read_text())[1]
+    if version == marketing == "1.0.0":
+        config = (root / "version.xcconfig").read_text()
+        if not (re.search(r"(?m)^FELZY_VERSION_SUFFIX[ \t]*=[ \t]*$", config)
+                and re.search(rf"(?m)^CURRENT_PROJECT_VERSION[ \t]*=[ \t]*{build}$", config)
+                and build == 430):
+            raise ValueError("Expected stable 1.0.0 build 430 with an empty suffix")
+        return
     if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*(?:\.[1-9][0-9]*)?", version) or not 1 <= build <= 999:
         raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
     if int(version.split("-beta.")[1].split(".")[0]) > 99999:
@@ -78,10 +85,16 @@ def build_id(data: bytes) -> str:
 def verify_apk(apk: Path, aar: Path, metadata: Path, version: str, build: int, abi: str = "armeabi-v7a") -> dict[str, str]:
     meta = json.loads(metadata.read_text())
     element = next(e for e in meta["elements"] if e["outputFile"] == apk.name)
-    if meta["applicationId"] != "com.timstephens24.felzy.dev":
-        raise ValueError("Beta package ID mismatch")
-    if element["versionName"] != version or element["versionCode"] != beta_version_code(version, build, abi):
-        raise ValueError("Beta version/build does not match the requested release")
+    stable = version == "1.0.0"
+    expected_id = "com.timstephens24.felzy" if stable else "com.timstephens24.felzy.dev"
+    if meta["applicationId"] != expected_id:
+        raise ValueError("Package ID mismatch")
+    if stable:
+        expected_code = {"armeabi-v7a": 1000000, "arm64-v8a": 1001000, "x86_64": 1002000}[abi]
+    else:
+        expected_code = beta_version_code(version, build, abi)
+    if element["versionName"] != version or element["versionCode"] != expected_code:
+        raise ValueError("Version/build does not match the requested release")
     ids = {}
     with zipfile.ZipFile(apk) as app, zipfile.ZipFile(aar) as native:
         libs = [n for n in native.namelist() if n.startswith(f"jni/{abi}/") and n.endswith(".so")]
@@ -219,7 +232,7 @@ def package(args: argparse.Namespace) -> None:
     app_files = archive(root, tracked(root), output / f"Felzy-source-{args.version}.tar.gz", "felzy", git(root, "rev-parse", "HEAD"))
     native_files = archive(native_root, native_sources(native_root), output / f"Felzy-native-source-{args.version}.tar.gz", "native-build", NATIVE_REVISION)
     manifest = {
-        "version": args.version, "build": args.build, "package": "com.timstephens24.felzy.dev",
+        "version": args.version, "build": args.build, "package": "com.timstephens24.felzy" if args.version == "1.0.0" else "com.timstephens24.felzy.dev",
         "felzyRevision": git(root, "rev-parse", "HEAD"), "nativeBuildRevision": NATIVE_REVISION,
         "nativeAarSha256": hashlib.sha256(aar.read_bytes()).hexdigest(), "nativeLibraryBuildIds": ids,
         "felzySourceFiles": app_files, "nativeSourceFiles": native_files,

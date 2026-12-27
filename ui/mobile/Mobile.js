@@ -297,7 +297,7 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
       <View accessibilityElementsHidden={!!guideView} importantForAccessibility={guideView?'no-hide-descendants':'auto'} style={{flex:1,paddingHorizontal:inset}} onLayout={e=>{const available=e.nativeEvent.layout.width-inset*2;
         if(available>0&&available!==area)setInner({width,available});}}>
         <View style={{...line,minHeight:home&&wideLandscape?72:80,gap:home&&wideLandscape?16:12,marginLeft:home?-8:0,marginRight:home&&!wideLandscape?-8:0}}>
-          {home?<Image accessibilityLabel="Felzy Beta" source={Platform.OS==='web'?{uri:require('./generated/felzy-mark.png')}:require('./generated/felzy-mark.png')}
+          {home?<Image accessibilityLabel="Felzy" source={Platform.OS==='web'?{uri:require('./generated/felzy-mark.png')}:require('./generated/felzy-mark.png')}
             resizeMode="contain" style={{width:32,height:32}}/>:<BackArrow go={shelfRow?closeShelf:back}/>}
           <View style={{flex:1}}/>
           {home&&model.canCast&&<Pressable accessibilityLabel="Cast to Device" accessibilityRole="button" onPress={cast}

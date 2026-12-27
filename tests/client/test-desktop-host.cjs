@@ -103,7 +103,7 @@ test('Windows beta does not follow a profile junction into stable storage',t=>{
   assert.throws(upgrade,/Invalid profile/);
 });
 
-for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','basic_text'],['linux','unknown']]){
+for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','gnome_libsecret',true],['darwin','Keychain',true],['linux','basic_text'],['linux','unknown']]){
   test(platform+' '+backend+(stable?' stable':''),async t=>{
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-test-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -191,7 +191,7 @@ for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','K
     }
     await ready;
     if(platform==='linux')assert.equal(switches.get('ozone-platform'),'x11');
-    assert.equal(appId,stable?'com.timstephens24.felzy.windows':platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
+    assert.equal(appId,platform==='win32'&&stable?'com.timstephens24.felzy.windows':platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
     assert.equal(native.receiver,receiver);
     assert.equal(receiverOrigin,cookie.url);
     assert.equal(opened,cookie.url+'/account');
