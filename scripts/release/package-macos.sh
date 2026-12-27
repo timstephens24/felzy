@@ -61,6 +61,9 @@ plutil -replace CFBundleExecutable -string 'Felzy Beta' "$plist"
 plutil -replace CFBundleIdentifier -string com.timstephens24.felzy.desktoplab "$plist"
 plutil -replace CFBundleName -string 'Felzy Beta' "$plist"
 plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$plist"
+plutil -replace NSLocalNetworkUsageDescription -string 'Felzy connects to nearby media servers and devices for playback, casting and profile sync.' "$plist"
+# Both discovery names remain in use during the casting migration.
+plutil -replace NSBonjourServices -json '["_felzy-cast._tcp","_plezy-cast._tcp"]' "$plist"
 plutil -replace CFBundleShortVersionString -string 1.0.0 "$plist"
 plutil -replace CFBundleVersion -string "$beta.$hotfix.$build" "$plist"
 icons="$out/Felzy.iconset"
@@ -72,6 +75,9 @@ done
 iconutil -c icns "$icons" -o "$r/Felzy.icns"
 plutil -replace CFBundleIconFile -string Felzy.icns "$plist"
 bash "$(dirname "$0")/sign-macos-beta.sh" "$app"
+test -n "$(plutil -extract NSLocalNetworkUsageDescription raw "$plist")"
+test "$(plutil -extract NSBonjourServices.0 raw "$plist")" = '_felzy-cast._tcp'
+test "$(plutil -extract NSBonjourServices.1 raw "$plist")" = '_plezy-cast._tcp'
 test -x "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
 test -s "$r/app/web/app.js"
 ln -s /Applications "$out/image/Applications"
