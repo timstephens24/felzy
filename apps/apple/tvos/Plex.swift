@@ -342,7 +342,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     private let castSession = TVCastSession()
     private let receiver = TVCastReceiver()
-    private var received = false
+    private var castGuest: Library?
+    private var received: Bool { castGuest != nil }
     private func listenForCasts() {
         receiver.command={ [weak self] cmd in
             guard let self,self.received,self.page=="player" else{return}
@@ -374,7 +375,10 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             guard self.page=="dashboard",self.library?.token==owner.token,self.receiver.connected,
                   let media=Self.media(row),let file=(media["Part"] as? [Row])?.first,
                   let part=file["key"] as? String else{throw Problem.empty}
-            self.received=true; self.cachedRow=row
+            self.castGuest=guest; self.cachedRow=row
+            self.lastReport = -10
+            self.reportStarted = false
+            self.issuedSeek = -1
             self.position=max(0,(item["startMs"] as? Int ?? row["viewOffset"] as? Int ?? 0)/1000)
             self.pendingPosition=self.position;self.seeking=self.position;self.seekSerial+=1
             self.progressSeen=false;self.videoReady=false;self.retried=true
@@ -1215,6 +1219,20 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var subtitleResults:(String,[Row])?
     private var songPositionKey:String?
     private func report(_ status:String,ended:Bool=false) {
+        // A cast uses a cached row for presentation, but its timeline belongs
+        // exclusively to the sender. Never fall through to local history.
+        if let guest=castGuest {
+            guard let row=cachedRow,progressSeen,position>0,issuedSeek<0 else { return }
+            lastReport=position
+            reportStarted=true
+            guard guest.service == .plex else { return }
+            let prior=reports,at=position
+            reports=Task {
+                await prior?.value
+                await guest.timeline(row,at,status)
+            }
+            return
+        }
         if let key=songPositionKey {
             lastReport=position
             if preferences["resumeMusic"] as? Bool != false {
@@ -1625,7 +1643,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         songPositionKey=nil
         songRow=nil
         retryChannel=nil
-        received=false
+        castGuest=nil
         #if os(iOS)
         downloadFile=nil
         #endif
