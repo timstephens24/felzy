@@ -243,3 +243,30 @@ test('external playback grants one short-lived original file without credentials
   await post('/preferences',JSON.stringify({externalPlayer:'Felzy'}));
   assert.equal((await fetch(link)).status,403);
 });
+
+for(const scenario of ['exit','timeout','reset during shutdown']){
+  test('receiver shutdown waits for '+scenario,async()=>{
+    const {PassThrough}=require('node:stream');
+    let timeout,kills=0,starts=0;
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),
+      kill(){kills++;return true;}});
+    const {listen}=run('receiver.cjs','darwin',{
+      './library.cjs':{},'./unix-mpv.cjs':{java:()=>'/usr/bin/java'},
+      'node:child_process':{spawn:()=>{starts++;return child;}},
+    },{setTimeout(fn,ms){assert.equal(ms,2500);timeout=fn;return fn;},
+      clearTimeout(fn){if(fn===timeout)timeout=null;}});
+    const receiver=listen(null,null,null,()=>({allowCasting:true}),null,'test');
+    if(scenario==='reset during shutdown')receiver.reset();
+    let settled=false;
+    const done=receiver.close().then(()=>{settled=true;});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(child.stdin.writableEnded,true);
+    assert.equal(settled,false);
+    if(scenario==='timeout')timeout();
+    else child.emit('exit',0);
+    await done;
+    assert.equal(starts,1);
+    assert.equal(kills,scenario==='timeout'?1:0);
+    if(!kills)assert.equal(timeout,null);
+  });
+}

@@ -80,18 +80,28 @@ function listen(native,origin,active,preferences,allow,deviceID=randomUUID(),pai
   lease.on('error',()=>{closed=true;});
   if(process.platform!=='win32')start(); // Electron already owns the profile lock.
   else lease.listen('\\\\.\\pipe\\felzy-cast-'+deviceID,()=>{if(closed)lease.close();else start();});
+  const retiring=new Set();
   function retire() {
     finish(session);
     const previous=proc;
     proc=null;
     if(!previous)return;
     // EOF lets the Java host unregister Bonjour before exiting.
+    const stopped=new Promise(resolve=>{
+      const kill=setTimeout(()=>{previous.kill();resolve();},2500);
+      previous.once('exit',()=>{clearTimeout(kill);resolve();});
+    });
+    retiring.add(stopped);
+    stopped.then(()=>retiring.delete(stopped));
     previous.stdin.end();
-    const kill=setTimeout(()=>previous.kill(),2500);
-    previous.once('exit',()=>clearTimeout(kill));
     return previous;
   }
-  function close(){closed=true;retire();if(lease.listening)lease.close();}
+  function close(){
+    closed=true;
+    retire();
+    if(lease.listening)lease.close();
+    return Promise.all(retiring);
+  }
   function reset(){
     if(closed||(process.platform==='win32'&&!lease.listening))return;
     const previous=retire();

@@ -363,12 +363,13 @@ async function serve(secret,dir,vault,native,appVersion) {
   const close=async()=>{
     link?.close();
     native?.services?.close();
-    native?.receiver?.close();
+    const receiverStopped=native?.receiver?.close();
     native?.cast?.close();
     await native?.close();
     server.close();
     server.closeAllConnections();
-    await media?.stop();
+    // Keep Electron alive through Bonjour withdrawal or the receiver's kill timeout.
+    await Promise.all([media?.stop(),receiverStopped]);
   };
   return {port:server.address().port,close};
 }
