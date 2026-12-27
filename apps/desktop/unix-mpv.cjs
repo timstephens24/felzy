@@ -24,8 +24,26 @@ function legacyHint(binary){
 function nativeWayland(env=process.env){
   return !!env.WAYLAND_DISPLAY&&(env.FELZY_WAYLAND==='1'||!env.DISPLAY);
 }
-function options(init,apple,wsl,legacy=false){
+// Only use the measured Alder Lake-N path on a single GPU. Count DRM
+// cards, ignoring connector directories and render nodes.
+function singleAlderLakeN(sys=fs){
+  try{
+    const root='/sys/class/drm';
+    const cards=sys.readdirSync(root).filter(name=>/^card\d+$/.test(name));
+    if(cards.length!==1)return false;
+    const read=key=>sys.readFileSync(path.join(root,cards[0],'device',key),'utf8').trim();
+    return read('vendor')==='0x8086'&&read('device')==='0x46d4';
+  }catch{return false;}
+}
+function options(init,apple,wsl,legacy=false,sys=fs){
   const o={...init.options};
+  // Leave manual filters alone. mpv evaluates the actual decoded stream,
+  // including after a track switch, and restores its defaults on SDR.
+  if(!apple&&!wsl&&o.vo==='gpu-next'&&o.vid!=='no'&&!o.scale&&!o.cscale&&
+      !o['hdr-compute-peak']&&singleAlderLakeN(sys)){
+    const profile=path.join(__dirname,'linux-uhd.conf');
+    if(sys.existsSync(profile))o.include=profile;
+  }
   if(!apple&&legacy&&o['target-colorspace-hint']==='auto')delete o['target-colorspace-hint'];
   delete o['gpu-api'];
   for(const k of ['config','http-header-fields','sub-files-append','terminal'])delete o[k];
@@ -46,7 +64,7 @@ function options(init,apple,wsl,legacy=false){
   if(init.screen>=0)o.screen=init.screen;
   if(init.fullscreen)o.fullscreen='yes';
   return {...o,'input-default-bindings':'yes','input-vo-keyboard':'yes','input-media-keys':'yes',
-    osc:'yes','drag-and-drop':'no','osd-level':1,title:'Felzy Beta','force-media-title':'Felzy Beta'};
+    osc:'yes','drag-and-drop':'no','osd-level':1,title:'Felzy','force-media-title':'Felzy'};
 }
 
 const fields={
@@ -95,6 +113,32 @@ function embeddedMac(surface,opts){
   return child;
 }
 
+// Embedded mpv can suspend the X11 screensaver while the Wayland host
+// still powers down HDMI. Let Electron notify the desktop during video.
+function keepDisplayAwake(child,blocker){
+  let hold;
+  function release(){
+    if(hold===undefined)return;
+    const id=hold;
+    hold=undefined;
+    try{blocker.stop(id);}catch{} // The desktop may already be shutting down.
+  }
+  function update(state){
+    if(state.status!=='playing'||state.paused)return release();
+    if(hold===undefined){
+      try{hold=blocker.start('prevent-display-sleep');}
+      catch{child.off('sample',update);}
+    }
+  }
+  function finish(){
+    child.off('sample',update);
+    release();
+  }
+  child.on('sample',update);
+  child.once('error',finish);
+  child.once('close',finish);
+}
+
 // libuv creates a private, duplex socketpair for fd 3 on Unix. Keep paths,
 // playback grants and stream URLs off the command line and filesystem.
 function launch(init){
@@ -105,10 +149,20 @@ function launch(init){
     !mac&&init.options['target-colorspace-hint']==='auto'&&legacyHint(binary));
   const child=mac&&init.surface?embeddedMac(init.surface,opts):spawn(binary,['--no-config','--no-terminal','--idle=yes','--input-ipc-client=fd://3',
     ...Object.entries(opts).map(([k,v])=>'--'+k+'='+v)],{stdio:['ignore','ignore','ignore','pipe']});
+  if(process.platform==='linux'&&process.type==='browser'&&init.surface&&opts.vid!=='no'){
+    keepDisplayAwake(child,require('electron').powerSaveBlocker);
+  }
   return bindPlayer(child,init);
 }
-function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
+// Short overlaps in DTS timestamps can make the CoreAudio clock jump.
+// Advance one decoded frame on an overlap. Keep forward gaps, larger
+// discontinuities and the first timestamp after a filter reset intact.
+const dtsTiming="@felzy-dts:lavfi=[asetpts='if(isnan(PREV_OUTPTS),PTS,if(between((PTS-PREV_OUTPTS)*TB,-0.08,0),PREV_OUTPTS+NB_SAMPLES/SR/TB,PTS))']";
+function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders,apple=mac){
   child.embedded=!!init.surface;
+  const checkDts=apple&&child.embedded&&!init.formats?.length&&!init.options.af&&
+    init.options.vid!=='no'&&init.options['demuxer-lavf-format']!=='hls';
+  let correctingDts=false;
   const ipc=child.stdio[3];
   const state={position:0,duration:0,tracks:[],chapters:[],effect:0,effectError:''};
   let loaded=false,finished=false,sampling=false,displayJob,resume;
@@ -206,6 +260,15 @@ function bindPlayer(child,init,match=matchDisplay,resolveShaders=shaders){
       if(m.data!=null)state[key]=m.data;
       else if(key==='tracks'||key==='chapters')state[key]=[];
       else delete state[key];
+      // Follow the actual decoder, including track switches. An unavailable
+      // property during a seek is not evidence of a different codec.
+      if(checkDts&&key==='sound'&&state.sound&&!finished){
+        const dts=state.sound==='dts';
+        if(dts!==correctingDts){
+          send('af',dts?'add':'remove',dts?dtsTiming:'@felzy-dts');
+          correctingDts=dts;
+        }
+      }
       if((key==='gamma'||key==='dv')&&(['pq','hlg'].includes(state.gamma)||state.dv>0)){
         const latest=shaderRequests.get(nextRequest);
         if(latest?latest.effect:state.effect)child.control('shader',latest?.effect||state.effect);
@@ -275,4 +338,4 @@ function kdeDisplay(fps,w,h){
 if(require.main===module&&process.platform==='linux'&&process.env.XDG_CURRENT_DESKTOP?.includes('KDE')){
   kdeDisplay(...process.argv.slice(2).map(Number));
 }
-module.exports={canRestore,nativeWayland,booleanHint,launch,bindPlayer,options,java,tracks,shaders,selectMode};
+module.exports={canRestore,nativeWayland,booleanHint,keepDisplayAwake,launch,bindPlayer,options,java,tracks,shaders,selectMode};

@@ -271,6 +271,26 @@ async function watchedHome(browser) {
   await page.close();
 }
 
+// A real, playable stream with one audio track and no subtitles. Chromium's
+// headless shell need not ship proprietary codecs or a local sample movie.
+function singleTrackAudio() {
+  const rate=8000, bytes=rate*15;
+  const wav=Buffer.alloc(44+bytes,128);
+  wav.write('RIFF',0);
+  wav.writeUInt32LE(36+bytes,4);
+  wav.write('WAVEfmt ',8);
+  wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20); // PCM
+  wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(rate,24);
+  wav.writeUInt32LE(rate,28);
+  wav.writeUInt16LE(1,32);
+  wav.writeUInt16LE(8,34);
+  wav.write('data',36);
+  wav.writeUInt32LE(bytes,40);
+  return wav;
+}
+
 async function test(browser) {
   const page=await browser.newPage({viewport:{width:1440,height:810}});
   const errors=[],writes=[],changes=[];
@@ -310,7 +330,7 @@ async function test(browser) {
       sectionKeys:['1'],rows:[{title:'Search results',items:[items[0]]}]}});
     if(path==='/jellyfin') return route.fulfill({contentType:'text/html',path:'build/web/index.html'});
     if(path==='/app.js') return route.fulfill({contentType:'text/javascript',path:process.argv[3]||'build/web/app.js'});
-    if(path==='/stream/0') return route.fulfill({contentType:'video/mp4',path:'generated/sample.mp4'});
+    if(path==='/stream/0') return route.fulfill({contentType:'audio/wav',body:singleTrackAudio()});
     if(path==='/library'||path==='/section/1/0') return route.fulfill({json:{
       name:'Plex',scope:path,libraryIndex:path==='/library'?undefined:0,view:path==='/library'?'home':'collection',nav:[],
       libraries:['Movies'],sectionKeys:['1'],rows:[{title:'Movies',items}]}});

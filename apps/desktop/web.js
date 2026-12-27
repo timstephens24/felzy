@@ -67,6 +67,11 @@ function Playback({item,close,preferences:p}) {
   </View>;
 }
 
+async function profileRequest(data){
+  const result=await fetch('/local-profiles',{method:'POST',body:JSON.stringify(data)});
+  if(!result.ok)throw Error('Profile operation failed. Reopen the app and retry.');
+  return result.json();
+}
 function Live() {
   const [path,setPath]=useState('/library');
   const [profile,setProfile]=useState({});
@@ -170,21 +175,21 @@ function Live() {
   }
   const writes=useRef(Promise.resolve());
   const preferences={...defaults,...page?.preferences,...memory.current.get('preferences')};
-  const checkedRelease=useRef(false);
+  const checkedRelease=useRef(0);
   const [newRelease,setNewRelease]=useState('');
   useEffect(()=>{
     if(!page?.appVersion||preferences.checkAtStartup!==true){setNewRelease('');return;}
     const task=new AbortController();
     let busy=false;
     async function check(){
-      if(checkedRelease.current||busy||navigator.onLine===false)return;
+      if(Date.now()-checkedRelease.current<6*60*60*1000||busy||navigator.onLine===false)return;
       busy=true;
       try{
         const response=await fetch('/releases',{signal:task.signal});
         if(!response.ok)return;
         const {available,newer}=releaseInfo(await response.json(),page.appVersion);
         if(task.signal.aborted)return;
-        checkedRelease.current=true;
+        checkedRelease.current=Date.now();
         if(newer)setNewRelease(available[0].version);
       }catch{}finally{busy=false;}
     }
@@ -215,10 +220,12 @@ function Live() {
     const timer=setInterval(refreshHome,60000);
     window.addEventListener('online',refreshHome);
     window.addEventListener('focus',refreshHome);
+    document.addEventListener('visibilitychange',refreshHome);
     return ()=>{
       task.abort();clearInterval(timer);
       window.removeEventListener('online',refreshHome);
       window.removeEventListener('focus',refreshHome);
+      document.removeEventListener('visibilitychange',refreshHome);
     };
   },[page,selected,room,downloads,search,tuning]);
   useEffect(()=>{
@@ -476,7 +483,7 @@ function Live() {
       if(code&&!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code))return setRoom({editing:true,error:true});
       setRoom({code});
     }}>
-    <img alt="Felzy Beta" src="/felzy-mark.png" style={{height:'2em'}}/>
+    <img alt="Felzy" src="/felzy-mark.png" style={{height:'2em'}}/>
     <h1 style={{margin:'.25em 0'}}>Watch Together</h1>
     <p>Enter a room code to join, or leave it blank to host. Then play the same movie or episode as everyone else.</p>
     <p style={{color:"#b8b8be",fontSize:".86em"}}>Felzy shares the title, duration and playback state with Open Watch Party and room members when playback starts. Everyone streams their own copy.</p>
@@ -566,7 +573,7 @@ function Live() {
   }
   return <>{newRelease&&<button onClick={()=>setNewRelease('')} title="Dismiss" style={{position:'fixed',bottom:20,right:24,zIndex:80,borderRadius:16,padding:'12px 18px',background:'#202431',color:'#fff',border:'1px solid #6d7182'}}>
     Felzy {newRelease} available · See About for release notes ×</button>}{room&&<button onClick={()=>setRoom(null)} style={{position:'fixed',top:12,right:82,zIndex:80,borderRadius:24,padding:12}}>
-    Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
+    Watch Together · {room.code?'Join':'Host'} Next Video · Cancel</button>}<Home key={JSON.stringify([page.layoutScope,page.scope])} profileRequest={page.profileHost?profileRequest:null} model={{...page,...profile}} input={input} memory={memory} dispatch={dispatch} Art={Art}/>
     {adding&&<DesktopLogin service={adding.service} onCancel={cancel} onReady={()=>location.reload()}/>}
   </>;
 }

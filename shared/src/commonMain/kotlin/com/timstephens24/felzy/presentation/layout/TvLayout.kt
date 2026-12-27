@@ -15,9 +15,3 @@ fun hubShape(items: List<CardShape>, episodeThumbnails: Boolean): CardShape {
     val tall = items.any { it != CardShape.WIDE }
     return if (wide && (!tall || episodeThumbnails)) CardShape.WIDE else CardShape.POSTER
 }
-
-/** The TV browse rail's geometry, in points at the screen's [TvScale]. */
-object TvRailLayout {
-    /** The rail's inset from the screen's edge: 24 × scale within 18–40. */
-    fun horizontalInset(scale: Double): Double = (24 * scale).coerceIn(18.0, 40.0)
-}

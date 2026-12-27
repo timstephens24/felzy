@@ -45,6 +45,15 @@ The script checks hashes, thins libraries to the target CPU and signs them
 before the final development signature. Review all dependency notices and corresponding sources before
 distribution. These builds are for local development only.
 
+For DTS regression checks, use a direct video with overlapping audio
+timestamps. With passthrough and loudness processing off, the embedded
+Mac player applies a timing correction when the decoder reports DTS.
+Check the first minute, a pause over 60 seconds, resume, seeking and a
+switch to a different codec. The correction should disappear on a
+non-DTS track. Check player and decoder drop counts separately from
+reported A/V offsets. Confirm the receiver input format independently.
+Decoded DTS can reach the receiver as multichannel PCM.
+
 Copy `test-macos.sh`, `test-macos-embed.cjs` and `TestMacPicture.m` together.
 Set `NODE_INCLUDE_DIR` to the folder containing `node_api.h` if needed. Use a logged-in,
 unlocked graphical session, matching CPU and FFmpeg with libx264.

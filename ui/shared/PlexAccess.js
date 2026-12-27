@@ -201,7 +201,7 @@ export default function PlexAccess({mobile=false,model,input,pick,cancel,signIn,
     </Pressable>;
   };
   if(kind==='busy'&&!web&&!mobile&&title)return <View style={{flex:1,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
-    <Image source={brand} accessibilityLabel="Felzy Beta" resizeMode="contain" style={{width:width*.28,height:height*.22}}/>
+    <Image source={brand} accessibilityLabel="Felzy" resizeMode="contain" style={{width:width*.28,height:height*.22}}/>
   </View>;
   if(kind==='busy'&&!title)return <View style={{flex:1,backgroundColor:'#000'}}/>;
   if(kind==='busy')return <View style={{position:'absolute',top:0,left:0,width,height,zIndex:1000,

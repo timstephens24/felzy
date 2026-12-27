@@ -96,7 +96,46 @@ const {transcode}=require('./vod.cjs');
   assert.equal(win.listenerCount('blur'),0);
 }
 const item={art:'7',resume:90,picks:[1,2]};
-const build=(p={},live=false)=>config(settings(p),item,live,false);
+const build=(p={},live=false)=>config(settings(p,[],'linux'),item,live,false);
+{
+  const {windowsDisplayOptions}=require('./native.cjs');
+  const {settingsPages}=require('./preferences.js');
+  const screens=[{id:'left',scaleFactor:1},{id:'primary',scaleFactor:1.5},{id:'right',scaleFactor:1}];
+  let displays=screens,full=true;
+  const launch=p=>windowsDisplayOptions(config(settings(p,displays,'win32'),item,false,false),
+    {isFullScreen:()=>full},{getAllDisplays:()=>displays});
+  const off={size:false,rate:false,range:false};
+  const optIn={windowsMatchResolution:true,windowsMatchRate:true,windowsMatchRange:true};
+  for(const p of [{},{displayDefaults:true,matchResolution:true,matchRate:true,matchRange:true},
+    {match_content_resolution:true,match_refresh_rate:true,match_dynamic_range:true},
+    {windowsMatchResolution:1,windowsMatchRate:'true',windowsMatchRange:1}])assert.deepEqual(launch(p),off);
+  const keys=()=>settingsPages('web',true,[],displays,false,false,false,'Windows')['Video output'].filter(Boolean).map(r=>r.key);
+  assert(!keys().includes('windowsMatchResolution'));
+  assert(keys().includes('windowsMatchRate')&&keys().includes('windowsMatchRange'));
+  assert(keys().includes('windowsSwitchDelay')&&!keys().includes('switchDelay'));
+  const delay=values=>config(settings(values,displays,'win32'),item,false,false).delay;
+  assert.equal(delay(optIn),5);
+  assert.equal(delay({...optIn,switchDelay:0}),5);
+  assert.equal(delay({...optIn,switchDelay:3}),3);
+  assert.equal(delay({...optIn,windowsSwitchDelay:0}),0);
+  assert.equal(delay({...optIn,windowsSwitchDelay:'0'}),5);
+  assert.equal(delay({...optIn,windowsSwitchDelay:2}),2);
+  assert.equal(delay({...optIn,windowsSwitchDelay:4}),5);
+  assert.equal(build({windowsSwitchDelay:2}).delay,0);
+  assert.deepEqual(launch(optIn),{size:false,rate:true,range:true});
+  assert.deepEqual(launch({...optIn,hdr:false}),{size:false,rate:true,range:false});
+  full=false;
+  assert.deepEqual(launch(optIn),off);
+  displays=[screens[1]];
+  assert(keys().includes('windowsMatchResolution'));
+  assert.deepEqual(launch(optIn),off);
+  full=true;
+  assert.deepEqual(launch(optIn),{size:true,rate:true,range:true});
+  const init=config(settings(optIn,displays,'win32'),item,false,false);
+  assert(!windowsDisplayOptions(init,{isFullScreen:()=>true},{getAllDisplays:()=>screens}).size);
+  displays=[];
+  assert.deepEqual(launch(optIn),off);
+}
 assert.equal(build({audio_output_device:'alsa/hw:1,0'}).options['audio-device'],'alsa/hw:1,0');
 assert.equal(build({audio_output_device:'alsa/hw:1,0',audioDevice:''}).options['audio-device'],undefined);
 assert.equal(build({audioDevice:'wasapi/{1234}'}).options['audio-device'],'wasapi/{1234}');

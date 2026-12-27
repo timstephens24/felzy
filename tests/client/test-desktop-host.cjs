@@ -103,7 +103,7 @@ test('Windows beta does not follow a profile junction into stable storage',t=>{
   assert.throws(upgrade,/Invalid profile/);
 });
 
-for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','basic_text'],['linux','unknown']]){
+for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','Keychain'],['win32','DPAPI'],['win32','DPAPI',true],['linux','gnome_libsecret',true],['darwin','Keychain',true],['linux','basic_text'],['linux','unknown']]){
   test(platform+' '+backend+(stable?' stable':''),async t=>{
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'felzy-test-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -191,7 +191,7 @@ for(const [platform,backend,stable] of [['linux','gnome_libsecret'],['darwin','K
     }
     await ready;
     if(platform==='linux')assert.equal(switches.get('ozone-platform'),'x11');
-    assert.equal(appId,stable?'com.timstephens24.felzy.windows':platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
+    assert.equal(appId,platform==='win32'&&stable?'com.timstephens24.felzy.windows':platform==='win32'?'com.timstephens24.felzy.desktoplab':undefined);
     assert.equal(native.receiver,receiver);
     assert.equal(receiverOrigin,cookie.url);
     assert.equal(opened,cookie.url+'/account');
@@ -243,3 +243,30 @@ test('external playback grants one short-lived original file without credentials
   await post('/preferences',JSON.stringify({externalPlayer:'Felzy'}));
   assert.equal((await fetch(link)).status,403);
 });
+
+for(const scenario of ['exit','timeout','reset during shutdown']){
+  test('receiver shutdown waits for '+scenario,async()=>{
+    const {PassThrough}=require('node:stream');
+    let timeout,kills=0,starts=0;
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),
+      kill(){kills++;return true;}});
+    const {listen}=run('receiver.cjs','darwin',{
+      './library.cjs':{},'./unix-mpv.cjs':{java:()=>'/usr/bin/java'},
+      'node:child_process':{spawn:()=>{starts++;return child;}},
+    },{setTimeout(fn,ms){assert.equal(ms,2500);timeout=fn;return fn;},
+      clearTimeout(fn){if(fn===timeout)timeout=null;}});
+    const receiver=listen(null,null,null,()=>({allowCasting:true}),null,'test');
+    if(scenario==='reset during shutdown')receiver.reset();
+    let settled=false;
+    const done=receiver.close().then(()=>{settled=true;});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(child.stdin.writableEnded,true);
+    assert.equal(settled,false);
+    if(scenario==='timeout')timeout();
+    else child.emit('exit',0);
+    await done;
+    assert.equal(starts,1);
+    assert.equal(kills,scenario==='timeout'?1:0);
+    if(!kills)assert.equal(timeout,null);
+  });
+}

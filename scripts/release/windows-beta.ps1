@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateRange(1,999)][int]$Build, [switch]$NoInstall)
+param([Parameter(Mandatory)][ValidateRange(1,999)][int]$Build, [switch]$NoInstall, [switch]$Stable)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location "$PSScriptRoot/../.."
@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $mpv -Force | Out-Null
 Copy-Item -LiteralPath "$env:FELZY_WINDOWS_MPV/libmpv-2.dll","$env:FELZY_WINDOWS_MPV/licenses" -Destination $mpv -Recurse -Force
 ./gradlew.bat --no-configuration-cache -I build/client/android/export.gradle -I build/client/portable/cast/export.gradle :shared:exportLabCore :shared:exportCast
 $install = !$env:CI -and !$env:GITHUB_ACTIONS -and !$NoInstall
-$out = Join-Path (Get-Location) 'beta-output'
+$out = Join-Path (Get-Location) $(if ($Stable) { 'stable-output' } else { 'beta-output' })
 if (!$env:CI -and !$env:GITHUB_ACTIONS) {
     $out = Join-Path $out "windows-$Build-$([guid]::NewGuid())"
 }
@@ -16,7 +16,8 @@ New-Item -ItemType Directory -Path $out | Out-Null
 Set-Location build/client/portable
 node web.cjs
 node test-production.cjs --built
-./package-windows.ps1 -Destination "$out/Felzy" -BetaVersion 1.0.0-beta.6.2 -Build $Build
+$edition = if ($Stable) { @{StableVersion='1.0.0'} } else { @{BetaVersion='1.0.0-beta.8'} }
+./package-windows.ps1 -Destination "$out/Felzy" @edition -Build $Build
 python ../check-package.py windows "$out/Felzy"
 if (!$env:CI -and !$env:GITHUB_ACTIONS) {
     $setup = & "$PSScriptRoot/windows-installer.ps1" -Source "$out/Felzy" -Destination $out

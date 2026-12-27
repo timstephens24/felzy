@@ -12,13 +12,13 @@ if(windows)app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'
 // mpv embeds into the X11 client window. Wayland sessions use XWayland.
 if(process.platform==='linux')app.commandLine.appendSwitch('ozone-platform',require('./unix-mpv.cjs').nativeWayland()?'wayland':'x11');
 // Keep the existing Windows taskbar identities across upgrades.
-const stable=windows&&require('./package.json').productName==='Felzy';
+const stable=require('./package.json').productName==='Felzy';
 const product=stable?'Felzy':'Felzy Beta';
 app.setName(product);
 function prepareProfile(){
   const root=app.getPath('appData');
   try {
-    const dataDir=windows?require('./windows-profile.cjs').windowsProfile(root,stable):path.join(root,'Felzy Home Lab');
+    const dataDir=windows?require('./windows-profile.cjs').windowsProfile(root,stable):path.join(root,stable?'Felzy':'Felzy Home Lab');
     fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
     app.setPath('userData',dataDir);
     return true;

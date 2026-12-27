@@ -713,7 +713,7 @@ function library(account,vault,services) {
   }
   async function offlineTracker(id,active){
     if(!safe(id)||!journal)return;
-    let last;
+    let last,finished=false;
     let resume=0;
     try{
       const local=journal.lookup(account,id);
@@ -722,10 +722,13 @@ function library(account,vault,services) {
       if(!local||local.synced||remote.stamp>local.at)resume=remote.resume;
     }catch{ /* Opening a download must work offline. */ }
     return {resume,sample(m){
+      if(finished)return;
       if(m.status==='ended'&&last)last.position=last.duration;
       if(m.status==='playing'&&Number.isFinite(m.duration)&&m.duration>0&&m.position>0)
         last={position:Math.min(m.duration,m.position),duration:m.duration,download:true};
     },finish(){
+      if(finished)return;
+      finished=true;
       if(last&&checkpoint(id,last)&&active)void replay(active);
     }};
   }
@@ -774,10 +777,10 @@ function library(account,vault,services) {
     const video=videos.get(id);
     if(!video||!['episode','movie'].includes((video.type||video.Type||'').toLowerCase())) return;
     const session=require('node:crypto').randomUUID().replaceAll('-','');
-    let last,started=false,ended=false;
+    let last,started=false,ended=false,finished=false,result;
     let reports=Promise.resolve();
     function report(state) {
-      const sample=last,wasStarted=started;
+      const sample={...last},wasStarted=started;
       const pending=state==='stopped'&&checkpoint(id,last);
       if(pending)journal.busy.add(pending.key);
       reports=reports.then(async()=>{
@@ -788,6 +791,7 @@ function library(account,vault,services) {
     }
     return {
       sample(m) {
+        if(finished||ended)return;
         if(m.status==='ended') {ended=true;return;}
         if(m.status!=='playing'||!(m.duration>0)||!(m.position>0)) return;
         if(!last||m.paused!==last.paused)history(video,false,false,m.paused?'PAUSE':'START',Math.min(100,100*m.position/m.duration));
@@ -796,6 +800,8 @@ function library(account,vault,services) {
         if(send) report(m.paused?'paused':'playing');
       },
       finish() {
+        if(finished)return result;
+        finished=true;
         if(!last)return;
         if(ended)last.position=last.duration;
         history(video,ended,false,'STOP',Math.min(100,100*last.position/last.duration));
@@ -803,7 +809,8 @@ function library(account,vault,services) {
         const resume=ended||last.position>=last.duration-2?0:Math.floor(last.position);
         if(plex) video.viewOffset=resume*1000;
         else video.UserData={...video.UserData,PlaybackPositionTicks:resume*1e7};
-        return {art:id,resume,progress:100*resume/last.duration,...(ended?{watched:true}:{})};
+        result={art:id,resume,progress:100*resume/last.duration,...(ended?{watched:true}:{})};
+        return result;
       }
     };
   }

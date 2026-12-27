@@ -47,11 +47,11 @@ function request(account,path,body,range,method=body?'POST':'GET',signal) {
   const {base,token,device,service}=account;
   const headers={Accept:'application/json'};
   if(service==='Plex') {
-    Object.assign(headers,{'X-Plex-Product':'Felzy Beta','X-Plex-Version':appVersion,'X-Plex-Platform':plexPlatform,
-      'X-Plex-Client-Identifier':device,'X-Plex-Device-Name':'Felzy Beta'});
+    Object.assign(headers,{'X-Plex-Product':'Felzy','X-Plex-Version':appVersion,'X-Plex-Platform':plexPlatform,
+      'X-Plex-Client-Identifier':device,'X-Plex-Device-Name':'Felzy'});
     if(token) headers['X-Plex-Token']=token;
   } else {
-    const auth='MediaBrowser Client="Felzy%20Beta", Device="Desktop", DeviceId="'+device+'", Version="'+appVersion+'"'+
+    const auth='MediaBrowser Client="Felzy", Device="Desktop", DeviceId="'+device+'", Version="'+appVersion+'"'+
       (token?', Token="'+token+'"':'');
     headers.Authorization=headers['X-Emby-Authorization']=auth;
     if(token) headers['X-Emby-Token']=token;
@@ -330,7 +330,7 @@ function accounts(state,save) {
           update({list:[account,...state.list.filter(a=>a!==active)]});
           return {ready:true};
         }
-        const q=new URLSearchParams({'X-Plex-Product':'Felzy Beta','X-Plex-Client-Identifier':state.device,
+        const q=new URLSearchParams({'X-Plex-Product':'Felzy','X-Plex-Client-Identifier':state.device,
           'X-Plex-Platform':plexPlatform,'X-Plex-Version':appVersion,'X-Plex-Token':state.plex,...(code?{pin:code}:{})});
         const {authToken}=await (await send('https://clients.plex.tv','/api/v2/home/users/'+member.id+'/switch?'+q,
           {Accept:'application/json'},'POST')).json();
@@ -380,7 +380,7 @@ function accounts(state,save) {
       }
       case 'embyLogin': {
         embyChoices=[];
-        const base='https://connect.emby.media/service',headers={'X-Application':'Felzy Beta/'+appVersion};
+        const base='https://connect.emby.media/service',headers={'X-Application':'Felzy/'+appVersion};
         const auth=await (await send(base,'/user/authenticate',{...headers,'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},'POST',
           new URLSearchParams({nameOrEmail:value('username'),rawpw:value('password')}).toString())).json();
         const token=auth.AccessToken||auth.ConnectAccessToken,id=auth.User?.Id||auth.ConnectUserId;
@@ -502,6 +502,10 @@ function accounts(state,save) {
       this.profileName=info.title||info.username;
       return publicPortrait(info.thumb);
     },
+    get syncIdentity(){return state.profileLink;},
+    saveSyncIdentity(profileLink){update({profileLink});},
+    get localProfiles(){return state.localProfiles||'';},
+    saveLocalProfiles(data){update({localProfiles:data});},
     get preferences(){return state.preferences||{};},
     savePreferences(preferences){update({preferences});},
     async watch(id,add){

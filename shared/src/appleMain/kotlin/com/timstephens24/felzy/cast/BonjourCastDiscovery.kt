@@ -20,6 +20,7 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import platform.Foundation.NSData
 import platform.Foundation.NSNetService
@@ -51,9 +52,13 @@ import platform.posix.sockaddr_in6
  */
 class BonjourCastDiscovery : CastDiscovery {
     override fun advertise(instance: String, port: Int, txt: Map<String, String>): AutoCloseable {
+        return advertiseCastServices { type -> advertise(type, instance, port, txt) }
+    }
+
+    private fun advertise(type: String, instance: String, port: Int, txt: Map<String, String>): AutoCloseable {
         val advertisement = Advertisement(instance)
         onMain {
-            val service = NSNetService(domain = DOMAIN, type = TYPE, name = instance, port = port)
+            val service = NSNetService(domain = DOMAIN, type = "$type.", name = instance, port = port)
             service.delegate = advertisement
             if (!service.setTXTRecordData(NSNetService.dataFromTXTRecordDictionary(txtRecord(txt)))) {
                 Log.w(TAG) { "Advertising $instance without its TXT record" }
@@ -82,8 +87,11 @@ class BonjourCastDiscovery : CastDiscovery {
         }
     }
 
-    override fun browse(): Flow<List<CastService>> = callbackFlow {
-        val browsing = Browsing { trySend(it) }
+    override fun browse(): Flow<List<CastService>> =
+        combine(CastDiscovery.types.map { browse(it) }) { results -> mergeCastServices(results.flatMap { it }) }
+
+    private fun browse(type: String): Flow<List<CastService>> = callbackFlow {
+        val browsing = Browsing("$type.") { trySend(it) }
         send(emptyList())
         onMain { browsing.start() }
         awaitClose { onMain { browsing.stop() } }
@@ -106,7 +114,7 @@ class BonjourCastDiscovery : CastDiscovery {
      * One browse: the browser's delegate and that of every service it finds, which it holds (the delegate references
      * are weak) until the service goes away, and resolves. Main thread.
      */
-    private class Browsing(private val publish: (List<CastService>) -> Unit) :
+    private class Browsing(private val type: String, private val publish: (List<CastService>) -> Unit) :
         NSObject(),
         NSNetServiceBrowserDelegateProtocol,
         NSNetServiceDelegateProtocol {
@@ -118,9 +126,9 @@ class BonjourCastDiscovery : CastDiscovery {
         fun start() {
             val browser = NSNetServiceBrowser()
             browser.delegate = this
-            browser.searchForServicesOfType(TYPE, inDomain = DOMAIN)
+            browser.searchForServicesOfType(type, inDomain = DOMAIN)
             this.browser = browser
-            Log.i(TAG) { "Browsing for $TYPE" }
+            Log.i(TAG) { "Browsing for $type" }
         }
 
         fun stop() {
@@ -178,7 +186,6 @@ class BonjourCastDiscovery : CastDiscovery {
 
     private companion object {
         const val TAG = "BonjourCastDiscovery"
-        const val TYPE = CastDiscovery.SERVICE_TYPE + "."
         const val DOMAIN = "local."
         const val RESOLVE_TIMEOUT_SECONDS = 5.0
 

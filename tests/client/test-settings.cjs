@@ -26,6 +26,27 @@ assert.equal(fireFilters('android',true),true);
 assert.equal(fireFilters('android',false),false);
 assert.equal(fireFilters('ios',true),false);
 assert.equal(fireFilters('web',true),false);
+const peakRow=(platform,os)=>settingsPages(platform,true,[],[],false,false,false,os)
+  ['Video output'].find(row=>row?.key==='linuxHdrPeak');
+assert.deepEqual(peakRow('web','Linux').choices,['Auto','Off']);
+for(const [platform,os] of [['web','Windows'],['web','macOS'],['android','Linux'],['ios','Linux']])
+  assert.equal(peakRow(platform,os),undefined);
+const linuxVideo=(saved,platform='linux',music=false)=>
+  config(settings(saved,[],platform),{},false,false,music).options;
+for(const linuxHdrPeak of [undefined,'Auto','off',true,'Off\nvo=null'])
+  assert.equal(linuxVideo({linuxHdrPeak})['hdr-compute-peak'],undefined);
+const lowPower={linuxHdrPeak:'Off',scaler:'Bilinear'};
+assert.equal(linuxVideo(lowPower)['hdr-compute-peak'],'no');
+assert.equal(linuxVideo(lowPower).scale,'bilinear');
+assert.equal(linuxVideo({linuxHdrPeak:'Off'}).scale,undefined);
+assert.equal(linuxVideo({...lowPower,mpvConfig:'scale=lanczos'}).scale,'lanczos');
+assert.equal(linuxVideo({hdrMapping:'Player'})['target-trc'],'bt.1886');
+assert.equal(linuxVideo(lowPower,'linux',true)['hdr-compute-peak'],undefined);
+for(const os of ['win32','darwin']){
+  const options=linuxVideo({...lowPower,hdrMapping:'Player'},os);
+  assert.equal(options['hdr-compute-peak'],undefined);
+  assert.equal(options['target-trc'],undefined);
+}
 const song=config({...defaults,matchRate:true,matchResolution:true,matchRange:true,hdr:true,switchDelay:5},{},false,false,true);
 assert.deepEqual([song.rate,song.size,song.range,song.delay,song.options.vid],[false,false,false,0,'no']);
 const displays=[{id:'external',label:'External'}];
@@ -112,9 +133,10 @@ assert.equal(preferencesFor({},'web').versionChoice,'Server Default');
 assert.equal(preferencesFor({},'ios').buffer,2);
 assert.equal(preferencesFor({buffer:8},'ios').buffer,8);
 assert.equal(preferencesFor({},'android').buffer,6);
-for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true]){
+for(const platform of ['web','android','ios'])for(const plex of [true,false])for(const mobile of platform==='web'?[false]:[false,true])
+for(const os of platform==='web'?['','Windows','Linux']:['']){
   let count=0;
-  const pages=settingsPages(platform,plex,[],displays,mobile),seen=new Set(),keys=new Set();
+  const pages=settingsPages(platform,plex,[],displays,mobile,false,false,os),seen=new Set(),keys=new Set();
   const order=name=>pages[name].filter(Boolean).map(v=>v.go||v.key);
   assert.deepEqual(order('Settings'),['General','Appearance','Video & Audio','Subtitles','Account preferences','Manage Libraries','Advanced','About']);
   assert.deepEqual(order('Video & Audio').slice(0,4),['Video output','Audio','Playback controls','Behavior']);
@@ -134,10 +156,10 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
       keys.add(row.key);
       for(const value of row.choices||[false,true]){
         const saved=JSON.parse(JSON.stringify({displayDefaults:true,trackDefaults:1,maxVolume:300,[row.key]:value}));
-        const label=[platform,name,row.key,value].join(' ');
+        const label=[platform,os,name,row.key,value].join(' ');
         assert.equal(preferencesFor(saved,platform,mobile)[row.key],value,label);
         if(platform==='web'){
-          const p=settings(saved,displays);
+          const p=settings(saved,displays,os==='Windows'?'win32':'linux');
           assert.equal(p[row.key],value,label);
           const args=config(p,{art:'7',picks:[1,2]},false,false);
           assert.doesNotMatch(JSON.stringify(args),/NaN|undefined|Infinity/,label);
@@ -156,7 +178,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   }
   for(const key of ['showEndTime','showChapterTitle','showPlaybackPercent','groupServers','unwatchedCounts','chapterFallback','skipIntroMode','skipCreditsMode','audioDelay','subtitleDelay','syncScope','hardware'])
     assert(keys.has(key),platform+' '+key);
-  assert.equal(keys.has('switchDelay'),!mobile||platform==='android');
+  assert.equal(keys.has(os==='Windows'?'windowsSwitchDelay':'switchDelay'),!mobile||platform==='android');
   if(mobile){
     assert.equal(keys.has('matchResolution'),false);
     assert.equal(keys.has('matchRate'),platform==='android');
@@ -168,7 +190,7 @@ for(const platform of ['web','android','ios'])for(const plex of [true,false])for
   assert.equal(keys.has('passthrough'),platform!=='ios'||!mobile);
   assert.equal(keys.has('disableDolbyVision'),platform==='ios'&&!mobile);
   assert.equal(seen.has('Downloads'),platform==='web');
-  console.log(platform,mobile?'touch':'',plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
+  console.log(platform,mobile?'touch':os,plex?'Plex':'other',keys.size,'preferences,',count,'values round-tripped');
 }
 const legacy={match_content_frame_rate:false,match_content_resolution:false,disable_dolby_vision:true,
   subtitle_border_size:0,subtitle_position:75,skip_intro_mode:'auto',audio_passthrough:false};
@@ -215,6 +237,16 @@ for(const [platform,mobile] of [['web',false],['android',false],['android',true]
 const {titleCase,shortcutAction,validRelay}=require('./preferences');
 assert.equal(shortcutAction('z','{"toggle":"Z"}'),'toggle');
 assert.equal(shortcutAction(' ','{}'),'toggle');
+assert.equal(shortcutAction('i','{}'),'playbackInfo');
+assert.equal(shortcutAction('I','{"toggle":"I"}'),'toggle');
+assert.equal(shortcutAction('i','{"playbackInfo":"P"}'),undefined);
+assert.equal(shortcutAction('p','{"playbackInfo":"P"}'),'playbackInfo');
+assert.equal(shortcutAction('f','{}'),'full');
+assert.equal(shortcutAction('F11','{}'),'full');
+assert.equal(shortcutAction('f','{"toggle":"F"}'),'toggle');
+assert.equal(shortcutAction('a','{}'),'nextAudio');
+assert.equal(shortcutAction('s','{}'),'nextSubtitle');
+assert.equal(shortcutAction('s','{"playbackInfo":"S"}'),'playbackInfo');
 assert.equal(shortcutAction('Backspace','invalid'),'back');
 assert(validRelay('https://relay.example/path'));
 for(const url of ['https://user@host','http://host','https://host?a=key'])assert(!validRelay(url));

@@ -73,7 +73,7 @@ async function run(action,params={}) {
       plex.replaceChildren();
       run('list');
     }
-  } catch {if(current!==generation)return;if(action==='list')document.querySelector('main').hidden=false;if(service==='Plex')return show({kind:'error',title:'Could Not Reach Plex'});error.textContent='Unable to reach Felzy Beta. Reopen the app to retry.';}
+  } catch {if(current!==generation)return;if(action==='list')document.querySelector('main').hidden=false;if(service==='Plex')return show({kind:'error',title:'Could Not Reach Plex'});error.textContent='Unable to reach Felzy. Reopen the app to retry.';}
 }
 for(const tab of document.querySelectorAll('nav button')) {
   tab.onclick=()=>{

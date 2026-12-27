@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 data class CastService(val instance: String, val hosts: List<String>, val port: Int, val txt: Map<String, String>)
 
 /**
- * DNS-SD (Bonjour) for [SERVICE_TYPE] on the local network: a receiver advertises itself, a sender browses for
+ * DNS-SD (Bonjour) on both service types on the local network: a receiver advertises itself, a sender browses for
  * receivers. The platform's own service where it has one (Apple's Bonjour, Android's NsdManager), an mDNS library on
  * the desktop.
  */
@@ -33,7 +33,38 @@ interface CastDiscovery {
     fun localAddresses(): Set<String>
 
     companion object {
-        /** The service type, as Apple's `NSBonjourServices` lists it too. */
+        // Keep the original domain for protocol v2 and existing pairings.
         const val SERVICE_TYPE: String = "_plezy-cast._tcp"
+        const val FELZY_SERVICE_TYPE: String = "_felzy-cast._tcp"
+        internal val types = listOf(FELZY_SERVICE_TYPE, SERVICE_TYPE)
+    }
+}
+
+/** Bonjour can rename an instance. Join addresses only for the same receiver and listener. */
+internal fun mergeCastServices(services: Iterable<CastService>): List<CastService> {
+    val merged = linkedMapOf<Pair<String, Int>, CastService>()
+    for (service in services) {
+        val id = service.txt["id"]?.takeIf { it.isNotBlank() } ?: continue
+        val key = id to service.port
+        val known = merged[key]
+        merged[key] = if (known == null) service else known.copy(hosts = (known.hosts + service.hosts).distinct())
+    }
+    return merged.values.map { it.copy(hosts = it.hosts.sortedBy { host -> ':' in host }) }
+}
+
+internal fun advertiseCastServices(register: (String) -> AutoCloseable): AutoCloseable {
+    val primary = register(CastDiscovery.FELZY_SERVICE_TYPE)
+    val legacy = try {
+        register(CastDiscovery.SERVICE_TYPE)
+    } catch (e: Exception) {
+        primary.close()
+        throw e
+    }
+    return AutoCloseable {
+        try {
+            legacy.close()
+        } finally {
+            primary.close()
+        }
     }
 }

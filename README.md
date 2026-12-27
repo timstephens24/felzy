@@ -99,9 +99,15 @@ See the [Linux build and playback checks](scripts/release/linux.md) and [macOS a
 <details>
 <summary><strong>Install on Windows</strong></summary>
 
-Windows is in testing. When a release includes a Windows installer, close Felzy, download the x64 file ending in `Setup.exe` and run it. Setup adds Felzy Beta to your Start menu. Select the desktop shortcut option if you want one.
+Close Felzy and run the x64 installer ending in `Setup.exe`. Setup adds Felzy to the Start menu. Select the desktop shortcut option if you want one.
 
-Starting with beta 7, Felzy Beta stores its Windows profile in `%APPDATA%\Felzy Beta`. If that folder is missing or empty, the first launch copies saved accounts, preferences, download records and cast pairings from `%APPDATA%\Felzy Home Lab`. Close older builds before upgrading. The original profile stays available for rollback. Changes made after the upgrade stay in the new profile. A populated destination takes precedence. Stable releases use `%APPDATA%\Felzy`.
+Windows may show an unknown publisher warning. Download the matching `.exe.sig` file alongside the installer. With Node.js and a trusted checkout of Felzy, run this command from the repository root, adjusting the path to your download.
+
+```sh
+node scripts/release/verify-windows-update.cjs Felzy-1.0.0-windows-x64-Setup.exe
+```
+
+Felzy stores its Windows profile in `%APPDATA%\Felzy`. The earlier beta has a separate profile. Keep it installed until you have signed in and checked your settings in Felzy.
 
 </details>
 

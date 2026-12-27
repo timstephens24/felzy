@@ -85,7 +85,7 @@ export default function ServerSignIn({service,busy,message,emby,onConnect,onCanc
     <style>{styles}</style>
     <form ref={form} method="post" aria-busy={!!busy} onSubmit={e=>{e.preventDefault();connect(false);}}
       onInput={()=>{setError('');if(!cloud)updateForm(form.current);}}>
-      <img src={brand} alt="Felzy Beta"/>
+      <img src={brand} alt="Felzy"/>
       <div className="columns">
         <div className="intro">
           <div className="tag">{choosing?'EMBY':'ADD SERVER'}</div>

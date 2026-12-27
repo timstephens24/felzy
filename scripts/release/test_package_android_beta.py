@@ -32,6 +32,18 @@ class BetaPackagingTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(version, 205, root)
 
+    def test_stable_metadata_requires_matching_config(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            config = root / "version.xcconfig"
+            config.write_text("MARKETING_VERSION = 1.0.0\nFELZY_VERSION_SUFFIX =\nCURRENT_PROJECT_VERSION = 430\n")
+            validate("1.0.0", 430, root)
+            with self.assertRaises(ValueError):
+                validate("1.0.0", 429, root)
+            config.write_text(config.read_text().replace("SUFFIX =", "SUFFIX = -alpha.1"))
+            with self.assertRaises(ValueError):
+                validate("1.0.0", 430, root)
+
     def test_resetting_build_number_keeps_android_upgrade_order(self):
         for abi, band in ABIS.items():
             with self.subTest(abi=abi):

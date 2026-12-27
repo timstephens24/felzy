@@ -297,7 +297,7 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
       <View accessibilityElementsHidden={!!guideView} importantForAccessibility={guideView?'no-hide-descendants':'auto'} style={{flex:1,paddingHorizontal:inset}} onLayout={e=>{const available=e.nativeEvent.layout.width-inset*2;
         if(available>0&&available!==area)setInner({width,available});}}>
         <View style={{...line,minHeight:home&&wideLandscape?72:80,gap:home&&wideLandscape?16:12,marginLeft:home?-8:0,marginRight:home&&!wideLandscape?-8:0}}>
-          {home?<Image accessibilityLabel="Felzy Beta" source={Platform.OS==='web'?{uri:require('./generated/felzy-mark.png')}:require('./generated/felzy-mark.png')}
+          {home?<Image accessibilityLabel="Felzy" source={Platform.OS==='web'?{uri:require('./generated/felzy-mark.png')}:require('./generated/felzy-mark.png')}
             resizeMode="contain" style={{width:32,height:32}}/>:<BackArrow go={shelfRow?closeShelf:back}/>}
           <View style={{flex:1}}/>
           {home&&model.canCast&&<Pressable accessibilityLabel="Cast to Device" accessibilityRole="button" onPress={cast}
@@ -342,18 +342,21 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
 }
 
 export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,
-  command,hint,pip,listen,roomLabel,skip,onSkip,closeMenu,back,next,left,summary,artwork,markers}){
+  command,hint,quickSeek,pip,listen,roomLabel,skip,onSkip,closeMenu,back,next,left,summary,artwork,markers}){
   const {width,height}=useWindowDimensions();
   const [expanded,expand]=useState(false);
   React.useEffect(()=>{if(!open||page)expand(false);},[open,page]);
   const tap=React.useRef(null);
   React.useEffect(()=>()=>clearTimeout(tap.current),[]);
+  function doubleTap(direction){
+    if(s.live)enter('toggle');
+    else if(duration>0)quickSeek(direction);
+  }
   function touch(e){
-    const x=e.nativeEvent.locationX;
+    const x=e.nativeEvent.pageX??e.nativeEvent.locationX;
     if(tap.current){
       clearTimeout(tap.current);tap.current=null;
-      if(!s.live)enter(x<width/2?'rewind':'forward');
-      else enter('toggle');
+      doubleTap(x<width/2?-1:1);
     }else tap.current=setTimeout(()=>{tap.current=null;open?hide():wake();},240);
   }
   const shade={backgroundColor:'rgba(0,0,0,.72)',padding:10};
@@ -377,8 +380,10 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
     style={{flexGrow:0}} contentContainerStyle={{flexGrow:1,justifyContent:'center'}}>{items.map(item=>action(item))}</ScrollView>;
   const subtitle=[...new Set([s.series&&episode,chapter,roomLabel].filter(Boolean))].join('  ·  ');
   const message=s.failed?'Playback Failed':s.buffering?'Buffering…':s.effectError||hint;
-  return <SafeAreaView style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'space-between'}}>
-    <Pressable style={{position:'absolute',top:0,left:0,right:0,bottom:0}} onPress={touch} accessibilityRole="button" accessibilityLabel="Playback Controls"/>
+  return <SafeAreaView style={{position:'absolute',top:0,left:0,right:0,bottom:0,overflow:'hidden',justifyContent:'space-between'}}>
+    {s.TapSurface?<s.TapSurface style={{position:'absolute',top:0,left:0,right:0,bottom:0}}
+      onSurfaceTap={({nativeEvent:{direction}})=>direction?doubleTap(direction):open?hide():wake()}/>:
+      <Pressable style={{position:'absolute',top:0,left:0,right:0,bottom:0}} onPress={touch} accessibilityRole="button" accessibilityLabel="Playback Controls"/>}
     {open&&!s.ended&&!page&&<View style={{...line,...shade,paddingHorizontal:pad}}>
       {logo({width:Math.min(134,width*.2),height:48,marginRight:10})}
       <Pressable disabled={!summary} accessibilityRole={summary?'button':undefined} accessibilityLabel={summary?'Show Summary':undefined} onPress={()=>{wake();expand(v=>!v);}} style={{flex:1,marginRight:10}}>
@@ -396,8 +401,12 @@ export function TouchPlayer({s,logo,dashboard,episode,menuTitle,open,controls,ic
       backgroundColor:'#09090dce',borderRadius:14}} contentContainerStyle={{paddingVertical:10,
       flexDirection:width<720?'column':'row'}}>{dashboard}</ScrollView>}
     {!open&&!!message&&<Text pointerEvents="none" style={{...shade,color:'white',alignSelf:'center',position:'absolute',top:'46%'}}>{message}</Text>}
-    {open&&!page&&!s.ended&&<View style={{...shade,paddingHorizontal:pad,paddingTop:0,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
-      {!!message&&<Text style={{color:'white',paddingTop:8}}>{message}</Text>}
+    {open&&!page&&!s.ended&&<View testID="touch-transport" style={{paddingHorizontal:pad,paddingBottom:4,marginTop:dashboard&&!expanded?0:'auto'}}>
+      {/* Paint through the safe area without moving touch targets under the home indicator. */}
+      <View testID="transport-shade" pointerEvents="none" style={{position:'absolute',top:0,left:-width,right:-width,
+        bottom:-height,backgroundColor:shade.backgroundColor}}/>
+      {!!message&&<Text pointerEvents="none" style={{...shade,position:'absolute',bottom:'100%',alignSelf:'center',
+        color:'white',borderRadius:8}}>{message}</Text>}
       {width<600&&!!status&&!s.live&&<Text style={{color:soft,fontSize:12,textAlign:'right'}}>{status}</Text>}
       {!s.live&&duration>0&&<View style={{...line,gap:14,paddingHorizontal:5}}>
         <Text style={{color:'white'}}>{clock(pos)}</Text>

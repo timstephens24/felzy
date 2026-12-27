@@ -1,6 +1,7 @@
 """Inspect shared client packages without launching, installing or signing them."""
 import argparse
 import hashlib
+import plistlib
 from pathlib import Path, PurePosixPath
 import zipfile
 
@@ -14,6 +15,34 @@ MARKERS = (
     b"Test player controls", b"Offline demo", b"legacyLayout",
     b"FelzyTrial", b"FelzySoak", b"expandShelf:", b"homeLimits:",
 )
+UPSTREAM_NAMES = (b"plezy", b"edde746")
+
+
+def check_identity(names, read, bundle):
+    """Inspect shipped names and UI text while preserving credits and the database picker."""
+    product, author = UPSTREAM_NAMES
+    exceptions = (
+        b"licenses/common/" + product + b"/LICENSE",
+        b"Choose the beta 5 " + product + b".db file",
+        b"Android passthrough audio priority adapts " + author + b"'s mpv-build patch 0155",
+        b"https://github.com/" + author + b"/mpv-build/commit/e23dba3f6a779d353bf9bb8fae3a05b8de3b14a7",
+    )
+    for name in names:
+        if name in ("resources/app/licenses/common/plezy/LICENSE", "resources/app/licenses/sources.json"):
+            upstream = Path(__file__).resolve().parents[2] / name.removeprefix("resources/app/")
+            if read(name).replace(b"\r\n", b"\n") != upstream.read_bytes().replace(b"\r\n", b"\n"):
+                raise SystemExit("Modified upstream license")
+            continue
+        if any(marker in name.lower().encode() for marker in UPSTREAM_NAMES):
+            raise SystemExit("Review upstream package path: " + name)
+        if name != bundle and not (name.startswith("resources/app/") and name.endswith((".cjs", ".js", ".html", ".json"))):
+            continue
+        data = read(name)
+        for text in exceptions:
+            data = data.replace(text, b"")
+        data = data.lower()
+        if any(marker in data for marker in UPSTREAM_NAMES):
+            raise SystemExit("Review upstream identity in renderer: " + name)
 
 
 def inspect_files(names, read, required, bundle):
@@ -43,7 +72,53 @@ def inspect_files(names, read, required, bundle):
                 errors.append("Retired renderer marker: " + marker.decode())
     if errors:
         raise SystemExit(chr(10).join(errors))
+    check_identity(names, read, bundle)
     print(f"PASS {bundle} and {len(names)} package entries")
+
+
+def check_apple(app):
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    bundle = info.get("CFBundleIdentifier")
+    stable = bundle == "com.timstephens24.felzy"
+    if stable:
+        if (info.get("CFBundleDisplayName") != "Felzy" or
+                info.get("CFBundleShortVersionString") != "1.0.0" or
+                info.get("FelzyBetaVersion") != "1.0.0"):
+            raise SystemExit("Wrong Apple release branding or version")
+        if info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"]:
+            if set(info.get("UIDeviceFamily", [])) != {1, 2}:
+                raise SystemExit("Expected iPhone and iPad support")
+            return
+        if info.get("CFBundleSupportedPlatforms") != ["AppleTVOS"]:
+            raise SystemExit("Unexpected Apple platform")
+    elif info.get("CFBundleDisplayName") != "Felzy Beta" or not info.get("FelzyBetaVersion"):
+        raise SystemExit("Missing Apple beta metadata")
+    if bundle == "com.timstephens24.felzy.mobile":
+        return
+    if not stable and bundle != "com.timstephens24.felzy.tvoslab":
+        raise SystemExit("Unexpected Apple bundle identifier")
+    if not any("felzy" in item.get("CFBundleURLSchemes", []) for item in info.get("CFBundleURLTypes", [])):
+        raise SystemExit("Missing Top Shelf URL scheme")
+    extension = app / "PlugIns/FelzyTopShelf.appex"
+    for name in ("Info.plist", "FelzyTopShelf", "PrivacyInfo.xcprivacy"):
+        path = extension / name
+        if not path.is_file() or not path.stat().st_size:
+            raise SystemExit("Missing Top Shelf file: " + name)
+    plugin = plistlib.loads((extension / "Info.plist").read_bytes())
+    expected = {
+        "CFBundleIdentifier": info["CFBundleIdentifier"] + ".TopShelfExtension",
+        "CFBundleExecutable": "FelzyTopShelf",
+        "CFBundlePackageType": "XPC!",
+        "CFBundleVersion": info["CFBundleVersion"],
+        "CFBundleShortVersionString": info["CFBundleShortVersionString"],
+    }
+    for key, value in expected.items():
+        if plugin.get(key) != value:
+            raise SystemExit("Unexpected Top Shelf " + key)
+    service = plugin.get("NSExtension", {})
+    if (service.get("NSExtensionPointIdentifier") != "com.apple.tv-top-shelf" or
+            service.get("NSExtensionPrincipalClass") != "FelzyTopShelf.TopShelfProvider"):
+        raise SystemExit("Invalid Top Shelf provider")
 
 
 def main():
@@ -95,10 +170,7 @@ def main():
                 raise SystemExit(f"Missing {size}px Windows executable icon")
         del executable
     else:
-        import plistlib
-        info = plistlib.loads((args.path / "Info.plist").read_bytes())
-        if info.get("CFBundleDisplayName") != "Felzy Beta":
-            raise SystemExit("Unexpected Apple display name")
+        check_apple(args.path)
         required = ["Info.plist", "FelzyPortable"]
         bundle = "main.jsbundle"
     names = {p.relative_to(args.path).as_posix() for p in args.path.rglob("*") if p.is_file()}

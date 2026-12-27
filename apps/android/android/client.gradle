@@ -7,6 +7,12 @@ def outputProbe = tasks.register('prepareOutputProbe', Copy) {
 tasks.named('preBuild').configure { dependsOn outputProbe }
 // Beta uses the published per-ABI numbering scheme and is signed externally.
 def betaVersion = project.findProperty('felzy.betaVersion')
+def stableRelease = project.hasProperty('felzyStable')
+def stableCodes = ['armeabi-v7a':1000000, 'arm64-v8a':1001000, 'x86_64':1002000]
+def stableCode = stableCodes[project.findProperty('reactNativeArchitectures')]
+if (stableRelease && (!stableCode || project.hasProperty('felzyPrivateCandidate'))) {
+    throw new GradleException('Select one release ABI and no private candidate flag')
+}
 def betaCode = 0
 def betaBuild = (project.findProperty('felzy.betaBuild') ?: '1').toString().toInteger()
 if (betaVersion != null) {
@@ -41,8 +47,8 @@ android {
     defaultConfig {
         minSdk 25
         targetSdk 36
-        versionCode betaVersion ? betaCode : privateAlpha ? 2000 + alphaBuild : (project.findProperty('felzyPrivateCandidate') == 'true' ? 1250 : 91)
-        versionName betaVersion ? betaVersion : privateAlpha ? "1.0.0-alpha.1+build.${alphaBuild}" : '0.9.46'
+        versionCode stableRelease ? stableCode : betaVersion ? betaCode : privateAlpha ? 2000 + alphaBuild : (project.findProperty('felzyPrivateCandidate') == 'true' ? 1250 : 91)
+        versionName stableRelease ? '1.0.0' : betaVersion ? betaVersion : privateAlpha ? "1.0.0-alpha.1+build.${alphaBuild}" : '0.9.46'
         ndk { abiFilters(*project.property('reactNativeArchitectures').split(',')) }
     }
     def clipBinding = tasks.register('preparePlaybackBinding', Sync) {
@@ -66,7 +72,7 @@ android {
     tasks.named('preBuild').configure { dependsOn clipBinding }
     sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/felzyPlayback'))
     packaging.jniLibs.pickFirsts.add('**/libc++_shared.so')
-    if (betaVersion || privateAlpha || (project.findProperty('felzyPrivateCandidate') == 'true')) {
+    if (stableRelease || betaVersion || privateAlpha || (project.findProperty('felzyPrivateCandidate') == 'true')) {
         buildTypes.release.signingConfig = null
     } else {
         buildTypes.release.signingConfig signingConfigs.debug

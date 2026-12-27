@@ -24,6 +24,37 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
   #endif
 }
 
+#if os(iOS)
+private final class PlaybackWindow: UIWindow {
+  private func editing(_ view: UIView) -> Bool {
+    if view.isFirstResponder && view is UIKeyInput { return true }
+    return view.subviews.contains(where: editing)
+  }
+
+  override func sendEvent(_ event: UIEvent) {
+    defer { super.sendEvent(event) }
+    guard let presses = event as? UIPressesEvent, isKeyWindow,
+          windowScene?.activationState == .foregroundActive,
+          rootViewController?.presentedViewController == nil,
+          let key = presses.allPresses.first(where: { $0.phase == .began })?.key,
+          key.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty,
+          !editing(self) else { return }
+    let action: String
+    switch key.keyCode {
+    case .keyboardSpacebar: action = "toggle"
+    case .keyboardLeftArrow: action = "left"
+    case .keyboardRightArrow: action = "right"
+    case .keyboardI: action = "playbackInfo"
+    case .keyboardA: action = "nextAudio"
+    case .keyboardS: action = "nextSubtitle"
+    case .keyboardEscape: action = "back"
+    default: return
+    }
+    NotificationCenter.default.post(name: .init("FelzyRemoteSelection"), object: action)
+  }
+}
+#endif
+
 #if os(tvOS)
 // Keep Select independent of the React focus target as screens mount and dismiss.
 // System alerts and the keyboard retain their own press handling.
@@ -116,7 +147,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     if let url=connectionOptions.urlContexts.first?.url { FelzyPlex.openShelf(url) }
     #endif
     #else
-    let window = UIWindow(windowScene: scene)
+    let window = PlaybackWindow(windowScene: scene)
     #endif
     self.window = window
     delegate.dependencyProvider = RCTAppDependencyProvider()

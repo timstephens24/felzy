@@ -25,7 +25,7 @@ write('remote.js',fs.readFileSync('remote.js'));
   write('index.js',fs.readFileSync('index.js'));
   require('../prepare-branding.cjs');
   require('./build-watch.cjs');
-  for(const file of ['Home.js','Mobile.js','PlexAccess.js','PlayerOverlay.js','PlayerIcons.js','player-state.js','frame-report.js','preferences.js','releases.js','third-party.json','home-state.js','felzy-wordmark.png','shade.png','imdb.png','tmdb.png','rt_upright.png','rt_spilled.png','rt_fresh.png','rt_rotten.png','generated/room.js','generated/openwatchparty-license.txt','react-license.txt','generated/felzy-mark.png']) write(file,fs.readFileSync(file));
+  for(const file of ['Home.js','Mobile.js','PlexAccess.js','PlayerOverlay.js','PlayerIcons.js','player-state.js','music-queue.js','profile-sync.js','local-profiles.js','LocalProfiles.js','frame-report.js','preferences.js','releases.js','third-party.json','home-state.js','felzy-wordmark.png','shade.png','imdb.png','tmdb.png','rt_upright.png','rt_spilled.png','rt_fresh.png','rt_rotten.png','generated/room.js','generated/openwatchparty-license.txt','react-license.txt','generated/felzy-mark.png']) write(file,fs.readFileSync(file));
   write('PlexApp.js',fs.readFileSync('tvos/PlexApp.js'));
   for(const file of ['Plex.swift','Library.swift','Plex.h','PlexModule.m','MpvSurface.swift'])
     write('ios/'+name+'/'+file,fs.readFileSync('tvos/'+file));
@@ -46,10 +46,13 @@ for(const file of fs.readdirSync(template,{recursive:true})) {
     let text=fs.readFileSync(src,'utf8');
     if(file.endsWith('Info.plist')) {
       const discovery=fs.readFileSync(path.join(__dirname,'../../../shared/src/commonMain/kotlin/com/timstephens24/felzy/cast/CastDiscovery.kt'),'utf8');
-      const service=discovery.match(/SERVICE_TYPE: String = "(_[a-z0-9-]+[.]_tcp)"/)[1];
+      // Protocol v2 uses the original type as its pairing domain. Preserve
+      // that entry first regardless of declaration order in Kotlin.
+      const services=['SERVICE_TYPE','FELZY_SERVICE_TYPE'].map(key=>
+        discovery.match(new RegExp('const val '+key+': String = "(_[a-z0-9-]+[.]_tcp)"'))[1]);
       text=text.replace('<dict>',`<dict>
-    <key>NSBonjourServices</key><array><string>${service}</string></array>
-    <key>NSLocalNetworkUsageDescription</key><string>Connect to your media server.</string>
+    <key>NSBonjourServices</key><array>${services.map(type=>`<string>${type}</string>`).join('')}</array>
+    <key>NSLocalNetworkUsageDescription</key><string>Connect to media servers and exchange profiles with devices you approve.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
       <key>UIApplicationSupportsMultipleScenes</key><false/>

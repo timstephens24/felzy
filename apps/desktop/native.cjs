@@ -5,17 +5,22 @@ const path=require('node:path');
 const {validMpvLine,defaults,colors,isHexColor,subtitleColor,settingsPages,preferencesFor}=require('./preferences.js');
 const {transcode}=require('./vod.cjs');
 const clamp=(v,max)=>Number.isFinite(v)?Math.min(max,Math.max(0,Math.floor(v))):0;
-function settings(saved,displays) {
+function settings(saved,displays,platform=process.platform) {
   const p={...defaults};
   saved=preferencesFor(saved,'web');
-  for(const row of Object.values(settingsPages('web',true,[],displays)).flat().filter(Boolean)) {
+  const pages=settingsPages('web',true,[],displays,false,false,false,platform==='win32'?'Windows':platform==='linux'?'Linux':'');
+  for(const row of Object.values(pages).flat().filter(Boolean)) {
     const key=row.key,v=saved?.[key];
     if(key&&(row.choices?row.choices.includes(v):typeof v==='boolean')) p[key]=v;
   }
   if(isHexColor(saved.text))p.text=saved.text;
   p.autoPip=process.platform==='darwin'&&saved.autoPip===true;
-  p.matchRange=process.platform==='win32'&&saved.matchRange===true;
-  p.hdrMapping=process.platform==='linux'&&saved.hdrMapping==='Player'?'Player':'Compositor';
+  if(platform==='win32'){
+    p.matchRate=p.windowsMatchRate;
+    p.matchResolution=p.windowsMatchResolution&&displays?.length===1;
+    p.matchRange=p.windowsMatchRange;
+    p.switchDelay=p.windowsSwitchDelay;
+  }else p.matchRange=false;
   p.audioDevice=saved.audioDevice;
   p.skipIntro=saved.skipIntro;p.skipCredits=saved.skipCredits;
   p.volume=Math.min(p.volume,p.maxVolume);
@@ -62,6 +67,8 @@ function config(p,item,live,encoded,music=false) {
   for(const line of p.mpvConfig.split('\n').filter(validMpvLine)){
     const [key,value]=line.split('=');o[key]=value;
   }
+  // Leave peak detection to mpv unless the user opts out on this Linux device.
+  if(!music&&p.linuxHdrPeak==='Off')o['hdr-compute-peak']='no';
   if(p.hdr&&p.hdrMapping==='Player'){
     o['target-colorspace-hint']='no';
     o['target-trc']='bt.1886';
@@ -129,6 +136,13 @@ function playbackWindow(win,screen,p) {
     } else if((p.closeFullscreen||(!full&&p.playbackFullscreen))&&win.isFullScreen())win.setFullScreen(false);
   };
 }
+// Check again at launch. Monitor count can change while the settings page
+// is open, and moving the window is independent of changing a display mode.
+function windowsDisplayOptions(init,win,screen) {
+  const displays=screen?.getAllDisplays()||[];
+  const full=displays.length>0&&win.isFullScreen();
+  return {rate:full&&init.rate,size:full&&displays.length===1&&init.size,range:full&&init.range};
+}
 function controller(getWindow,screen) {
   const playbackDisplays=screen?()=>{
     const primary=screen.getPrimaryDisplay().id;
@@ -191,6 +205,7 @@ function controller(getWindow,screen) {
     let child;
     try {
       if(process.platform==='win32'){
+        Object.assign(init,windowsDisplayOptions(init,getWindow(),screen));
         const h=getWindow().getNativeWindowHandle();
         init.handle=h.length===8?Number(h.readBigUInt64LE()):h.readUInt32LE();
         child=spawn(path.join(dir,'FelzyPlayer.exe'),[],{cwd:dir,windowsHide:true,stdio:['pipe','pipe','ignore']});
@@ -204,7 +219,10 @@ function controller(getWindow,screen) {
         // On macOS the transition can finish after mpv has started.
         init.isFullscreen=()=>!win.isDestroyed?.()&&win.isFullScreen();
         init.wayland=process.platform==='linux'&&require('./unix-mpv.cjs').nativeWayland();
-        if(!init.wayland&&win.getNativeWindowHandle){
+        if(init.wayland){
+          // The separate mpv surface cannot inherit Electron's fullscreen transition.
+          init.fullscreen=!song&&(p.playbackFullscreen||init.isFullscreen());
+        }else if(win.getNativeWindowHandle){
           const handle=win.getNativeWindowHandle();
           init.surface=process.platform==='darwin'?handle:handle.readUInt32LE();
           if(!init.surface)throw Error('Missing playback surface');
@@ -256,6 +274,12 @@ function controller(getWindow,screen) {
     if(process.platform==='win32'){
       createInterface({input:child.stdout}).on('line',line=>{try{receive(JSON.parse(line));}catch{}});
       child.stdin.write(JSON.stringify(init)+'\n');
+      // The Win32 child surface has its own size. Moving the Electron
+      // parent alone leaves video at the old dimensions after fullscreen.
+      const host=getWindow();
+      const layout=()=>child.control('footer',init.bottom);
+      host.on('resize',layout);
+      child.once('close',()=>host.removeListener('resize',layout));
     }else child.on('sample',receive);
     return s.state;
   }
@@ -292,4 +316,4 @@ function controller(getWindow,screen) {
     }
   };
 }
-module.exports={controller,config,settings,playbackWindow,floatingPlayback};
+module.exports={controller,config,settings,playbackWindow,floatingPlayback,windowsDisplayOptions};

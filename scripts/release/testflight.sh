@@ -23,6 +23,7 @@ if [[ "$mode" == archive ]]; then
   bash scripts/release/apple-beta.sh "$1" "$host" "$out/check" "$build"
   xcodebuild -workspace "$host/ios/FelzyPortable.xcworkspace" -scheme FelzyPortable \
     -configuration Release -destination "generic/platform=$platform" \
+    FELZY_KIT_DIR="$PWD/shared/build/bin/${1}Arm64/releaseFramework" \
     -archivePath "$archive" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
     CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION=1.0.0 archive
   printf '%s' "$revision" > "$out/revision"
@@ -30,9 +31,23 @@ fi
 test "$(cat "$out/revision")" = "$revision"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "com.timstephens24.felzy.$suffix"
 test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$build"
-test "$(plutil -extract FelzyBetaVersion raw "$app/Info.plist")" = 1.0.0-beta.6
+test "$(plutil -extract FelzyBetaVersion raw "$app/Info.plist")" = 1.0.0-beta.8
 codesign --verify --deep --strict "$app"
 python3 scripts/client/check-package.py apple "$app"
+# Require symbols from the same build, including the embedded tvOS provider.
+check_symbols() {
+  local binary symbols
+  binary=$(xcrun dwarfdump --uuid "$1" | awk '/^UUID:/{print $2, $3}' | sort)
+  symbols=$(xcrun dwarfdump --uuid "$archive/dSYMs/$2.dSYM" | awk '/^UUID:/{print $2, $3}' | sort)
+  [[ -n "$binary" && "$binary" == "$symbols" ]] || {
+    echo "Missing or mismatched archive symbols for $2" >&2
+    return 1
+  }
+}
+check_symbols "$app/FelzyPortable" FelzyPortable.app
+if [[ "$1" == tvos ]]; then
+  check_symbols "$app/PlugIns/FelzyTopShelf.appex/FelzyTopShelf" FelzyTopShelf.appex
+fi
 if [[ "$mode" == upload-testflight ]]; then
   # Use the team selected locally. Never use a legacy team's export settings.
   options="$out/Upload.plist"

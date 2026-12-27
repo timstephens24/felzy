@@ -20,8 +20,12 @@ function useInput(send,screen,playing) {
     };
   },[screen]);
   useEffect(()=>{
-    if(mobile)return;
+    if(mobile&&!playing)return;
     const sub=emitter.addListener('FelzyRemoteSelection',key=>{
+      if(mobile){
+        send(key);
+        return;
+      }
       clearTimeout(momentum.current);
       if(key==='touchTap'){
         if(playing)send('showControls');
@@ -94,10 +98,11 @@ const emitter=new NativeEventEmitter(plex);
 const send=key=>plex.command(key);
 const ink='#0b0b0d';
 
+const TapSurface=mobile?requireNativeComponent('FelzyPlaybackSurface'):null;
 const NativeMpv=requireNativeComponent('FelzyMpv');
 function LaunchBrand(){
   return <View style={{flex:1,backgroundColor:'#0b0b0d',alignItems:'center',justifyContent:'center'}}>
-    <Image accessibilityLabel="Felzy Beta" source={require('./felzy-wordmark.png')} resizeMode="contain"
+    <Image accessibilityLabel="Felzy" source={require('./felzy-wordmark.png')} resizeMode="contain"
       style={mobile?{width:200,height:85}:{width:'28%',height:'22%'}}/>
   </View>;
 }
@@ -196,7 +201,7 @@ function Connected({state:s}) {
     {access?<PlexAccess mobile={mobile} key={s.page+':'+(access.code||access.title||'')} model={access} input={input}
       signIn={(url,user,password)=>plex.signIn(url,user,password)} pick={pickAccess} cancel={()=>send(['link','error','account'].includes(s.page)?'up':'back')}/>:
     s.page==='dashboard'||s.loadingShelf?<View style={{flex:1}}>
-      <Home mobile={mobile} libraryLoading={!mobile&&s.loadingShelf&&s.loadingLibrary} TVEventControl={TVEventControl} key={JSON.stringify([s.model.layoutScope,s.model.scope])} model={s.model} input={input} memory={memory} dispatch={send} Art={Art}/>
+      <Home profileRequest={data=>plex.profileRequest(JSON.stringify(data))} mobile={mobile} libraryLoading={!mobile&&s.loadingShelf&&s.loadingLibrary} TVEventControl={TVEventControl} key={JSON.stringify([s.model.layoutScope,s.model.scope])} model={s.model} input={input} memory={memory} dispatch={send} Art={Art}/>
       {mobile&&s.loadingShelf&&<View style={{position:'absolute',left:0,right:0,top:0,bottom:0,backgroundColor:'rgba(0,0,0,0.42)',alignItems:'center',justifyContent:'center'}}>
         <ActivityIndicator size="large" color="#fff"/>
       </View>}
@@ -259,8 +264,8 @@ function Connected({state:s}) {
         {mobile&&s.listening&&<View pointerEvents="none" style={{...StyleSheet.absoluteFillObject,backgroundColor:'#090909',alignItems:'center',justifyContent:'center'}}>
           <Text style={{color:'white',fontSize:18}}>Audio Only</Text>
         </View>}
-        <PlayerOverlay mobile={mobile} listen={mobile&&(s.progressing||s.listening)?()=>send('listen'):null}
-          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,dropSummary,diagnostics:s.mpv?diagnostics:{
+        <PlayerOverlay mobile={mobile} listen={mobile&&(s.controlsReady||s.listening)?()=>send('listen'):null}
+          pip={mobile&&!s.listening?()=>s.mpv?send('pip'):video.current?.enterPictureInPicture():null} memory={memory} loadRoom={()=>require('./generated/room').roomFor} Picture={Picture} key={s.url} input={input} state={{...s,TapSurface,dropSummary,diagnostics:s.mpv?diagnostics:{
             width:videoWidth.current,height:videoHeight.current,'current-vo':'AVPlayer',
             'video-format':s.sourceDiagnostics?.videoCodec,'audio-codec-name':s.sourceDiagnostics?.audioCodec,
             'current-tracks/audio/demux-channel-count':s.sourceDiagnostics?.audioChannels

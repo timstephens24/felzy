@@ -22,7 +22,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    audioTracks:['English'],subtitleTracks:['French']};
  const model={name:service,serviceView:{hasSeerr:service==='Plex'},hasLiveTV:service==='Emby',canCast:true,view:libraryIndex==null?'home':'collection',libraryIndex,profileName:'Reader',libraries:['Movies','Series'],
    scope:service,guide,localCopies,rows:[{title:'Featured',items:[row]}]};
- const shared={mobile:true,key:view+service+libraryIndex,input,memory};
+ const shared={mobile:true,key:(view==='seeking'?'player':view)+service+libraryIndex,input,memory};
  root.render(view==='home'?<Home {...shared} model={model} dispatch={issue} Art={({station,item})=>station?<span data-testid="channel-logo">{item.art}</span>:null}/>:
    view==='busy'?<PlexAccess {...shared} model={{kind:'busy',title:'Checking server…'}} cancel={()=>issue('cancel')}/>:
    view==='quick'?<PlexAccess {...shared} model={{kind:'choices',title:'Jellyfin Quick Connect',code:'482135',items:['Cancel']}}
@@ -35,7 +35,7 @@ window.screenFor=(view,service='Plex',guide,localCopies={entries:[]},libraryInde
    view==='form'?<PlexAccess {...shared} model={{kind:'credentials',title:service}}
      cancel={()=>issue('cancel')} signIn={(url,user,pw)=>issue('signIn',url,user,pw.length)}/>:
    <Overlay {...shared} command={issue} pip={()=>issue('pip')} listen={()=>issue('listen')}
-    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',diagnostics:{width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:true,live:view==='startingLive',ready:view!=='startingLive',position:200,duration:1800,preferences:{seek:10},
+    state={{title:'Arrival',playerLogo:require('./generated/felzy-mark.png'),details:['Format · HEVC'],provider:'Plex',dropSummary:'0 startup / 2 ongoing',diagnostics:{'decoder-frame-drop-count':0,width:3840,height:2160,'current-vo':'AVPlayer','audio-codec-name':'aac'},paused:view!=='seeking'&&view!=='playing',live:view==='startingLive',ready:view!=='startingLive'&&view!=='seeking',controlsReady:view==='seeking',position:200,duration:1800,preferences:{seek:10},
     audio:[],subs:[],chapters:[{title:'Opening',time:0},{title:'Finale',time:900}]}}/>);
 };
 window.explorePage=()=>{
@@ -163,7 +163,14 @@ window.screenFor('home');`;
        }
      }
      for(const [name,restricted] of [['Jellyfin',false],['Emby',true]]){
-       await page.evaluate(([n,r])=>window.dvrHome(n,r,true),[name,restricted]);
+       // The previous provider also has a Scheduled button behind its dialog.
+       // Wait for the new guide request before sending Back to its input handler.
+       const start=await page.evaluate(([n,r])=>{
+         const index=window.commands.length;
+         window.dvrHome(n,r,true);
+         return index;
+       },[name,restricted]);
+       await page.waitForFunction(i=>window.commands.slice(i).some(([kind])=>kind==='guide:0'),start);
        await button('Scheduled').waitFor();
        await page.evaluate(()=>window.homeKey('back'));
        assert.equal(await page.evaluate(()=>commands.at(-1)[0]),'back');
@@ -427,6 +434,20 @@ window.screenFor('home');`;
        document.getElementById('root').style.cssText='position:relative;height:calc(100vh - 60px)';
        window.screenFor('player');
      });
+     await page.evaluate(()=>window.screenFor('playing'));
+     const doubleTap=async x=>{
+       await page.touchscreen.tap(x,120);
+       await page.touchscreen.tap(x,120);
+     };
+     await button('Playback Controls').waitFor();
+     await doubleTap(viewport.width-60);
+     await page.getByText('+10 s',{exact:true}).waitFor();
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',210]);
+     await doubleTap(60);
+     await page.getByText('-10 s',{exact:true}).waitFor();
+     assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',200]);
+     assert.equal(await page.getByTestId('touch-transport').count(),0);
+     await page.evaluate(()=>window.screenFor('player'));
      await tap('Playback Controls');
      await button('Forward').waitFor();
      assert.equal(await button('Resume').locator('img').first().getAttribute('src'),require('./PlayerIcons').PlayArrowDark);
@@ -451,11 +472,20 @@ window.screenFor('home');`;
      assert.equal(await page.getByRole('button',{name:/Format|Duration/}).count(),0);
      await tap('Back');
      await tap('Back');
-     await tap('Advanced Playback Information');
+     const jumps=await page.evaluate(()=>{
+       window.homeKey('left');window.homeKey('right');
+       return window.commands.filter(([op])=>op==='jump').slice(-2);
+     });
+     assert.deepEqual(jumps,[['jump',190],['jump',200]]);
+     await page.evaluate(()=>window.homeKey('playbackInfo'));
      const dashboard=page.getByTestId('playback-dashboard');
      await dashboard.waitFor();
      assert.equal(await dashboard.evaluate(el=>getComputedStyle(el.firstElementChild).flexDirection),viewport.width<720?'column':'row');
      await dashboard.getByText('Video',{exact:true}).waitFor();
+     const drops=dashboard.getByText('0 startup / 2 ongoing',{exact:true});
+     await drops.waitFor();
+     assert(await drops.evaluate(el=>el.scrollWidth<=el.clientWidth),'Player counter clipped');
+     assert.equal(await dashboard.getByText('Decoder Drops',{exact:true}).locator('..').getByText('0',{exact:true}).count(),1);
      assert(await dashboard.locator('img').count()>0);
      assert.equal(await dashboard.getByRole('button').count(),0);
      await button('Playback Controls').tap({position:{x:32,y:12}});
@@ -463,8 +493,34 @@ window.screenFor('home');`;
      await dashboard.waitFor({state:'hidden'});
      await tap('Playback Controls');
      await page.getByTestId('chapter-marker').waitFor();
+     const shade=page.getByTestId('transport-shade');
+     const safeBar=page.getByTestId('touch-transport');
+     const safeBase=await safeBar.boundingBox();
+     await safeBar.evaluate(el=>el.style.marginBottom='34px');
+     const painted=await shade.boundingBox();
+     assert(painted.y+painted.height>=safeBase.y+safeBase.height,'shade extends behind home indicator');
+     await safeBar.evaluate(el=>el.style.marginBottom='');
+     const transportBar=page.getByTestId('touch-transport');
+     const beforeSeek=await transportBar.boundingBox();
+     // Let the preceding keyboard seek burst expire before the touch sequence.
+     await page.getByText(/^[+-]\d+ s$/).waitFor({state:'hidden'});
+     for(const [x,target] of [[viewport.width-60,210],[60,200]]){
+       await doubleTap(x);
+       await page.getByText(target===210?'+10 s':'-10 s',{exact:true}).waitFor();
+       assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',target]);
+       assert.deepEqual(await transportBar.boundingBox(),beforeSeek,'double tap must preserve visible controls');
+     }
      await tap('Forward');
+     await page.getByText('+10 s',{exact:true}).waitFor();
+     assert.deepEqual(await transportBar.boundingBox(),beforeSeek,'seek feedback must not resize the controls');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',210]);
+     const audioOnly=await button('Audio Only').boundingBox();
+     await page.evaluate(()=>window.screenFor('seeking'));
+     await button('Pause').waitFor();
+     assert.deepEqual(await button('Audio Only').boundingBox(),audioOnly);
+     assert.deepEqual(await transportBar.boundingBox(),beforeSeek);
+     await page.evaluate(()=>window.screenFor('player'));
+     await button('Resume').waitFor();
      await tap('Chapters');
      await tap(/^Finale/);
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['jump',900]);
@@ -474,15 +530,25 @@ window.screenFor('home');`;
      await tap('Playback Controls');
      await tap('Audio Only');
      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)),['listen']);
-     await page.evaluate(()=>window.screenFor('home'));
-     const homeTop=(await button('View All').boundingBox()).y;
+     await page.evaluate(()=>{
+       // The shorter player viewport belongs only to the overlay checks.
+       document.getElementById('root').style.cssText='';
+       window.screenFor('home');
+     });
+     const shelfTop=async()=>{
+       const link=button('View All');
+       // Compare the two layouts after the controls are visible and stable.
+       await link.tap({trial:true});
+       return (await link.boundingBox()).y;
+     };
+     const homeTop=await shelfTop();
      await tap('Explore');
      assert.match(await page.evaluate(()=>window.commands.at(-1)[0]),/^service:.*:seerr:browse:1:$/);
      await page.evaluate(()=>window.explorePage());
 
      await page.getByText('Watchlist',{exact:true}).waitFor();
      assert.equal(await page.getByTestId('explore-art').count(),0);
-     assert.equal((await button('View All').boundingBox()).y,homeTop);
+     assert.equal(await shelfTop(),homeTop);
      assert.equal(await page.getByText('Explore',{exact:true}).count(),1);
      await tap('View All');
      await tap('Back');

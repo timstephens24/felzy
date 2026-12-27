@@ -124,7 +124,7 @@ function Client({keyChannel='labKey'}) {
     if(key==='remember'||key==='videoDim') memory.current.delete('preferences');
     send(v===undefined?key:(key==='preview'||key==='sleep'||key==='queue'||key==='quality'||key==='remember'||key==='videoDim'||key==='jump'?'':'osd:')+key+':'+v);
   }}/>;
-  if(frame.model) return <Home gridImage={mobile?null:GridImage} warmPoster={mobile?null:warmPoster} mobile={mobile} libraryLoading={frame.loading} key={frame.model.version} model={frame.model}
+  if(frame.model) return <Home profileRequest={data=>transport.profileRequest(JSON.stringify(data))} gridImage={mobile?null:GridImage} warmPoster={mobile?null:warmPoster} mobile={mobile} libraryLoading={frame.loading} key={frame.model.version} model={frame.model}
     input={input} memory={memory} dispatch={(action,selected)=>{
       if(action.startsWith('addserver:'))addingServer.current=true;
       if(!/^(item|play|resume):/.test(action))return send(action);

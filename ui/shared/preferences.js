@@ -18,6 +18,9 @@ function isHexColor(value){return typeof value==='string'&&/^#[0-9a-f]{6}$/i.tes
 function subtitleColor(value){return isHexColor(value)?value:Object.hasOwn(colors,value)?colors[value]:colors.White;}
 const scopes=['Don’t Save','Everywhere','Per Library','Per Show or Movie'];
 const defaults={
+  // Older clients wrote their automatic defaults to disk. Only an explicit
+  // Windows choice may opt a desktop into fullscreen mode changes.
+  windowsMatchRate:false,windowsMatchResolution:false,windowsMatchRange:false,windowsSwitchDelay:5,
   playerChanges:'{}',shaderScope:scopes[0],speedScope:scopes[0],fitScope:scopes[0],syncScope:scopes[0],zoomScope:scopes[0],
   h264:true,hevc:true,vp9:true,av1:true,mpeg2video:true,vc1:true,encode:'H.264',hdr:true,matchResolution:true,displayDefaults:true,downloadLocation:'Downloads',askDownload:true,trackChanges:'{}',trackScope:'Session',onlyDirect:false,vp8:true,mpvConfig:'',skipIntro:false,skipCredits:false,skipIntroMode:'Button',skipCreditsMode:'Button',loudness:false,alwaysOnTop:false,playerNavigation:true,maxVolume:100,skipDelay:0,bufferSeconds:0,
   fireTvChroma:false,forceTv:false,rotationLock:false,wifiOnly:false,removeWatched:false,offlineStorage:'Internal',cellularLimit:0,swipeBrightness:true,swipeVolume:true,pinchZoom:true,rememberBrightness:false,autoPip:true,relayUrl:'',shortcuts:'{}',allowCasting:true,customBackground:'#121722',customSurface:'#1D1D1E',customOutline:'#434349',customText:'#FFFFFF',customMuted:'#BCBCBC',customAccent:'#FFA124',homeDensity:0,shuffleBeginning:false,mpvPresets:'[]',disableDolbyVision:false,passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
@@ -25,7 +28,7 @@ const defaults={
   episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
-  matchRange:false,hdrMapping:'Compositor',hdrConversion:'Auto',toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
+  matchRange:false,hdrMapping:'Compositor',linuxHdrPeak:'Auto',hdrConversion:'Auto',toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
   pinned:false,labels:false,counts:false,fullCards:false,serverLabel:false,includeSpecials:true,specialsOrder:'Server order',subtitleSearch:'English',globalShader:'Off',ambient:false,shaderPresets:'[]',musicQuality:'Original',musicVolume:100,resumeMusic:true,musicSession:'',externalPlayer:'Felzy',reportCrashes:false,appLocale:'auto',discord:false,globalHubs:true,groupServers:false,unwatchedCounts:true,favoritesOnly:false,favorites:'[]',
   largeSeek:30,showEndTime:true,showChapterTitle:true,showPlaybackPercent:false,chapterMarkers:true,centerBoost:0,switchDelay:0,chapterFallback:false,introTitles:'/\\bintro\\b|\\bintroduction\\b|\\bopening\\b|^op\\s?\\d*$/',creditTitles:'/\\boutro\\b|\\bcredits?\\b|\\bending\\b|^ed\\s?\\d*$/',quietPause:true,clickPause:false,playInfo:false,hideInfo:true,debug:false,backup:'',
   renderSize:720,scaler:'Default',dither:false,interpolation:false,
@@ -43,17 +46,26 @@ function validRelay(url) {
 }
 function shortcutMap(raw) {
   const keys={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',select:'Enter',back:'Escape',toggle:'Space',full:'F11'};
-  try {
-    const saved=JSON.parse(raw);
-    for(const action of Object.keys(keys))if(/^[A-Z0-9]$/.test(saved?.[action])&&typeof saved[action]==='string')keys[action]=saved[action];
-  }catch{}
+  let saved;
+  try {saved=JSON.parse(raw);}catch{}
+  const valid=value=>typeof value==='string'&&/^[A-Z0-9]$/.test(value);
+  for(const action of Object.keys(keys))if(valid(saved?.[action]))keys[action]=saved[action];
+  // Keep existing letter assignments ahead of newly introduced defaults.
+  const extra={playbackInfo:'I',nextAudio:'A',nextSubtitle:'S'};
+  for(const action of Object.keys(extra)){
+    const key=saved?.[action];
+    if(valid(key)&&!Object.values(keys).includes(key))keys[action]=key;
+  }
+  for(const [action,key] of Object.entries(extra))keys[action]??=Object.values(keys).includes(key)?'':key;
   return keys;
 }
 function shortcutAction(key,raw) {
   const match=key===' '?'Space':key.length===1?key.toUpperCase():key;
   if(match==='Backspace')return 'back';
   if(match==='MediaPlayPause')return 'toggle';
-  return Object.entries(shortcutMap(raw)).find(([,v])=>v===match)?.[0];
+  const keys=shortcutMap(raw);
+  return Object.entries(keys).find(([,v])=>v&&v===match)?.[0]||
+    (match==='F'&&keys.full==='F11'?'full':undefined);
 }
 function validMpvLine(line) {
   return /^(?:(?:deband|deinterlace|temporal-dither|correct-downscaling|linear-downscaling|sigmoid-upscaling)=(?:yes|no)|(?:brightness|contrast|saturation|hue|gamma|sharpness)=-?(?:100|[0-9]{1,2})|demuxer-readahead-secs=[1-9][0-9]?|(?:scale|cscale|dscale)=(?:bilinear|bicubic|lanczos|spline36))$/.test(line);
@@ -175,6 +187,8 @@ function previousDevice(rows,platform){
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
   if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
+  if(platform==='web'&&saved?.windowsSwitchDelay==null&&[1,2,3,5,8,10].includes(saved?.switchDelay))
+    p.windowsSwitchDelay=saved.switchDelay;
   if(saved?.globalShader==null)p.globalShader=legacyShader(saved?.global_shader_preset);
   if(saved?.musicQuality==null)p.musicQuality=({high:'320 kbps',medium:'192 kbps',low:'128 kbps'})[saved?.music_quality_preset]||'Original';
   if(saved?.musicVolume==null&&Number.isFinite(saved?.music_volume))p.musicVolume=Math.min(100,Math.max(0,saved.music_volume));
@@ -229,6 +243,7 @@ function preferencesFor(saved,platform,mobile=false) {
   return p;
 }
 function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='',fireCube3=false) {
+  const windows=platform==='web'&&platformName==='Windows';
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
   const field=(title,key,choices,unit='')=>({title:titleCase(title),key,choices,unit});
@@ -350,16 +365,17 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     'Video output':[
       mobile&&platform==='ios'&&field('Aspect Ratio','fit',['Contain','Cover']),
-      (android||desktop)&&field('Match content frame rate','matchRate'),
+      windows?field('Match frame rate in fullscreen','windowsMatchRate'):(android||desktop)&&field('Match content frame rate','matchRate'),
       !mobile&&platform==='ios'&&field('Match Frame Rate & Dynamic Range','match'),
-      !mobile&&(android||desktop)&&field('Match resolution','matchResolution'),
-      (!mobile||android)&&(desktop?field('Display Switch Delay','switchDelay',[0,1,2,3,5,8,10],' s'):{
+      windows?displays.length===1&&field('Match resolution in fullscreen','windowsMatchResolution'):!mobile&&(android||desktop)&&field('Match resolution','matchResolution'),
+      (!mobile||android)&&(desktop?field('Display Switch Delay',windows?'windowsSwitchDelay':'switchDelay',[0,1,2,3,5,8,10],' s'):{
         ...field('Display Switch Delay','switchDelay',[-1,0,1,2,3,5,8,10]),
         labels:{[-1]:'Auto',0:'No Extra Delay',1:'1 s',2:'2 s',3:'3 s',5:'5 s',8:'8 s',10:'10 s'}
       }),
       (desktop||android)&&field('HDR output','hdr'),
-      desktop&&platformName==='Windows'&&field('Match dynamic range','matchRange'),
+      windows&&field('Match dynamic range in fullscreen','windowsMatchRange'),
       desktop&&platformName==='Linux'&&field('HDR tone mapping by','hdrMapping',['Compositor','Player']),
+      desktop&&platformName==='Linux'&&field('HDR peak detection','linuxHdrPeak',['Auto','Off']),
       android&&field('HDR to SDR conversion','hdrConversion',['Auto','Device','Player']),
       platform==='ios'&&!mobile&&field('Disable Dolby Vision','disableDolbyVision'),
       desktop&&field('Dolby Vision processing','dvProcessing',['Auto','HDR fallback']),

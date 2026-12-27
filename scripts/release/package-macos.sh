@@ -1,8 +1,8 @@
 #!/bin/bash
-# Local desktop beta. No distribution, provisioning profile or notarization.
+# Local desktop package. No distribution, provisioning profile or notarization.
 set -euo pipefail
 payload=${1:?provide the staged desktop app directory}
-icon=${2:?provide assets/branding/felzy-beta-app-icon.png}
+icon=${2:?provide assets/branding/felzy-app-icon.png}
 arch=${3:?specify arm64 or x64}
 out=${4:?provide a fresh output directory}
 case "$arch" in
@@ -13,11 +13,9 @@ esac
 for file in desktop.cjs unix-mpv.cjs accounts.cjs serverAddress.js package.json web/account.js web/app.js cast/shared-jvm.jar; do test -s "$payload/$file"; done
 test -f "$icon"
 version=$(plutil -extract version raw "$payload/package.json")
-[[ "$version" =~ ^1\.0\.0-beta\.([1-9][0-9]*)(\.([1-9][0-9]*))?$ ]]
-beta=${BASH_REMATCH[1]}
-hotfix=${BASH_REMATCH[3]:-0}
+[[ "$version" == 1.0.0 ]]
 build=$(plutil -extract buildNumber raw "$payload/package.json")
-[[ $build =~ ^[1-9][0-9]?$ ]]
+[[ $build =~ ^[1-9][0-9]{0,2}$ ]]
 mkdir "$out"
 zip="electron-v45.7.0-darwin-$arch.zip"
 if [[ ! -f "$zip" ]]; then
@@ -26,7 +24,7 @@ fi
 echo "$digest  $zip" | shasum -a 256 -c -
 ditto -xk "$zip" "$out/runtime"
 mkdir "$out/image"
-app="$out/image/Felzy Beta.app"
+app="$out/image/Felzy.app"
 mv "$out/runtime/Electron.app" "$app"
 r="$app/Contents/Resources"
 rm "$r/default_app.asar"
@@ -56,13 +54,16 @@ if [[ $(uname -m) == "$cpu" ]]; then "$helper" --test; fi
 cp "$out/runtime/LICENSE" "$out/runtime/LICENSES.chromium.html" "$r/"
 plist="$app/Contents/Info.plist"
 # Stock Electron reports app.isPackaged=false, selecting the development web path.
-mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/Felzy Beta"
-plutil -replace CFBundleExecutable -string 'Felzy Beta' "$plist"
-plutil -replace CFBundleIdentifier -string com.timstephens24.felzy.desktoplab "$plist"
-plutil -replace CFBundleName -string 'Felzy Beta' "$plist"
-plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$plist"
+mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/Felzy"
+plutil -replace CFBundleExecutable -string 'Felzy' "$plist"
+plutil -replace CFBundleIdentifier -string com.timstephens24.felzy "$plist"
+plutil -replace CFBundleName -string 'Felzy' "$plist"
+plutil -replace CFBundleDisplayName -string 'Felzy' "$plist"
+plutil -replace NSLocalNetworkUsageDescription -string 'Felzy connects to nearby media servers and devices for playback, casting and profile sync.' "$plist"
+# Both discovery names remain in use during the casting migration.
+plutil -replace NSBonjourServices -json '["_felzy-cast._tcp","_plezy-cast._tcp"]' "$plist"
 plutil -replace CFBundleShortVersionString -string 1.0.0 "$plist"
-plutil -replace CFBundleVersion -string "$beta.$hotfix.$build" "$plist"
+plutil -replace CFBundleVersion -string "$build" "$plist"
 icons="$out/Felzy.iconset"
 mkdir "$icons"
 for n in 16 32 128 256 512; do
@@ -72,10 +73,13 @@ done
 iconutil -c icns "$icons" -o "$r/Felzy.icns"
 plutil -replace CFBundleIconFile -string Felzy.icns "$plist"
 bash "$(dirname "$0")/sign-macos-beta.sh" "$app"
+test -n "$(plutil -extract NSLocalNetworkUsageDescription raw "$plist")"
+test "$(plutil -extract NSBonjourServices.0 raw "$plist")" = '_felzy-cast._tcp'
+test "$(plutil -extract NSBonjourServices.1 raw "$plist")" = '_plezy-cast._tcp'
 test -x "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
 test -s "$r/app/web/app.js"
 ln -s /Applications "$out/image/Applications"
 dmg="$out/Felzy-$version-$arch.dmg"
-hdiutil create -volname 'Felzy Beta' -srcfolder "$out/image" -format UDZO -fs HFS+ "$dmg"
+hdiutil create -volname 'Felzy' -srcfolder "$out/image" -format UDZO -fs HFS+ "$dmg"
 hdiutil verify "$dmg"
 shasum -a 256 "$dmg"

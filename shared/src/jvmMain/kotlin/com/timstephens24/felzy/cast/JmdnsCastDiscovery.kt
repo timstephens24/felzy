@@ -32,8 +32,8 @@ class JmdnsCastDiscovery : CastDiscovery {
     override fun advertise(instance: String, port: Int, txt: Map<String, String>): AutoCloseable {
         val registered = ArrayList<Pair<JmDNS, ServiceInfo>>()
         worker.execute {
-            for (responder in responders) {
-                val info = ServiceInfo.create(TYPE, instance, port, 0, 0, txt)
+            for (responder in responders) for (type in TYPES) {
+                val info = ServiceInfo.create(type, instance, port, 0, 0, txt)
                 try {
                     responder.registerService(info)
                     registered += responder to info
@@ -53,17 +53,11 @@ class JmdnsCastDiscovery : CastDiscovery {
     override fun localAddresses(): Set<String> = interfaceAddresses()
 
     override fun browse(): Flow<List<CastService>> = callbackFlow {
-        // Each responder's resolved services by instance name; one service seen on several interfaces is one entry.
-        val found = HashMap<JmDNS, MutableMap<String, CastService>>()
+        val found = linkedMapOf<Triple<JmDNS, String, String>, CastService>()
+        fun key(event: ServiceEvent) = Triple(event.dns, event.type, event.name)
 
         fun publish() {
-            val merged = LinkedHashMap<Pair<String, Int>, CastService>()
-            for (service in found.values.flatMap { it.values }) {
-                val key = service.instance to service.port
-                val known = merged[key]
-                merged[key] = known?.copy(hosts = (known.hosts + service.hosts).distinct()) ?: service
-            }
-            trySend(merged.values.map { it.copy(hosts = it.hosts.sortedBy { host -> ':' in host }) })
+            trySend(mergeCastServices(found.values))
         }
 
         val listener = object : ServiceListener {
@@ -75,7 +69,7 @@ class JmdnsCastDiscovery : CastDiscovery {
 
             override fun serviceRemoved(event: ServiceEvent) {
                 synchronized(found) {
-                    if (found[event.dns]?.remove(event.name) != null) publish()
+                    if (found.remove(key(event)) != null) publish()
                 }
             }
 
@@ -86,7 +80,7 @@ class JmdnsCastDiscovery : CastDiscovery {
                 if (hosts.isEmpty()) return
                 val txt = info.propertyNames.toList().associateWith { info.getPropertyBytes(it)?.decodeToString().orEmpty() }
                 synchronized(found) {
-                    found.getOrPut(event.dns) { HashMap() }[info.name] = CastService(info.name, hosts, info.port, txt)
+                    found[key(event)] = CastService(info.name, hosts, info.port, txt)
                     publish()
                 }
             }
@@ -98,12 +92,12 @@ class JmdnsCastDiscovery : CastDiscovery {
             browsers = createResponders()
             if (browsers.isEmpty()) Log.w(TAG) { "No mDNS responder: no IPv4 interface that is up and multicasts" }
             Log.i(TAG) { "Browsing on ${browsers.size} responder(s)" }
-            browsers.forEach { it.addServiceListener(TYPE, listener) }
+            browsers.forEach { browser -> TYPES.forEach { browser.addServiceListener(it, listener) } }
         }
         awaitClose {
             worker.execute {
                 browsers.forEach { browser ->
-                    browser.removeServiceListener(TYPE, listener)
+                    TYPES.forEach { browser.removeServiceListener(it, listener) }
                     try {
                         browser.close()
                     } catch (e: IOException) {
@@ -116,7 +110,7 @@ class JmdnsCastDiscovery : CastDiscovery {
 
     private companion object {
         const val TAG = "JmdnsCastDiscovery"
-        const val TYPE = CastDiscovery.SERVICE_TYPE + ".local."
+        val TYPES = CastDiscovery.types.map { "$it.local." }
 
         fun createResponders(): List<JmDNS> = localAddresses().mapNotNull { address ->
             try {

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -35,6 +36,41 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CastTest {
+    @Test
+    fun `old and new discovery records share a listener without merging unrelated peers`() {
+        val legacy = CastService("TV", listOf("::1"), 1234, mapOf("id" to "one"))
+        val current = legacy.copy(instance = "TV (2)", hosts = listOf("127.0.0.1"))
+        val other = legacy.copy(txt = mapOf("id" to "two"))
+        val records = mutableMapOf<String, CastService>()
+        val publication = advertiseCastServices { type ->
+            records[type] = if (type == CastDiscovery.SERVICE_TYPE) legacy else current
+            AutoCloseable { records.remove(type) }
+        }
+        assertEquals(2, records.size)
+        assertEquals(listOf(CastDiscovery.FELZY_SERVICE_TYPE, CastDiscovery.SERVICE_TYPE), records.keys.toList())
+        assertEquals(listOf(legacy), mergeCastServices(listOf(legacy)))
+        assertEquals(listOf(current), mergeCastServices(listOf(current)))
+        val both = mergeCastServices(records.values + other + legacy)
+        assertEquals(2, both.size)
+        assertEquals(listOf("127.0.0.1", "::1"), both.first().hosts)
+        assertEquals(other, both.last())
+        assertEquals(2, mergeCastServices(listOf(legacy, current.copy(port = 1235))).size)
+        publication.close()
+        assertTrue(records.isEmpty())
+    }
+
+    @Test
+    fun `partial registration releases the first advertisement`() {
+        var closed = false
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            advertiseCastServices { type ->
+                check(type != CastDiscovery.SERVICE_TYPE)
+                AutoCloseable { closed = true }
+            }
+        }
+        assertTrue(closed)
+    }
+
     @Test
     fun `an unknown sender pairs once the receivers user allows it with the code both show`() = runTest {
         val net = Net(this)
@@ -72,6 +108,36 @@ class CastTest {
         assertNull(refused.target)
         assertEquals(CastLinkStatus.IDLE, refused.status)
         assertTrue(tv.senders.load().isEmpty())
+    }
+
+    @Test
+    fun `discovery upgrades in either order keep one paired receiver and working controls`() = runTest {
+        val net = Net(this)
+        val legacy = listOf(CastDiscovery.SERVICE_TYPE)
+        val both = CastDiscovery.types
+        net.advertised = legacy
+        net.browsed = legacy
+        val tv = net.receiver()
+        val phone = net.sender()
+        phone.pair(tv)
+        for ((sender, receiver) in listOf(legacy to both, both to legacy, both to both)) {
+            phone.sender.disconnect()
+            net.browsed = sender
+            net.advertised = receiver
+            phone.sender.openPicker()
+            val picker = phone.sender.state.first { !it.picker?.devices.isNullOrEmpty() }.picker!!
+            assertEquals(TV.id, picker.devices.single().device.id)
+            phone.sender.choose(TV.id)
+            phone.sender.state.first { it.status == CastLinkStatus.CONNECTED }
+            assertNull(tv.receiver.state.value.prompt)
+            assertTrue(phone.sender.cast(SERVER, CastItem.Video("movie-1")))
+            phone.sender.state.first { it.nowPlaying?.title == "movie-1" }
+            phone.sender.togglePause()
+            phone.sender.state.first { it.nowPlaying?.paused == true }
+            phone.sender.stop()
+            phone.sender.state.first { it.nowPlaying == null }
+        }
+        assertEquals(listOf(PHONE.id), tv.senders.load().map { it.device.id })
     }
 
     @Test
@@ -407,6 +473,8 @@ class CastTest {
         private val adverts = MutableStateFlow<List<CastService>>(emptyList())
         private val endpoints = HashMap<Int, (FrameTransport) -> Unit>()
         var reachable = true
+        var advertised = CastDiscovery.types
+        var browsed = CastDiscovery.types
 
         /** The addresses of the machine the senders run on. */
         var local = emptySet<String>()
@@ -418,7 +486,12 @@ class CastTest {
                 return AutoCloseable { adverts.update { it - service } }
             }
 
-            override fun browse(): Flow<List<CastService>> = adverts
+            override fun browse(): Flow<List<CastService>> = adverts.map { records ->
+                val services = advertised.intersect(browsed.toSet()).flatMap { type ->
+                    records.map { it.copy(instance = it.instance + type) }
+                }
+                if (browsed.size == 1) services else mergeCastServices(services)
+            }
 
             override fun localAddresses(): Set<String> = local
         }

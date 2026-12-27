@@ -12,6 +12,21 @@ inspect_files = runpy.run_path(str(ROOT / "scripts/client/check-package.py"))["i
 
 
 class ReactNoticeTest(unittest.TestCase):
+    def test_package_identity_preserves_attribution_and_flags_stray_branding(self):
+        checks = runpy.run_path(str(ROOT / "scripts/client/check-package.py"))
+        audit = checks["check_identity"]
+        product, author = checks["UPSTREAM_NAMES"]
+        bundle = "resources/app/web/app.js"
+        notice = (ROOT / "licenses/android/native-fel-playback/NOTICE.txt").read_bytes()
+        files = {bundle: notice + b"Choose the beta 5 " + product + b".db file"}
+        audit(files, files.get, bundle)
+        for marker in (product, author):
+            with self.assertRaisesRegex(SystemExit, "package path"):
+                audit({marker.decode() + ".png"}, files.get, bundle)
+            for path in (bundle, "resources/app/desktop.cjs", "resources/app/web/index.html"):
+                with self.assertRaisesRegex(SystemExit, "renderer"):
+                    audit({path}, lambda _: notice + b"Welcome to " + marker.upper(), bundle)
+
     def test_renderer_dependency_attributions(self):
         lock = json.loads((ROOT / "ui/shared/package-lock.json").read_text(encoding="utf-8"))
         text = (ROOT / "ui/shared/react-license.txt").read_text(encoding="utf-8")

@@ -16,7 +16,7 @@ unset FELZY_MPV ELECTRON_RUN_AS_NODE
 export CLIP="$tmp/sample.mp4"
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i anullsrc \
   -t 8 -c:v libx264 -c:a aac "$CLIP"
-copy="$tmp/Felzy Beta.app"
+copy="$tmp/Felzy.app"
 ditto "$app" "$copy"
 payload="$copy/Contents/Resources/app"
 mv "$payload/desktop.cjs" "$payload/desktop-host.cjs"
@@ -28,7 +28,7 @@ xcrun clang -fobjc-arc -bundle -undefined dynamic_lookup -I"$headers" -framework
   -framework ScreenCaptureKit "$here/TestMacPicture.m" -o "$payload/TestMacPicture.node"
 codesign --force --sign - --timestamp=none "$payload/TestMacPicture.node"
 codesign --force --sign - --timestamp=none "$copy"
-test "$(plutil -extract CFBundleExecutable raw "$copy/Contents/Info.plist")" = "Felzy Beta"
+test "$(plutil -extract CFBundleExecutable raw "$copy/Contents/Info.plist")" = "Felzy"
 # Chromium may initialize its own encrypted cookie store independently of
 # Electron safeStorage. Use a mock Keychain only in this disposable fixture.
-"$copy/Contents/MacOS/Felzy Beta" --use-mock-keychain --user-data-dir="$tmp/profile"
+"$copy/Contents/MacOS/Felzy" --use-mock-keychain --user-data-dir="$tmp/profile"

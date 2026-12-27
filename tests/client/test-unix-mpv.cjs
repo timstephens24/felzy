@@ -14,6 +14,75 @@ test('Linux skips automatic color hints only for flag-only mpv',()=>{
   assert.equal(options(init,false,false,true)[key],'no');
 });
 const {controller,config,settings}=require('./native.cjs');
+test('embedded video holds display power only while playing and releases it on every terminal path',()=>{
+  const {keepDisplayAwake}=require('./unix-mpv.cjs');
+  for(const end of ['close','error','ended','failed']){
+    const child=new (require('node:events').EventEmitter)(),events=[];
+    let id=0;
+    keepDisplayAwake(child,{start(kind){events.push(kind);return id++;},stop(id){events.push(id);}});
+    const sample=(status,paused=false)=>child.emit('sample',{status,paused});
+    sample('loading');sample('playing',true);
+    assert.deepEqual(events,[]);
+    sample('playing');sample('playing');sample('playing',true);sample('playing',true);
+    assert.deepEqual(events,['prevent-display-sleep',0]);
+    sample('playing');
+    if(end==='error'||end==='close')child.emit(end);
+    else sample(end);
+    child.emit('close');
+    sample('playing');
+    assert.deepEqual(events,['prevent-display-sleep',0,'prevent-display-sleep',1]);
+  }
+});
+function drm({cards=['card1'],vendor='0x8086',device='0x46d4',profile=true}={}){
+  return {
+    readdirSync:()=>[...cards,'renderD128','card1-HDMI-A-1','version'],
+    readFileSync:file=>({vendor,device})[path.basename(file)]+'\n',
+    existsSync:file=>profile&&file===path.join(__dirname,'linux-uhd.conf')
+  };
+}
+test('Linux single GPU defaults adapt only UHD PQ rendering without overriding the player',()=>{
+  const init=config(settings({},[],'linux'),{},false,false);
+  const original={...init.options};
+  for(const surface of [{wayland:true},{surface:42}]){
+    const input={...init,...surface};
+    const out=options(input,false,false,false,drm());
+    assert.equal(out.include,path.join(__dirname,'linux-uhd.conf'));
+    const {include,...rest}=out;
+    assert.deepEqual(rest,options(input,false,false,false,drm({cards:[]})));
+    assert(require('node:fs').existsSync(include));
+  }
+  assert.deepEqual(init.options,original);
+  for(const sys of [drm({cards:[]}),drm({cards:['card0','card1']}),drm({vendor:'0x1002'}),
+      drm({device:'0x0000'}),drm({profile:false}),{readdirSync(){throw Error('unavailable')}}]){
+    assert.equal(options(init,false,false,false,sys).include,undefined);
+  }
+  assert.equal(options(init,true,false,false,drm()).include,undefined);
+  assert.equal(options(init,false,true,false,drm()).include,undefined);
+});
+test('mpv applies the chroma and peak profile to UHD PQ alone',
+  {skip:process.platform!=='linux'||!process.env.FELZY_TEST_MEDIA},()=>{
+    const {spawnSync}=require('node:child_process');
+    const profile=path.join(__dirname,'linux-uhd.conf');
+    // A UHD encode can be slightly cropped on both axes.
+    for(const [width,transfer,active] of [[3840,'smpte2084',true],[3836,'smpte2084',true],
+        [2560,'smpte2084',false],[1920,'smpte2084',false],[3840,'bt709',false]]){
+      // Tiny synthetic frames drive the actual auto-profile engine without a display.
+      const probe=spawnSync('mpv',['--no-config','--load-scripts=no','--include='+profile,
+        '--vo=null','--ao=null','--frames=12','--cscale=bicubic','--hdr-compute-peak=auto',
+        '--term-status-msg=filters=${options/cscale}/${options/hdr-compute-peak}',
+        'av://lavfi:color=s='+width+'x64:d=1,setparams=color_trc='+transfer],{encoding:'utf8',timeout:8000});
+      const report=probe.stdout+probe.stderr;
+      assert.equal(probe.status,0,report);
+      assert.match(report,active?/filters=bilinear\/no/:/filters=bicubic\/auto/,report);
+      if(!active)assert.doesNotMatch(report,/filters=bilinear/);
+    }
+  });
+test('Linux UHD profile respects manual scaler, chroma and peak settings and skips music',()=>{
+  for(const saved of [{scaler:'Lanczos'},{mpvConfig:'cscale=bicubic'},{linuxHdrPeak:'Off'},{}]){
+    const init=config(settings(saved,[],'linux'),{},false,false,!Object.keys(saved).length);
+    assert.deepEqual(options(init,false,false,false,drm()),options(init,false,false,false,drm({cards:[]})));
+  }
+});
 const {setTimeout:wait}=require('node:timers/promises');
 test('native output follows platform, user settings and transport constraints',()=>{
   const init=config(settings({hardware:true,directSurface:true}),{},false,false);
@@ -46,6 +115,32 @@ test('embedded video leaves controls, screen and fullscreen to Electron',()=>{
     assert.equal(o.fullscreen,undefined);
     assert.equal(o.osc,'no');
     assert.equal(o['input-default-bindings'],'no');
+  }
+});
+test('native Wayland starts its own video window in the requested fullscreen state',
+  {skip:process.platform!=='linux'},async t=>{
+  const unix=require('./unix-mpv.cjs');
+  t.mock.method(unix,'nativeWayland',()=>true);
+  const intercepted=new Error('launch intercepted');
+  let launch;
+  t.mock.method(unix,'launch',init=>{
+    launch=options(init,false,false);
+    throw intercepted;
+  });
+  const display={id:1,label:'Monitor'};
+  const screen={getPrimaryDisplay:()=>display,getAllDisplays:()=>[display],getDisplayMatching:()=>display};
+  for(const [requested,alreadyFull,expected] of [[true,false,'yes'],[false,true,'yes'],[false,false,undefined]]){
+    // Electron may still be entering fullscreen when the player starts.
+    const win={isFullScreen:()=>alreadyFull,setFullScreen(){},isDestroyed:()=>false,
+      isMaximized:()=>false,getBounds:()=>({}),getNormalBounds:()=>({})};
+    const host=controller(()=>win,screen);
+    try{
+      const art=host.authorizeFile(__filename);
+      await assert.rejects(host.command({op:'start',id:'test',item:{art}},null,null,null,
+        {displayDefaults:true,playbackFullscreen:requested}),e=>e===intercepted);
+      assert.equal(launch['gpu-context'],'wayland');
+      assert.equal(launch.fullscreen,expected);
+    }finally{await host.close();}
   }
 });
 test('local mpv playback, pause, seek, resume and EOF',{skip:!process.env.FELZY_TEST_MEDIA,timeout:45000},async t=>{
@@ -166,6 +261,8 @@ for(const service of ['Plex','Jellyfin','Emby']){
     tracker.sample({status:'playing',position:12,duration:60,paused:true});
     tracker.sample({status:'closed'});
     const checkpoint=tracker.finish();
+    tracker.sample({status:'playing',position:1,duration:99});
+    assert.deepEqual(tracker.finish(),checkpoint);
     assert.equal(checkpoint.resume,12);
     assert(!checkpoint.watched);
     await new Promise(resolve=>setImmediate(resolve));
@@ -181,13 +278,13 @@ for(const service of ['Plex','Jellyfin','Emby']){
 }
 
 // Exercise the real IPC parser without a display, media file or installed mpv.
-function playerFixture(t,init={},match){
+function playerFixture(t,init={},match,apple=false){
   const {EventEmitter,once}=require('node:events');
   const {Duplex}=require('node:stream');
   const commands=[];
   const ipc=new Duplex({read(){},write(bytes,encoding,done){commands.push(JSON.parse(bytes));done();}});
   const child=Object.assign(new EventEmitter(),{stdio:[,,,ipc]});
-  require('./unix-mpv.cjs').bindPlayer(child,{options:{},url:'fixture',...init},match,n=>n?['preset.glsl']:[]);
+  require('./unix-mpv.cjs').bindPlayer(child,{options:{},url:'fixture',...init},match,n=>n?['preset.glsl']:[],apple);
   t.after(()=>{child.emit('close');ipc.destroy();});
   const event=m=>ipc.push(JSON.stringify(m)+'\n');
   const property=(name,data)=>{
@@ -197,6 +294,34 @@ function playerFixture(t,init={},match){
   const sample=async()=> (await once(child,'sample'))[0];
   return {child,commands,event,property,sample};
 }
+
+test('Mac DTS timing follows the decoded track without stacking filters on seek',async t=>{
+  const {commands,property,event}=playerFixture(t,{surface:1,formats:[]},undefined,true);
+  const audio=codec=>property('audio-codec-name',codec);
+  const filters=()=>commands.map(m=>m.command).filter(c=>c[0]==='af');
+  audio('aac');event({event:'file-loaded'});audio('dts');
+  audio('dts');property('time-pos',25);audio(null);audio('dts');
+  await wait(0);
+  assert.equal(filters().length,1);
+  const [add]=filters();
+  assert.deepEqual(add.slice(0,2),['af','add']);
+  assert.match(add[2],/^@felzy-dts:lavfi=\[asetpts=/);
+  assert.match(add[2],/between\(\(PTS-PREV_OUTPTS\)\*TB,-0\.08,0\)/);
+  audio('truehd');audio('ac3');audio('dts');
+  await wait(0);
+  assert.deepEqual(filters(),[add,['af','remove','@felzy-dts'],add]);
+  assert(!commands.some(({command:c})=>c[1]==='framedrop'||c[1]==='video-sync'));
+});
+
+test('DTS timing leaves other players, passthrough, music and existing filters alone',async t=>{
+  for(const [apple,init] of [[false,{}],[true,{surface:undefined}],[true,{formats:['dts-hd']}],
+      [true,{options:{vid:'no'}}],[true,{options:{af:'loudnorm'}}],[true,{options:{'demuxer-lavf-format':'hls'}}]]){
+    const {commands,property,event}=playerFixture(t,{surface:1,formats:[],...init},undefined,apple);
+    property('audio-codec-name','dts');event({event:'file-loaded'});
+    await wait(0);
+    assert(!commands.some(m=>m.command[0]==='af'));
+  }
+});
 
 test('display matching waits for fullscreen to complete and starts once',async t=>{
   let full=false,calls=0;
@@ -376,6 +501,10 @@ for(const service of ['Plex','Jellyfin','Emby']){
     const tracker=await media.offlineTracker('7');
     tracker.sample({status:'playing',position:10,duration:120});
     tracker.finish();
+    const key=progress.list(a)[0].key;
+    tracker.sample({status:'playing',position:2,duration:120});
+    tracker.finish();
+    assert.equal(progress.list(a)[0].key,key);
     assert.equal((await library(a,{progress:open()}).offlineTracker('7')).resume,10);
     assert.equal(progress.list({...a,profileId:'two'}).length,0);
     assert.equal(progress.list({...a,base:'https://other.invalid'}).length,0);

@@ -28,12 +28,15 @@ static class NativePlayer {
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int x,y,right,bottom; }
     static IntPtr player,owner;
     static Form surface;
-    static DynamicRange range=new DynamicRange();
+    static DisplaySession display=new DisplaySession();
     static bool matchRange;
-    static DisplayMode modes=new DisplayMode();
     static JavaScriptSerializer json=new JavaScriptSerializer();
     static int switchDelay;
     static DateTime resumeDisplay;
+    static DateTime matchDeadline;
+    static bool startingPaused;
+    static bool fromBeginning;
+    static DateTime redrawAfter;
     static bool loaded,matched,matchRate,matchSize,exiting;
     static string codecs="";
     static int footer,activity;
@@ -104,7 +107,8 @@ static class NativePlayer {
     static void Finish(string status) {
         if(exiting) return;
         exiting=true;
-        modes.Restore(); range.Restore();
+        if(loaded&&display.Changed)mpv_set_property_string(player,"pause","yes");
+        display.Restore();
         surface.Hide();
         Send(new{status=status});
         Application.ExitThread();
@@ -124,8 +128,14 @@ static class NativePlayer {
                 SetEffect(n);
                 if(matchSize&&matched&&wasActive!=(effect!=0))matched=false;
                 break;
-            case "pause":resumeDisplay=DateTime.MinValue;mpv_set_property_string(player,"pause",n==1?"yes":"no");break;
+            case "pause":
+                startingPaused=false;
+                resumeDisplay=DateTime.MinValue;
+                redrawAfter=DateTime.MinValue;
+                mpv_set_property_string(player,"pause",n==1?"yes":"no");break;
             case "seek":case "jump":
+                fromBeginning=false;
+                redrawAfter=DateTime.MinValue;
                 mpv_command_string(player,"seek "+n+(parts[0]=="jump"?" absolute+exact":" relative+exact"));break;
             case "fit":mpv_set_property_string(player,"panscan",n==1?"1":"0");break;
             case "speed":case "audioDelay":case "subtitleDelay":case "zoom":
@@ -187,7 +197,7 @@ static class NativePlayer {
             var bounds=screen.Bounds;
             d["display"]=bounds.Width+" × "+bounds.Height;
             double fps=Number("display-fps");
-            d["refresh"]=fps>0?fps:DisplayMode.RefreshRate(screen.DeviceName);
+            d["refresh"]=display.Refresh(fps>0?fps:DisplayMode.RefreshRate(screen.DeviceName));
             double rate=Number("cache-speed");
             if(rate>0)lastTransfer=rate;
             d["rate"]=lastTransfer;
@@ -204,8 +214,19 @@ static class NativePlayer {
             return sample=d;
         } catch(Exception) {return sample=null;}
     }
+    // D3D11 can keep the SDR rendering of the paused first frame until the
+    // next decoded frame. Redraw it once at the same timestamp while audio
+    // is still paused. Never reposition a resumed file, live TV or HLS.
+    static void RedrawHdrFrame() {
+        if(!fromBeginning||!display.Changed||!display.HdrEnabledByPlayer||Read("pause")!="yes")return;
+        string target=Read("video-target-params/gamma");
+        if((target=="gamma2.2"||target=="bt.1886")&&Read("seekable")=="yes"&&
+           Read("partially-seekable")!="yes"&&Number("duration")>0&&Number("time-pos")==0)
+            mpv_command_string(player,"seek 0 relative+exact");
+    }
     static object[] chapters;
     static void Tick() {
+        if(exiting)return;
         if(!IsWindow(owner)) { Finish("closed");return; }
         for(int i=0;i<40;i++) {
             IntPtr ev=mpv_wait_event(player,0);
@@ -220,17 +241,37 @@ static class NativePlayer {
         if(!loaded) return;
         int width=(int)Number("width"),height=(int)Number("height");
         double fps=Number("container-fps");
-        if(matchRange&&width>0&&height>0)range.Match(owner,Read("video-params/gamma"));
-        if(!matched&&width>0&&height>0&&(!matchRate||fps>0)) {
-            matched=true;modes.Match(owner,width,height,fps,matchSize&&effect==0,matchRate);
-            if((modes.Changed||range.Changed)&&switchDelay>0&&Read("pause")=="no") {
+        if(matched&&display.Changed&&!display.StillFullscreen(owner)) {
+            display.Restore();
+            if(resumeDisplay!=DateTime.MinValue)resumeDisplay=DateTime.UtcNow;
+        }
+        if(!matched&&matchDeadline==DateTime.MinValue)matchDeadline=DateTime.UtcNow.AddSeconds(2);
+        // An audio-only file or a stream without a reported frame rate must
+        // never wait indefinitely for video metadata.
+        bool timedOut=DateTime.UtcNow>=matchDeadline;
+        if(!matched&&(timedOut||(width>0&&height>0&&(!matchRate||fps>0)))) {
+            matched=true;
+            if(width>0&&height>0)
+                display.Match(owner,width,height,fps,matchSize&&effect==0,matchRate,matchRange?Read("video-params/gamma"):null);
+            if(startingPaused) {
+                startingPaused=false;
+                resumeDisplay=DateTime.UtcNow.AddSeconds(display.Changed?switchDelay:0);
+                if(fromBeginning&&display.HdrEnabledByPlayer&&switchDelay>0)
+                    redrawAfter=DateTime.UtcNow.AddMilliseconds(400);
+            } else if(display.Changed&&switchDelay>0&&Read("pause")=="no") {
                 mpv_set_property_string(player,"pause","yes");
                 resumeDisplay=DateTime.UtcNow.AddSeconds(switchDelay);
             }
         }
-        if(resumeDisplay!=DateTime.MinValue&&DateTime.UtcNow>=resumeDisplay) {
-            resumeDisplay=DateTime.MinValue;
-            mpv_set_property_string(player,"pause","no");
+        if(resumeDisplay!=DateTime.MinValue) {
+            var now=DateTime.UtcNow;
+            if(now>=resumeDisplay) {
+                redrawAfter=resumeDisplay=DateTime.MinValue;
+                mpv_set_property_string(player,"pause","no");
+            } else if(redrawAfter!=DateTime.MinValue&&now>=redrawAfter) {
+                redrawAfter=DateTime.MinValue;
+                RedrawHdrFrame();
+            }
         }
         Point cursor=Cursor.Position;
         if(cursor!=pointer) {
@@ -244,7 +285,7 @@ static class NativePlayer {
             animeSingle=true,animeTier=3,animeWidth=width,animeHeight=height,
             shaderScale=width>0&&height>0?Math.Min((double)surface.ClientSize.Width/width,(double)surface.ClientSize.Height/height):0,
             effect=effect,effectError=effectError,container=Read("file-format"),bitrate=Number("video-bitrate"),
-            displayChanged=modes.Changed||range.Changed,refresh=Number("display-fps"),dropped=Number("frame-drop-count"),channels=Read("audio-params/hr-channels"),hz=Number("audio-params/samplerate"),
+            displayChanged=display.Changed,refresh=display.Refresh(Number("display-fps")),dropped=Number("frame-drop-count"),channels=Read("audio-params/hr-channels"),hz=Number("audio-params/samplerate"),
             paused=Read("pause")=="yes",buffering=Read("paused-for-cache")=="yes",
             width=width,height=height,fps=fps,hw=Read("hwdec-current"),video=Read("video-format"),
             sound=Read("audio-codec-name"),output=audio,detected=codecs,checkedRoute=AudioRoute.Checked,gamma=Read("video-params/gamma"),profile=Number("current-tracks/video/dolby-vision-profile"),
@@ -266,6 +307,11 @@ static class NativePlayer {
             return;
         }
         Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
+        if(args.Length==1&&args[0]=="--display-session") {
+            SetProcessDpiAwarenessContext(new IntPtr(-4));
+            try {DisplaySession.Run();}catch(Exception){Environment.ExitCode=1;}
+            return;
+        }
         try {
             var start=json.Deserialize<Start>(Console.ReadLine());
             owner=new IntPtr(start.handle);
@@ -279,6 +325,11 @@ static class NativePlayer {
             if(player==IntPtr.Zero) throw new Exception();
             Opt("wid",surface.Handle.ToInt64().ToString());
             foreach(var entry in start.options) Opt(entry.Key,entry.Value);
+            // A mode change can block the render thread. Preroll the first
+            // frame without advancing the audio clock through that interval.
+            startingPaused=matchSize||matchRate||matchRange;
+            fromBeginning=!start.options.ContainsKey("start")&&!start.options.ContainsKey("demuxer-lavf-format");
+            if(startingPaused)Opt("pause","yes");
             if(start.formats.Length>0) {
                 var supported=AudioRoute.Probe();
                 codecs=string.Join(",",supported);
@@ -304,7 +355,7 @@ static class NativePlayer {
             Application.Run();
         } catch(Exception e) {Send(new{status="failed",reason=e.GetType().Name});}
         finally {
-            modes.Restore(); range.Restore();
+            display.Restore();
             if(player!=IntPtr.Zero) mpv_terminate_destroy(player);
             if(surface!=null) surface.Dispose();
         }

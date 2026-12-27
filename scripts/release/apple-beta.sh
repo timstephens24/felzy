@@ -14,7 +14,7 @@ build=$4
 test -d "$host/ios/FelzyPortable.xcworkspace"
 grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = com.timstephens24.felzy.$suffix;" "$host/ios/FelzyPortable.xcodeproj/project.pbxproj"
 test -f "$host/node_modules/react-native/package.json"
-version=1.0.0-beta.6.2
+version=1.0.0-beta.8
 root=$(cd ../../.. && pwd)
 arch=IosArm64
 if [[ "$sdk" == appletvos ]]; then arch=TvosArm64; fi
@@ -24,13 +24,30 @@ if [[ "$sdk" == appletvos ]]; then folder=tvosArm64; fi
 kit="$root/shared/build/bin/$folder/releaseFramework"
 test -f "$kit/FelzyKit.framework/FelzyKit"
 mkdir -p "$host/generated" "$out"
-cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
+cp react-license.txt Home.js Mobile.js PlexAccess.js serverAddress.js PlayerOverlay.js PlayerIcons.js player-state.js music-queue.js profile-sync.js local-profiles.js LocalProfiles.js frame-report.js preferences.js releases.js third-party.json home-state.js remote.js index.js tvos/PlexApp.js "$host/"
 cp felzy-wordmark.png shade.png imdb.png tmdb.png rt_{upright,spilled,fresh,rotten}.png "$host/"
 cp generated/{room.js,openwatchparty-license.txt,felzy-mark.png} "$host/generated/"
 # Use the host's platform-specific storyboard header and the shared sidebar wordmark.
-python3 - "$host/ios/FelzyPortable" "$sdk" <<'PY'
-import pathlib, shutil, sys, xml.etree.ElementTree as ET
+python3 - "$host/ios/FelzyPortable" "$sdk" "$version" <<'PY'
+import pathlib, plistlib, re, shutil, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
+# Prepared hosts may only advertise the legacy cast name.
+info = root / 'Info.plist'
+config = plistlib.loads(info.read_bytes())
+config['CFBundleDisplayName'] = 'Felzy Beta'
+config['FelzyBetaVersion'] = sys.argv[3]
+if sys.argv[2] == 'appletvos':
+    urls = config.setdefault('CFBundleURLTypes', [])
+    if not any('felzy' in entry.get('CFBundleURLSchemes', []) for entry in urls):
+        urls.append(dict(CFBundleURLName='Felzy', CFBundleURLSchemes=['felzy']))
+cast = pathlib.Path('../../../shared/src/commonMain/kotlin/com/timstephens24/felzy/cast/CastDiscovery.kt')
+config['NSLocalNetworkUsageDescription'] = 'Connect to media servers and exchange profiles with devices you approve.'
+services = config.setdefault('NSBonjourServices', [])
+for symbol in ('FELZY_SERVICE_TYPE', 'SERVICE_TYPE'):
+    service = re.search(r'const val ' + symbol + r': String = "([^"]+)"', cast.read_text()).group(1)
+    if service not in services:
+        services.append(service)
+info.write_bytes(plistlib.dumps(config, sort_keys=False))
 art = root / 'Images.xcassets' / 'FelzyLaunch.imageset'
 art.mkdir(exist_ok=True)
 shutil.copyfile('felzy-wordmark.png', art / 'wordmark.png')
@@ -62,25 +79,17 @@ cp tvos/{Library.swift,Plex.swift,Plex.h,PlexModule.m,MpvSurface.swift,AppDelega
 if [[ "$sdk" == appletvos ]]; then
   shelf="$root/apps/apple/tvos/TopShelf"
   cat "$shelf/TopShelfContent.swift" "$shelf/Publisher.swift" >> "$host/ios/FelzyPortable/Plex.swift"
+  mkdir -p "$host/ios/FelzyTopShelf"
+  cp "$shelf"/{TopShelfContent.swift,TopShelfProvider.swift,PrivacyInfo.xcprivacy,Info.plist,Shared.entitlements} "$host/ios/FelzyTopShelf/"
 fi
 check=$PWD/../check-package.py
 cd "$host"
-# Prepared hosts can predate the React license resource. Register it before signing.
-if ! grep -Fq 'react-license.txt in Resources' ios/FelzyPortable.xcodeproj/project.pbxproj; then
-  ruby -rxcodeproj <<'RUBY'
-project = Xcodeproj::Project.open('ios/FelzyPortable.xcodeproj')
-target = project.targets.find { |item| item.name == 'FelzyPortable' }
-notice = '../react-license.txt'
-license = project.files.find { |file| file.path == notice } || project.main_group.new_file(notice)
-target.resources_build_phase.add_file_reference(license, true)
-project.save
-RUBY
-fi
+ruby "$root/scripts/release/prepare-apple.rb" "$sdk"
 derived="$host/device-output"
 if [[ "$sdk" == appletvos ]]; then derived="$host/check"; fi
 xcodebuild -workspace ios/FelzyPortable.xcworkspace -scheme FelzyPortable -configuration Release \
   -sdk "$sdk" -destination "generic/platform=$platform" -derivedDataPath "$derived" \
-  "FRAMEWORK_SEARCH_PATHS=\$(inherited) $kit" "OTHER_LDFLAGS=\$(inherited) -framework FelzyKit -lsqlite3" \
+  FELZY_KIT_DIR="$kit" \
   CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION="$build" build
 app="$out/FelzyPortable.app"
 test ! -e "$app"
@@ -88,7 +97,5 @@ ditto "$derived/Build/Products/Release-$sdk/FelzyPortable.app" "$app"
 info="$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$info")" = "com.timstephens24.felzy.$suffix"
 test "$(plutil -extract CFBundleVersion raw "$info")" = "$build"
-plutil -replace FelzyBetaVersion -string "$version" "$info"
-plutil -replace CFBundleDisplayName -string 'Felzy Beta' "$info"
-if [[ "$sdk" == appletvos ]]; then source "$shelf/package.sh"; fi
+test "$(plutil -extract FelzyBetaVersion raw "$info")" = "$version"
 python3 "$check" apple "$app"

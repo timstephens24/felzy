@@ -9,6 +9,20 @@ import AVFoundation
 import CryptoKit
 import Security
 
+// Called serially by the profile worker, never from the playback queue.
+@objc(FelzyProfileExchange) final class FelzyProfileExchange: NSObject {
+    #if canImport(FelzyKit)
+    nonisolated(unsafe) private static let exchange = ProfileExchange()
+    #endif
+    @objc(request:interfaces:) static func request(_ wire: String, interfaces: String) -> String {
+        #if canImport(FelzyKit)
+        return exchange.request(wire: wire, interfaces: interfaces)
+        #else
+        return #"{"closed":true}"#
+        #endif
+    }
+}
+
 #if os(iOS)
 private let applePlatform="iOS", appleCastKind="HANDHELD"
 @MainActor private var appleCastName:String {
@@ -71,9 +85,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
               url.user == nil,url.password == nil else { throw Problem.offline }
         var req = URLRequest(url:url,timeoutInterval:timeout)
         req.httpMethod = put ? "PUT" : post ? "POST" : "GET"
-        req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Product":"Felzy Beta",
+        req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Product":Library.plexProduct,
             "X-Plex-Platform":applePlatform,"X-Plex-Client-Identifier":client,
-            "X-Plex-Device-Name":"Felzy Beta"]
+            "X-Plex-Device-Name":Library.plexProduct]
         if let token { req.setValue(token,forHTTPHeaderField:"X-Plex-Token") }
         let (data,response) = try await http.data(for:req)
         try Task.checkCancellation()
@@ -328,7 +342,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     }
     private let castSession = TVCastSession()
     private let receiver = TVCastReceiver()
-    private var received = false
+    private var castGuest: Library?
+    private var received: Bool { castGuest != nil }
     private func listenForCasts() {
         receiver.command={ [weak self] cmd in
             guard let self,self.received,self.page=="player" else{return}
@@ -360,7 +375,10 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             guard self.page=="dashboard",self.library?.token==owner.token,self.receiver.connected,
                   let media=Self.media(row),let file=(media["Part"] as? [Row])?.first,
                   let part=file["key"] as? String else{throw Problem.empty}
-            self.received=true; self.cachedRow=row
+            self.castGuest=guest; self.cachedRow=row
+            self.lastReport = -10
+            self.reportStarted = false
+            self.issuedSeek = -1
             self.position=max(0,(item["startMs"] as? Int ?? row["viewOffset"] as? Int ?? 0)/1000)
             self.pendingPosition=self.position;self.seeking=self.position;self.seekSerial+=1
             self.progressSeen=false;self.videoReady=false;self.retried=true
@@ -955,7 +973,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         var params = ["path":"/library/metadata/"+id,"mediaIndex":String(media["mediaIndex"] as? Int ?? 0),"partIndex":"0",
             "protocol":"hls","directPlay":"0","directStream":high ? "1":"0","directStreamAudio":high && copyAudio ? "1":"0",
             "session":sid,"X-Plex-Session-Identifier":sid,"X-Plex-Platform":"Generic",
-            "X-Plex-Client-Identifier":client,"X-Plex-Product":"Felzy Beta","X-Plex-Version":Library.appVersion,
+            "X-Plex-Client-Identifier":client,"X-Plex-Product":Library.plexProduct,"X-Plex-Version":Library.appVersion,
             "X-Plex-Client-Profile-Name":"Generic","X-Plex-Client-Profile-Extra":target,
             "subtitles":selectedSubtitle == nil ? "none":"burn","location":"lan","hasMDE":"1","fastSeek":"1"]
         #if os(iOS)
@@ -994,7 +1012,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         guard library != nil || (cachedRow != nil && URL(string:address)?.isFileURL == true) else { return }
         watchStartup()
         state = ["page":"player","title":liveTimeline == nil ? (current["title"] as? String ?? service.rawValue) : "Live TV","paused":paused,
-                 "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta"] : library?.headers ?? [:]),
+                 "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":Library.plexProduct,"X-Plex-Device-Name":Library.plexProduct] : library?.headers ?? [:]),
                  "preferences":preferences,"muted":false,"mode":mode,"direct":direct,"seek":seeking,"serial":seekSerial]
         if songPositionKey != nil {
             var audio=preferences
@@ -1086,6 +1104,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
                 }
             }
         }
+        // Once started, keep the overlay mounted while a seek awaits its first sample.
+        state["controlsReady"] = progressSeen
         if liveTimeline != nil {
             state["title"] = "Live TV"
             state["mode"] = "Live TV   "+clock(position)
@@ -1199,6 +1219,20 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var subtitleResults:(String,[Row])?
     private var songPositionKey:String?
     private func report(_ status:String,ended:Bool=false) {
+        // A cast uses a cached row for presentation, but its timeline belongs
+        // exclusively to the sender. Never fall through to local history.
+        if let guest=castGuest {
+            guard let row=cachedRow,progressSeen,position>0,issuedSeek<0 else { return }
+            lastReport=position
+            reportStarted=true
+            guard guest.service == .plex else { return }
+            let prior=reports,at=position
+            reports=Task {
+                await prior?.value
+                await guest.timeline(row,at,status)
+            }
+            return
+        }
         if let key=songPositionKey {
             lastReport=position
             if preferences["resumeMusic"] as? Bool != false {
@@ -1387,7 +1421,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         guard let url = URL(string:address) else { throw Problem.offline }
         var req = URLRequest(url:url,timeoutInterval:12)
         req.setValue(access,forHTTPHeaderField:"X-Plex-Token")
-        req.setValue("Felzy Beta",forHTTPHeaderField:"X-Plex-Product")
+        req.setValue(Library.plexProduct,forHTTPHeaderField:"X-Plex-Product")
         req.setValue("application/json",forHTTPHeaderField:"Accept")
         // Let Plex resolve the transcode profile using the same session
         // and query before requesting the HLS master.
@@ -1609,7 +1643,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         songPositionKey=nil
         songRow=nil
         retryChannel=nil
-        received=false
+        castGuest=nil
         #if os(iOS)
         downloadFile=nil
         #endif
@@ -2762,7 +2796,7 @@ extension FelzyPlex {
             self.liveTimeline = "/:/timeline?key="+Library.escape(key)+"&ratingKey="+Library.escape(item["ratingKey"] as? String ?? "")+"&hasMDE=1"+identity
             let profile = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)"
             let params = "?path="+Library.escape(key)+identity+"&session="+sid +
-                "&mediaIndex=0&partIndex=0&protocol=hls&hasMDE=1&fastSeek=1&directPlay=0&directStream=0&directStreamAudio=0&location=lan&subtitles=none&copyts=0&maxVideoBitrate=8000&videoResolution=1920x1080&videoQuality=60&X-Plex-Platform=Generic&X-Plex-Product=Felzy%20Beta&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Profile-Extra="+Library.escape(profile)
+                "&mediaIndex=0&partIndex=0&protocol=hls&hasMDE=1&fastSeek=1&directPlay=0&directStream=0&directStreamAudio=0&location=lan&subtitles=none&copyts=0&maxVideoBitrate=8000&videoResolution=1920x1080&videoQuality=60&X-Plex-Platform=Generic&X-Plex-Product=\(Library.escape(Library.plexProduct))&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Profile-Extra="+Library.escape(profile)
             let route = "/video/:/transcode/universal/"
             _ = try await library.get(route+"decision"+params)
             self.started = ProcessInfo.processInfo.systemUptime
@@ -2879,7 +2913,7 @@ extension FelzyPlex {
                 guard let url = URL(string:path+"?"+field+"="+value+extra) else { throw Problem.offline }
                 var req = URLRequest(url:url,timeoutInterval:12)
                 req.httpMethod = "PUT"
-                req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Product":"Felzy Beta","X-Plex-Platform":applePlatform]
+                req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Product":Library.plexProduct,"X-Plex-Platform":applePlatform]
                 let (_,response) = try await http.data(for:req)
                 guard let status = (response as? HTTPURLResponse)?.statusCode,(200...299).contains(status) else { throw Problem.denied }
             }
@@ -3082,7 +3116,7 @@ extension FelzyPlex {
                 if library.service == .plex {
                     let token = try await self.account()
                     let url = "https://clients.plex.tv/api/v2/home/users/"+Library.escape(id)+"/switch"
-                    let query = "?X-Plex-Product=Felzy%20Beta&X-Plex-Platform="+applePlatform+"&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Identifier="+self.client
+                    let query = "?X-Plex-Product=\(Library.escape(Library.plexProduct))&X-Plex-Platform="+applePlatform+"&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Identifier="+self.client
                         + "&X-Plex-Token="+Library.escape(token)+(code.isEmpty ? "" : "&pin="+Library.escape(code))
                     let result = try await self.request(url+query,post:true) as? Row
                     guard let auth = result?["authToken"] as? String,!auth.isEmpty else { throw Problem.denied }
@@ -3763,8 +3797,13 @@ private enum CastTrust {
     }
 }
 
+// Both names use the same listener and pairing store. The first entry
+// remains the v2 protocol domain, including on an older staged host.
+private let castServiceTypes = (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String]) ?? []
+private let castPairingService = castServiceTypes.first ?? ""
+
 @MainActor private final class TVCastSession: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    private var browser: NetServiceBrowser?
+    private var browsers=[NetServiceBrowser]()
     private var peers=[NetService]()
     private var socket:URLSessionWebSocketTask?
     private var key:SymmetricKey?
@@ -3775,11 +3814,11 @@ private enum CastTrust {
     private var library:Library?
     private weak var root:UIViewController?
     private weak var prompt:CastMenu?
-    private var service:String { (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String])?.first ?? "" }
+    private let service=castPairingService
     private let sender=TVCastReceiver.deviceID
 
     func close() {
-        browser?.stop();browser=nil
+        browsers.forEach { $0.stop() };browsers=[]
         peers.forEach { $0.stop() }; peers=[]
         socket?.cancel(with:.goingAway,reason:nil);socket=nil
         key=nil;sequence=0;library=nil
@@ -3812,13 +3851,18 @@ private enum CastTrust {
         self.root=root;self.library=library;video=item
         if key != nil { controls();return }
         guard !service.isEmpty else{return}
-        let b=NetServiceBrowser()
-        browser=b;b.delegate=self
-        b.searchForServices(ofType:service+".",inDomain:"local.")
+        browsers.forEach { $0.stop() };browsers=[]
+        peers.forEach { $0.stop() };peers=[]
+        for type in castServiceTypes {
+            let browser=NetServiceBrowser()
+            browsers.append(browser);browser.delegate=self
+            browser.searchForServices(ofType:type+".",inDomain:"local.")
+        }
+        let first=browsers.first
         menu("Searching for Felzy Receivers…",[]) {_ in}
         DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
-            guard let self,self.browser === b else{return}
-            b.stop();self.browser=nil
+            guard let self,let first,self.browsers.first === first else{return}
+            self.browsers.forEach { $0.stop() };self.browsers=[]
             var seen=Set<String>()
             self.peers=self.peers.filter { peer in
                 guard let data=peer.txtRecordData(),
@@ -3858,12 +3902,12 @@ private enum CastTrust {
         }
     }
     func netServiceBrowser(_ browser:NetServiceBrowser,didFind service:NetService,moreComing:Bool) {
-        guard browser === self.browser,peers.count<32 else{return}
+        guard browsers.contains(where:{$0 === browser}),peers.count<32*castServiceTypes.count else{return}
         peers.append(service)
         service.delegate=self;service.resolve(withTimeout:2.8)
     }
     func netServiceBrowser(_ browser:NetServiceBrowser,didRemove service:NetService,moreComing:Bool) {
-        if browser === self.browser {peers.removeAll { $0 == service }}
+        if browsers.contains(where:{$0 === browser}) {peers.removeAll { $0 == service }}
     }
     private func connect(_ peer:NetService) {
         let addresses=(peer.addresses ?? []).compactMap { data -> String? in
@@ -4034,7 +4078,8 @@ private enum CastTrust {
     private var pending=false
     private var name=""
     private var challenge=Data()
-    private var service:String { (Bundle.main.object(forInfoDictionaryKey:"NSBonjourServices") as? [String])?.first ?? "" }
+    private let service=castPairingService
+    private var aliases=[NetService]()
     private weak var prompt:CastMenu?
     var open:((Row,Row) async throws -> Void)?
     var command:((Row)->Void)?
@@ -4060,6 +4105,7 @@ private enum CastTrust {
         suspendListener()
     }
     private func suspendListener() {
+        aliases.forEach { $0.stop() };aliases=[]
         listener?.cancel();listener=nil
         drop()
     }
@@ -4082,7 +4128,21 @@ private enum CastTrust {
         guard let server=try? NWListener(using:params) else{return}
         listener=server
         let info=["id":id,"name":appleCastName,"platform":applePlatform,"kind":appleCastKind]
-        server.service=NWListener.Service(name:appleCastName,type:service,domain:"local.",txtRecord:NetService.data(fromTXTRecord:info.mapValues { Data($0.utf8) }))
+        let record=NetService.data(fromTXTRecord:info.mapValues { Data($0.utf8) })
+        server.service=NWListener.Service(name:appleCastName,type:service,domain:"local.",txtRecord:record)
+        server.stateUpdateHandler={ [weak self,weak server] state in
+            Task { @MainActor in
+                guard let self,let server,self.listener === server else{return}
+                self.aliases.forEach { $0.stop() };self.aliases=[]
+                guard case .ready=state,let port=server.port else{return}
+                for type in castServiceTypes.dropFirst() {
+                    let alias=NetService(domain:"local.",type:type+".",name:appleCastName,port:Int32(port.rawValue))
+                    guard alias.setTXTRecord(record) else{continue}
+                    self.aliases.append(alias)
+                    alias.publish()
+                }
+            }
+        }
         server.newConnectionHandler={ [weak self] peer in
             Task { @MainActor in
                 guard let self,self.listener === server,self.connection==nil,UIApplication.shared.applicationState == .active else {peer.cancel();return}

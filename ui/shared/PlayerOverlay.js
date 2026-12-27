@@ -29,7 +29,7 @@ function fileDetails(s){
     ...(s.subs||[]).filter(t=>t.selected&&t.name).map(t=>'Subtitles · '+t.name)].filter(Boolean))];
 }
 // Native properties are grouped by meaning, never by searching the audio output for a video flag.
-function playbackDashboard(s,d){
+function playbackDashboard(s,d,mobile){
   const video=[],processing=[],system=[],audio=[],source=[],hdr=[];
   const waiting=!!s.supportsDiagnostics&&!d.display;
   const row=(group,label,value)=>{
@@ -76,7 +76,13 @@ function playbackDashboard(s,d){
   const seconds=d['demuxer-cache-duration'],bytes=+d['demuxer-cache-state/fw-bytes'];
   row(system,'Buffered',join(seconds!=null&&Number(seconds).toFixed(1)+' s',bytes>0&&(bytes/1048576).toFixed(1)+' MiB')||d.buffer?.replace(/^Buffer · /,''));
   const renderer=s.dropSummary??d['frame-drop-count'];
-  row(system,'Dropped Frames',renderer!=null?renderer+(d['decoder-frame-drop-count']!=null?' (decoder '+d['decoder-frame-drop-count']+')':''):'—');
+  const decoderDrops=d['decoder-frame-drop-count'];
+  if(mobile){
+    row(system,'Dropped Frames',renderer??'—');
+    if(decoderDrops!=null)row(system,'Decoder Drops',decoderDrops);
+  }else{
+    row(system,'Dropped Frames',renderer!=null?renderer+(decoderDrops!=null?' (decoder '+decoderDrops+')':''):'—');
+  }
   row(system,'Last Transfer Rate',rate(d.rate*8));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
@@ -197,7 +203,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     return send(k,v);
   }
   const {width,height}=useWindowDimensions();
-  const u=Math.min(width/960,height/540),w=width/u,h=height/u;
+  const u=Math.min(width/960,height/540)*(mobile?1:0.7),w=width/u,h=height/u;
   const p={...defaults,...s.preferences};
   const [focus,setFocus]=useState(s.live?1:4),[page,menu]=useState(null),[index,select]=useState(0);
   const [preview,scrub]=useState(null),[visible,show]=useState(false),[hint,flash]=useState('');
@@ -213,7 +219,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const queue=s.queue||[],at=s.queueIndex??-1,next=at>=0?queue[at+1]:null;
   const live=s.live,duration=s.duration||0,pos=preview??s.position??0;
   const ratio=duration?Math.min(1,Math.max(0,pos/duration)):0;
-  const loading=!s.ready&&!s.failed&&!s.ended;
+  const loading=!s.ready&&!s.controlsReady&&!s.failed&&!s.ended;
   const summary=String(s.summary||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
   const showingSummary=focus===-2&&!!summary;
   const open=visible||page||preview!==null||s.failed||s.ended;
@@ -248,6 +254,9 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     ['subs','Subtitles'],['options','Settings'],['fit','Aspect Ratio'],['info','Advanced Playback Information'],...(web?[['full','Fullscreen']]:[])
   ].filter(([k])=>!live||['back','toggle','options','audio','subs','fit','info','full'].includes(k));
   const play=live?1:4;
+  const transportEnd=live?2:8;
+  const unavailable=!!controls[focus]?.[2];
+  useLayoutEffect(()=>{if(unavailable)setFocus(play);},[unavailable,play]);
   const fallback=!live&&!s.ended&&chapterMarker(p,chapters,s.markers||[],pos,duration);
   const skipped=useRef(new Set());
   useEffect(()=>{
@@ -402,6 +411,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(key==='info'){setStats(v=>v?null:'pinned');hide();return;}
       menu(key);select(Math.max(0,key==='chapters'?cur:key==='queue'?at:key==='quality'?s.qualities.indexOf(s.quality):key==='audio'||key==='subs'?(s[key]||[]).findIndex(v=>v.selected):settings[key]?.indexOf(current(key))??0));
     }else if(key==='rewind'||key==='forward'){
+      if(web&&!mobile)return quickSeek(key==='forward'?1:-1);
       const delta=(key==='rewind'?-1:1)*p.seek;
       command('jump',Math.min(duration,Math.max(0,pos+delta)));announce((delta>0?'+':'')+delta+' s');
     }else command(key);
@@ -440,6 +450,27 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
   const songQueue=s.music?memory?.current.get('nowPlaying'):null;
   const songIndex=songQueue?.current??0, songs=songQueue?.tracks||[];
   const [musicControl,focusMusic]=useState(1),[songFocus,focusSong]=useState(-1);
+  const [editingSong,setEditingSong]=useState(null);
+  const [,redrawQueue]=useState(0);
+  function songActions(i){
+    return [['play',i===songIndex?'Restart':'Play'],...(i===songIndex?[]:[['next','Play Next']]),
+      ...(i>0?[['up','Move Up']]:[]),...(i+1<songs.length?[['down','Move Down']]:[]),['remove','Remove']];
+  }
+  function editSong(i,n){
+    setEditingSong(null);
+    const action=songActions(i)[n]?.[0];
+    if(!action||!songQueue)return;
+    if(action==='play')return i===songIndex?command('jump',0):changeSong(i);
+    const changed=songQueue.edit(i,action);
+    if(changed)return changeSong(songQueue.current,true);
+    focusSong(Math.min(songs.length-1,i+(action==='up'?-1:action==='down'?1:0)));
+    redrawQueue(v=>v+1);
+  }
+  function toggleShuffle(){
+    songQueue?.shuffle();
+    focusSong(-1);
+    redrawQueue(v=>v+1);
+  }
   const leaving=useRef(false);
   function changeSong(index,finished=false){
     if(leaving.current)return;
@@ -449,19 +480,28 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     command('back');
   }
   function transport(index){
+    if(index===3)return toggleShuffle();
     if(index===1)return command(s.failed||s.ended?'back':'toggle');
     if(index===0&&!songIndex)return command('jump',0);
     changeSong(songIndex+index-1);
   }
   function key(k){
     if(s.music){
+      if(editingSong){
+        const {i,n}=editingSong;
+        if(k==='back'||k==='left')setEditingSong(null);
+        else if(k==='select')editSong(i,n);
+        else if(k==='up'||k==='down')setEditingSong({i,n:Math.max(0,Math.min(songActions(i).length-1,n+(k==='up'?-1:1)))});
+        return;
+      }
+      if(songQueue&&(k==='context'||(k==='right'&&songFocus>=0)))return setEditingSong({i:songFocus<0?songIndex:songFocus,n:0});
       if(k==='back')return command('back');
       if(k==='toggle')return transport(1);
       if(k==='select')return songFocus<0?transport(musicControl):songFocus===songIndex?transport(1):changeSong(songFocus);
       if(songFocus>=0){
         if(k==='left'||(k==='up'&&songFocus===0))focusSong(-1);
         else if(k==='up'||k==='down')focusSong(Math.min(songs.length-1,songFocus+(k==='up'?-1:1)));
-      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===2)){
+      }else if(k==='up'||k==='down'||(k==='right'&&musicControl===(songQueue?3:2))){
         if(songs.length)focusSong(Math.min(songIndex+1,songs.length-1));
       }else if(k==='left'||k==='right')focusMusic(Math.max(0,musicControl+(k==='right'?1:-1)));
       else if(k==='forward'||k==='rewind')quickSeek(k==='forward'?1:-1);
@@ -473,14 +513,24 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       if(k==='select'||k==='back')command(k==='back'||cancelNext?'back':'next');
       return;
     }
+    if((k==='nextAudio'||k==='nextSubtitle')&&!s.ended&&!s.failed){
+      const type=k==='nextAudio'?'audio':'subs',tracks=s[type]||[];
+      const label=type==='audio'?'Audio':'Subtitles';
+      if(!tracks.length)return announce(label+' unavailable');
+      const next=tracks[(tracks.findIndex(t=>t.selected)+1)%tracks.length];
+      if(!next.selected)apply(type,next.id);
+      announce(label+' · '+(next.name||next.id));
+      return;
+    }
     if(k==='showControls'){
       if(!s.ended&&!s.failed)wake();
       return;
     }
-    if(web&&p.playerNavigation===false&&!page&&['up','down','left','right'].includes(k)){
-      if(!live&&duration>0&&(k==='left'||k==='right'))quickSeek(k==='right'?1:-1);
+    if(!page&&(mobile||web&&(!open||focus===play||focus===-1||p.playerNavigation===false))&&(k==='left'||k==='right')){
+      if(!live&&!s.ended&&!s.failed&&duration>0){scrub(null);quickSeek(k==='right'?1:-1);}
       return;
     }
+    if(web&&p.playerNavigation===false&&!page&&(k==='up'||k==='down'))return;
     keyboard.current=true;
     if(k==='playbackInfo'&&!s.ended&&!s.failed)return enter('info');
     if(!s.ended&&!s.failed){
@@ -607,7 +657,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     .toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
   const chapter=cur>=0&&p.showChapterTitle?(chapters[cur].title||'Chapter '+(cur+1)):'';
   const status=[p.showPlaybackPercent&&duration>0&&Math.floor(100*ratio)+'%',end].filter(Boolean).join(' · ');
-  const columns=stats?playbackDashboard(s,s.diagnostics||{}):[];
+  const columns=stats?playbackDashboard(s,s.diagnostics||{},mobile):[];
   const logo=style=>!!s.playerLogo&&(web?<Image resizeMode="contain" style={style} source={{uri:s.playerLogo}}/>:
         Picture?<Picture handle={s.playerLogo} {...(!apple?{contain:true}:{})} style={style}/>:null);
   const stacked=mobile&&width<720;
@@ -621,24 +671,30 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     const start=portrait?430:38,qx=portrait?24:378,qw=portrait?432:w-qx-40;
     const capacity=Math.max(1,Math.floor((height/unit-start-126)/57));
     const from=Math.max(0,Math.min(songs.length-capacity-1,Math.max(0,songFocus-songIndex-capacity)))+songIndex+1;
-    const begin=songFocus>=0&&songFocus<songIndex?Math.max(0,songFocus):from;
+    const begin=songFocus>=0&&songFocus<songIndex?songFocus:from;
     const row=(i,y)=>{
       const track=songs[i],active=i===songIndex,on=songFocus===i;
       if(!track&&!active)return null;
-      return <Pressable key={i} accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+      return <View key={i} style={box(qx,y,qw,54)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={track?.title||s.title}
+        onLongPress={()=>track&&setEditingSong({i,n:0})}
         onPress={()=>active?transport(1):changeSong(i)} onFocus={()=>focusSong(i)}
-        style={{...box(qx,y,qw,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
+        style={{...box(0,0,qw-44,54),backgroundColor:on?'#fafafa':active?'#ffffff18':'#ffffff08',borderRadius:8*unit}}>
         <View style={{...box(10,6,42,42),overflow:'hidden',borderRadius:4*unit,backgroundColor:'#303039'}}>
           {songQueue?.cover({width:42*unit,height:42*unit})}
         </View>
-        <View style={{...box(66,5,qw-145,44),justifyContent:'center'}}>
+        <View style={{...box(66,5,qw-189,44),justifyContent:'center'}}>
           {text(track?.title||s.title,16,on?'#16161a':active?accent:white)}
           {text(track?.artist||artist||songQueue?.album||'',13,on?'#444':muted)}
         </View>
-        <View style={{...box(qw-75,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
+        <View style={{...box(qw-119,0,60,54),alignItems:'flex-end',justifyContent:'center'}}>
           {text(clock(Math.floor(+track?.duration/1000)||(active?duration:0)),14,on?'#222':muted)}
         </View>
-      </Pressable>;
+        </Pressable>
+        {track&&<Pressable accessibilityRole="button" accessibilityLabel={'Queue options · '+track.title}
+          onPress={()=>setEditingSong({i,n:0})} style={{...box(qw-44,0,44,54),alignItems:'center',justifyContent:'center'}}>
+          {text('•••',17,on?accent:white)}</Pressable>}
+      </View>;
     };
     const y=cover+48;
     return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#0e0e13'}}>
@@ -669,10 +725,27 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
           style={{...box(left+span/2-25+(i-1)*78,y+124,50,50),backgroundColor:on?white:'#27272c',opacity:disabled ? .35 : 1,
             alignItems:'center',justifyContent:'center',borderRadius:25*unit}}>{icon(name,on,26*unit)}</Pressable>;
       })}
-      <View style={box(qx,start,300,25)}>{text('Now Playing',16)}</View>
+      {songQueue&&<Pressable accessibilityRole="button" accessibilityLabel={songQueue.shuffled?'Restore original order':'Shuffle'}
+        onPress={toggleShuffle} onFocus={()=>{focusMusic(3);focusSong(-1);}}
+        style={{...box(qx+qw-173,start-10,173,36),borderRadius:18*unit,alignItems:'center',justifyContent:'center',
+          backgroundColor:musicControl===3&&songFocus<0?white:'#292932'}}>
+        {text(songQueue.shuffled?'Restore order':'Shuffle',15,musicControl===3&&songFocus<0?'#16161a':accent)}
+      </Pressable>}
+      <View style={box(qx,start,qw-180,25)}>{text('Now Playing',16)}</View>
       {row(songIndex,start+30)}
       {songs.length>1&&<View style={box(qx,start+100,360,25)}>{text(begin<=songIndex?'Queue':'Next Up',16)}</View>}
       {Array.from({length:capacity},(_,i)=>row(begin+i+(begin<=songIndex&&begin+i>=songIndex?1:0),start+130+i*57))}
+      {editingSong&&<View style={{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'#000b',alignItems:'center',justifyContent:'center'}}>
+        <View style={{width:Math.min(390,width-32),padding:14,backgroundColor:'#1e1e25',borderRadius:18}}>
+          {text(songs[editingSong.i]?.title,18,white,{marginBottom:12})}
+          {[...songActions(editingSong.i),['close','Cancel']].map(([id,title],n)=>
+            <Pressable key={id} accessibilityRole="button" accessibilityLabel={title}
+              onPress={()=>editSong(editingSong.i,n)} style={{height:Math.min(48,(height-94)/6),borderRadius:8,justifyContent:'center',
+                paddingLeft:14,backgroundColor:n===editingSong.n?white:'transparent'}}>
+              {text(title,16,n===editingSong.n?'#15151b':id==='remove'?'#ff8686':white)}
+            </Pressable>)}
+        </View>
+      </View>}
     </View>;
   }
   if(loading&&mobile&&live)return <View style={{position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center',backgroundColor:'#000'}}>
@@ -682,7 +755,7 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     </Pressable>
   </View>;
   if(loading)return <View style={{...frame(0,0,w,h),backgroundColor:'#000'}}/>;
-  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={menuTitle} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,hint,pip,listen,roomLabel}}
+  if(mobile)return <TouchPlayer logo={logo} dashboard={dashboardGroups} episode={episodeText(s)} menuTitle={menuTitle} {...{s,open,controls,icon,chapter,status,ratio,enter,rows,pick,page,hide,wake,columns,clock,duration,pos,command,quickSeek,hint:delta?(delta>0?'+':'')+delta+' s':hint,pip,listen,roomLabel}}
     skip={marker} onSkip={skip} closeMenu={()=>key('back')} back={()=>key('back')}
     {...{next,left,summary,artwork}} markers={p.chapterMarkers}/>;
   return <View style={frame(0,0,w,h)} {...(web?{onPointerMove:()=>{keyboard.current=false;wake();}}:null)}>
@@ -700,11 +773,11 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
       {dashboardGroups}
     </View>}
     <Animated.View pointerEvents={open&&page!=='chapters'?'box-none':'none'} style={{...frame(0,0,w,h),opacity:page==='chapters'?0:fade}}>
-      <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:(showingSummary?194:88)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
-      <View pointerEvents="none" style={{position:'absolute',bottom:0,left:0,right:0,height:135*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:(showingSummary?194:64)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
+      <View pointerEvents="none" style={{position:'absolute',bottom:0,left:0,right:0,height:(live?72:100)*u,backgroundColor:'rgba(0,0,0,.72)'}}/>
       {showingSummary&&<Text numberOfLines={5} style={{...frame(48,78,w-96,108),color:white,fontSize:16*u,lineHeight:21*u}}>{summary}</Text>}
-      {logo(frame(38,10,134,66))}
-      <View style={{...(s.playerLogo?frame(188,14,w-236,55):frame(48,14,w-96,55)),justifyContent:'center'}}>
+      {logo(frame(38,5,110,54))}
+      <View style={{...(s.playerLogo?frame(162,4,w-210,56):frame(48,4,w-96,56)),justifyContent:'center'}}>
         {text(s.series||s.title||'Live TV',21)}
         {!live&&!!chapter&&!s.series&&text(chapter,15,muted)}
         {!!roomLabel&&text(roomLabel,15,accent)}
@@ -724,14 +797,21 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
         {text('−'+clock(Math.max(0,duration-pos))+(status?'  ·  '+status:''),p.showPlaybackPercent&&end?11:13,white,{...frame(w-244,10,148,24),textAlign:'right'})}
       </View>}
       {controls.map(([k,name,disabled],i)=>{
+        if(disabled)return null;
         const on=i===focus&&!page;
-        const x=i<(live?2:8)?60+i*45+(!live&&i>=4?(i===4?3:6):0):w-60-(controls.length-1-i)*45;
-        return hit(name,()=>{if(!disabled)enter(k);},{...frame(x-22,h-61,44,44),borderRadius:999,overflow:'hidden',...center,opacity:disabled?0.35:1},
-          <View style={{...center,width:34*u,height:34*u,borderRadius:999,overflow:'hidden',backgroundColor:on?white:k==='info'&&stats?accent:'#34343be6'}}>{icon(k==='back'?'stop':k,on)}</View>,()=>{if(!disabled){wake();setFocus(i);}});
+        const slot=controls.slice(0,i).filter(control=>!control[2]).length;
+        const x=i<transportEnd?60+slot*45+(!live&&i>=play?(i===play?3:6):0):w-60-(controls.length-1-i)*45;
+        return hit(name,()=>enter(k),{...frame(x-22,h-61,44,44),borderRadius:999,overflow:'hidden',...center},
+          <View style={{...center,width:34*u,height:34*u,borderRadius:999,overflow:'hidden',backgroundColor:on?white:k==='info'&&stats?accent:'#34343be6'}}>{icon(k==='back'?'stop':k,on)}</View>,()=>{wake();setFocus(i);});
       })}
-      {focus>=0&&!!controls[focus]&&!page&&focus!==(live?1:4)&&text(controls[focus][1]+(['rewind','forward'].includes(controls[focus][0])?' '+p.seek+'s':''),15,white,{...frame(48,h-125,w-96,25),textAlign:focus<(live?2:8)?'left':'right'})}
+      {focus>=0&&!!controls[focus]&&!page&&focus!==play&&
+        <View pointerEvents="none" style={{position:'absolute',bottom:(live?76:104)*u,
+          ...(focus<transportEnd?{left:38*u}:{right:38*u}),backgroundColor:'rgba(0,0,0,.76)',
+          paddingHorizontal:10*u,paddingVertical:4*u,borderRadius:8*u,maxWidth:(w-76)*u}}>
+          {text(controls[focus][1]+(['rewind','forward'].includes(controls[focus][0])?' '+p.seek+'s':''),15)}
+        </View>}
     </Animated.View>
-    {!open&&delta!==0&&<View pointerEvents="none" style={{...frame(delta>0?w-152:40,h/2-32,112,64),
+    {(!open||web&&!page)&&delta!==0&&<View pointerEvents="none" style={{...frame(delta>0?w-152:40,h/2-32,112,64),
       ...center,backgroundColor:'rgba(0,0,0,.68)',borderRadius:32*u}}>
       {text((delta>0?'+':'')+delta+' s',23,white)}
     </View>}

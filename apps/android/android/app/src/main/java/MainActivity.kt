@@ -209,6 +209,54 @@ class Transport(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
         "mobile" to reactApplicationContext.touchClient(),
         "canPip" to (android.os.Build.VERSION.SDK_INT >= 26 &&
             reactApplicationContext.packageManager.hasSystemFeature("android.software.picture_in_picture")))
+    @ReactMethod fun profileRequest(request: String, reply: Promise) {
+        // Keep the expensive PIN verifier off the UI and RN bridge threads.
+        profileWorker.execute {
+            try {
+                val store = reactApplicationContext.getSharedPreferences("local-profiles-v1", android.content.Context.MODE_PRIVATE)
+                val message = org.json.JSONObject(request)
+                val raw = store.getString("data", "") ?: ""
+                val result = when(message.getString("op")) {
+                    "read" -> raw
+                    "sync" -> {
+                        val interfaces = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                            .filter { it.isUp && !it.isLoopback }
+                            .flatMap { it.inetAddresses.toList() }
+                            .mapNotNull { it.hostAddress }
+                        exchange.request(request, interfaces.joinToString(","))
+                    }
+                    "random" -> java.util.UUID.randomUUID().toString().replace("-", "")
+                    "derive" -> {
+                        val pin = message.getString("pin")
+                        val salt = message.getString("salt")
+                        require(pin.matches(Regex("[0-9]{4,8}")) && salt.matches(Regex("[a-f0-9]{32}")))
+                        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt.toByteArray(), 600000, 256)
+                        val bytes = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                        spec.clearPassword()
+                        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    }
+                    "write" -> {
+                        val revision = message.getLong("revision")
+                        val data = message.getString("data")
+                        val next = org.json.JSONObject(data)
+                        val current = if(raw.isEmpty()) 0L else org.json.JSONObject(raw).getLong("revision")
+                        require(data.length <= 2097152 && revision == current && next.getLong("revision") == current+1 && next.getInt("version") == 1)
+                        check(store.edit().putString("data", data).commit())
+                        ""
+                    }
+                    else -> error("Unknown profile operation")
+                }
+                reply.resolve(result)
+            } catch (_: Exception) {
+                reply.reject("profile", "Profile operation unavailable")
+            }
+        }
+    }
+    private companion object {
+        val profileWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val exchange by lazy { com.timstephens24.felzy.cast.ProfileExchange() }
+    }
+
     @ReactMethod fun listen() {
         val activity = reactApplicationContext.currentActivity as? MainActivity ?: return
         activity.runOnUiThread { activity.listen() }
@@ -282,7 +330,7 @@ class ListeningService : android.app.Service() {
         val launch=android.content.Intent(this,MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
         startForeground(158,builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Felzy Beta").setContentText("Audio Only · Return to Video")
+            .setContentTitle(applicationInfo.loadLabel(packageManager)).setContentText("Audio Only · Return to Video")
             .setContentIntent(android.app.PendingIntent.getActivity(this,0,launch,android.app.PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true).build())
         return START_NOT_STICKY
