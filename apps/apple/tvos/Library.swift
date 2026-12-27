@@ -160,6 +160,8 @@ struct RecordingEntry: Equatable {
 // Each app keeps its own server sessions. Never persist a password or use
 // one server's authorization header for another host.
 struct Library {
+    static let plexProduct = (Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String)
+        ?? "Felzy"
     static let appVersion = (Bundle.main.object(forInfoDictionaryKey:"FelzyBetaVersion") as? String)
         ?? (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String) ?? "unknown"
     // Lexicographic comparison keeps source order on exact ties.
@@ -342,7 +344,7 @@ struct Library {
         return key.flatMap { safe($0) ? $0 : nil }
     }
     var headers:[String:String] {
-        if service == .plex { return ["X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Version":Self.appVersion] }
+        if service == .plex { return ["X-Plex-Product":Library.plexProduct,"X-Plex-Device-Name":Library.plexProduct,"X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Version":Self.appVersion] }
         #if os(iOS)
         let device="iOS"
         #else

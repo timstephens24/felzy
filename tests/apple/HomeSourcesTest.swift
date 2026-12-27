@@ -10,6 +10,12 @@ import Foundation
                 let label=service.rawValue+"-"+user
                 let source=Library(service:service,base:base+"/"+label,token:"test-"+label,
                                    user:user,id:"same-server-id",client:"fixture")
+                if service == .plex {
+                    let product = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "Felzy"
+                    precondition(source.headers["X-Plex-Product"] == product)
+                    precondition(source.headers["X-Plex-Device-Name"] == product)
+                    precondition(source.headers["X-Plex-Client-Identifier"] == "fixture")
+                }
                 let window=try await source.guideWindow(96)
                 precondition(window.count==2 && window[1].contains("Channel · News") && !window[1].contains("private"))
                 let dvr=RecordingMenu()

@@ -85,9 +85,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
               url.user == nil,url.password == nil else { throw Problem.offline }
         var req = URLRequest(url:url,timeoutInterval:timeout)
         req.httpMethod = put ? "PUT" : post ? "POST" : "GET"
-        req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Product":"Felzy Beta",
+        req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Product":Library.plexProduct,
             "X-Plex-Platform":applePlatform,"X-Plex-Client-Identifier":client,
-            "X-Plex-Device-Name":"Felzy Beta"]
+            "X-Plex-Device-Name":Library.plexProduct]
         if let token { req.setValue(token,forHTTPHeaderField:"X-Plex-Token") }
         let (data,response) = try await http.data(for:req)
         try Task.checkCancellation()
@@ -973,7 +973,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         var params = ["path":"/library/metadata/"+id,"mediaIndex":String(media["mediaIndex"] as? Int ?? 0),"partIndex":"0",
             "protocol":"hls","directPlay":"0","directStream":high ? "1":"0","directStreamAudio":high && copyAudio ? "1":"0",
             "session":sid,"X-Plex-Session-Identifier":sid,"X-Plex-Platform":"Generic",
-            "X-Plex-Client-Identifier":client,"X-Plex-Product":"Felzy Beta","X-Plex-Version":Library.appVersion,
+            "X-Plex-Client-Identifier":client,"X-Plex-Product":Library.plexProduct,"X-Plex-Version":Library.appVersion,
             "X-Plex-Client-Profile-Name":"Generic","X-Plex-Client-Profile-Extra":target,
             "subtitles":selectedSubtitle == nil ? "none":"burn","location":"lan","hasMDE":"1","fastSeek":"1"]
         #if os(iOS)
@@ -1012,7 +1012,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         guard library != nil || (cachedRow != nil && URL(string:address)?.isFileURL == true) else { return }
         watchStartup()
         state = ["page":"player","title":liveTimeline == nil ? (current["title"] as? String ?? service.rawValue) : "Live TV","paused":paused,
-                 "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":"Felzy Beta","X-Plex-Device-Name":"Felzy Beta"] : library?.headers ?? [:]),
+                 "url":address,"headers":cachedRow != nil && guest == nil ? [String:String]() : guest?.headers ?? (service == .plex ? ["X-Plex-Token":access,"X-Plex-Product":Library.plexProduct,"X-Plex-Device-Name":Library.plexProduct] : library?.headers ?? [:]),
                  "preferences":preferences,"muted":false,"mode":mode,"direct":direct,"seek":seeking,"serial":seekSerial]
         if songPositionKey != nil {
             var audio=preferences
@@ -1421,7 +1421,7 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         guard let url = URL(string:address) else { throw Problem.offline }
         var req = URLRequest(url:url,timeoutInterval:12)
         req.setValue(access,forHTTPHeaderField:"X-Plex-Token")
-        req.setValue("Felzy Beta",forHTTPHeaderField:"X-Plex-Product")
+        req.setValue(Library.plexProduct,forHTTPHeaderField:"X-Plex-Product")
         req.setValue("application/json",forHTTPHeaderField:"Accept")
         // Let Plex resolve the transcode profile using the same session
         // and query before requesting the HLS master.
@@ -2796,7 +2796,7 @@ extension FelzyPlex {
             self.liveTimeline = "/:/timeline?key="+Library.escape(key)+"&ratingKey="+Library.escape(item["ratingKey"] as? String ?? "")+"&hasMDE=1"+identity
             let profile = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)"
             let params = "?path="+Library.escape(key)+identity+"&session="+sid +
-                "&mediaIndex=0&partIndex=0&protocol=hls&hasMDE=1&fastSeek=1&directPlay=0&directStream=0&directStreamAudio=0&location=lan&subtitles=none&copyts=0&maxVideoBitrate=8000&videoResolution=1920x1080&videoQuality=60&X-Plex-Platform=Generic&X-Plex-Product=Felzy%20Beta&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Profile-Extra="+Library.escape(profile)
+                "&mediaIndex=0&partIndex=0&protocol=hls&hasMDE=1&fastSeek=1&directPlay=0&directStream=0&directStreamAudio=0&location=lan&subtitles=none&copyts=0&maxVideoBitrate=8000&videoResolution=1920x1080&videoQuality=60&X-Plex-Platform=Generic&X-Plex-Product=\(Library.escape(Library.plexProduct))&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Profile-Extra="+Library.escape(profile)
             let route = "/video/:/transcode/universal/"
             _ = try await library.get(route+"decision"+params)
             self.started = ProcessInfo.processInfo.systemUptime
@@ -2913,7 +2913,7 @@ extension FelzyPlex {
                 guard let url = URL(string:path+"?"+field+"="+value+extra) else { throw Problem.offline }
                 var req = URLRequest(url:url,timeoutInterval:12)
                 req.httpMethod = "PUT"
-                req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Product":"Felzy Beta","X-Plex-Platform":applePlatform]
+                req.allHTTPHeaderFields = ["Accept":"application/json","X-Plex-Token":token,"X-Plex-Client-Identifier":client,"X-Plex-Product":Library.plexProduct,"X-Plex-Platform":applePlatform]
                 let (_,response) = try await http.data(for:req)
                 guard let status = (response as? HTTPURLResponse)?.statusCode,(200...299).contains(status) else { throw Problem.denied }
             }
@@ -3116,7 +3116,7 @@ extension FelzyPlex {
                 if library.service == .plex {
                     let token = try await self.account()
                     let url = "https://clients.plex.tv/api/v2/home/users/"+Library.escape(id)+"/switch"
-                    let query = "?X-Plex-Product=Felzy%20Beta&X-Plex-Platform="+applePlatform+"&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Identifier="+self.client
+                    let query = "?X-Plex-Product=\(Library.escape(Library.plexProduct))&X-Plex-Platform="+applePlatform+"&X-Plex-Version=\(Library.escape(Library.appVersion))&X-Plex-Client-Identifier="+self.client
                         + "&X-Plex-Token="+Library.escape(token)+(code.isEmpty ? "" : "&pin="+Library.escape(code))
                     let result = try await self.request(url+query,post:true) as? Row
                     guard let auth = result?["authToken"] as? String,!auth.isEmpty else { throw Problem.denied }
