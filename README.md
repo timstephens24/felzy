@@ -38,6 +38,14 @@ React Native runs the interface on Android, iPhone, iPad and Apple TV, and React
 
 [Get Felzy on GitHub Releases](https://github.com/timstephens24/felzy/releases). Open the release you want and expand **Assets**. Only the platforms listed in that release have public downloads.
 
+### Google Play closed test
+
+[Join Felzy Android Testers](https://groups.google.com/g/felzy-android-testers) with your Google Play account. While supplies last, we’ll email you a free, single-use code and testing instructions. We have 25 codes, one per tester.
+
+[Opt in on Google Play](https://play.google.com/apps/testing/com.timstephens24.felzy), then [redeem your code](https://play.google.com/redeem) before [installing Felzy](https://play.google.com/store/apps/details?id=com.timstephens24.felzy). Use the same account throughout. If you see a price, stop before paying.
+
+Please stay opted in for at least 14 consecutive days and share feedback through Google Play. If you already use the GitHub APK, test on another device. The Play build uses a different signing key and can’t update that installation in place.
+
 <details>
 <summary><strong>Which Android APK should I download?</strong></summary>
 
