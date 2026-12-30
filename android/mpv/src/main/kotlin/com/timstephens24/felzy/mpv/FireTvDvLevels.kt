@@ -24,9 +24,32 @@ internal class FireTvDvLevels private constructor() {
     private var disabled = false
     private var attached = false
     private var controls: Boolean? = null
-    private var primary = false
-    private var secondary = false
-    private var protectTrack = false
+
+    private class SubtitlePlane {
+        var enabled = true
+        var cue = false
+        var track: Track? = null
+
+        // Bitmap cues have no text event. Protect those tracks and unknown formats throughout.
+        val visible: Boolean
+            get() {
+                val selected = track ?: return false
+                return enabled && when (selected.codec?.lowercase()) {
+                    "ass", "ssa", "subrip", "srt", "webvtt", "mov_text", "text" -> cue
+                    else -> true
+                }
+            }
+
+        fun reset() {
+            cue = false
+            track = null
+        }
+    }
+
+    private val primary = SubtitlePlane()
+    private val secondary = SubtitlePlane()
+
+    private fun plane(second: Boolean) = if (second) secondary else primary
 
     @Synchronized fun surface(value: Boolean) {
         attached = value
@@ -39,27 +62,25 @@ internal class FireTvDvLevels private constructor() {
         report()
     }
 
-    @Synchronized fun cue(name: String, shown: Boolean) {
-        if (name == "sub-text") primary = shown else secondary = shown
+    @Synchronized fun visibility(second: Boolean, enabled: Boolean) {
+        plane(second).enabled = enabled
+        report()
+    }
+
+    @Synchronized fun cue(second: Boolean, shown: Boolean) {
+        plane(second).cue = shown
         report()
     }
 
     @Synchronized fun tracks(tracks: List<Track>) {
-        // Bitmap cues have no text event. Protect those tracks and unknown formats throughout.
-        protectTrack = tracks.any {
-            it.kind == TrackKind.SUBTITLE && (it.selected || it.secondary) &&
-                when (it.codec?.lowercase()) {
-                    "ass", "ssa", "subrip", "srt", "webvtt", "mov_text", "text" -> false
-                    else -> true
-                }
-        }
+        primary.track = tracks.firstOrNull { it.kind == TrackKind.SUBTITLE && it.selected }
+        secondary.track = tracks.firstOrNull { it.kind == TrackKind.SUBTITLE && it.secondary }
         report()
     }
 
     @Synchronized fun resetCues() {
-        primary = false
-        secondary = false
-        protectTrack = false
+        primary.reset()
+        secondary.reset()
         report()
     }
 
@@ -71,7 +92,7 @@ internal class FireTvDvLevels private constructor() {
     private fun report() {
         if (disabled) return
         if (!attached || controls == null) return close()
-        val mask = (if (controls == true) 1 else 0) or (if (primary || secondary || protectTrack) 2 else 0)
+        val mask = (if (controls == true) 1 else 0) or (if (primary.visible || secondary.visible) 2 else 0)
         if (mask == last) return
         try {
             val fd = descriptor ?: Os.open(

@@ -1445,6 +1445,8 @@ class MpvPlayerEngine(
             for (name in MpvLifecycle.FLAGS) p.observeProperty(name, PropertyFormat.Flag)
             for (name in MpvLifecycle.TEXTS) p.observeProperty(name, PropertyFormat.String)
             if (dvLevels != null) {
+                p.observeProperty("sub-visibility", PropertyFormat.Flag)
+                p.observeProperty("secondary-sub-visibility", PropertyFormat.Flag)
                 p.observeProperty("sub-text", PropertyFormat.String)
                 p.observeProperty("secondary-sub-text", PropertyFormat.String)
             }
@@ -2123,7 +2125,10 @@ class MpvPlayerEngine(
     private val callbacks = object : MpvPlayer.Listener {
         override fun onPropertyChange(change: PropertyChange) {
             when (change.name) {
-                "sub-text", "secondary-sub-text" -> dvLevels?.cue(change.name, !change.string().isNullOrEmpty())
+                "sub-visibility", "secondary-sub-visibility" ->
+                    dvLevels?.visibility(change.name == "secondary-sub-visibility", change.flag() != false)
+                "sub-text", "secondary-sub-text" ->
+                    dvLevels?.cue(change.name == "secondary-sub-text", !change.string().isNullOrEmpty())
                 "video-target-params" -> publish {
                     targetParams = change.string()
                     outputRange(androidOutputRange())

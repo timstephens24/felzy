@@ -113,7 +113,7 @@ import kotlin.time.TimeSource
  * - On a touch screen the store tells the fingers on the video apart ([TouchGestures]): skip zones at the sides, where
  *   a double tap seeks by the seek step, a tap in the middle (with the controls down, it pauses where the profile's
  *   [SessionInfo.videoClick] says so), two-finger taps that toggle playback, pinches that zoom while this device has
- *   pinch to zoom on, a finger held on the video that plays at 2Ã— until it lifts, which gives back the speed it had
+ *   pinch to zoom on, a finger held on the video that plays at 2× until it lifts, which gives back the speed it had
  *   ([holdSpeed]: not live, and in a room only where this device controls playback, the room's speed changing for
  *   everyone meanwhile), and swipes up and down the left and right edges that set the screen's brightness and the
  *   system's volume through [PlayerHost.levels], shown on their side ([PlayerUiState.level]), while this device has them
@@ -1557,7 +1557,7 @@ class PlayerStore(
 
     /** The file info page loads each time it opens: every version's info, or why there is none. */
     private fun loadFileInfo() {
-        // The episode itself, not its show: "Show Â· S1 E2 Â· Title".
+        // The episode itself, not its show: "Show · S1 E2 · Title".
         val title = info.item?.let(::formatMediaTargetLabel) ?: info.title
         fileInfo = FileInfoState(loading = true, info = null, title = title, error = null)
         fileInfoJob?.cancel()
@@ -2411,7 +2411,7 @@ class PlayerStore(
         val gesturesAllowed: Boolean
             get() = lock == null && !pictureInPicture && menu != PlayerMenu.CONTENT_STRIP
 
-        /** A tap goes to the skip zones and a hold plays at 2Ã—: gestures act and no menu or error lies over the video. */
+        /** A tap goes to the skip zones and a hold plays at 2×: gestures act and no menu or error lies over the video. */
         val zonesActive: Boolean get() = gesturesAllowed && menu == null && info.failure == null
 
         val levels: DeviceLevels? get() = host.levels
@@ -2475,7 +2475,7 @@ class PlayerStore(
         }
     }
 
-    /** A finger, or a mouse's press, held on the video ([held]) or lifted: 2Ã— while held, never live. */
+    /** A finger, or a mouse's press, held on the video ([held]) or lifted: 2× while held, never live. */
     private fun holdOnVideo(held: Boolean) = when {
         !held -> execute(PlayerCommand.ReleaseSpeed)
         info.live -> Unit
@@ -2928,9 +2928,9 @@ class PlayerStore(
             when {
                 !visible -> null
                 pictureInPicture -> false
-                else -> ui.controlsVisible || ui.remoteHeld || ui.centre != null || ui.playbackInfo != null ||
+                else -> ui.controlsVisible || ui.remoteHeld || ui.centre != null || ui.playbackInfo?.visible == true ||
                     ui.osd != null || ui.osdIcon != null || ui.transportFlash != null ||
-                    ui.skipBadge != null || ui.level != null || ui.scrubbing
+                    ui.skipBadge != null || ui.level != null || ui.heldSpeed != null || ui.scrubbing
             },
         )
         mutableState.value = ui
