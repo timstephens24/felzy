@@ -1,6 +1,10 @@
 package com.timstephens24.felzy.lab;
 
 import @API@.MpvPlayer;
+import @API@.PropertyChange;
+import @API@.PropertyFormat;
+import com.timstephens24.felzy.mpv.FireTvDvLevels;
+import com.timstephens24.felzy.playback.mpv.MpvState;
 import com.timstephens24.felzy.playback.output.DisplayMode;
 import com.timstephens24.felzy.playback.output.DisplayModeSelector;
 import @API@.GpuVoPolicy;
@@ -277,7 +281,17 @@ public final class Clip {
         android.util.Log.i("FelzyPlayback","Cache MiB "+(bytes("demuxer-max-bytes")>>20)+"/"+(bytes("demuxer-max-back-bytes")>>20));
     }
     private static final boolean FIRE_CUBE = "AFTGAZL".equals(android.os.Build.MODEL);
+    private volatile FireTvDvLevels dvLevels;
+    public int dvLevelsSession() { return dvLevels == null ? 0 : generation; }
+    public void playerOverlay(boolean shown) {
+        FireTvDvLevels levels = dvLevels;
+        if (levels != null) levels.overlay(shown);
+    }
+
     private boolean closePlayer() {
+        FireTvDvLevels levels = dvLevels;
+        dvLevels = null;
+        if (levels != null) levels.release();
         pendingLoad=null;
         awaitingAudio=false;
         deferredAudio=null;
@@ -1415,8 +1429,27 @@ public final class Clip {
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
                                 AtomicBoolean started = new AtomicBoolean();
+                                FireTvDvLevels levels = input != null && !input.getMusic() && !mutedTrial
+                                    ? FireTvDvLevels.Companion.create() : null;
+                                dvLevels = levels;
                                 player = MpvPlayer.Companion.create(host, new MpvPlayer.Listener() {
+                                    @Override public void onPropertyChange(PropertyChange change) {
+                                        if (levels == null || generation != token) return;
+                                        String key = change.getName();
+                                        String text = change instanceof PropertyChange.Str ? ((PropertyChange.Str)change).getValue() : null;
+                                        switch (key) {
+                                            case "track-list": levels.tracks(MpvState.INSTANCE.tracks(text)); break;
+                                            case "sub-text": case "secondary-sub-text":
+                                                levels.cue(key.startsWith("secondary-"), text != null && !text.isEmpty());
+                                                break;
+                                            case "sub-visibility": case "secondary-sub-visibility":
+                                                levels.visibility(key.startsWith("secondary-"), !(change instanceof PropertyChange.Flag)
+                                                    || ((PropertyChange.Flag)change).getValue());
+                                                break;
+                                        }
+                                    }
                                     @Override public void onEvent(MpvEvent event) {
+                                        if (levels != null && event instanceof MpvEvent.EndFile) levels.resetCues();
                                         if (generation == token && mutedTrial && event instanceof MpvEvent.FileLoaded)
                                             report("file-loaded");
                                         if (generation == token && event instanceof MpvEvent.PlaybackRestart
@@ -1557,6 +1590,13 @@ public final class Clip {
                                     return Unit.INSTANCE;
                                 });
                                 if (generation != token) { closePlayer(); return; }
+                                if (levels != null) {
+                                    levels.surface(true);
+                                    for (String key : new String[]{"track-list","sub-text","secondary-sub-text"})
+                                        player.observeProperty(key, PropertyFormat.String);
+                                    for (String key : new String[]{"sub-visibility","secondary-sub-visibility"})
+                                        player.observeProperty(key, PropertyFormat.Flag);
+                                }
                                 directPlane=plane;
                                 audioDetached=false;
                                 player.attachSurfaces(surface.getHolder().getSurface(),

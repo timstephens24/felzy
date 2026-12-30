@@ -1,7 +1,7 @@
 // Compile the same route probe used by the main Android client in the React host.
 def outputProbe = tasks.register('prepareOutputProbe', Copy) {
     def root = rootProject.file(project.findProperty('felzyMpvSource') ?: '../../../android/mpv/src/main/kotlin')
-    from(root) { include '**/MpvSpdifCodecs.kt', '**/NativeFelControl.kt', '**/DisplayHdr.kt', '**/DemuxerBudget.kt' }
+    from(root) { include '**/FireTvDvLevels.kt', '**/MpvSpdifCodecs.kt', '**/NativeFelControl.kt', '**/DisplayHdr.kt', '**/DemuxerBudget.kt' }
     into layout.buildDirectory.dir('generated/felzyOutput')
 }
 tasks.named('preBuild').configure { dependsOn outputProbe }

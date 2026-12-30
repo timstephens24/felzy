@@ -352,6 +352,14 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     native.current('diagnostics:on');
     return ()=>native.current('diagnostics:off');
   },[sampling]);
+  const dvOverlay=!!(loading||open||showDashboard||marker||hint||s.buffering);
+  useEffect(()=>{
+    if(!s.dvLevels)return;
+    // Keep the bars clear through the controls' 210 ms fade-out.
+    if(dvOverlay){native.current('dvOverlay:on');return;}
+    const id=setTimeout(()=>native.current('dvOverlay:off'),210);
+    return ()=>clearTimeout(id);
+  },[s.dvLevels,dvOverlay]);
   const activity=useRef(s.activity);
   useEffect(()=>{
     if(s.activity!==activity.current){activity.current=s.activity;wake();}

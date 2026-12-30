@@ -466,6 +466,7 @@ class ClientHost(private val host: Activity) {
                     }
                     return scene("",width,height,0f,0f)
                 }
+                action.startsWith("dvOverlay:") -> clip.playerOverlay(action=="dvOverlay:on")
                 action.startsWith("diagnostics:") -> clip.diagnosticsEnabled(action=="diagnostics:on")
                 action.startsWith("preview:") -> source.previewKey=action.substringAfter(':')
                 action.startsWith("sleep:") -> {
@@ -493,7 +494,7 @@ class ClientHost(private val host: Activity) {
                 }
                 action.startsWith("osd:") || action=="toggle" || action=="pause" || action=="play" -> clip.control(host,action)
             }
-            val data=org.json.JSONObject(clip.catalog()).put("supportsDiagnostics",true)
+            val data=org.json.JSONObject(clip.catalog()).put("supportsDiagnostics",true).put("dvLevels",clip.dvLevelsSession())
             clip.diagnostics()?.let { json ->
                 val stats=org.json.JSONObject(json)
                 stats.put("system",org.json.JSONArray(systemStats()))
