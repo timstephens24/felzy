@@ -52,6 +52,9 @@ interface PlayerEngine {
      */
     fun setSubtitleLift(fraction: Double)
 
+    /** Whether player UI covers the picture. Null when the player is off screen. */
+    fun setPlayerOverlay(visible: Boolean?) {}
+
     /**
      * Draws subtitles in [style] from now on, on the file playing too (a paused picture redraws): every mpv property
      * of [SubtitleStyle.properties], and `sub-pos` again ([setSubtitleLift]). The style outlives files; the playback

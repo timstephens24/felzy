@@ -306,6 +306,15 @@ bool IsS7dBoard()
   return s7d;
 }
 
+// Older onn modules do not publish an output choice. Only an explicit opt-out
+// overrides INFO, including when a seek could reuse an existing compositor.
+bool OnnOutputOff()
+{
+  char output[PROP_VALUE_MAX] = {};
+  return IsS7dBoard() && __system_property_get("debug.dvfel.output", output) > 0 &&
+         !strcmp(output, "off");
+}
+
 bool IsGazelleBoard()
 {
   static const bool gazelle = [] {
@@ -2706,6 +2715,7 @@ static bool ModuleVersionAtLeast(const std::string& value, const std::string& mi
 
 int dvfp_available(void)
 {
+  if (OnnOutputOff()) return 0;
   // The Fire TV AV module exposes the version through INFO without claiming
   // ownership; it need not register a Linux module named "dvfel" in sysfs.
   if (UsesHardwareComposer())
@@ -2826,7 +2836,8 @@ dvfp* dvfp_open(int width, int height, int mode)
 {
   std::lock_guard<std::mutex> seekLock(g_seekMutex);
   if (auto* retained = g_seekHandoff.Resume()) {
-    if (width == g_seekWidth && height == g_seekHeight && mode == g_seekMode) {
+    if (width == g_seekWidth && height == g_seekHeight && mode == g_seekMode &&
+        (mode != DVFP_MODE_FEL || !OnnOutputOff())) {
       LOGI("Native FEL seek: reused the active compositor session");
       return retained;
     }
@@ -2844,6 +2855,11 @@ dvfp* dvfp_open(int width, int height, int mode)
   {
     if (!dvfp_available())
     {
+      if (OnnOutputOff()) {
+        LOGI("onn Dolby Vision output disabled, skipping FEL");
+        delete h;
+        return nullptr;
+      }
       char v[32];
       LOGE("dvfel kernel module not usable (version '%s', need %s)", dvfp_module_version(v, sizeof(v)),
            MIN_MODULE);
