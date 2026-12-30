@@ -1394,7 +1394,7 @@ class MpvPlayerEngine(
                 setOption("gpu-context", "android")
                 setOption("opengl-es", "yes")
                 setOption(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT)))
-                setOption("hwdec-codecs", HWDEC_CODECS)
+                setOption("hwdec-codecs", if (Vc1Decoder.available) "$HWDEC_CODECS,vc1" else HWDEC_CODECS)
                 val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else null
                 for ((name, value) in OsdPlanePolicy.socOptions(soc, Build.MANUFACTURER, tv)) setOption(name, value)
                 for ((name, value) in DECODER_QUEUE_OPTIONS) setOption(name, value)

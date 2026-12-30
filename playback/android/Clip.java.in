@@ -4,6 +4,7 @@ import @API@.MpvPlayer;
 import @API@.PropertyChange;
 import @API@.PropertyFormat;
 import com.timstephens24.felzy.mpv.FireTvDvLevels;
+import com.timstephens24.felzy.mpv.Vc1Decoder;
 import com.timstephens24.felzy.playback.mpv.MpvState;
 import com.timstephens24.felzy.playback.output.DisplayMode;
 import com.timstephens24.felzy.playback.output.DisplayModeSelector;
@@ -917,6 +918,25 @@ public final class Clip {
         android.graphics.Rect out=video.getHolder().getSurfaceFrame();
         return Math.min((double)out.width()/width,(double)out.height()/height);
     }
+    // The direct MediaCodec output cannot display a CPU-decoded frame. mpv waits
+    // for a client VO change in that case. Retry VC-1 once on the same timeline.
+    private void vc1SoftwareOutput(Activity host, int token) {
+        if (token != generation || player == null || !directPlane || audioDetached || nativeLayer) return;
+        try {
+            if (!"vc1".equals(player.getString("video-format")) ||
+                !Boolean.TRUE.equals(player.getFlag("vo-format-rejected"))) return;
+            SurfaceView video = view;
+            if (video == null || !video.getHolder().getSurface().isValid()) return;
+            player.setProperty("hwdec", "no");
+            player.attachSurfaces(video.getHolder().getSurface(), null, token, 0L, "gpu");
+            directPlane = false;
+            rendererRetries = 12;
+        } catch (Exception error) {
+            Log.w("FelzyVideo", "Could not switch VC-1 to software output");
+            fail(host, token);
+        }
+    }
+
     private int rendererRetries;
     private void shaderOutput(boolean enable) throws Exception {
         if(enable==(shaderDecoder!=null))return;
@@ -1434,8 +1454,12 @@ public final class Clip {
                                 dvLevels = levels;
                                 player = MpvPlayer.Companion.create(host, new MpvPlayer.Listener() {
                                     @Override public void onPropertyChange(PropertyChange change) {
-                                        if (levels == null || generation != token) return;
+                                        if (generation != token) return;
                                         String key = change.getName();
+                                        if ("vo-format-rejected".equals(key) && change instanceof PropertyChange.Flag &&
+                                                ((PropertyChange.Flag)change).getValue())
+                                            worker.execute(() -> vc1SoftwareOutput(host, token));
+                                        if (levels == null) return;
                                         String text = change instanceof PropertyChange.Str ? ((PropertyChange.Str)change).getValue() : null;
                                         switch (key) {
                                             case "track-list": levels.tracks(MpvState.INSTANCE.tracks(text)); break;
@@ -1482,6 +1506,8 @@ public final class Clip {
                                     java.util.List<String> codecs = new java.util.ArrayList<>();
                                     for (String codec : new String[]{"h264","hevc","mpeg2video","vp8","vp9","av1"})
                                         if (prefs.optBoolean(codec,true)) codecs.add(codec);
+                                    if (hardware && prefs.optBoolean("vc1", true) && Vc1Decoder.getAvailable())
+                                        codecs.add("vc1");
                                     if (codecs.isEmpty()) config.setOption("hwdec","no");
                                     else config.setOption("hwdec-codecs",android.text.TextUtils.join(",",codecs));
                                     if (forceSdr) {
@@ -1590,6 +1616,7 @@ public final class Clip {
                                     return Unit.INSTANCE;
                                 });
                                 if (generation != token) { closePlayer(); return; }
+                                if (plane) player.observeProperty("vo-format-rejected", PropertyFormat.Flag);
                                 if (levels != null) {
                                     levels.surface(true);
                                     for (String key : new String[]{"track-list","sub-text","secondary-sub-text"})

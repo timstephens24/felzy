@@ -1,0 +1,10 @@
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -879,3 +879,7 @@
+ #endif
+ 
++    // Matroska DefaultDuration supplies a fallback for VC-1 without a sequence rate.
++    if (!strcmp(lavc_codec->name, "vc1_mediacodec") && c->fps > 0 && c->fps <= 240)
++        av_opt_set_double(avctx->priv_data, "frame_rate", c->fps, 0);
++
+     /* open it */

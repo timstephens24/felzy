@@ -56,7 +56,10 @@ function playbackDashboard(s,d,mobile){
   row(video,'Display',join(d.display,hz(d.refresh)));
   row(video,'Codec',(d['video-format']||s.format)?.toUpperCase());
   row(video,'Resolution',join(size(width,height),+d['container-fps']>0&&Number(Number(d['container-fps']).toFixed(3))+' fps'));
-  row(video,'Decoder',decoder==='no'?'Software':decoder&&'Hardware ('+decoder+')');
+  const vc1=Platform.OS==='android'&&/^vc-?1$/i.test(d['video-format']||s.format||'');
+  // hwdec-current follows the live decoder, including software fallback.
+  const active=vc1&&/^mediacodec(-copy)?$/.test(decoder)?'vc1_mediacodec'+(decoder.endsWith('-copy')?' (copy)':''):decoder;
+  row(video,'Decoder',decoder==='no'?(vc1?'Software (VC-1)':'Software'):active&&'Hardware ('+active+')');
   row(video,'Aspect',aspect>0&&Number.isFinite(aspect)?aspect.toFixed(2)+':1':null);
   row(processing,'Play Method',s.playMethod||(s.live?'Live TV':s.quality&&s.quality!=='Original'?'Transcoding · '+s.quality:'Direct Play'));
   if(d['current-vo']&&d.policy==null)row(processing,'Renderer',d['current-vo']);

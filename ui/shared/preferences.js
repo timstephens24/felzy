@@ -242,7 +242,7 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
-function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='',fireCube3=false) {
+function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='',fireCube3=false,vc1Hardware=false) {
   const windows=platform==='web'&&platformName==='Windows';
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
   const android=platform==='android',desktop=platform==='web';
@@ -361,7 +361,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     'Hardware codecs':[
       field('H.264','h264'),field('HEVC','hevc'),field('AV1','av1'),field('VP9','vp9'),
-      android&&field('VP8','vp8'),field('MPEG-2','mpeg2video'),desktop&&field('VC-1','vc1')
+      android&&field('VP8','vp8'),field('MPEG-2','mpeg2video'),(desktop||(android&&vc1Hardware))&&field('VC-1','vc1')
     ],
     'Video output':[
       mobile&&platform==='ios'&&field('Aspect Ratio','fit',['Contain','Cover']),
