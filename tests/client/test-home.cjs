@@ -186,6 +186,38 @@ for(const platform of ['android','ios','web']) for(const plex of [true,false]) {
   assert.equal(defaults.autoFormats,true);
   assert.equal(defaults.dvProcessing,'Auto');
   assert.ok(pages['Home Artwork'].some(r=>r.key==='episodePoster'));
+  assert.equal(pages.Appearance.find(r=>r.key==='spoilers').title,'Hide Spoilers for Unwatched Episodes');
+  assert.equal(pages.Spoilers,undefined);
+  const art=pages['Home Artwork'];
+  assert.deepEqual(art.slice(0,2).map(r=>[r.key,r.choices]),[
+    ['homeArtwork',['Posters','Thumbnails']],['episodePoster',['Season','Series']]
+  ]);
+  assert.ok(!art.some(r=>r.key==='seasonPosters'||/spoiler/i.test(r.key)));
+}
+{
+  const {hideSpoilersFor,cardArtwork,preferencesFor,importPreferences}=require('./preferences');
+  for(const kind of ['movie','episode','show','season'])for(const watched of [true,false]){
+    const item={kind,watched};
+    assert.equal(hideSpoilersFor(item,{spoilers:true}),!watched&&kind==='episode');
+    assert.equal(hideSpoilersFor(item,{spoilers:false}),false);
+  }
+  for(const episodePoster of ['Series','Season']){
+    const prefs={...defaults,episodePoster};
+    assert.equal(cardArtwork('episode',prefs,true,false),episodePoster);
+    prefs.homeArtwork='Thumbnails';
+    assert.equal(cardArtwork('episode',prefs,true,false),'Thumbnail');
+    assert.equal(cardArtwork('episode',prefs,false,false),episodePoster);
+    assert.equal(cardArtwork('episode',prefs,false,true),'Thumbnail');
+  }
+  for(const kind of ['movie','show','season','episode']){
+    const prefs={...defaults,homeArtwork:'Thumbnails',spoilers:true};
+    assert.equal(cardArtwork(kind,prefs,true,false),'Thumbnail');
+    assert.notEqual(cardArtwork(kind,prefs,false,false),'Thumbnail');
+    assert.equal(hideSpoilersFor({kind,watched:false},prefs),kind==='episode');
+  }
+  const legacy={episodePoster:'Thumbnail'};
+  assert.equal(preferencesFor(legacy,'android').homeArtwork,'Thumbnails');
+  assert.equal(importPreferences(JSON.stringify({felzy:1,values:legacy}),defaults,'android').homeArtwork,'Thumbnails');
 }
 assert.equal(trackIndex(['fr','ENG 5.1'],'English'),2);
 assert.equal(trackIndex(['Japanese stereo'],'Spanish'),0);

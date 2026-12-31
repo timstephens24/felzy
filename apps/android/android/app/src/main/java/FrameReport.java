@@ -48,6 +48,11 @@ public final class FrameReport {
         previous=count;
         return startup+" startup / "+ongoing+" ongoing";
     }
+    public synchronized void audio(long now, int position, int underruns, Integer queueMs,
+                                   Integer syncMs, int warnings, int attempts) {
+        add(now, "posSec="+position+" underruns="+underruns+" pcmQueueMs="+queueMs+
+            " avSyncMs="+syncMs+" memoryWarnings="+warnings+" audioReloads="+attempts);
+    }
     public synchronized String report() {
         StringBuilder text = new StringBuilder("Felzy | startup < 5 active seconds | renderer drops");
         for (String line : lines) text.append('\n').append(line);

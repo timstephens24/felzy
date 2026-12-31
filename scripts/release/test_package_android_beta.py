@@ -23,6 +23,26 @@ def elf(identity: bytes, payload: bytes = b"") -> bytes:
 
 
 class BetaPackagingTest(unittest.TestCase):
+    def test_maintenance_stable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "version.xcconfig").write_text("MARKETING_VERSION = 1.0.1\nFELZY_VERSION_SUFFIX =\nCURRENT_PROJECT_VERSION = 436\n")
+            validate("1.0.1", 436, root)
+            for invalid in (1, 430):
+                with self.assertRaises(ValueError):
+                    validate("1.0.1", invalid, root)
+
+    def test_maintenance_beta_restarts_build_counter(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "version.xcconfig").write_text("MARKETING_VERSION = 1.0.1\n")
+            validate("1.0.1-beta.1", 1, root)
+            for abi in ABIS:
+                first = beta_version_code("1.0.1-beta.1", 1, abi)
+                self.assertGreater(first, beta_version_code("1.0.0-beta.9.10", 100, abi))
+                self.assertEqual(first + 1, beta_version_code("1.0.1-beta.1", 2, abi))
+                self.assertGreater(beta_version_code("1.0.1-beta.2", 1, abi), first + 99)
+
     def test_validates_only_matching_beta_versions(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

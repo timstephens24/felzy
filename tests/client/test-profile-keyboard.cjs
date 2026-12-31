@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const fromHost=require('node:module').createRequire(process.cwd()+'/package.json');
 const source=fs.readFileSync('LocalProfiles.js','utf8');
-const {code}=fromHost('@babel/core').transformSync(source+'\nexport {Manager,syncEndpoint};',{
+const {code}=fromHost('@babel/core').transformSync(source+'\nexport {Manager,syncEndpoint,sessions};',{
   configFile:false,babelrc:false,plugins:['transform-react-jsx','transform-modules-commonjs'].map(p=>fromHost.resolve('@babel/plugin-'+p))
 });
 const state=[];
@@ -37,6 +37,17 @@ function find(predicate,node=tree){
 }
 const button=name=>find(n=>n.props?.accessibilityLabel===name);
 (async()=>{
+  // A returning Home screen must not flash the initial profile loading label.
+  const memory={current:new Map()},session={store:{}};
+  mod.sessions.set(memory,session);
+  cursor=0;
+  assert.equal(mod.default({memory}).children[0].children[0],'Opening…');
+  session.loaded=true;
+  cursor=0;
+  const returning=mod.default({memory});
+  assert.equal(returning.props.style.backgroundColor,'#000');
+  assert.equal(returning.children.length,0);
+  state.length=0;
   assert.equal(mod.syncEndpoint(' 192.168.1.5 '),'192.168.1.5:48641');
   assert.equal(mod.syncEndpoint(' 192.168.1.5 ','desktop'),'192.168.1.5:48642');
   assert.equal(mod.syncEndpoint('192.168.1.5:51234','desktop'),'192.168.1.5:51234');

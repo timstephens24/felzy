@@ -18,9 +18,11 @@ export default function LocalProfiles({screen:Screen,...props}){
   const [ready,setReady]=useState(false),[open,setOpen]=useState(false),[error,setError]=useState(false);
   useLayoutEffect(()=>{
     let live=true;
-    session.ready.then(()=>{if(live)setReady(true);},()=>{if(live)setError(true);});
+    session.ready.then(()=>{if(live){session.loaded=true;setReady(true);}},()=>{if(live)setError(true);});
     return ()=>{live=false;};
   },[session]);
+  // Home remounts after playback. Keep the player background until the profile check completes.
+  if(!ready&&!error&&session.loaded)return <View style={{flex:1,backgroundColor:'#000'}}/>;
   if(!ready)return <View style={center}><Text style={label}>{error?'Local profiles could not be opened. Restart Felzy.':'Opening…'}</Text></View>;
   const status=store.view();
   if(open||status.locked)return <Manager key={status.locked?"locked":"manager"} store={store} input={props.input} model={model}

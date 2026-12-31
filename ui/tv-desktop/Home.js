@@ -5,8 +5,8 @@ import {previousDevice,captureErrors,shaderPresets,searchLanguage,translator,val
 import {frames} from './frame-report';
 import PlexAccess,{LinkQR,ServiceLink} from './PlexAccess';
 import {chapterRule,clock as elapsedTime} from './player-state';
-import {isHexColor,subtitleColor,themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
-import {InfoPanel,MobileHome,SwipeBack} from './Mobile';
+import {hideSpoilersFor,cardArtwork,isHexColor,subtitleColor,themePalette,shortcutMap,shortcutAction,validRelay,languageMatches,validMpvLine,titleCase,preferencesFor,settingsPages,defaults,colors,trackIndex,accountFields} from './preferences';
+import {InfoPanel,MobileHome,SwipeBack,SpoilerText} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {combinedHome,activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
@@ -1807,7 +1807,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   function settingsPage(page='Settings',index=0,current=preferences) {
     trace(page);
     if(page==='About')return aboutPage(0,()=>settingsPage('Settings',pages.Settings.filter(Boolean).findIndex(v=>v.go==='About'),current));
-    const entries=pages[page].filter(v=>v&&!(Platform.OS==='android'&&['cache','cacheBack'].includes(v.key)&&current.androidCacheMode==='Automatic')&&!(v.key==='trackScope'&&!current.remember)&&!(v.manualFormat&&current.autoFormats)&&!(current.onlyDirect&&['quality','videoDelivery','encode','directAudio'].includes(v.key)));
+    const entries=pages[page].filter(v=>v&&!(v.key==='episodePoster'&&current.homeArtwork==='Thumbnails')&&!(Platform.OS==='android'&&['cache','cacheBack'].includes(v.key)&&current.androidCacheMode==='Automatic')&&!(v.key==='trackScope'&&!current.remember)&&!(v.manualFormat&&current.autoFormats)&&!(current.onlyDirect&&['quality','videoDelivery','encode','directAudio'].includes(v.key)));
     const parent=Object.keys(pages).find(name=>pages[name].some(v=>v&&v.go===page))||'Settings';
     const back=()=>page==='Settings'?run('account'):settingsPage(parent,Math.max(0,pages[parent].filter(Boolean).findIndex(v=>v.go===page)),current);
     const localize=translator(current.appLocale);
@@ -2689,7 +2689,9 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     return ()=>clearTimeout(timer);
   },[fastGrid,warmPoster,first,visible,columns,rows,preferences.buffer,panel]);
   const frame=(x,y,w,h)=>({position:'absolute',left:x*scale,top:y*scale,width:w*scale,height:h*scale});
-  const label=(text,x,y,w,size,color=white,weight='600',lines=1)=>
+  const label=(text,x,y,w,size,color=white,weight='600',lines=1,blurred=false)=>
+    blurred?<SpoilerText numberOfLines={lines} style={{...frame(x,y,w,Math.ceil(size*1.35*lines)),
+      color,fontSize:size*scale}}>{text}</SpoilerText>:
     <Text numberOfLines={lines} style={{...frame(x,y,w,Math.ceil(size*1.35*lines)),
       color,fontWeight:weight,fontSize:size*scale,lineHeight:Math.round(size*1.28*scale),
       includeFontPadding:false}}>{text}</Text>;
@@ -2797,10 +2799,11 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const moreY=442;
   const peerWidth=Math.min(310,Math.floor((span-32)/3)),peerHeight=Math.round(peerWidth*9/16);
   const shift=panel&&related>=0?Math.max(0,moreY+35+peerHeight+65-H):0;
-  const wideCard=item=>item.kind==='episode'&&modeFor(item)==='Thumbnail';
-  const modeFor=item=>episodeRow&&item.kind==='episode'?'Thumbnail':item.kind==='episode'?preferences.episodePoster:item.kind==='season'&&!preferences.seasonPosters?'Series':item.kind==='season'?'Thumbnail':undefined;
+  const modeFor=item=>cardArtwork(item.kind,preferences,source.view==='home'&&!panel,episodeRow);
+  const wideCard=item=>modeFor(item)==='Thumbnail';
   const posterTitle=item=>episodeRow?(concealed(item)?'Episode':item.caption||item.title):item.kind==='episode'?item.title.split(' · ')[0]:item.title;
-  const concealed=item=>preferences.spoilers&&item.kind==='episode'&&!item.watched;
+  const concealed=item=>hideSpoilersFor(item,preferences);
+  const blurPoster=item=>wideCard(item)&&concealed(item);
   function caption(item) {
     if(item.sourceLabel)return item.copies?item.copies.length+' servers · '+item.sourceLabel:item.sourceLabel;
     if(concealed(item)||episodeRow) return '';
@@ -2821,7 +2824,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const started=progress>0||(mobile&&item.resumable&&item.runtime>0);
     return <>
         {item.more&&<View style={{...box(0,0,w,h),backgroundColor:'#29292e',alignItems:'center',justifyContent:'center'}}><Text style={{color:white,fontSize:18*scale}}>More →</Text></View>}
-        {!concealed(item)&&item.art!=null&&<ImageArt key={String(item.art)+modeFor(item)} preview={item.kind==='episode'&&modeFor(item)==='Thumbnail'} posterMode={modeFor(item)} item={item} style={box(0,0,w,h)}/>}
+        {item.art!=null&&<ImageArt blurred={blurPoster(item)} key={String(item.art)+modeFor(item)} preview={wideCard(item)} hero={wideCard(item)&&item.kind!=='episode'} posterMode={modeFor(item)} item={item} style={box(0,0,w,h)}/>}
         {preferences.progress&&started&&<>
           {mobile&&<View pointerEvents="none" style={{...box(0,h*.7,w,h*.3),experimental_backgroundImage:'linear-gradient(to bottom, transparent, rgba(0,0,0,0.6))'}}/>}
           <View testID={focused?'hero-progress':mobile?'poster-progress':undefined} style={{...box(inset,h-inset-bar,track,bar),borderRadius:3*unit,overflow:'hidden',backgroundColor:mobile?'rgba(255,255,255,0.3)':'#555'}}>
@@ -2885,7 +2888,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
           const active=row===i&&idx===n&&tool<0&&rail<0;
           return press('Open '+item.title,{...frame(0,0,card,80),backgroundColor:tile,borderRadius:10*scale,
             borderWidth:active?2*scale:0,borderColor:palette?.accent||colors[preferences.focus]},()=>{focus(n);activate(item);},<>
-            {!concealed(item)&&item.art!=null&&<Art item={item} posterMode={modeFor(item)} style={frame(6,4,49,69)}/>}
+            {item.art!=null&&<Art blurred={blurPoster(item)} preview={wideCard(item)} item={item} posterMode={modeFor(item)} style={frame(6,4,49,69)}/>}
             {label(posterTitle(item),68,13,card-110,17)}
             {label(caption(item),68,42,card-110,14,muted)}
             {preferences.watched&&item.watched&&label('✓',card-34,24,26,18)}
@@ -3087,7 +3090,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
     const width=details?W-m-32:Math.min(W-m-18,integrated&&active===0?738:580);
     return <>
       <View pointerEvents="none" style={{...frame(0,0,W,limit),overflow:'hidden'}}>
-        {preferences.heroArt&&!concealed(item)&&item.art!=null&&<Art key={'hero'+item.art} item={item} hero style={frame(0,0,W,details?H:Math.max(limit,W*9/16))}/>}
+        {preferences.heroArt&&item.art!=null&&<Art key={'hero'+item.art} item={item} hero style={frame(0,0,W,details?H:Math.max(limit,W*9/16))}/>}
         <Image source={web?{uri:'/shade.png'}:require('./shade.png')} resizeMode="stretch" style={frame(0,0,W,limit)}/>
         <View style={{...frame(0,0,W,limit),backgroundColor:details?'rgba(0,0,0,.45)':'rgba(0,0,0,.63)'}}/>
       </View>
@@ -3095,7 +3098,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
       {episodeRow&&active===0&&!details?label(concealed(item)?'Episode':integrated?episodeTitle:item.caption||item.title,m,integrated?116:24,span,integrated?22:23,white,'600',2):preferences.logos&&item.art!=null?<Art key={'logo'+item.art} item={item} logo fallback={title} style={box}/>:title}
       {label(facts(item),m,meta,width,14,integrated&&!details?'#bcbcbc':'#ededed','400')}
       {preferences.scores&&(!integrated||details)&&scores(item,meta+(details?34:26))}
-      {preferences.summaries&&!(preferences.spoilers&&item.kind==='episode'&&!item.watched)&&label((item.summary||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),m,meta+(details?69:integrated?24:56),Math.min(width,742),details||integrated&&active===0?14:16,'#c2c2c2','400',2)}
+      {preferences.summaries&&label((item.summary||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),m,meta+(details?69:integrated?24:56),Math.min(width,742),details||integrated&&active===0?14:16,'#c2c2c2','400',2,concealed(item))}
 
       {details&&!narrow&&!concealed(item)&&label([
         values(item,'directors').slice(0,2).join(', '),values(item,'actors').slice(0,4).join(', ')
@@ -3253,7 +3256,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
               const focused=!expanded&&n===related;
               return press(item.title,frame(m+k*(peerWidth+16),moreY+35,peerWidth,peerHeight+50),()=>openPeer(item),<>
                 <View style={{...frame(0,0,peerWidth,peerHeight),borderRadius:10*scale,overflow:'hidden',backgroundColor:tile}}>
-                  <Art item={item} hero preview style={frame(0,0,peerWidth,peerHeight)}/>
+                  <Art item={item} hero preview blurred={concealed(item)} style={frame(0,0,peerWidth,peerHeight)}/>
                   {focused&&<View style={{...frame(0,0,peerWidth,peerHeight),borderRadius:10*scale,borderColor:white,borderWidth:3*scale}}/>}
                 </View>
                 {label(item.title||'Extra '+(n+1),0,peerHeight+8,peerWidth,14,focused?white:muted,'600',2)}

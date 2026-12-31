@@ -11,7 +11,7 @@ const mobile=transport.mobile===true;
 
 // Mounted tiles keep their decoded image even after cache eviction. Only missing images listen for cache fills.
 const pendingPosters=new Set();
-function GridImage({item,style,preview,station}) {
+function GridImage({item,style,preview,station,blurred}) {
   const read=()=>station?transport.homeLogo(item.version,item.art):transport.homeArt(item.version,item.art,false,!!preview);
   const [handle,setHandle]=useState(read);
   React.useLayoutEffect(()=>{
@@ -24,23 +24,23 @@ function GridImage({item,style,preview,station}) {
     retry();
     return ()=>pendingPosters.delete(retry);
   },[item,preview,station,handle]);
-  return handle?<Artwork handle={handle} style={style}/>:null;
+  return handle?<Artwork blurred={!!blurred} handle={handle} style={style}/>:null;
 }
 function warmPoster(item){
   transport.homeArt(item.version,item.art,false,false);
 }
 
-function NativeArt({item,style,hero,logo,fallback,preview,station}) {
+function NativeArt({item,style,hero,logo,fallback,preview,station,blurred}) {
   if(mobile&&!hero&&!logo){
     const key=item.version+':'+item.art+':'+(station?'station:'+item.guideRevision:!!preview);
-    return <GridImage key={key} item={item} style={style} preview={preview} station={station}/>;
+    return <GridImage key={key} item={item} style={style} preview={preview} station={station} blurred={blurred}/>;
   }
   const handle=logo||station?transport.homeLogo(item.version,item.art):transport.homeArt(item.version,item.art,!!hero,!!preview);
   if(logo&&!handle) return fallback;
   // Android caches logos on a left-aligned 720 x 154 transparent canvas.
   // Match its aspect ratio so CENTER_CROP never trims the title.
   if(logo) style={...style,width:style.height*720/154};
-  return handle?<Artwork handle={handle} style={style}/>:null;
+  return handle?<Artwork blurred={!!blurred} handle={handle} style={style}/>:null;
 }
 
 function Client({keyChannel='labKey'}) {

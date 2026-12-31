@@ -76,7 +76,6 @@ class ClientHost(private val host: Activity) {
 
     private var artworkPreferences: String? = null
     private var episodeMode = "Series"
-    private var seasonMode = "Season"
     @Synchronized fun homeArt(version: Int, index: Int, wide: Boolean, preview: Boolean): Int {
         if (version != revision) return 0
         val page = live ?: return 0
@@ -85,11 +84,11 @@ class ClientHost(private val host: Activity) {
         val raw = settingsStore.getString("preferences","{}") ?: "{}"
         if (raw != artworkPreferences) {
             val prefs = org.json.JSONObject(raw)
-            seasonMode = if (prefs.optBoolean("seasonPosters",true)) "Season" else "Series"
-            episodeMode = prefs.optString("episodePoster",if (host.touchClient()) "Season" else "Series")
+            val fallback = if (host.touchClient()) "Season" else "Series"
+            episodeMode = prefs.optString("episodePoster",fallback).takeIf { it == "Season" || it == "Series" } ?: fallback
             artworkPreferences = raw
         }
-        val mode = if (page.card(index)?.kind == "season") seasonMode else episodeMode
+        val mode = if (page.card(index)?.kind == "season") "Season" else episodeMode
         return providers?.image(page,index,wide,mode) ?: 0
     }
 
@@ -376,6 +375,8 @@ class ClientHost(private val host: Activity) {
         if (closed || host.isFinishing || host.isDestroyed || playerTitle != null) return
         playingSource = input
         playerTitle = input.title
+        providers?.playback(true)
+        clip.trimArtwork = Runnable { providers?.trimPlaybackArtwork() }
         playbackChanged?.invoke(true)
         val id = ++playingId
         clip.start(host,0,input,resume,{ host.runOnUiThread { tick(id) } },::endPlayer)
@@ -394,6 +395,7 @@ class ClientHost(private val host: Activity) {
         clip.set(host,0,0)
         host.runOnUiThread {
             providers?.stopped(ended)
+            if (playerTitle == null) providers?.playback(false)
             synchronized(this@ClientHost) {
                 homeJson = null
                 revision = nextRevision.incrementAndGet()

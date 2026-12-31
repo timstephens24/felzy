@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]
-version=1.0.0-beta.8
+version=1.0.1-beta.1
 flags=(-Pfelzy.betaVersion="$version" -Pfelzy.betaBuild="$1")
 out=$PWD/beta-output
 if [[ ${2:-} == stable ]]; then
-  version=1.0.0
+  version=1.0.1
   flags=(-PfelzyStable=true)
   out=$PWD/stable-output
 fi

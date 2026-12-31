@@ -25,7 +25,7 @@ const defaults={
   h264:true,hevc:true,vp9:true,av1:true,mpeg2video:true,vc1:true,encode:'H.264',hdr:true,matchResolution:true,displayDefaults:true,downloadLocation:'Downloads',askDownload:true,trackChanges:'{}',trackScope:'Session',onlyDirect:false,vp8:true,mpvConfig:'',skipIntro:false,skipCredits:false,skipIntroMode:'Button',skipCreditsMode:'Button',loudness:false,alwaysOnTop:false,playerNavigation:true,maxVolume:100,skipDelay:0,bufferSeconds:0,
   fireTvChroma:false,forceTv:false,rotationLock:false,wifiOnly:false,removeWatched:false,offlineStorage:'Internal',cellularLimit:0,swipeBrightness:true,swipeVolume:true,pinchZoom:true,rememberBrightness:false,autoPip:true,relayUrl:'',shortcuts:'{}',allowCasting:true,customBackground:'#121722',customSurface:'#1D1D1E',customOutline:'#434349',customText:'#FFFFFF',customMuted:'#BCBCBC',customAccent:'#FFA124',homeDensity:0,shuffleBeginning:false,mpvPresets:'[]',disableDolbyVision:false,passthrough:true,dvProcessing:'Auto',autoFormats:true,ac3:true,eac3:true,truehd:true,dts:true,'dts-hd':true,
   directSurface:true,matchRate:true,videoDelivery:'Automatic',quality:8,directAudio:true,
-  episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
+  homeArtwork:'Posters',episodePoster:'Series',seasonPosters:true,showYear:true,logos:true,heroArt:true,showGenres:true,
   clockMode:'System',guideNumbers:true,guideSummary:true,showFormat:true,
   subtitleFont:'Roboto',subtitleSpacing:0,subtitleShadow:0,subtitleScale:100,
   matchRange:false,hdrMapping:'Compositor',linuxHdrPeak:'Auto',hdrConversion:'Auto',toneMap:'Auto',targetPeak:0,debBand:false,subtitlePos:100,
@@ -107,6 +107,10 @@ function importPreferences(text,current,platform,mobile){
   const {felzy,values}=JSON.parse(text);
   if(felzy!==1||!values||typeof values!=='object'||Array.isArray(values))throw Error('Invalid settings');
   const fields=portableControls(platform,mobile),next={...current};
+  if(values.episodePoster==='Thumbnail'){
+    values.homeArtwork='Thumbnails';
+    delete values.episodePoster;
+  }
   for(const [key,value] of Object.entries(values)){
     if(Object.values(paletteKeys).includes(key)){
       if(typeof value!=='string'||!/^#[a-f0-9]{6}$/i.test(value))throw Error('Invalid color');
@@ -186,6 +190,12 @@ function previousDevice(rows,platform){
 }
 function preferencesFor(saved,platform,mobile=false) {
   const p={...defaults,...(!mobile&&platform!=='web'?{versionChoice:'Highest Bitrate',switchDelay:-1}:{}),...(mobile?{episodePoster:"Season"}:{}),...(platform==='ios'?{buffer:2}:{}),...saved};
+  if(p.episodePoster==='Thumbnail'){
+    p.homeArtwork='Thumbnails';
+    p.episodePoster=mobile?'Season':'Series';
+  }
+  delete p.spoilerThumbnails;
+  delete p.hideHomeSpoilerText;
   if(saved?.specialsOrder==null)p.specialsOrder=({airDate:'Air date',specialsLast:'Specials last'})[saved?.specials_ordering]||'Server order';
   if(platform==='web'&&saved?.windowsSwitchDelay==null&&[1,2,3,5,8,10].includes(saved?.switchDelay))
     p.windowsSwitchDelay=saved.switchDelay;
@@ -242,6 +252,15 @@ function preferencesFor(saved,platform,mobile=false) {
   }
   return p;
 }
+function hideSpoilersFor(item,preferences) {
+  return preferences.spoilers && item.kind==='episode' && !item.watched;
+}
+function cardArtwork(kind,preferences,home,episodeRow) {
+  if(home && preferences.homeArtwork==='Thumbnails' && ['movie','show','season','episode'].includes(kind))
+    return 'Thumbnail';
+  if(kind==='episode')return episodeRow?'Thumbnail':preferences.episodePoster;
+  if(kind==='season')return 'Season';
+}
 function settingsPages(platform,plex,libraries,displays=[],mobile=false,services=false,canSwitchIcon=false,platformName='',fireCube3=false,vc1Hardware=false) {
   const windows=platform==='web'&&platformName==='Windows';
   const monitors=Object.fromEntries(displays.map(d=>[d.id,d.label]));
@@ -284,7 +303,7 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
     ],
     Appearance:[
       field('Theme','theme',['OLED','Charcoal','Midnight','Forest','Plum','Slate','Custom']),action('Custom palette'),action('Layout'),
-      action('Home Artwork'),action('Card details'),action('Navigation'),plex&&action('Live TV'),
+      field('Hide spoilers for unwatched episodes','spoilers'),action('Home Artwork'),action('Card details'),action('Navigation'),plex&&action('Live TV'),
       field('Focus ring','focus',['White','Yellow','Cyan']),field('Visual Effects','effects')
     ],
     'Custom palette':[
@@ -301,9 +320,9 @@ function settingsPages(platform,plex,libraries,displays=[],mobile=false,services
       field('Show item counts','counts')
     ],
     'Home Artwork':[
-      field('Hide spoilers','spoilers'),
-      field('Episode poster style','episodePoster',['Series','Season','Thumbnail']),
-      field('Show season posters','seasonPosters'),field('Show title logos','logos'),
+      field('Home screen artwork','homeArtwork',['Posters','Thumbnails']),
+      field('Episode poster style','episodePoster',['Season','Series']),
+      field('Show title logos','logos'),
       field('Background artwork','heroArt')
     ],
     'Card details':[
@@ -550,4 +569,4 @@ function captureErrors(enabled,platform,version,host=globalThis){
     uninstallReport=()=>{if(errors.getGlobalHandler()===handler)errors.setGlobalHandler(previous);};
   }
 }
-module.exports={isHexColor,subtitleColor,deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};
+module.exports={hideSpoilersFor,cardArtwork,isHexColor,subtitleColor,deviceRules,previousDevice,captureErrors,sendError,shaderPresets,searchLanguage:name=>codes[languages.indexOf(name)]?.split('|')[0]||'en',translator,validAudioDevice,exportPreferences,importPreferences,themePalette,validRelay,shortcutMap,shortcutAction,languageMatches,validMpvLine,defaults,titleCase,preferencesFor,settingsPages,trackIndex,colors,accountFields};

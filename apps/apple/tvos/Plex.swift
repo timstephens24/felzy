@@ -3643,6 +3643,22 @@ extension FelzyPlex {
 }
 
 @objc(FelzyHomeArt) @MainActor final class FelzyHomeArt: UIImageView {
+    private var spoilerOverlay: UIVisualEffectView?
+    @objc var blurred = false {
+        didSet {
+            guard blurred != oldValue else { return }
+            spoilerOverlay?.removeFromSuperview()
+            spoilerOverlay = nil
+            if blurred {
+                let overlay = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+                overlay.frame = bounds
+                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                overlay.isUserInteractionEnabled = false
+                addSubview(overlay)
+                spoilerOverlay = overlay
+            }
+        }
+    }
     private var request:Task<Void,Never>?
     @objc var onReady: (([String:Any]) -> Void)?
     @objc var handle:String? {

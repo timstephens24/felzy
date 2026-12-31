@@ -12,6 +12,7 @@ import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
 import android.widget.ImageView
+import android.graphics.Bitmap
 import com.timstephens24.felzy.lab.Clip
 
 internal fun android.content.Context.touchClient() =
@@ -282,21 +283,87 @@ class Transport(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
         ) ?: ""
 }
 
-class PosterManager : SimpleViewManager<ImageView>() {
+class PosterView(context: ThemedReactContext) : ImageView(context) {
+    var original: Bitmap? = null
+    var blurred = false
+
+    private var rendered: Bitmap? = null
+    private var wasBlurred = false
+
+    fun display() {
+        if (rendered === original && wasBlurred == blurred) return
+        rendered = original
+        wasBlurred = blurred
+        val source = original
+        setImageBitmap(if (blurred && source != null) blurThumbnail(source) else source)
+    }
+
+    // Three box passes approximate a Gaussian. Bound the work on older Fire TVs
+    // and leave the cached original intact for views without spoiler protection.
+    private fun blurThumbnail(source: Bitmap): Bitmap {
+        val width = minOf(96, source.width)
+        val height = maxOf(1, source.height * width / source.width)
+        val small = Bitmap.createScaledBitmap(source, width, height, true)
+        val pixels = IntArray(width * height)
+        val scratch = IntArray(pixels.size)
+        small.getPixels(pixels, 0, width, 0, 0, width, height)
+        repeat(3) {
+            blurRows(pixels, scratch, width, height)
+            blurRows(scratch, pixels, height, width)
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    // Write transposed rows so the next pass blurs the other axis.
+    private fun blurRows(input: IntArray, output: IntArray, width: Int, height: Int) {
+        val radius = 4
+        val count = radius * 2 + 1
+        for (y in 0 until height) {
+            val start = y * width
+            var r = 0
+            var g = 0
+            var b = 0
+            for (x in -radius until width + radius) {
+                val add = input[start + x.coerceIn(0, width - 1)]
+                r += (add ushr 16) and 255
+                g += (add ushr 8) and 255
+                b += add and 255
+                if (x < radius) continue
+                output[(x - radius) * height + y] = android.graphics.Color.rgb(r / count, g / count, b / count)
+                val remove = input[start + maxOf(0, x - 2 * radius)]
+                r -= (remove ushr 16) and 255
+                g -= (remove ushr 8) and 255
+                b -= remove and 255
+            }
+        }
+    }
+}
+
+class PosterManager : SimpleViewManager<PosterView>() {
     override fun getName() = "FelzyArt"
-    override fun createViewInstance(context: ThemedReactContext) = ImageView(context).apply {
+    override fun createViewInstance(context: ThemedReactContext) = PosterView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
     }
 
     @ReactProp(name = "contain", defaultBoolean = false)
-    fun setContain(view: ImageView, contain: Boolean) {
+    fun setContain(view: PosterView, contain: Boolean) {
         view.scaleType = if(contain) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
     }
 
     @ReactProp(name = "handle")
-    fun setHandle(view: ImageView, handle: Int) {
+    fun setHandle(view: PosterView, handle: Int) {
         val activity = (view.context as ThemedReactContext).currentActivity as? MainActivity
-        view.setImageBitmap(activity?.lab?.bitmap(handle))
+        view.original = activity?.lab?.bitmap(handle)
+    }
+
+    @ReactProp(name = "blurred", defaultBoolean = false)
+    fun setBlurred(view: PosterView, blurred: Boolean) {
+        view.blurred = blurred
+    }
+
+    override fun onAfterUpdateTransaction(view: PosterView) {
+        super.onAfterUpdateTransaction(view)
+        view.display()
     }
 }
 

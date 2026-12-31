@@ -87,6 +87,12 @@ function playbackDashboard(s,d,mobile){
     row(system,'Dropped Frames',renderer!=null?renderer+(decoderDrops!=null?' (decoder '+decoderDrops+')':''):'—');
   }
   row(system,'Last Transfer Rate',rate(d.rate*8));
+  if(d.memoryWarnings!=null)row(system,'Memory Warnings',String(d.memoryWarnings));
+  if(d.avSyncMs!=null)row(audio,'A/V Sync',d.avSyncMs+' ms');
+  if(d.avCorrectionMs!=null)row(audio,'Sync Correction',d.avCorrectionMs+' ms');
+  if(d.pcmQueueMs!=null)row(audio,'PCM Queue',d.pcmQueueMs+' ms');
+  if(d.audioUnderruns!=null)row(audio,'Underruns',String(d.audioUnderruns));
+  if(d.audioReloads!=null)row(audio,'Reload Attempts',String(d.audioReloads));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
   const format=d['audio-out-params/format'],passthrough=format?.startsWith('spdif-');

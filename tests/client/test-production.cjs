@@ -44,10 +44,17 @@ for(const file of ['../build.sh','../android/settings.gradle','tvos/stage.sh','t
   assert.doesNotMatch(read(file),/FELZY_LAB|\bsdl\d*|portablesdl/i,file);
 }
 assert.doesNotMatch(read('live.cjs'),/signin\.html|signin\.js|FelzyTrial|pendingLogin/);
-assert.match(read('tvos/Library.swift'),/Client=\\"Felzy%20Beta/);
-assert.match(read('tvos/Plex.swift'),/X-Plex-Product=Felzy%20Beta&/);
-assert.doesNotMatch(read('tvos/Plex.swift'),/X-Plex-Product=Felzy&|"X-Plex-Product":"Felzy"/);
-assert.match(read('account.html'),/<title>Felzy Beta/);
+// Apple selects the product at runtime from the signed app's display name.
+const library=read('tvos/Library.swift'), plex=read('tvos/Plex.swift');
+assert.match(library,/static let plexProduct = \(Bundle\.main\.object\(forInfoDictionaryKey:"CFBundleDisplayName"\) as\? String\)\s*\?\? "Felzy"/);
+assert.ok(library.includes('MediaBrowser Client=\\"\\(Self.escape(Self.plexProduct))\\"'));
+for(const source of [library,plex]){
+  assert.ok(source.includes('"X-Plex-Product":Library.plexProduct'));
+  assert.doesNotMatch(source,/"X-Plex-Product"\s*:\s*"Felzy/);
+}
+assert.ok(plex.includes('X-Plex-Product=\\(Library.escape(Library.plexProduct))&'));
+assert.doesNotMatch(plex,/X-Plex-Product=Felzy/);
+assert.match(read('account.html'),/<title>Felzy(?: Beta)? · Accounts<\/title>/);
 if(process.argv.includes('--built')){
   for(const file of ['desktop.js','account.js','app.js'])
     assert.doesNotMatch(read('build/web/'+file),/Test player controls|Offline demo|sample\.mp4|atlas\.png/,file);

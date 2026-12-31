@@ -361,6 +361,24 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         }
     }
     private val artwork = Artwork(scope, repaint)
+    private var libraryRefresh: Job? = null
+    private var pendingLibraries: (() -> Unit)? = null
+    private var pendingWatched: LivePage? = null
+
+    fun playback(active: Boolean) {
+        artwork.playback(active)
+        if (active) {
+            watchedRefresh?.cancel()
+            libraryRefresh?.cancel()
+            supplement?.cancel()
+        } else {
+            pendingLibraries?.let { refreshLibraries(it) }
+            pendingWatched?.takeIf { it === current }?.let { refreshWatched(it) }
+            pendingWatched = null
+        }
+    }
+
+    fun trimPlaybackArtwork() = artwork.trim()
     val musicSections get() = feed?.libraries?.filter { it.kind==MediaKind.ARTIST }?.map { it.id }.orEmpty()
     val sectionKeys get() = feed?.libraries?.map { it.id }.orEmpty()
     val libraries get() = feed?.libraries?.map { it.title }.orEmpty()
@@ -2893,7 +2911,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val active = feed ?: return
         val plex = active.plex
         val item = page.cards.getOrNull(index)?.item ?: return
-        if (page !== current || (if (metadataOnly) page.metadata?.first else page.extras?.first) == index) return
+        if (!playerIdle() || page !== current || (if (metadataOnly) page.metadata?.first else page.extras?.first) == index) return
         supplement?.cancel()
         supplement = scope.launch {
             if (page.metadata?.first != index) {
@@ -3032,11 +3050,13 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
 
     private var watchedRefresh: Job? = null
     fun refreshWatched(page: LivePage) {
+        if (!playerIdle()) { pendingWatched = page; return }
         val active = feed ?: return
         if (current !== page || page.tab != 0) return
         if("all" in layout.homeConfig()){homePage=null;navigate(0);return}
         val directory = page.directory
         watchedRefresh?.cancel()
+        pendingWatched = page
         watchedRefresh = scope.launch {
             try {
                 val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
@@ -3049,15 +3069,21 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
                 throw e
             } catch (_: Exception) {
                 // Keep the current shelves when the server is unavailable.
+            } finally {
+                if (isActive && pendingWatched === page) pendingWatched = null
             }
         }
     }
 
     fun refreshLibraries(refresh: () -> Unit) {
         val active = feed ?: return
-        scope.launch {
+        pendingLibraries = refresh
+        if (!playerIdle()) return
+        libraryRefresh?.cancel()
+        libraryRefresh = scope.launch {
             try {
                 val libraries = active.reloadLibraries()
+                currentCoroutineContext().ensureActive()
                 if (active === feed) {
                     active.libraries = libraries
                     applyLibraryOrder(active)
@@ -3066,6 +3092,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 if (foreground && active === feed) android.widget.Toast.makeText(host,"Unable to Refresh Libraries",android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                if (isActive) pendingLibraries = null
             }
         }
     }

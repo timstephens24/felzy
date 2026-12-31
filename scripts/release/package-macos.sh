@@ -13,7 +13,7 @@ esac
 for file in desktop.cjs unix-mpv.cjs accounts.cjs serverAddress.js package.json web/account.js web/app.js cast/shared-jvm.jar; do test -s "$payload/$file"; done
 test -f "$icon"
 version=$(plutil -extract version raw "$payload/package.json")
-[[ "$version" == 1.0.0 ]]
+[[ "$version" == 1.0.1 ]]
 build=$(plutil -extract buildNumber raw "$payload/package.json")
 [[ $build =~ ^[1-9][0-9]{0,2}$ ]]
 mkdir "$out"
@@ -62,7 +62,7 @@ plutil -replace CFBundleDisplayName -string 'Felzy' "$plist"
 plutil -replace NSLocalNetworkUsageDescription -string 'Felzy connects to nearby media servers and devices for playback, casting and profile sync.' "$plist"
 # Both discovery names remain in use during the casting migration.
 plutil -replace NSBonjourServices -json '["_felzy-cast._tcp","_plezy-cast._tcp"]' "$plist"
-plutil -replace CFBundleShortVersionString -string 1.0.0 "$plist"
+plutil -replace CFBundleShortVersionString -string 1.0.1 "$plist"
 plutil -replace CFBundleVersion -string "$build" "$plist"
 icons="$out/Felzy.iconset"
 mkdir "$icons"

@@ -178,6 +178,58 @@ public final class Clip {
     private volatile boolean diagnosticsEnabled;
     private volatile String diagnostics="{}";
     private long nextSample,lastRate;
+    public Runnable trimArtwork;
+    private PlaybackHealth health = new PlaybackHealth();
+    private long healthReportAt;
+    private Integer lastAudioId;
+
+    private void recordHealth(long now) {
+        Diagnostics.frames.audio(now, position, health.underruns, health.queueMs,
+            health.syncMs, health.warnings, health.attempts);
+        healthReportAt = now + 5000;
+    }
+
+    // Sample on the existing worker tick. A missing property (including an
+    // older mpv build) disables recovery, never playback.
+    private void sampleHealth(int token, String format, Double time) {
+        try {
+            long now = android.os.SystemClock.elapsedRealtime();
+            Integer count = player.getInt("felzy-track-underruns");
+            Integer queue = player.getInt("felzy-pcm-queue-ms");
+            Integer aid = player.getInt("aid");
+            if (!java.util.Objects.equals(lastAudioId, aid)) health.interrupt();
+            lastAudioId = aid;
+            int previous = health.underruns;
+            boolean normal = aid != null && ready && !paused && !ended && !buffering && !modeHold &&
+                !audioDetached && !mutedTrial && state == 1 && time != null &&
+                Boolean.FALSE.equals(player.getFlag("seeking"));
+            boolean reload = health.sample(now, time == null ? Double.NaN : time, format,
+                count, queue, player.getDouble("avsync"), normal && (!health.needsChecks(count) || canReloadAudio()));
+            health.correctionMs = PlaybackHealth.millis(player.getDouble("total-avsync-change"));
+            if (reload && generation == token && state == 1 && Boolean.FALSE.equals(player.getFlag("pause"))) {
+                // Let mpv rebuild the PCM output and its clock. Never change
+                // subtitle/audio offsets, playback speed or the selected track.
+                player.command("ao-reload");
+            }
+            if (reload || previous != health.underruns || now >= healthReportAt) recordHealth(now);
+        } catch (Exception unavailable) {
+            health.interrupt();
+        }
+    }
+
+    private boolean canReloadAudio() {
+        PlaySource input = source;
+        if (input == null || input.getMusic() || input.getCastService() != null ||
+            input.getUrl() == null || input.getUrl().contains(".m3u8") ||
+            input.getUrl().contains("/transcode/") || input.getHdrSource() ||
+            (input.getDoviProfile() != null && input.getDoviProfile() > 0) ||
+            nativeLayer || felActive || effect != 0 || position < 2 || duration - position < 10) return false;
+        return Boolean.TRUE.equals(player.getFlag("seekable")) &&
+            "audiotrack".equals(player.getString("current-ao")) &&
+            PlaybackHealth.safeCodec(player.getString("current-tracks/audio/codec")) &&
+            Double.valueOf(1).equals(player.getDouble("speed")) &&
+            Double.valueOf(0).equals(player.getDouble("audio-delay"));
+    }
     private String dvPolicy="";
     public void diagnosticsEnabled(boolean enabled) { diagnosticsEnabled=enabled; }
     public String diagnostics() { return diagnosticsEnabled?diagnostics:null; }
@@ -219,6 +271,12 @@ public final class Clip {
                 d.put("sourceTransfer",playing.getSourceTransfer());
             }
             d.put("policy",dvPolicy);
+            d.put("avSyncMs",health.syncMs);
+            d.put("avCorrectionMs",health.correctionMs);
+            d.put("pcmQueueMs",health.queueMs);
+            if (health.measured) d.put("audioUnderruns",health.underruns);
+            d.put("memoryWarnings",health.warnings);
+            d.put("audioReloads",health.attempts);
             if(felActive && snapshot!=null) {
                 d.put("backend",NativeFelControl.INSTANCE.getBackend()==NativeFelBackend.FIRE_TV_AV?"Fire TV AV":"Onn dvfel");
                 org.json.JSONObject fel=new org.json.JSONObject();
@@ -261,6 +319,10 @@ public final class Clip {
                     seconds==null?0:seconds,bytes("file-size"),duration==null?0:duration);
                 DemuxerBudget wanted=DemuxerBudget.Companion.forTrimLevel(manager.getLargeMemoryClass(),level,rate);
                 if(wanted==null)return;
+                if (health.pressure(now)) {
+                    recordHealth(now);
+                    if (trimArtwork != null) trimArtwork.run();
+                }
                 lastPressure=now;
                 next=budget.narrowedTo(wanted);
             } else {
@@ -729,6 +791,7 @@ public final class Clip {
                 if(active && !felActive) Log.i("FelzyVideo","FEL active");
                 if(active!=felActive) nextSample=0;
                 felActive=active;
+                sampleHealth(token,format,time);
                 sampleDiagnostics(host,snapshot);
                 if (!output.equals(outputStatus)) {
                     outputStatus = output;
@@ -1473,6 +1536,8 @@ public final class Clip {
                                         }
                                     }
                                     @Override public void onEvent(MpvEvent event) {
+                                        if (event instanceof MpvEvent.PlaybackRestart)
+                                            worker.execute(() -> { if (generation == token) health.interrupt(); });
                                         if (levels != null && event instanceof MpvEvent.EndFile) levels.resetCues();
                                         if (generation == token && mutedTrial && event instanceof MpvEvent.FileLoaded)
                                             report("file-loaded");
@@ -1541,6 +1606,11 @@ public final class Clip {
                                     int manualCache = prefs.optInt("cache",32);
                                     boolean automatic = "Automatic".equals(prefs.optString("androidCacheMode",manualCache==32?"Automatic":"Manual"));
                                     config.setOption("cache","yes");
+                                    // Let mpv fill the network cache before starting the clocks.
+                                    // Its AudioTrack driver separately primes the decoded queue.
+                                    if (input != null && !input.getMusic() && !mutedTrial && roots != null &&
+                                        !live && !url.contains(".m3u8") && !url.contains("/transcode/"))
+                                        config.setOption("cache-pause-initial","yes");
                                     ceiling=budget=automatic?DemuxerBudget.Companion.getAUTOMATIC():
                                         new DemuxerBudget((long)Math.max(16,Math.min(200,manualCache))<<20,
                                             (long)Math.max(0,Math.min(64,prefs.optInt("cacheBack",50)))<<20);
@@ -1630,6 +1700,9 @@ public final class Clip {
                                     plane ? overlay.getHolder().getSurface() : null, token,
                                     plane ? token : 0L, null);
                                 player.setProperty("android-surface-size", w + "x" + h);
+                                health = new PlaybackHealth();
+                                healthReportAt = 0;
+                                lastAudioId = null;
                                 Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
                                 boolean tv = input!=null && !mutedTrial && !touchClient(host);
                                 modeHold = tv && !input.getMusic() && !live && state==1 && (matchResolution || matchRate) &&

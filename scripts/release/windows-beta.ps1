@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Path $out | Out-Null
 Set-Location build/client/portable
 node web.cjs
 node test-production.cjs --built
-$edition = if ($Stable) { @{StableVersion='1.0.0'} } else { @{BetaVersion='1.0.0-beta.8'} }
+$edition = if ($Stable) { @{StableVersion='1.0.1'} } else { @{BetaVersion='1.0.1-beta.1'} }
 ./package-windows.ps1 -Destination "$out/Felzy" @edition -Build $Build
 python ../check-package.py windows "$out/Felzy"
 if (!$env:CI -and !$env:GITHUB_ACTIONS) {

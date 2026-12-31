@@ -10,14 +10,14 @@ import {defaults,colors,subtitleColor} from './preferences';
 import {releaseInfo} from './releases';
 import {Player,useInput} from './host';
 
-function Art({item,style,hero,logo,fallback,station,posterMode}) {
+function Art({item,style,hero,logo,fallback,station,posterMode,blurred}) {
   const [loaded,setLoaded]=useState(false);
   if(station) return <img alt="" src={'/station/'+item.art} style={{...style,objectFit:'contain'}}/>;
   if(logo) return <>{!loaded&&fallback}
     <img alt="" src={'/logo/'+item.art} onLoad={()=>setLoaded(true)}
       style={{...style,opacity:loaded?1:0,objectFit:'contain',objectPosition:'left center'}}/>
   </>;
-  return <Image source={{uri:(hero?'/hero/':posterMode==='Season'?'/season/':posterMode==='Thumbnail'?'/still/':'/art/')+item.art}} resizeMode="cover" style={style}/>;
+  return <Image blurRadius={blurred?18:0} source={{uri:(hero?'/hero/':posterMode==='Season'?'/season/':posterMode==='Thumbnail'?'/still/':'/art/')+item.art}} resizeMode="cover" style={style}/>;
 }
 
 function Button({name,action}) {
