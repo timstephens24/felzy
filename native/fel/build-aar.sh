@@ -39,7 +39,25 @@ apply_once() {
 # patch in a scratch copy when rebuilding a patched source archive.
 fel_patch="$felzy/native/fel/0001-mediacodec-native-fel.patch"
 chroma_patch="$felzy/native/fel/0011-mediacodec-chroma.patch"
-if git -C "$ffmpeg" apply --reverse --check "$chroma_patch" 2>/dev/null; then
+vc1_patch="$felzy/native/fel/0024-ffmpeg-vc1-mediacodec.patch"
+# Check older patches on the pre-VC-1 source without changing an archived tree.
+without_vc1() (
+    local src="$1" scratch
+    shift
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    cd "$src"
+    cp --parents configure libavcodec/{Makefile,allcodecs.c,mediacodecdec.c,bsf/hevc_mp4toannexb.c,mediacodec.c,mediacodec.h,mediacodecdec_common.c,mediacodecdec_common.h} "$scratch"
+    git -C "$scratch" apply --reverse "$vc1_patch"
+    "$@" "$scratch"
+)
+check_fel_stack() {
+    git -C "$1" apply --reverse "$chroma_patch"
+    git -C "$1" apply --reverse --check "$fel_patch"
+}
+if git -C "$ffmpeg" apply --reverse --check "$vc1_patch" 2>/dev/null; then
+    without_vc1 "$ffmpeg" check_fel_stack
+elif git -C "$ffmpeg" apply --reverse --check "$chroma_patch" 2>/dev/null; then
     (
         scratch=$(mktemp -d)
         trap 'rm -rf -- "$scratch"' EXIT
@@ -52,8 +70,16 @@ else
     apply_once "$ffmpeg" "$fel_patch"
 fi
 apply_once "$ffmpeg" "$felzy/native/fel/0002-mov-p7-vdep-merge.patch"
-apply_once "$ffmpeg" "$felzy/native/fel/0011-mediacodec-chroma.patch"
+if ! git -C "$ffmpeg" apply --reverse --check "$vc1_patch" 2>/dev/null; then
+    apply_once "$ffmpeg" "$chroma_patch"
+fi
+apply_vc1() {
+    apply_once "$1" "$vc1_patch"
+    cp "$felzy/native/fel/mediacodec_vc1.h" "$1/libavcodec/"
+    apply_once "$2" "$felzy/native/fel/0024-mpv-vc1-rate.patch"
+}
 mpv="$build/platforms/android/deps/mpv"
+apply_vc1 "$ffmpeg" "$mpv"
 mat_pause="$felzy/native/fel/0008-mpv-truehd-pause.patch"
 tv_pause="$felzy/native/fel/0017-mpv-tv-audio-pause.patch"
 tv_preroll="$felzy/native/fel/0018-mpv-tv-pause-preroll.patch"
@@ -119,6 +145,7 @@ apply_once "$mpv" "$tv_pause"
 apply_once "$mpv" "$tv_preroll"
 apply_once "$mpv" "$felzy/native/fel/0020-mpv-homatics-carrier.patch"
 apply_once "$mpv" "$dolby_start"
+apply_once "$mpv" "$felzy/native/fel/0025-mpv-audio-health.patch"
 python3 "$felzy/native/fel/test_tv_pause.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_onn_route.py" "$mpv/audio/out/ao_audiotrack.c"
 python3 "$felzy/native/fel/test_iec_start.py" "$mpv"
@@ -180,11 +207,13 @@ test "$(source_revision "$base")" = "$(source_revision "$build")"
 # Source archives already contain the dependencies. download.sh skips them.
 bash "$base/platforms/android/download.sh"
 base_mpv="$base/platforms/android/deps/mpv"
+apply_vc1 "$base/platforms/android/deps/ffmpeg" "$base_mpv"
 apply_shared_mpv_patches "$base_mpv"
 apply_once "$base_mpv" "$tv_pause"
 tv_base="$felzy/native/fel/0019-mpv-tv-pause-base.patch"
 apply_once "$base_mpv" "$tv_base"
 apply_once "$base_mpv" "$felzy/native/fel/0020-mpv-homatics-carrier.patch"
+apply_once "$base_mpv" "$felzy/native/fel/0025-mpv-audio-health.patch"
 python3 "$felzy/native/fel/test_tv_pause.py" "$base_mpv/audio/out/ao_audiotrack.c"
 
 # Check the preroll patch against the original base driver without
@@ -200,11 +229,16 @@ check_preroll() (
     git -C "$scratch" apply --check --include=audio/out/ao_audiotrack.c "$1"
     git -C "$base_mpv" apply --check --exclude=audio/out/ao_audiotrack.c "$1"
 )
+check_base_fel() {
+    git -C "$1" apply --check "$fel_patch"
+}
 for patch in "$felzy"/native/fel/000[1234]-*.patch; do
     component=ffmpeg
     [[ "${patch##*/}" == 000[34]-* ]] && component=mpv
     if [[ "${patch##*/}" == 0003-* ]]; then
         check_preroll "$patch"
+    elif [[ "$patch" == "$fel_patch" ]]; then
+        without_vc1 "$base/platforms/android/deps/ffmpeg" check_base_fel
     else
         git -C "$base/platforms/android/deps/$component" apply --check "$patch"
     fi
@@ -237,6 +271,16 @@ cp "$felzy/licenses/android/native-fel-playback/NOTICE.txt" "$staging/assets/lic
 output="$build/dist/release/mpv-android-fel.aar"
 cp dist/release/mpv-android.aar "$output"
 (cd "$staging" && zip -q -r "$output" jni assets)
+# A stale native cache would expose a toggle without a working decoder.
+python3 - "$output" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as aar:
+    for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
+        for lib, marker in (("libavcodec.so", b"video/wvc1"), ("libmpv.so", b"frame_rate")):
+            data = aar.read(f"jni/{abi}/{lib}")
+            if b"vc1_mediacodec" not in data or marker not in data:
+                raise SystemExit(f"VC-1 support missing from {abi}/{lib}")
+PY
 (cd dist/release && sha256sum mpv-android-fel.aar > mpv-android-fel.aar.sha256)
 source_revision "$felzy" > "$build/dist/release/felzy-source.txt"
 source_revision "$build" > "$build/dist/release/mpv-build-source.txt"

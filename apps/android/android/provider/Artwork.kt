@@ -26,6 +26,18 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
     private val ahead = linkedMapOf<Int,String>()
     private var active: Feed? = null
     private var current: LivePage? = null
+    private var inPlayback = false
+
+    @Synchronized fun playback(active: Boolean) {
+        inPlayback = active
+        if (active) page(current) // Cancel pending shelf requests, not the active account.
+    }
+
+    @Synchronized fun trim() {
+        if (!inPlayback) return
+        images.evictAll()
+        handles.clear()
+    }
 
     @Synchronized fun reset(feed: Feed?) {
         page(null)
@@ -46,12 +58,13 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
     fun bitmap(id: Int): Bitmap? = images.get(id)
 
     @Synchronized fun request(page: LivePage, index: Int, wide: Boolean, logo: Boolean = false, preview: Boolean = false, posterMode: String = "Series", speculative: Boolean = false): Int {
-        if (page !== current) return 0
+        if (page !== current || inPlayback && !logo) return 0
         val station = if(logo && index<0) page.stations.getOrNull(-index-1) else null
         val remote=page.homeArt[index]
         val card = if(station!=null) null else remote?.second ?: page.card(index) ?: return 0
         if (logo && card?.mediaId?.startsWith("discover-")==true && card.item.clearLogoPath==null) return 0
         val path = (if (card==null) station else if (logo) card.item.clearLogoPath ?: card.item.id
+            else if (preview && card.kind in listOf("movie", "show", "season")) card.backdrop ?: card.poster
             else if (preview && (index >= page.labels.size || card.kind == "episode")) card.item.thumbPath ?: card.backdrop
             else if (wide) card.backdrop
             else if (card.kind == "season" && posterMode == "Series") card.item.parentThumbPath ?: card.item.grandparentThumbPath ?: card.poster
@@ -88,7 +101,7 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
     }
 
     @Synchronized fun music(path:String,wide:Boolean):Int =
-        current?.let { fetch(it,path,wide,false,false,false,null,square=!wide) } ?: 0
+        if (inPlayback) 0 else current?.let { fetch(it,path,wide,false,false,false,null,square=!wide) } ?: 0
 
     @Synchronized fun still(path:String?):Int {
         if(path.isNullOrBlank() || path.contains("://") || path.contains(".."))return 0
@@ -147,7 +160,7 @@ internal class Artwork(private val scope: CoroutineScope, private val repaint: (
                 null
             }
             synchronized(this@Artwork) {
-                if (page !== current) return@launch
+                if (page !== current || !isActive) return@launch
                 requests.remove(key)
                 if (result == null) {
                     failed.add(key)

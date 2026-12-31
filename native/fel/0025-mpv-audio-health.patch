@@ -1,0 +1,96 @@
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -35,4 +35,5 @@
+     // Has char* as argument, which contains the desired stream title.
+     AOCONTROL_UPDATE_STREAM_TITLE,
++    AOCONTROL_GET_TRACK_UNDERRUNS, // int *, cumulative for this AO
+ };
+ 
+--- a/audio/out/ao_audiotrack.c
++++ b/audio/out/ao_audiotrack.c
+@@ -387,4 +387,5 @@
+     // AudioTrack.getUnderrunCount at zero.
+     int track_generation;
++    atomic_int track_underruns;
+ 
+     atomic_bool monitor_terminate;
+@@ -4219,4 +4220,5 @@
+         mp_mutex_unlock(&p->track_lock);
+         if (underrun_delta > 0) {
++            atomic_fetch_add(&p->track_underruns, underrun_delta);
+             int64_t t = mp_time_ns();
+             if (t - underrun_logged_ns >= MP_TIME_S_TO_NS(1)) {
+@@ -4438,4 +4440,13 @@
+ }
+ 
++static int track_control(struct ao *ao, enum aocontrol cmd, void *arg)
++{
++    struct priv *p = ao->priv;
++    if (cmd != AOCONTROL_GET_TRACK_UNDERRUNS)
++        return CONTROL_UNKNOWN;
++    *(int *)arg = atomic_load(&p->track_underruns);
++    return CONTROL_OK;
++}
++
+ static int init(struct ao *ao)
+ {
+@@ -4448,4 +4459,5 @@
+     mp_cond_init(&p->wakeup);
+     mp_mutex_init(&p->track_lock);
++    atomic_init(&p->track_underruns, 0);
+     mp_mutex_init(&p->monitor_lock);
+     mp_cond_init(&p->monitor_wakeup);
+@@ -4974,4 +4986,5 @@
+     .name      = "audiotrack",
+     .init      = init,
++    .control   = track_control,
+     .uninit    = uninit,
+     .reset     = stop,
+--- a/player/command.c
++++ b/player/command.c
+@@ -68,4 +68,5 @@
+ #include "audio/format.h"
+ #include "audio/out/ao.h"
++#include "filters/f_async_queue.h"
+ #include "video/out/bitmap_packer.h"
+ #include "options/path.h"
+@@ -695,4 +696,32 @@
+ 
+     return property_time(action, arg, len);
++}
++
++// Read existing counters only. Never ask AudioTrack for another timestamp.
++static int track_underruns(void *ctx, struct m_property *prop, int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    int count;
++    if (!mpctx->ao || ao_control(mpctx->ao, AOCONTROL_GET_TRACK_UNDERRUNS,
++                                 &count) != CONTROL_OK)
++        return M_PROPERTY_UNAVAILABLE;
++    return m_property_int_ro(action, arg, count);
++}
++
++// Decoded audio waiting upstream of the device, not HDMI latency. Compressed
++// carrier bytes do not map to a fixed duration, so omit those entirely.
++static int pcm_queue_ms(void *ctx, struct m_property *prop, int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    struct ao_chain *c = mpctx->ao_chain;
++    if (!c || !c->ao || !c->ao_queue)
++        return M_PROPERTY_UNAVAILABLE;
++    int rate, format;
++    struct mp_chmap channels;
++    ao_get_format(c->ao, &rate, &format, &channels);
++    if (rate <= 0 || !af_fmt_is_pcm(format))
++        return M_PROPERTY_UNAVAILABLE;
++    int64_t samples = mp_async_queue_get_samples(c->ao_queue);
++    return m_property_int_ro(action, arg, samples * 1000 / rate);
+ }
+ 
+@@ -4419,4 +4448,6 @@
+     {"stream-end", mp_property_stream_end},
+     {"duration", mp_property_duration},
++    {"felzy-track-underruns", track_underruns},
++    {"felzy-pcm-queue-ms", pcm_queue_ms},
+     {"avsync", mp_property_avsync},
+     {"total-avsync-change", mp_property_total_avsync_change},

@@ -1,5 +1,8 @@
 const assert=require('node:assert/strict');
 const {accounts}=require('./accounts.cjs');
+const accountPage=require('node:fs').readFileSync(require.resolve('./account.html'),'utf8');
+const product=accountPage.match(/<title>(Felzy(?: Beta)?) · Accounts<\/title>/)?.[1];
+assert.ok(product,'Expected the stable or Beta account title');
 const {library}=require('./library.cjs');
 
 async function test() {
@@ -164,8 +167,8 @@ async function test() {
   let display={Id:'usersettings',CustomPrefs:{unrelated:'preserved'}};
   global.fetch=async(url,{headers,redirect,method,body})=>{
     assert.equal(redirect,'error');
-    if(headers['X-Plex-Product']) assert.equal(headers['X-Plex-Product'],'Felzy Beta');
-    if(headers.Authorization?.startsWith('MediaBrowser')) assert.ok(headers.Authorization.includes('Client="Felzy%20Beta"'));
+    if(headers['X-Plex-Product']) assert.equal(headers['X-Plex-Product'],product);
+    if(headers.Authorization?.startsWith('MediaBrowser')) assert.ok(headers.Authorization.includes('Client="'+encodeURIComponent(product)+'"'));
     const {hostname,pathname}=new URL(url);
     if(hostname==='clients.plex.tv'&&pathname==='/api/v2/user/profile') {
       assert.equal(headers['X-Plex-Token'],'link');

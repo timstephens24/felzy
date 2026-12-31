@@ -1,0 +1,67 @@
+--- a/configure
++++ b/configure
+@@ -3479,2 +3479,3 @@
+ mpeg2_mmal_decoder_deps="mmal"
++vc1_mediacodec_decoder_deps="mediacodec"
+ mpeg2_mediacodec_decoder_deps="mediacodec"
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -572,2 +572,3 @@
+ OBJS-$(CONFIG_MPEG2_CUVID_DECODER)     += cuviddec.o
++OBJS-$(CONFIG_VC1_MEDIACODEC_DECODER)   += mediacodecdec.o
+ OBJS-$(CONFIG_MPEG2_MEDIACODEC_DECODER) += mediacodecdec.o
+--- a/libavcodec/allcodecs.c
++++ b/libavcodec/allcodecs.c
+@@ -365,2 +365,3 @@
+ extern const FFCodec ff_vc1_decoder;
++extern const FFCodec ff_vc1_mediacodec_decoder;
+ extern const FFCodec ff_vc1image_decoder;
+--- a/libavcodec/mediacodecdec.c
++++ b/libavcodec/mediacodecdec.c
+@@ -52,2 +52,3 @@
+ #include "mediacodec_wrapper.h"
++#include "mediacodec_vc1.h"
+ #include "mediacodecdec_common.h"
+@@ -65,2 +66,3 @@
+ 
++    FelzyVC1 vc1;
+     int delay_flush;
+@@ -133,2 +135,3 @@
+ 
++    felzy_vc1_clear(&s->vc1);
+     av_packet_unref(&s->buffered_pkt);
+@@ -995,2 +998,10 @@
+ #endif
++#if CONFIG_VC1_MEDIACODEC_DECODER
++    case AV_CODEC_ID_VC1:
++        codec_mime = "video/wvc1";
++        ret = felzy_vc1_configure(avctx, &s->vc1, format, &s->frame_rate);
++        if (ret < 0)
++            goto done;
++        break;
++#endif
+ #if CONFIG_MPEG2_MEDIACODEC_DECODER
+@@ -1075,3 +1086,4 @@
+         codec_name = ff_mediacodec_dec_codec_name(avctx, codec_mime, profile_override);
+-    s->media3_rate = media3_rate_resolve(avctx, s->media3_rate, codec_name);
++    s->media3_rate = avctx->codec_id == AV_CODEC_ID_VC1 ? 0 :
++        media3_rate_resolve(avctx, s->media3_rate, codec_name);
+ 
+@@ -1342,3 +1354,5 @@
+         /* fetch new packet or eof */
+-        ret = ff_decode_get_packet(avctx, &s->buffered_pkt);
++        ret = avctx->codec_id == AV_CODEC_ID_VC1
++            ? felzy_vc1_packet(avctx, &s->vc1, &s->buffered_pkt)
++            : ff_decode_get_packet(avctx, &s->buffered_pkt);
+ #if CONFIG_HEVC_MEDIACODEC_DECODER
+@@ -1462,2 +1476,3 @@
+ 
++    felzy_vc1_clear(&s->vc1);
+     av_packet_unref(&s->buffered_pkt);
+@@ -1567,2 +1582,6 @@
+ 
++#if CONFIG_VC1_MEDIACODEC_DECODER
++DECLARE_MEDIACODEC_VDEC(vc1, "VC-1", AV_CODEC_ID_VC1, NULL)
++#endif
++
+ #if CONFIG_MPEG2_MEDIACODEC_DECODER

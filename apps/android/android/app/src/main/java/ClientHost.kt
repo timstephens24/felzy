@@ -76,7 +76,6 @@ class ClientHost(private val host: Activity) {
 
     private var artworkPreferences: String? = null
     private var episodeMode = "Series"
-    private var seasonMode = "Season"
     @Synchronized fun homeArt(version: Int, index: Int, wide: Boolean, preview: Boolean): Int {
         if (version != revision) return 0
         val page = live ?: return 0
@@ -85,11 +84,11 @@ class ClientHost(private val host: Activity) {
         val raw = settingsStore.getString("preferences","{}") ?: "{}"
         if (raw != artworkPreferences) {
             val prefs = org.json.JSONObject(raw)
-            seasonMode = if (prefs.optBoolean("seasonPosters",true)) "Season" else "Series"
-            episodeMode = prefs.optString("episodePoster",if (host.touchClient()) "Season" else "Series")
+            val fallback = if (host.touchClient()) "Season" else "Series"
+            episodeMode = prefs.optString("episodePoster",fallback).takeIf { it == "Season" || it == "Series" } ?: fallback
             artworkPreferences = raw
         }
-        val mode = if (page.card(index)?.kind == "season") seasonMode else episodeMode
+        val mode = if (page.card(index)?.kind == "season") "Season" else episodeMode
         return providers?.image(page,index,wide,mode) ?: 0
     }
 
@@ -282,6 +281,7 @@ class ClientHost(private val host: Activity) {
                 .put("libraryIndex",source.libraryIndex(page))
                 .put("seasons",org.json.JSONArray(page.seasons.map { it.second })).put("seasonWatched",org.json.JSONArray(page.seasonWatched)).put("seasonIndex",page.seasonIndex).put("seriesTitle",page.heading).put("shelfTitle",page.heading)
                 .put("children",page.nested && page.query==null && !page.heading.startsWith("Search · ")).put("serverKeys",org.json.JSONArray(source.serverKeys)).put("currentServerKey",source.currentServerKey).put("serverLabels",org.json.JSONArray(source.serverLabels)).put("providerTools",true).put("hidden",org.json.JSONArray(source.hidden)).put("searchTerm",page.heading.removePrefix("Search · ").takeIf { page.heading.startsWith("Search · ") }).put("filling",page.filling).put("query",page.query).put("preferences",preferences()).put("servicesAvailable",true).put("serviceView",source.serviceView).put("layoutScope",source.layoutScope).put("layout",source.layout).put("directory",page.directory).put("profileName",source.profile).put("avatar",source.avatar).put("guideRevision",guideRevision).put("guide",page.guide?.let { org.json.JSONArray(it) }).put("view",view)
+                .put("vc1Hardware",com.timstephens24.felzy.mpv.Vc1Decoder.available)
                 .put("fireCube3",android.os.Build.MODEL == "AFTGAZL" && android.os.Build.DEVICE == "gazelle")
                 .put("canSwitchIcon",canSwitchIcon).put("framedIcon",canSwitchIcon && framedIcon())
                 .put("hasLiveTV",source.hasLiveTV).put("canCast",true).put("localCopies",source.localState()).put("musicSections",org.json.JSONArray(source.musicSections)).put("sectionKeys",org.json.JSONArray(source.sectionKeys)).put("libraries",org.json.JSONArray(source.libraries)).put("rows",rows).put("name",name).put("nav",nav).put("version",revision).put("appVersion",host.packageManager.getPackageInfo(host.packageName,0).versionName)
@@ -375,6 +375,8 @@ class ClientHost(private val host: Activity) {
         if (closed || host.isFinishing || host.isDestroyed || playerTitle != null) return
         playingSource = input
         playerTitle = input.title
+        providers?.playback(true)
+        clip.trimArtwork = Runnable { providers?.trimPlaybackArtwork() }
         playbackChanged?.invoke(true)
         val id = ++playingId
         clip.start(host,0,input,resume,{ host.runOnUiThread { tick(id) } },::endPlayer)
@@ -393,6 +395,7 @@ class ClientHost(private val host: Activity) {
         clip.set(host,0,0)
         host.runOnUiThread {
             providers?.stopped(ended)
+            if (playerTitle == null) providers?.playback(false)
             synchronized(this@ClientHost) {
                 homeJson = null
                 revision = nextRevision.incrementAndGet()
@@ -466,6 +469,7 @@ class ClientHost(private val host: Activity) {
                     }
                     return scene("",width,height,0f,0f)
                 }
+                action.startsWith("dvOverlay:") -> clip.playerOverlay(action=="dvOverlay:on")
                 action.startsWith("diagnostics:") -> clip.diagnosticsEnabled(action=="diagnostics:on")
                 action.startsWith("preview:") -> source.previewKey=action.substringAfter(':')
                 action.startsWith("sleep:") -> {
@@ -493,7 +497,7 @@ class ClientHost(private val host: Activity) {
                 }
                 action.startsWith("osd:") || action=="toggle" || action=="pause" || action=="play" -> clip.control(host,action)
             }
-            val data=org.json.JSONObject(clip.catalog()).put("supportsDiagnostics",true)
+            val data=org.json.JSONObject(clip.catalog()).put("supportsDiagnostics",true).put("dvLevels",clip.dvLevelsSession())
             clip.diagnostics()?.let { json ->
                 val stats=org.json.JSONObject(json)
                 stats.put("system",org.json.JSONArray(systemStats()))

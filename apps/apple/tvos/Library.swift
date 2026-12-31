@@ -350,7 +350,7 @@ struct Library {
         #else
         let device="Apple TV"
         #endif
-        var auth = "MediaBrowser Client=\"Felzy\", Device=\"\(device)\", DeviceId=\"\(client)\", Version=\"\(Self.appVersion)\""
+        var auth = "MediaBrowser Client=\"\(Self.escape(Self.plexProduct))\", Device=\"\(device)\", DeviceId=\"\(client)\", Version=\"\(Self.appVersion)\""
         if !token.isEmpty { auth += ", Token=\"\(token)\"" }
         var h = ["Authorization":auth,"X-Emby-Authorization":auth]
         if !token.isEmpty { h["X-Emby-Token"] = token }

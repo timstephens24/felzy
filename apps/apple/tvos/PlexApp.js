@@ -84,11 +84,11 @@ import PlayerOverlay from './PlayerOverlay';
 import PlexAccess from './PlexAccess';
 import Home from './Home';
 const Picture=requireNativeComponent('FelzyHomeArt');
-function Art({item,style,hero,logo,fallback,station,posterMode}) {
+function Art({item,style,hero,logo,fallback,station,posterMode,blurred}) {
   const [ratio,setRatio]=useState(0);
   const width=ratio?Math.min(style.width,style.height*ratio):style.width;
   return <>{logo&&!ratio&&fallback}
-    <Picture handle={item.art+':'+(station?'station':logo?'logo':hero?'hero':posterMode||'poster')}
+    <Picture blurred={!!blurred} handle={item.art+':'+(station?'station':logo?'logo':hero?'hero':posterMode||'poster')}
       onReady={logo?e=>setRatio(e.nativeEvent.ratio):undefined}
       style={logo?{...style,width}:style}/>
   </>;

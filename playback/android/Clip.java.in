@@ -1,6 +1,11 @@
 package com.timstephens24.felzy.lab;
 
 import @API@.MpvPlayer;
+import @API@.PropertyChange;
+import @API@.PropertyFormat;
+import com.timstephens24.felzy.mpv.FireTvDvLevels;
+import com.timstephens24.felzy.mpv.Vc1Decoder;
+import com.timstephens24.felzy.playback.mpv.MpvState;
 import com.timstephens24.felzy.playback.output.DisplayMode;
 import com.timstephens24.felzy.playback.output.DisplayModeSelector;
 import @API@.GpuVoPolicy;
@@ -173,6 +178,58 @@ public final class Clip {
     private volatile boolean diagnosticsEnabled;
     private volatile String diagnostics="{}";
     private long nextSample,lastRate;
+    public Runnable trimArtwork;
+    private PlaybackHealth health = new PlaybackHealth();
+    private long healthReportAt;
+    private Integer lastAudioId;
+
+    private void recordHealth(long now) {
+        Diagnostics.frames.audio(now, position, health.underruns, health.queueMs,
+            health.syncMs, health.warnings, health.attempts);
+        healthReportAt = now + 5000;
+    }
+
+    // Sample on the existing worker tick. A missing property (including an
+    // older mpv build) disables recovery, never playback.
+    private void sampleHealth(int token, String format, Double time) {
+        try {
+            long now = android.os.SystemClock.elapsedRealtime();
+            Integer count = player.getInt("felzy-track-underruns");
+            Integer queue = player.getInt("felzy-pcm-queue-ms");
+            Integer aid = player.getInt("aid");
+            if (!java.util.Objects.equals(lastAudioId, aid)) health.interrupt();
+            lastAudioId = aid;
+            int previous = health.underruns;
+            boolean normal = aid != null && ready && !paused && !ended && !buffering && !modeHold &&
+                !audioDetached && !mutedTrial && state == 1 && time != null &&
+                Boolean.FALSE.equals(player.getFlag("seeking"));
+            boolean reload = health.sample(now, time == null ? Double.NaN : time, format,
+                count, queue, player.getDouble("avsync"), normal && (!health.needsChecks(count) || canReloadAudio()));
+            health.correctionMs = PlaybackHealth.millis(player.getDouble("total-avsync-change"));
+            if (reload && generation == token && state == 1 && Boolean.FALSE.equals(player.getFlag("pause"))) {
+                // Let mpv rebuild the PCM output and its clock. Never change
+                // subtitle/audio offsets, playback speed or the selected track.
+                player.command("ao-reload");
+            }
+            if (reload || previous != health.underruns || now >= healthReportAt) recordHealth(now);
+        } catch (Exception unavailable) {
+            health.interrupt();
+        }
+    }
+
+    private boolean canReloadAudio() {
+        PlaySource input = source;
+        if (input == null || input.getMusic() || input.getCastService() != null ||
+            input.getUrl() == null || input.getUrl().contains(".m3u8") ||
+            input.getUrl().contains("/transcode/") || input.getHdrSource() ||
+            (input.getDoviProfile() != null && input.getDoviProfile() > 0) ||
+            nativeLayer || felActive || effect != 0 || position < 2 || duration - position < 10) return false;
+        return Boolean.TRUE.equals(player.getFlag("seekable")) &&
+            "audiotrack".equals(player.getString("current-ao")) &&
+            PlaybackHealth.safeCodec(player.getString("current-tracks/audio/codec")) &&
+            Double.valueOf(1).equals(player.getDouble("speed")) &&
+            Double.valueOf(0).equals(player.getDouble("audio-delay"));
+    }
     private String dvPolicy="";
     public void diagnosticsEnabled(boolean enabled) { diagnosticsEnabled=enabled; }
     public String diagnostics() { return diagnosticsEnabled?diagnostics:null; }
@@ -214,6 +271,12 @@ public final class Clip {
                 d.put("sourceTransfer",playing.getSourceTransfer());
             }
             d.put("policy",dvPolicy);
+            d.put("avSyncMs",health.syncMs);
+            d.put("avCorrectionMs",health.correctionMs);
+            d.put("pcmQueueMs",health.queueMs);
+            if (health.measured) d.put("audioUnderruns",health.underruns);
+            d.put("memoryWarnings",health.warnings);
+            d.put("audioReloads",health.attempts);
             if(felActive && snapshot!=null) {
                 d.put("backend",NativeFelControl.INSTANCE.getBackend()==NativeFelBackend.FIRE_TV_AV?"Fire TV AV":"Onn dvfel");
                 org.json.JSONObject fel=new org.json.JSONObject();
@@ -256,6 +319,10 @@ public final class Clip {
                     seconds==null?0:seconds,bytes("file-size"),duration==null?0:duration);
                 DemuxerBudget wanted=DemuxerBudget.Companion.forTrimLevel(manager.getLargeMemoryClass(),level,rate);
                 if(wanted==null)return;
+                if (health.pressure(now)) {
+                    recordHealth(now);
+                    if (trimArtwork != null) trimArtwork.run();
+                }
                 lastPressure=now;
                 next=budget.narrowedTo(wanted);
             } else {
@@ -277,7 +344,17 @@ public final class Clip {
         android.util.Log.i("FelzyPlayback","Cache MiB "+(bytes("demuxer-max-bytes")>>20)+"/"+(bytes("demuxer-max-back-bytes")>>20));
     }
     private static final boolean FIRE_CUBE = "AFTGAZL".equals(android.os.Build.MODEL);
+    private volatile FireTvDvLevels dvLevels;
+    public int dvLevelsSession() { return dvLevels == null ? 0 : generation; }
+    public void playerOverlay(boolean shown) {
+        FireTvDvLevels levels = dvLevels;
+        if (levels != null) levels.overlay(shown);
+    }
+
     private boolean closePlayer() {
+        FireTvDvLevels levels = dvLevels;
+        dvLevels = null;
+        if (levels != null) levels.release();
         pendingLoad=null;
         awaitingAudio=false;
         deferredAudio=null;
@@ -714,6 +791,7 @@ public final class Clip {
                 if(active && !felActive) Log.i("FelzyVideo","FEL active");
                 if(active!=felActive) nextSample=0;
                 felActive=active;
+                sampleHealth(token,format,time);
                 sampleDiagnostics(host,snapshot);
                 if (!output.equals(outputStatus)) {
                     outputStatus = output;
@@ -903,6 +981,25 @@ public final class Clip {
         android.graphics.Rect out=video.getHolder().getSurfaceFrame();
         return Math.min((double)out.width()/width,(double)out.height()/height);
     }
+    // The direct MediaCodec output cannot display a CPU-decoded frame. mpv waits
+    // for a client VO change in that case. Retry VC-1 once on the same timeline.
+    private void vc1SoftwareOutput(Activity host, int token) {
+        if (token != generation || player == null || !directPlane || audioDetached || nativeLayer) return;
+        try {
+            if (!"vc1".equals(player.getString("video-format")) ||
+                !Boolean.TRUE.equals(player.getFlag("vo-format-rejected"))) return;
+            SurfaceView video = view;
+            if (video == null || !video.getHolder().getSurface().isValid()) return;
+            player.setProperty("hwdec", "no");
+            player.attachSurfaces(video.getHolder().getSurface(), null, token, 0L, "gpu");
+            directPlane = false;
+            rendererRetries = 12;
+        } catch (Exception error) {
+            Log.w("FelzyVideo", "Could not switch VC-1 to software output");
+            fail(host, token);
+        }
+    }
+
     private int rendererRetries;
     private void shaderOutput(boolean enable) throws Exception {
         if(enable==(shaderDecoder!=null))return;
@@ -1415,8 +1512,33 @@ public final class Clip {
                                 String bitstream = input != null && !mutedTrial && roots != null ? passthrough(host,prefs) : "";
                                 if (url == null) throw new IllegalArgumentException("Missing media URL");
                                 AtomicBoolean started = new AtomicBoolean();
+                                FireTvDvLevels levels = input != null && !input.getMusic() && !mutedTrial
+                                    ? FireTvDvLevels.Companion.create() : null;
+                                dvLevels = levels;
                                 player = MpvPlayer.Companion.create(host, new MpvPlayer.Listener() {
+                                    @Override public void onPropertyChange(PropertyChange change) {
+                                        if (generation != token) return;
+                                        String key = change.getName();
+                                        if ("vo-format-rejected".equals(key) && change instanceof PropertyChange.Flag &&
+                                                ((PropertyChange.Flag)change).getValue())
+                                            worker.execute(() -> vc1SoftwareOutput(host, token));
+                                        if (levels == null) return;
+                                        String text = change instanceof PropertyChange.Str ? ((PropertyChange.Str)change).getValue() : null;
+                                        switch (key) {
+                                            case "track-list": levels.tracks(MpvState.INSTANCE.tracks(text)); break;
+                                            case "sub-text": case "secondary-sub-text":
+                                                levels.cue(key.startsWith("secondary-"), text != null && !text.isEmpty());
+                                                break;
+                                            case "sub-visibility": case "secondary-sub-visibility":
+                                                levels.visibility(key.startsWith("secondary-"), !(change instanceof PropertyChange.Flag)
+                                                    || ((PropertyChange.Flag)change).getValue());
+                                                break;
+                                        }
+                                    }
                                     @Override public void onEvent(MpvEvent event) {
+                                        if (event instanceof MpvEvent.PlaybackRestart)
+                                            worker.execute(() -> { if (generation == token) health.interrupt(); });
+                                        if (levels != null && event instanceof MpvEvent.EndFile) levels.resetCues();
                                         if (generation == token && mutedTrial && event instanceof MpvEvent.FileLoaded)
                                             report("file-loaded");
                                         if (generation == token && event instanceof MpvEvent.PlaybackRestart
@@ -1449,6 +1571,8 @@ public final class Clip {
                                     java.util.List<String> codecs = new java.util.ArrayList<>();
                                     for (String codec : new String[]{"h264","hevc","mpeg2video","vp8","vp9","av1"})
                                         if (prefs.optBoolean(codec,true)) codecs.add(codec);
+                                    if (hardware && prefs.optBoolean("vc1", true) && Vc1Decoder.getAvailable())
+                                        codecs.add("vc1");
                                     if (codecs.isEmpty()) config.setOption("hwdec","no");
                                     else config.setOption("hwdec-codecs",android.text.TextUtils.join(",",codecs));
                                     if (forceSdr) {
@@ -1482,6 +1606,11 @@ public final class Clip {
                                     int manualCache = prefs.optInt("cache",32);
                                     boolean automatic = "Automatic".equals(prefs.optString("androidCacheMode",manualCache==32?"Automatic":"Manual"));
                                     config.setOption("cache","yes");
+                                    // Let mpv fill the network cache before starting the clocks.
+                                    // Its AudioTrack driver separately primes the decoded queue.
+                                    if (input != null && !input.getMusic() && !mutedTrial && roots != null &&
+                                        !live && !url.contains(".m3u8") && !url.contains("/transcode/"))
+                                        config.setOption("cache-pause-initial","yes");
                                     ceiling=budget=automatic?DemuxerBudget.Companion.getAUTOMATIC():
                                         new DemuxerBudget((long)Math.max(16,Math.min(200,manualCache))<<20,
                                             (long)Math.max(0,Math.min(64,prefs.optInt("cacheBack",50)))<<20);
@@ -1557,12 +1686,23 @@ public final class Clip {
                                     return Unit.INSTANCE;
                                 });
                                 if (generation != token) { closePlayer(); return; }
+                                if (plane) player.observeProperty("vo-format-rejected", PropertyFormat.Flag);
+                                if (levels != null) {
+                                    levels.surface(true);
+                                    for (String key : new String[]{"track-list","sub-text","secondary-sub-text"})
+                                        player.observeProperty(key, PropertyFormat.String);
+                                    for (String key : new String[]{"sub-visibility","secondary-sub-visibility"})
+                                        player.observeProperty(key, PropertyFormat.Flag);
+                                }
                                 directPlane=plane;
                                 audioDetached=false;
                                 player.attachSurfaces(surface.getHolder().getSurface(),
                                     plane ? overlay.getHolder().getSurface() : null, token,
                                     plane ? token : 0L, null);
                                 player.setProperty("android-surface-size", w + "x" + h);
+                                health = new PlaybackHealth();
+                                healthReportAt = 0;
+                                lastAudioId = null;
                                 Diagnostics.frames.reset(android.os.SystemClock.elapsedRealtime());
                                 boolean tv = input!=null && !mutedTrial && !touchClient(host);
                                 modeHold = tv && !input.getMusic() && !live && state==1 && (matchResolution || matchRate) &&

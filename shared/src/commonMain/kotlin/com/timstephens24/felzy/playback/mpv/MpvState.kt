@@ -88,7 +88,7 @@ object MpvState {
      * (`demux-channel-count`) is kept for audio only and when positive; a blank title, language, codec or profile is none.
      * A track mpv selected as `secondary-sid` (`main-selection` 1) is [Track.secondary], not [Track.selected].
      */
-    internal fun tracks(trackList: String?): List<Track> = array(trackList)?.let(::tracks).orEmpty()
+    fun tracks(trackList: String?): List<Track> = array(trackList)?.let(::tracks).orEmpty()
 
     internal fun tracks(trackList: JsonArray): List<Track> = trackList.objects().mapNotNull { track ->
         val kind = when (track.string("type")) {

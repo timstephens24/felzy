@@ -56,7 +56,10 @@ function playbackDashboard(s,d,mobile){
   row(video,'Display',join(d.display,hz(d.refresh)));
   row(video,'Codec',(d['video-format']||s.format)?.toUpperCase());
   row(video,'Resolution',join(size(width,height),+d['container-fps']>0&&Number(Number(d['container-fps']).toFixed(3))+' fps'));
-  row(video,'Decoder',decoder==='no'?'Software':decoder&&'Hardware ('+decoder+')');
+  const vc1=Platform.OS==='android'&&/^vc-?1$/i.test(d['video-format']||s.format||'');
+  // hwdec-current follows the live decoder, including software fallback.
+  const active=vc1&&/^mediacodec(-copy)?$/.test(decoder)?'vc1_mediacodec'+(decoder.endsWith('-copy')?' (copy)':''):decoder;
+  row(video,'Decoder',decoder==='no'?(vc1?'Software (VC-1)':'Software'):active&&'Hardware ('+active+')');
   row(video,'Aspect',aspect>0&&Number.isFinite(aspect)?aspect.toFixed(2)+':1':null);
   row(processing,'Play Method',s.playMethod||(s.live?'Live TV':s.quality&&s.quality!=='Original'?'Transcoding · '+s.quality:'Direct Play'));
   if(d['current-vo']&&d.policy==null)row(processing,'Renderer',d['current-vo']);
@@ -84,6 +87,12 @@ function playbackDashboard(s,d,mobile){
     row(system,'Dropped Frames',renderer!=null?renderer+(decoderDrops!=null?' (decoder '+decoderDrops+')':''):'—');
   }
   row(system,'Last Transfer Rate',rate(d.rate*8));
+  if(d.memoryWarnings!=null)row(system,'Memory Warnings',String(d.memoryWarnings));
+  if(d.avSyncMs!=null)row(audio,'A/V Sync',d.avSyncMs+' ms');
+  if(d.avCorrectionMs!=null)row(audio,'Sync Correction',d.avCorrectionMs+' ms');
+  if(d.pcmQueueMs!=null)row(audio,'PCM Queue',d.pcmQueueMs+' ms');
+  if(d.audioUnderruns!=null)row(audio,'Underruns',String(d.audioUnderruns));
+  if(d.audioReloads!=null)row(audio,'Reload Attempts',String(d.audioReloads));
   const track=s.audio?.find(t=>t.selected);
   const codec=d['current-tracks/audio/codec']||d['audio-codec-name'];
   const format=d['audio-out-params/format'],passthrough=format?.startsWith('spdif-');
@@ -352,6 +361,14 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     native.current('diagnostics:on');
     return ()=>native.current('diagnostics:off');
   },[sampling]);
+  const dvOverlay=!!(loading||open||showDashboard||marker||hint||s.buffering);
+  useEffect(()=>{
+    if(!s.dvLevels)return;
+    // Keep the bars clear through the controls' 210 ms fade-out.
+    if(dvOverlay){native.current('dvOverlay:on');return;}
+    const id=setTimeout(()=>native.current('dvOverlay:off'),210);
+    return ()=>clearTimeout(id);
+  },[s.dvLevels,dvOverlay]);
   const activity=useRef(s.activity);
   useEffect(()=>{
     if(s.activity!==activity.current){activity.current=s.activity;wake();}

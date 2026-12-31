@@ -1,7 +1,7 @@
 # Run after building web.cjs. Produces an unpacked, private Windows package.
 [CmdletBinding(DefaultParameterSetName="Beta")]
 param([Parameter(Mandatory)][string]$Destination, [ValidateRange(1,2147483647)][int]$Build = 6,
-    [Parameter(ParameterSetName="Beta")][ValidatePattern('^1[.]0[.]0-beta[.][1-9][0-9]*(?:[.][1-9][0-9]*)?$')][string]$BetaVersion,
+    [Parameter(ParameterSetName="Beta")][ValidatePattern('^1[.]0[.][01]-beta[.][1-9][0-9]*(?:[.][1-9][0-9]*)?$')][string]$BetaVersion,
     [Parameter(Mandatory,ParameterSetName="Stable")][ValidatePattern('^[0-9]+[.][0-9]+[.][0-9]+$')][string]$StableVersion)
 $product = if ($StableVersion) { 'Felzy' } else { 'Felzy Beta' }
 $ErrorActionPreference = 'Stop'
@@ -23,7 +23,7 @@ Remove-Item -LiteralPath (Join-Path $Destination 'resources/default_app.asar')
 Rename-Item -LiteralPath (Join-Path $Destination 'electron.exe') -NewName "$product.exe"
 $app = Join-Path $Destination 'resources/app'
 New-Item -ItemType Directory -Path $app | Out-Null
-$version = if ($StableVersion) { $StableVersion } elseif ($BetaVersion) { $BetaVersion } else { "1.0.0-beta.8" }
+$version = if ($StableVersion) { $StableVersion } elseif ($BetaVersion) { $BetaVersion } else { "1.0.1-beta.1" }
 [ordered]@{name='felzy-home';productName=$product;version=$version;buildNumber=$Build;main='desktop.cjs'} | ConvertTo-Json -Compress |
     Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
 foreach ($name in 'desktop.cjs','profile-link.cjs','profile-host.cjs','windows-profile.cjs','services.cjs','downloads.cjs','accounts.cjs','library.cjs','dvr.cjs','native.cjs','preferences.js','serverAddress.js','vod.cjs','hls-license.txt','openwatchparty-license.txt','react-license.txt','live.cjs','cast.cjs','receiver.cjs','account.html') {

@@ -2923,7 +2923,17 @@ class PlayerStore(
         evaluateUpNext()
         liftSubtitles()
         applyOptions()
-        mutableState.value = buildState()
+        val ui = buildState()
+        engine.setPlayerOverlay(
+            when {
+                !visible -> null
+                pictureInPicture -> false
+                else -> ui.controlsVisible || ui.remoteHeld || ui.centre != null || ui.playbackInfo?.visible == true ||
+                    ui.osd != null || ui.osdIcon != null || ui.transportFlash != null ||
+                    ui.skipBadge != null || ui.level != null || ui.heldSpeed != null || ui.scrubbing
+            },
+        )
+        mutableState.value = ui
         mutableTimeline.value = buildTimeline()
     }
 

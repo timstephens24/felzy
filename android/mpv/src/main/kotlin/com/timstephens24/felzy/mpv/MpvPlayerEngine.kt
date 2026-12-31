@@ -840,6 +840,12 @@ class MpvPlayerEngine(
         submit("audio delay") { player?.setProperty("audio-delay", seconds) }
     }
 
+    private val dvLevels = FireTvDvLevels.create()
+
+    override fun setPlayerOverlay(visible: Boolean?) {
+        dvLevels?.overlay(visible)
+    }
+
     override fun setSubtitleLift(fraction: Double) {
         if (!fraction.isFinite()) return
         submit("subtitle lift") {
@@ -1193,6 +1199,7 @@ class MpvPlayerEngine(
 
     override fun release() {
         if (!released.compareAndSet(false, true)) return
+        dvLevels?.release()
         host?.coverForStop()
         // An armed hold is answered; a held decoder goes, its hook continued ahead of the teardown.
         decoderHolds.close()
@@ -1241,6 +1248,7 @@ class MpvPlayerEngine(
     fun attachSurface(surface: Surface) {
         videoGeneration += 1
         videoSurface = surface
+        dvLevels?.surface(true)
         submit("surface attach") { syncSurfaces() }
     }
 
@@ -1250,6 +1258,7 @@ class MpvPlayerEngine(
      * surface returns, then resumes if this pause was the engine's.
      */
     fun detachSurface() {
+        dvLevels?.surface(false)
         videoSurface = null
         handOff("surface detach")
     }
@@ -1385,7 +1394,7 @@ class MpvPlayerEngine(
                 setOption("gpu-context", "android")
                 setOption("opengl-es", "yes")
                 setOption(MpvUserConfig.DECODER_OPTIONS, userConfig.decoderOptions(decoderOptions(Build.VERSION.SDK_INT)))
-                setOption("hwdec-codecs", HWDEC_CODECS)
+                setOption("hwdec-codecs", if (Vc1Decoder.available) "$HWDEC_CODECS,vc1" else HWDEC_CODECS)
                 val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else null
                 for ((name, value) in OsdPlanePolicy.socOptions(soc, Build.MANUFACTURER, tv)) setOption(name, value)
                 for ((name, value) in DECODER_QUEUE_OPTIONS) setOption(name, value)
@@ -1435,6 +1444,12 @@ class MpvPlayerEngine(
             for (name in MpvLifecycle.DOUBLES) p.observeProperty(name, PropertyFormat.Double)
             for (name in MpvLifecycle.FLAGS) p.observeProperty(name, PropertyFormat.Flag)
             for (name in MpvLifecycle.TEXTS) p.observeProperty(name, PropertyFormat.String)
+            if (dvLevels != null) {
+                p.observeProperty("sub-visibility", PropertyFormat.Flag)
+                p.observeProperty("secondary-sub-visibility", PropertyFormat.Flag)
+                p.observeProperty("sub-text", PropertyFormat.String)
+                p.observeProperty("secondary-sub-text", PropertyFormat.String)
+            }
             for ((name, format) in OBSERVED) p.observeProperty(name, format)
             // mpv always holds a valid Surface: the placeholder until the host's first surfaceCreated.
             syncSurfaces()
@@ -2070,8 +2085,10 @@ class MpvPlayerEngine(
      */
     private inline fun publish(change: MpvLifecycle.() -> Unit) {
         synchronized(stateLock) {
+            val oldTracks = lifecycle.state.tracks
             lifecycle.change()
             val state = lifecycle.state
+            if (oldTracks !== state.tracks) dvLevels?.tracks(state.tracks)
             frameRateVote.onFrameRate(state.video?.fps?.toFloat() ?: 0f)
             frameRateVote.onPlaybackSpeed(state.speed.toFloat())
             // Keep the active Onn FEL video plane's cadence through seek buffering.
@@ -2108,6 +2125,10 @@ class MpvPlayerEngine(
     private val callbacks = object : MpvPlayer.Listener {
         override fun onPropertyChange(change: PropertyChange) {
             when (change.name) {
+                "sub-visibility", "secondary-sub-visibility" ->
+                    dvLevels?.visibility(change.name == "secondary-sub-visibility", change.flag() != false)
+                "sub-text", "secondary-sub-text" ->
+                    dvLevels?.cue(change.name == "secondary-sub-text", !change.string().isNullOrEmpty())
                 "video-target-params" -> publish {
                     targetParams = change.string()
                     outputRange(androidOutputRange())
@@ -2186,6 +2207,7 @@ class MpvPlayerEngine(
         override fun onEvent(event: MpvEvent) {
             when (event) {
                 is MpvEvent.StartFile -> {
+                    dvLevels?.resetCues()
                     decoderHolds.onFileStarted()
                     publish {
                         startFile()
@@ -2237,6 +2259,7 @@ class MpvPlayerEngine(
                     if (first) events?.invoke("playing")
                 }
                 is MpvEvent.EndFile -> {
+                    dvLevels?.resetCues()
                     submit("end FEL seek handoff") { NativeFelControl.seekHandoff(false) }
                     if (event.error != null && felSeekCovered) {
                         felSeekCovered = false

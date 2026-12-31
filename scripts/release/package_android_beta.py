@@ -23,14 +23,17 @@ def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
+STABLE_BUILDS = {"1.0.0": 430, "1.0.1": 436}
+
+
 def validate(version: str, build: int, root: Path) -> None:
     marketing = re.search(r"(?m)^MARKETING_VERSION\s*=\s*(\S+)", (root / "version.xcconfig").read_text())[1]
-    if version == marketing == "1.0.0":
+    if version == marketing and version in STABLE_BUILDS:
         config = (root / "version.xcconfig").read_text()
         if not (re.search(r"(?m)^FELZY_VERSION_SUFFIX[ \t]*=[ \t]*$", config)
                 and re.search(rf"(?m)^CURRENT_PROJECT_VERSION[ \t]*=[ \t]*{build}$", config)
-                and build == 430):
-            raise ValueError("Expected stable 1.0.0 build 430 with an empty suffix")
+                and build == STABLE_BUILDS[version]):
+            raise ValueError(f"Expected stable {version} build {STABLE_BUILDS[version]} with an empty suffix")
         return
     if not re.fullmatch(re.escape(marketing) + r"-beta\.[1-9][0-9]*(?:\.[1-9][0-9]*)?", version) or not 1 <= build <= 999:
         raise ValueError("Expected MARKETING_VERSION-beta.N and a build number from 1 to 999")
@@ -42,6 +45,8 @@ def validate(version: str, build: int, root: Path) -> None:
 def beta_version_code(version: str, build: int, abi: str) -> int:
     parts = version.split("-beta.")[1].split(".")
     round_number = int(parts[0])
+    if version.startswith("1.0.1-beta."):
+        round_number += 9
     offset = round_number * 10000
     if round_number >= 7:
         patch = int(parts[1]) if len(parts) == 2 else 0
@@ -85,14 +90,17 @@ def build_id(data: bytes) -> str:
 def verify_apk(apk: Path, aar: Path, metadata: Path, version: str, build: int, abi: str = "armeabi-v7a") -> dict[str, str]:
     meta = json.loads(metadata.read_text())
     element = next(e for e in meta["elements"] if e["outputFile"] == apk.name)
-    stable = version == "1.0.0"
+    stable = version in STABLE_BUILDS
     expected_id = "com.timstephens24.felzy" if stable else "com.timstephens24.felzy.dev"
     if meta["applicationId"] != expected_id:
         raise ValueError("Package ID mismatch")
     if stable:
-        expected_code = {"armeabi-v7a": 1000000, "arm64-v8a": 1001000, "x86_64": 1002000}[abi]
+        base = {"1.0.0": 1000000, "1.0.1": 1010000}[version]
+        expected_code = base + {"armeabi-v7a": 0, "arm64-v8a": 1000, "x86_64": 2000}[abi]
     else:
         expected_code = beta_version_code(version, build, abi)
+        if version.startswith("1.0.1-beta."):
+            version += f"+build.{build}"
     if element["versionName"] != version or element["versionCode"] != expected_code:
         raise ValueError("Version/build does not match the requested release")
     ids = {}
@@ -232,7 +240,7 @@ def package(args: argparse.Namespace) -> None:
     app_files = archive(root, tracked(root), output / f"Felzy-source-{args.version}.tar.gz", "felzy", git(root, "rev-parse", "HEAD"))
     native_files = archive(native_root, native_sources(native_root), output / f"Felzy-native-source-{args.version}.tar.gz", "native-build", NATIVE_REVISION)
     manifest = {
-        "version": args.version, "build": args.build, "package": "com.timstephens24.felzy" if args.version == "1.0.0" else "com.timstephens24.felzy.dev",
+        "version": args.version, "build": args.build, "package": "com.timstephens24.felzy" if args.version in STABLE_BUILDS else "com.timstephens24.felzy.dev",
         "felzyRevision": git(root, "rev-parse", "HEAD"), "nativeBuildRevision": NATIVE_REVISION,
         "nativeAarSha256": hashlib.sha256(aar.read_bytes()).hexdigest(), "nativeLibraryBuildIds": ids,
         "felzySourceFiles": app_files, "nativeSourceFiles": native_files,

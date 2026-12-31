@@ -4,6 +4,33 @@ import {FlatList,Image,Linking,Platform,Pressable,SafeAreaView,
   ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
 
 
+// Fire OS multiplies text shadows by the glyph alpha. Keep the original
+// above the clipped area so only its blurred shadow is visible.
+export function SpoilerText({style,children,numberOfLines=2}){
+  const {fontSize,color,lineHeight=Math.round(fontSize*1.3),...box}=style;
+  const height=box.height||lineHeight*numberOfLines;
+  const [wrapped,setWrapped]=useState('');
+  if(Platform.OS==='web')return <Text accessibilityLabel="Episode description hidden" numberOfLines={numberOfLines}
+    style={{...style,filter:'blur(7px)'}}>{children}</Text>;
+  const pad=Math.ceil(fontSize);
+  const offset=height+3*pad;
+  // Let the shadow fall outside the text bounds without moving the text.
+  const bleed=box.position==='absolute'
+    ?{left:box.left-pad,top:box.top-pad,width:box.width+2*pad}
+    :{marginHorizontal:-pad,marginTop:(box.marginTop||0)-pad,marginBottom:-pad};
+  return <View accessible accessibilityLabel="Episode description hidden" style={{...box,...bleed,height:height+2*pad,overflow:'hidden'}}>
+    {/* Measure at the original width, then draw inside the wider shadow area. */}
+    <Text accessible={false} importantForAccessibility="no-hide-descendants" numberOfLines={numberOfLines}
+      style={{fontSize,lineHeight,opacity:0,marginHorizontal:pad,includeFontPadding:false}}
+      onTextLayout={event=>setWrapped(event.nativeEvent.lines.slice(0,numberOfLines)
+        .map(line=>line.text.trimEnd()).join('\n'))}>{children}</Text>
+    <Text accessible={false} importantForAccessibility="no-hide-descendants" numberOfLines={numberOfLines}
+      style={{fontSize,lineHeight,color,includeFontPadding:false,position:'absolute',left:0,right:0,
+        top:-offset,height:height+offset+2*pad,textShadowColor:color,
+        textShadowOffset:{width:pad,height:offset+pad},textShadowRadius:fontSize*0.55}}>{wrapped}</Text>
+  </View>;
+}
+
 const amber='#ffa124',ink='#0b0b0d',soft='#b6b6c1';
 const line={flexDirection:'row',alignItems:'center'};
 const heading={color:'white',fontSize:21,fontWeight:'700'};
@@ -318,13 +345,15 @@ export function MobileHome({palette,model,Art,run,activate,contextEvents,profile
           contentContainerStyle={{paddingTop:home?7:0,paddingBottom:94}} showsVerticalScrollIndicator={false} numColumns={asGrid&&!panel?columns:1} keyExtractor={(v,i)=>String(i)} windowSize={Platform.OS==='android'&&home&&!asGrid?3:7}
           ListHeaderComponent={<>
             {hero&&<View style={{marginBottom:16}}>
-              {hero.art!=null&&!concealed(hero)&&<Pressable disabled={!!panel} onPress={()=>activate(hero)}
+              {hero.art!=null&&<Pressable disabled={!!panel} onPress={()=>activate(hero)}
                 style={{borderRadius:18,overflow:'hidden',backgroundColor:'#202025'}}>
                 <Art hero item={hero} style={{width:heroW,height:heroH}}/></Pressable>}
               <Text style={{...heading,fontSize:27,marginTop:12}}>{hero.title}</Text>
               <Text style={{color:amber,marginVertical:7}}>{facts(hero)}</Text>
               {panel&&<DetailActions {...{actions,detailIcons,trackLabels}}/>}
-              {!!hero.summary&&!concealed(hero)&&<Text numberOfLines={panel?undefined:3} style={{fontSize:16,lineHeight:23,color:soft,marginTop:10}}>{hero.summary}</Text>}
+              {!!hero.summary&&(concealed(hero)?
+                <SpoilerText numberOfLines={3} style={{fontSize:16,color:soft,marginTop:10}}>{hero.summary}</SpoilerText>:
+                <Text numberOfLines={panel?undefined:3} style={{fontSize:16,lineHeight:23,color:soft,marginTop:10}}>{hero.summary}</Text>)}
             </View>}
             {!panel&&!home&&<Text style={heading}>{shelfRow?.title||model.seriesTitle||headingText||model.searchTerm}</Text>}
             {!panel&&!!seasons.length&&<ScrollView horizontal>{seasons.map((v,i)=><Button key={i} title={v} active={i===season} go={()=>selectSeason(i)}/>)}</ScrollView>}

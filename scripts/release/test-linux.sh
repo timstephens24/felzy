@@ -12,10 +12,10 @@ for arch in amd64 arm64; do
     cpu=x86_64
     machine=X86-64
     if [[ $arch == arm64 ]]; then cpu=aarch64; machine=AArch64; fi
-    deb=felzy_1.0.0_$arch.deb
-    image=Felzy-1.0.0-$cpu.AppImage
+    deb=felzy_1.0.1_$arch.deb
+    image=Felzy-1.0.1-$cpu.AppImage
     [[ $(dpkg-deb -f "$deb" Architecture) == "$arch" ]]
-    [[ $(dpkg-deb -f "$deb" Version) == 1.0.0 ]]
+    [[ $(dpkg-deb -f "$deb" Version) == 1.0.1 ]]
     dpkg-deb -x "$deb" "$work/$arch"
     player="$work/$arch/opt/felzy"
     test -x "$player/launch"

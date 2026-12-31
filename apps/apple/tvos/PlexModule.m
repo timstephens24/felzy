@@ -156,6 +156,7 @@ RCT_EXPORT_VIEW_PROPERTY(onSurfaceTap, RCTDirectEventBlock)
 @implementation FelzyHomeArtManager
 RCT_EXPORT_MODULE(FelzyHomeArt)
 RCT_EXPORT_VIEW_PROPERTY(handle, NSString)
+RCT_EXPORT_VIEW_PROPERTY(blurred, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(onReady, RCTDirectEventBlock)
 - (UIView *)view { return [[NSClassFromString(@"FelzyHomeArt") alloc] initWithFrame:CGRectZero]; }
 @end

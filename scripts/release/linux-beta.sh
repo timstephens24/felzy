@@ -6,13 +6,13 @@ payload=$(realpath "${1:?desktop payload required}")
 test -s "$payload/unix-mpv.cjs"
 test -s "$payload/serverAddress.js"
 version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$payload/package.json")
-if [[ $version == 1.0.0 ]]; then
+if [[ $version == 1.0.1 ]]; then
     package_id=felzy
     title=Felzy
 else
     package_id=felzy-beta
     title="Felzy Beta"
-    [[ $version =~ ^1\.0\.0-beta\.[1-9][0-9]*(\.[1-9][0-9]*)?$ ]]
+    [[ $version =~ ^1\.0\.[01]-beta\.[1-9][0-9]*(\.[1-9][0-9]*)?$ ]]
 fi
 debversion=${version/-beta/~beta}
 out=${2:?new output directory required}

@@ -1,14 +1,14 @@
 // Compile the same route probe used by the main Android client in the React host.
 def outputProbe = tasks.register('prepareOutputProbe', Copy) {
     def root = rootProject.file(project.findProperty('felzyMpvSource') ?: '../../../android/mpv/src/main/kotlin')
-    from(root) { include '**/MpvSpdifCodecs.kt', '**/NativeFelControl.kt', '**/DisplayHdr.kt', '**/DemuxerBudget.kt' }
+    from(root) { include '**/Vc1Decoder.kt', '**/FireTvDvLevels.kt', '**/MpvSpdifCodecs.kt', '**/NativeFelControl.kt', '**/DisplayHdr.kt', '**/DemuxerBudget.kt' }
     into layout.buildDirectory.dir('generated/felzyOutput')
 }
 tasks.named('preBuild').configure { dependsOn outputProbe }
 // Beta uses the published per-ABI numbering scheme and is signed externally.
 def betaVersion = project.findProperty('felzy.betaVersion')
 def stableRelease = project.hasProperty('felzyStable')
-def stableCodes = ['armeabi-v7a':1000000, 'arm64-v8a':1001000, 'x86_64':1002000]
+def stableCodes = ['armeabi-v7a':1010000, 'arm64-v8a':1011000, 'x86_64':1012000]
 def stableCode = stableCodes[project.findProperty('reactNativeArchitectures')]
 if (stableRelease && (!stableCode || project.hasProperty('felzyPrivateCandidate'))) {
     throw new GradleException('Select one release ABI and no private candidate flag')
@@ -16,12 +16,17 @@ if (stableRelease && (!stableCode || project.hasProperty('felzyPrivateCandidate'
 def betaCode = 0
 def betaBuild = (project.findProperty('felzy.betaBuild') ?: '1').toString().toInteger()
 if (betaVersion != null) {
-    if (!(betaVersion ==~ /1[.]0[.]0-beta[.][1-9][0-9]{0,4}([.][1-9][0-9]*)?/) || !(betaBuild in 1..999))
-        throw new GradleException('Expected 1.0.0-beta.N and build 1..999')
+    if (!(betaVersion ==~ /1[.]0[.][01]-beta[.][1-9][0-9]{0,4}([.][1-9][0-9]*)?/) || !(betaBuild in 1..999))
+        throw new GradleException('Expected 1.0.0-beta.N or 1.0.1-beta.N and build 1..999')
     def abi = project.property('reactNativeArchitectures')
     def parts = betaVersion.split('-beta[.]')[1].tokenize('.')
     def roundNumber = parts[0].toInteger()
     def patch = parts.size() == 2 ? parts[1].toInteger() : 0
+    // Continue Android upgrade codes after 1.0.0-beta.9, with a fresh build counter.
+    if (betaVersion.startsWith('1.0.1-')) {
+        roundNumber += 9
+        betaVersion += "+build.${betaBuild}"
+    }
     if (roundNumber >= 7) {
         // Each ABI has independent 100-code ranges, starting at build 1.
         def offset = ['armeabi-v7a':0, 'arm64-v8a':2000, 'x86_64':4000][abi]
@@ -48,7 +53,7 @@ android {
         minSdk 25
         targetSdk 36
         versionCode stableRelease ? stableCode : betaVersion ? betaCode : privateAlpha ? 2000 + alphaBuild : (project.findProperty('felzyPrivateCandidate') == 'true' ? 1250 : 91)
-        versionName stableRelease ? '1.0.0' : betaVersion ? betaVersion : privateAlpha ? "1.0.0-alpha.1+build.${alphaBuild}" : '0.9.46'
+        versionName stableRelease ? '1.0.1' : betaVersion ? betaVersion : privateAlpha ? "1.0.0-alpha.1+build.${alphaBuild}" : '0.9.46'
         ndk { abiFilters(*project.property('reactNativeArchitectures').split(',')) }
     }
     def clipBinding = tasks.register('preparePlaybackBinding', Sync) {

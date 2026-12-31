@@ -1,6 +1,6 @@
 // Only these records can travel. Local account handles, verifiers, playback
 // history, pending writes and output settings never enter the wire format.
-const portable=['theme','labels','pinned','heroArt','logos','seasonPosters','spoilers','summaries','scores',
+const portable=['theme','labels','pinned','heroArt','logos','seasonPosters','spoilers','homeArtwork','summaries','scores',
   'episodePoster','view','showStart','specialsOrder','resumeBehavior','skipIntro','skipCredits','autoplay',
   'countdown','layout','focus','includeSpecials','showYear','largeSeek','subtitleSearch','resumeMusic'];
 const publicLayout=['order','hidden','libraryOrder','artwork','seerrOrder','seerrHidden'];
