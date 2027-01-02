@@ -4,6 +4,7 @@ import icons from './PlayerIcons';
 import {Animated,Image,Platform,Pressable,Text,View,useWindowDimensions} from 'react-native';
 import {chapterMarker,clock,remembered,save,countdown} from './player-state';
 import {defaults} from './preferences';
+import {markPlayback} from './home-state';
 
 const web=Platform.OS==='web',apple=Platform.OS==='ios';
 const accent='#ffa124',white='#fff',muted='#d6d6da';
@@ -177,6 +178,9 @@ export default function PlayerOverlay({mobile=false,pip,listen,state:s,input,com
     const mode=available[tier].indexOf(value);
     return 11+tier*6+(mode===0?autoMode:mode-1);
   };
+  useLayoutEffect(()=>{
+    markPlayback(memory?.current,s);
+  },[memory,s.live,s.music,s.failed,s.ready,s.ended]);
   // The room selection expires and can only be consumed by one non-live title.
   const party=useRef(null),native=useRef(send);
   native.current=send;
