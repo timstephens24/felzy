@@ -35,6 +35,17 @@ function gridRows(groups,columns,filter,sort) {
   return rows;
 }
 
+function isWatchingRow(title) {
+  return /(?:^| · )(continue watching|on deck)$/i.test(title);
+}
+
+// Home and the player share a session map, even when one unmounts.
+function markPlayback(memory,state) {
+  if(!memory||state.live||state.music||state.failed||(!state.ready&&!state.ended))return;
+  const key=memory.get('activeWatchedKey');
+  if(key)memory.set(key,true);
+}
+
 function restore(model, previous) {
   const rows=model.rows;
   const at=previous?.row ?? 0;
@@ -45,8 +56,18 @@ function restore(model, previous) {
     // A refreshed Continue Watching shelf can move both the row and its titles.
     const original=rows.findIndex(r=>r.title===focus.title);
     const match=i=>rows[i]?.items.findIndex(item=>item.mediaId===focus.id)??-1;
-    const target=match(original)>=0?original:rows.findIndex((r,i)=>match(i)>=0);
-    if(target>=0){row=target;indices[row]=match(row);}
+    if(isWatchingRow(focus.title)){
+      // A completed title can still be in Recently Added. Stay on the progress
+      // shelf, or use the nearest row if the entire shelf disappeared.
+      if(original>=0){
+        row=original;
+        const index=match(row);
+        indices[row]=index>=0?index:Math.max(0,Math.min(rows[row].items.length-1,previous.indices?.[at]||0));
+      }
+    }else{
+      const target=match(original)>=0?original:rows.findIndex((r,i)=>match(i)>=0);
+      if(target>=0){row=target;indices[row]=match(row);}
+    }
   }
   return {row,indices,tab:Math.min(previous?.tab ?? tabFor(model),model.nav.length-1)};
 }
@@ -189,4 +210,4 @@ function combinedHome(model,previous) {
     ...extra].filter(row=>row.items.length)};
 }
 
-module.exports={combinedHome,activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};
+module.exports={isWatchingRow,markPlayback,combinedHome,activeTab,initial,sortName,restore,navigate,windowStart,gridRows,letterIndex};

@@ -416,6 +416,18 @@ struct Library {
         var extrasOwner:Int?
         var homeRows = [(title:String,indices:Range<Int>)]()
         let scope = UUID().uuidString
+        func replacingWatching(_ rows:[Row]) -> Shelf {
+            // Metadata and extras refer to the old item indices.
+            let delta=rows.count-watching
+            var next=Shelf(title:title,path:path)
+            next.home=true
+            next.watching=rows.count
+            next.items=rows+Array(items.prefix(extrasStart ?? items.count).dropFirst(watching))
+            next.homeRows=homeRows.map { row in
+                (row.title,(row.indices.lowerBound+delta)..<(row.indices.upperBound+delta))
+            }
+            return next
+        }
     }
     static let limit = 40
     func sections() async throws -> [Row] {

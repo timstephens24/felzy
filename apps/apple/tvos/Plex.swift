@@ -461,6 +461,8 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
     private var reportSession = ""
     private var reportStarted = false
     private var reports:Task<Void,Never>?
+    private var pendingWatching:(owner:String,completed:String?)?
+    private var watchingRefresh:Task<Void,Never>?
     private var seeking = 0
     private var songRow:Row?
     private var current: Row { songRow ?? cachedRow ?? shelf.items[shelf.selected] }
@@ -484,6 +486,9 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
         changed()
     }
     private func startService(_ target:Service) {
+        watchingRefresh?.cancel()
+        watchingRefresh=nil
+        pendingWatching=nil
         clearHomeSources()
         profileTask?.cancel()
         exploreFill?.cancel()
@@ -1274,11 +1279,15 @@ private let applePlatform="tvOS", appleCastName="Felzy Apple TV", appleCastKind=
             let event=status=="stopped" || ended ? "STOP" : status=="paused" ? "PAUSE" : "START"
             history(library,row,ended,playback:event,percent:ended ? 100 : min(100,Double(position)*100000/Double(durationMs)))
         } else if ended { history(library,row,true) }
-        let at = position
+        // EOF can arrive between ticks. Preserve the actual position on manual stop.
+        let at = ended && durationMs > 0 ? (durationMs+999)/1000 : position
         lastReport = at
         if status == "stopped" {
-            let duration = (row["duration"] as? Int ?? 0)/1000
-            let offset = duration > 0 && position >= duration-2 ? 0 : at
+            watchingRefresh?.cancel()
+            watchingRefresh=nil
+            pendingWatching=(library.homeIdentity,ended ? row["ratingKey"] as? String : nil)
+            let duration = durationMs/1000
+            let offset = ended || (duration > 0 && position >= duration-2) ? 0 : at
             for i in shelf.items.indices where (shelf.items[i]["ratingKey"] as? String) == (row["ratingKey"] as? String) {
                 shelf.items[i]["viewOffset"] = offset*1000
             }
@@ -2136,6 +2145,10 @@ extension FelzyPlex {
     }
 
     private func prepareHome(_ active:Library) async throws {
+        // Combined Home can reopen the owner before the visited server has
+        // processed the final playback report.
+        await reports?.value
+        try Task.checkCancellation()
         if homeConfig(active).contains("all") {
             shelf=Library.Shelf(title:"Recently Added",path:"")
             shelf.home=true
@@ -3181,6 +3194,37 @@ extension FelzyPlex {
         }
     }
 
+    private func refreshWatching(_ library:Library,completed:String?=nil) {
+        if homeConfig(library).contains("all"){startService(service);return}
+        watchingRefresh?.cancel()
+        let initial=shelf.scope,serial=directory?["serial"] as? String
+        let lastReport=reports,owner=library.homeIdentity
+        watchingRefresh=Task { @MainActor in
+            defer { if !Task.isCancelled { self.watchingRefresh=nil } }
+            await lastReport?.value
+            @MainActor func currentHome() -> Bool {
+                !Task.isCancelled && self.page=="dashboard" && !self.listing &&
+                self.library?.homeIdentity==owner && self.shelf.scope==initial &&
+                self.directory?["serial"] as? String == serial
+            }
+            guard currentHome(),var resume=try? await library.resume(),currentHome() else { return }
+            // A server may briefly return the old hub after acknowledging the stop.
+            if let completed,resume.items.contains(where:{ $0["ratingKey"] as? String == completed }) {
+                try? await Task.sleep(nanoseconds:750_000_000)
+                guard currentHome() else { return }
+                if let updated=try? await library.resume() { resume=updated }
+                guard currentHome() else { return }
+            }
+            let watching=self.watchingItems(library,resume.items)
+            let next=self.shelf.replacingWatching(watching)
+            self.pendingWatching=nil
+            self.shelf=next
+            self.homeSnapshot=next
+            self.directory=nil
+            self.displayDashboard()
+        }
+    }
+
     private func dashboardAction(_ key:String) {
         guard let library else { return }
         let index = Int(key.split(separator:":").last ?? "") ?? -1
@@ -3305,28 +3349,8 @@ extension FelzyPlex {
             }
         case "syncWatched":
             guard shelf.home, !listing else { return }
-            if homeConfig(library).contains("all"){startService(service);return}
-            let initial = shelf.scope
-            let serial = directory?["serial"] as? String
-            Task { @MainActor in
-                guard let resume = try? await library.resume(), !Task.isCancelled,
-                      self.page=="dashboard", !self.listing, self.library?.id==library.id,
-                      self.shelf.scope==initial, self.directory?["serial"] as? String == serial else { return }
-                let previous = self.shelf
-                let watching = self.watchingItems(library,resume.items)
-                let delta = watching.count - previous.watching
-                var next = Library.Shelf(title:previous.title,path:previous.path)
-                next.home = true
-                next.watching = watching.count
-                next.items = watching + Array(previous.items.prefix(previous.extrasStart ?? previous.items.count).dropFirst(previous.watching))
-                next.homeRows = previous.homeRows.map { row in
-                    (row.title,(row.indices.lowerBound+delta)..<(row.indices.upperBound+delta))
-                }
-                self.shelf = next
-                self.homeSnapshot = next
-                self.directory = nil
-                self.displayDashboard()
-            }
+            let completed=pendingWatching?.owner==library.homeIdentity ? pendingWatching?.completed : nil
+            refreshWatching(library,completed:completed)
         case _ where key.hasPrefix("media:"):
             guard shelf.items.indices.contains(index),let id=shelf.items[index]["ratingKey"] as? String else { return }
             let op=String(key.split(separator:":")[1])

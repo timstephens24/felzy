@@ -1,5 +1,16 @@
 const assert=require('node:assert/strict');
-const {restore,navigate,windowStart}=require('./home-state');
+const {restore,navigate,windowStart,markPlayback}=require('./home-state');
+{
+  const memory=new Map([['activeWatchedKey','refreshWatched:one']]);
+  for(const state of [{},{ready:true,live:true},{ready:true,music:true},{failed:true,ended:true}])
+    markPlayback(memory,state);
+  assert.equal(memory.size,1);
+  markPlayback(memory,{ready:true});
+  markPlayback(memory,{ended:true});
+  assert.equal(memory.get('refreshWatched:one'),true);
+  assert.equal(memory.has('refreshWatched:two'),false);
+  assert.equal(memory.size,2);
+}
 {
   const {combinedHome}=require('./home-state');
   const card=(art,played,id,edition)=>({art,action:'item:'+art,kind:'movie',title:'A',
@@ -90,6 +101,21 @@ const model={
   view:'home',nav:[{action:'home'},{action:'libraries'},{action:'account'}],
   rows:[2,40,1].map((length,i)=>({items:Array.from({length},(_,j)=>({action:'item:'+i+'-'+j}))}))
 };
+{
+  const group=(title,...ids)=>({title,items:ids.map(mediaId=>({mediaId}))});
+  for(const title of ['Continue Watching','On Deck','Plex · Continue Watching']){
+    const saved={row:1,indices:[0,2,0],homeFocus:{title,id:'finished'}};
+    const recent=group('Recently Added','finished');
+    const check=(rows,row,index)=>{
+      const next=restore({...model,rows},saved);
+      assert.deepEqual([next.row,next.indices[next.row]],[row,index]);
+    };
+    check([recent,group(title,'a','b','next')],1,2);
+    check([group(title,'a','next'),recent],0,1);
+    check([recent,group(title,'finished','a')],1,0);
+    check([recent,group('Movies','other')],1,0);
+  }
+}
 let cursor=restore(model);
 function press(key) {
   const result=navigate(model,cursor,key);

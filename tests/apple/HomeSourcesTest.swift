@@ -3,6 +3,20 @@ import Foundation
 // Run with python3 tests/apple/test_home_sources.py on macOS.
 @main struct HomeSourcesTest {
     @MainActor static func main() async throws {
+        var home=Library.Shelf(title:"Home",path:"")
+        home.home=true
+        home.watching=1
+        home.items=[["ratingKey":"finished"],["ratingKey":"recent"],["ratingKey":"extra"]]
+        home.homeRows=[("Recently Added",1..<2)]
+        home.extrasStart=2
+        home.extrasOwner=0
+        let updated=home.replacingWatching([["ratingKey":"next"],["ratingKey":"other"]])
+        precondition(updated.items.compactMap{$0["ratingKey"] as? String} == ["next","other","recent"])
+        precondition(updated.watching==2 && updated.homeRows[0].indices == 2..<3)
+        precondition(updated.extrasOwner==nil && updated.extrasStart==nil)
+        let empty=updated.replacingWatching([])
+        precondition(empty.items.count==1 && empty.homeRows[0].indices == 0..<1)
+        print("PASS refreshed Continue Watching and retained Recently Added")
         let base=CommandLine.arguments[1]
         var identities=Set<String>()
         for service in Service.allCases {

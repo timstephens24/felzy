@@ -3059,6 +3059,8 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         pendingWatched = page
         watchedRefresh = scope.launch {
             try {
+                stopping?.join()
+                if (feed !== active || current !== page || !playerIdle() || operation?.isActive == true) return@launch
                 val result = active.loadHome(JSONObject(prefs.getString("preferences","{}") ?: "{}").optBoolean("globalHubs",true))
                 currentCoroutineContext().ensureActive()
                 if (feed !== active || current !== page || page.directory !== directory ||
@@ -3122,6 +3124,7 @@ class Providers(private val host: Activity, private val repaint: () -> Unit, pri
         val active = feed ?: return
         when (tab) {
             0 -> runTask("Loading Home…",panel=accessPage!=null) {
+                stopping?.join()
                 val config=layout.homeConfig()
                 val combinedMode="all" in config
                 val result = try {

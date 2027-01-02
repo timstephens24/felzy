@@ -9,7 +9,7 @@ import {hideSpoilersFor,cardArtwork,isHexColor,subtitleColor,themePalette,shortc
 import {InfoPanel,MobileHome,SwipeBack,SpoilerText} from './Mobile';
 import React,{useMemo,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,FlatList,Image,Platform,Pressable,ScrollView,Share,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {combinedHome,activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
+import {isWatchingRow,combinedHome,activeTab,initial,sortName,navigate,restore,windowStart,gridRows,letterIndex} from './home-state';
 
 const ink='#000000',tile='#1d1d1e',white='#ffffff',muted='#bcbcbc';
 const web=Platform.OS==='web';
@@ -284,6 +284,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   },[!!epg]);
   const watchKey='watched:'+layoutKey;
   const dirtyHome='refreshWatched:'+layoutKey;
+  useLayoutEffect(()=>{memory.current.set('activeWatchedKey',dirtyHome);},[memory,dirtyHome]);
   // A parent page or a just-refetched hub can still contain the previous
   // server snapshot. Bridge that short window, scoped to this profile.
   const [changes,setChanges]=useState(()=>Object.fromEntries(
@@ -293,7 +294,7 @@ function HomeScreen({showExplore,restoreState,restoreExplore,gridImage,warmPoste
   const updated=useMemo(()=>{
     if(!Object.keys(changes).length)return homeRows;
     return homeRows.map(group=>{
-      const watching=source.view==='home'&&/(?:^| · )(continue watching|on deck)$/i.test(group.title);
+      const watching=source.view==='home'&&isWatchingRow(group.title);
       const items=group.items.flatMap(item=>{
         const change=changes[mediaKey(item)];
         if(!change)return [item];
